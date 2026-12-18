@@ -23,7 +23,9 @@ COLUMN_ROLES = ("", "price")
 COLUMN_BEST = ("", "low", "high")
 
 # Columns that never leave the server (who owns, created or set the link of a row).
-OWNER_COLUMNS = ("user_id", "created_by", "url_set_by", "written_by_app")
+OWNER_COLUMNS = ("user_id", "created_by", "url_set_by", "written_by_app", "app_text")
+# The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
+TEXT_COLUMNS = ("title", "body", "fields")
 
 
 def clean_str(value: Any, default: str = "") -> str:
@@ -173,7 +175,7 @@ def serialize_entry(row: Any) -> Dict[str, Any]:
     """An entry row as API payloads show it (owner columns left out)."""
     entry = _public(row)
     from core import authorship  # the connector's app names, read at call time
-    entry["added_by_app"] = authorship.app_name(dict(row).get("written_by_app"))
+    entry["added_by_app"] = authorship.app_name(authorship.any_app(dict(row), TEXT_COLUMNS))
     entry["tags"] = loads_json(entry.get("tags"), [])
     entry["fields"] = loads_json(entry.get("fields"), [])
     entry["comments"] = loads_json(entry.get("comments"), [])

@@ -5,7 +5,7 @@ import logging
 import re
 import json
 from typing import Any, Dict, List, Literal, Optional
-from core import undo as undo_registry, undoable
+from core import authorship, undo as undo_registry, undoable
 from core.db import get_db_connection
 from core.undoable import safe_record
 from core.addons import Approval, Connection, Connector, may_see, quoted
@@ -76,7 +76,8 @@ def _labels_line(user: User, row) -> str:
 # Registered tools
 # ---------------------------------------------------------------------------
 
-@addon.tool(untrusted_result=True, connector=Connector("list_recent_calls", "List recent calls"))
+@addon.tool(untrusted_result=True, connector=Connector("list_recent_calls", "List recent calls",
+            gives="your recent phone calls: with whom, when, and each call's summary"))
 async def list_recent_calls(conn: Connection, limit: int = 5, label: Optional[str] = None) -> str:
     """The user's most recent call recordings and voice memos, newest first: id, time, who, length, title, labels and summary.
 
@@ -102,7 +103,8 @@ async def list_recent_calls(conn: Connection, limit: int = 5, label: Optional[st
     return f"{len(rows)} most recent calls/voice memos:\n" + "\n".join(_format_call_row(conn.user, r) for r in rows)
 
 
-@addon.tool(untrusted_result=True, connector=Connector("search_calls", "Search call recordings"))
+@addon.tool(untrusted_result=True, connector=Connector("search_calls", "Search call recordings",
+            gives="searching what was said on your recorded calls"))
 async def search_calls(conn: Connection, query: str) -> str:
     """Search the user's call recordings and voice memos by person, topic or both (names, transcripts, summaries, titles); best matches first, at most 30.
 
@@ -142,7 +144,8 @@ async def search_calls(conn: Connection, query: str) -> str:
     return f"{len(rows)} calls/voice memos match '{query_raw}':\n" + "\n".join(_format_call_row(conn.user, r) for r in rows)
 
 
-@addon.tool(untrusted_result=True, connector=Connector("get_call_transcript", "Get a call transcript"))
+@addon.tool(untrusted_result=True, connector=Connector("get_call_transcript", "Get a call transcript",
+            gives="a call's whole transcript: what both sides said"))
 async def get_call_transcript(conn: Connection, call_id: str, offset: int = 0) -> str:
     """One call or voice memo in full: details, summary, key facts, pending suggestions, tasks from it and the transcript (a long one comes in pages).
 
@@ -194,12 +197,14 @@ def _call_extras(user: User, call_id: str, analysis_raw) -> str:
         out += "\n".join(f"- {s['id']}: {suggestion_line(s)}" for s in pending) + "\n\n"
     tasks = tasks_service.tasks_for_call(user, call_id) if may_see("tasks") else []
     if tasks:
-        out += "#### Tasks from this call:\n" + "\n".join(f"- {t['title']} ({t['status']}, ID: {t['id']})" for t in tasks) + "\n\n"
+        out += "#### Tasks from this call:\n" + "\n".join(
+            f"- {authorship.for_prompt(t, 'title', 'a task title')} ({t['status']}, ID: {t['id']})" for t in tasks) + "\n\n"
     return out
 
 
 # Suggestions are written by the model from calls and notifications (others' words).
-@addon.tool(untrusted_result=True, connector=Connector("list_call_suggestions", "List call suggestions"))
+@addon.tool(untrusted_result=True, connector=Connector("list_call_suggestions", "List call suggestions",
+            gives="the tasks and events Dana suggests from your calls and notifications"))
 async def list_call_suggestions(conn: Connection,
                                 status: Literal["pending", "accepted", "dismissed", "all"] = "pending") -> str:
     """Tasks, calendar events and security alerts suggested from the user's calls and phone notifications (newest 50), each with its id and source; nothing is created until one is accepted.
@@ -315,7 +320,7 @@ def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @addon.tool(is_write=True, needs=("tasks",), describe=_describe_accept, connector=Connector(
-    "accept_call_suggestion", "Accept a suggestion", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
+    "accept_call_suggestion", "Accept a suggestion", gives="accepting a suggestion (making its task or event)", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
     model=True,
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
@@ -390,7 +395,7 @@ async def accept_call_suggestion(
     return f"Suggestion {result.get('status')}."
 
 
-@addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion", others_text=True))
+@addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion", gives="dismissing a suggestion", others_text=True))
 async def dismiss_call_suggestion(conn: Connection, suggestion_id: str) -> str:
     """Dismiss a call or notification suggestion the user doesn't want.
 

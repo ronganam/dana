@@ -12,9 +12,10 @@ shared read-only cannot be used (it can still be looked at with ``?list=``).
 import logging
 from typing import Dict, List, Optional, Tuple
 
+from core import authorship
 from core.undoable import UndoConflict
 from core.users import User
-from addons.shopping import events, lists, values
+from addons.shopping import events, items, lists, values
 from addons.shopping.items import put
 from addons.shopping.journal import Journal
 from addons.shopping.lists import ShoppingList
@@ -63,8 +64,9 @@ def use(user: User, list_id: str, move_items: bool = False) -> Tuple[List[Dict[s
             own = tx.conn.execute("SELECT * FROM shopping_items WHERE list_id = ? AND checked = 0 ORDER BY seq",
                                   (own_id,)).fetchall()
             for row in own:
-                result = put(tx, journal, user, target.id, ItemInput(row["name"], row["quantity"], row["note"]), {},
-                             keep_id=row["id"])
+                with authorship.carrying(authorship.any_app(row, items.TEXT_COLUMNS)):  # an app's words stay its
+                    result = put(tx, journal, user, target.id, ItemInput(row["name"], row["quantity"], row["note"]),
+                                 {}, keep_id=row["id"])
                 if result["id"] != row["id"]:
                     journal.item(tx.conn, row["id"])
                     tx.conn.execute("DELETE FROM shopping_items WHERE id = ?", (row["id"],))

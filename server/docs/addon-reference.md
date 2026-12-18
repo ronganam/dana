@@ -482,7 +482,7 @@ From [`examples/addons/showcase/tools.py`](https://github.com/ronganam/dana/blob
 
 ```python
 # connector=: other assistants may call it too, over Dana's connector (a change: it runs and keeps its undo).
-@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant"))
+@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant", gives="adding house plants"))
 def showcase_add_plant(conn: Connection, name: str, every_days: int = 3) -> str:
     """Add a house plant to look after.
 
@@ -1301,8 +1301,11 @@ when the tool is not `untrusted_result` for Dana's own agent. `model` says a cal
 may use Dana's model (a compile, a file read, a task's emoji, a voice note's transcript,
 work it starts in the background): such calls count against the app's model-backed calls a
 day and are refused once it is reached or the month's budget is spent; a model call in an
-app's call of a tool not marked is refused. The input schema is otherwise the tool's own;
-what a call may do follows its flags.
+app's call of a tool not marked is refused. `gives` is what the tool hands a connected app, in a
+short phrase the person choosing reads on the Connected apps page ("your bank transactions, with payees,
+amounts and dates"): say the sensitive things plainly (whose messages, which numbers, where you were);
+without it the page shows the title. The input schema is otherwise the tool's own; what a call may do
+follows its flags.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1314,6 +1317,7 @@ what a call may do follows its flags.
 | `pin` | function | `None` |
 | `others_text` | bool | `False` |
 | `model` | bool | `False` |
+| `gives` | str or None | `None` |
 
 ### WidgetContext
 

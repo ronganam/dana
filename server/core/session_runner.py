@@ -24,7 +24,7 @@ from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
 from core import action_log, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage
-from core import user_profile, users
+from core import authorship, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -42,7 +42,7 @@ from core.session import (
 from core.text import carries_untrusted
 from core.users import User
 from core.addons import registry
-from core.connector import asks as connector_asks, scope as connector_scope
+from core.connector import asks as connector_asks, policy as connector_policy, scope as connector_scope
 
 logger = logging.getLogger(__name__)
 
@@ -324,11 +324,19 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
         # Execute tool or simulate refusal
         started = time.monotonic()
         with undo.collect() as undos:
-            if action == "approve":
+            doing_for = registry.acting_for()
+            app_id = doing_for.app_id if doing_for is not None else None
+            over = (connector_policy.before_approved_run(user, app_id, tool_name, pending["tool_args"])
+                    if action == "approve" and app_id else None)
+            if over is not None:  # a send of a connected app's run past its sends a day: nothing runs
+                tool_result_str = f"Error: {over}"
+                ok = False
+            elif action == "approve":
                 logger.info(f"User approved action: '{tool_name}' with args: {pending['tool_args']}")
                 try:
                     registry.count_call(user, tool_name)
-                    with action_log.answering():
+                    with action_log.answering(), authorship.turn(pending.get("messages"),
+                                                                 pending.get("untrusted_content")):
                         tool_result = await registry.execute(user, tool_name, pending["tool_args"])
                     tool_result_str = str(tool_result)
                     ok = True
@@ -348,6 +356,10 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                 tool_result_str = "Error: User denied/cancelled this action. Do not attempt this action again."
                 ok = False
         add_undos(undos)
+        if app_id:  # the run's prompt in the app's record: approved (a send counts) or denied
+            connector_policy.answered_in_run(user, app_id, tool_name,
+                                             "approved" if action == "approve" and over is None else "denied",
+                                             tool_result_str if ok else "")
         action_log.approval_answered(user, pending.get("log_id"), answer,
                                      result=tool_result_str if action == "approve" else "",
                                      undos=[u["id"] for u in undos], surface=device or "app")

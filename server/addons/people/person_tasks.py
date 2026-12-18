@@ -7,6 +7,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Dict, List, Sequence
 
+from core import authorship
 from core.users import User
 from addons.people import activity, store
 from addons.people.values import norm_name
@@ -47,9 +48,11 @@ def tasks_for(conn: sqlite3.Connection, user: User, person_id: str, *,
     where, args = tasks_service.visible_sql(user, "")
     status = "" if include_done else "AND status != 'completed'"
     out = []
-    for t in conn.execute(f"SELECT id, title, status, priority, due_date, triggers, updated_at FROM tasks "
-                          f"WHERE {where} {status} ORDER BY updated_at DESC", args):
+    for t in conn.execute(f"SELECT id, title, status, priority, due_date, triggers, updated_at, written_by_app, "
+                          f"app_text FROM tasks WHERE {where} {status} ORDER BY updated_at DESC", args):
         if t["id"] in linked or mentions(t["title"], keys):
-            out.append({"id": t["id"], "title": t["title"], "status": t["status"], "priority": t["priority"],
-                        "due_date": t["due_date"], "linked": t["id"] in linked})
+            # a title a connected app wrote says so (core/authorship.py: prompts frame it)
+            out.append(authorship.item_of(t, {
+                "id": t["id"], "title": t["title"], "status": t["status"], "priority": t["priority"],
+                "due_date": t["due_date"], "linked": t["id"] in linked}, ("title", "description")))
     return out[:30]

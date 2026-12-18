@@ -77,14 +77,13 @@ def payload(row: Any) -> Dict[str, Any]:
     return {"id": row["id"], "name": row["name"], "quantity": row["quantity"], "note": row["note"],
             "category": row["category"], "checked": bool(row["checked"]), "checked_at": row["checked_at"],
             "checked_by": person(row["checked_by"]), "added_by": person(row["added_by"]),
-            "created_at": row["created_at"], "added_by_app": authorship.app_name(_written_by(row))}
+            "created_at": row["created_at"], "added_by_app": authorship.app_name(authorship.any_app(row, TEXT_COLUMNS)),
+            # which of the text an app wrote, {column: app id} (core/authorship.py: prompts frame those columns)
+            authorship.MARKS: authorship.marks(row, TEXT_COLUMNS)}
 
 
-def _written_by(row: Any) -> str:
-    try:
-        return row["written_by_app"] or ""
-    except (KeyError, IndexError):
-        return ""
+# The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
+TEXT_COLUMNS = ("name", "quantity", "note")
 
 
 def rows(conn: sqlite3.Connection, list_id: str) -> List[sqlite3.Row]:
@@ -179,8 +178,8 @@ def put(tx: events.Change, journal: Journal, user: User, list_id: str, item: Ite
                        "ORDER BY seq LIMIT 1", (list_id, key)).fetchone()
     if row is not None:
         changes = {c: v for c, v in (("quantity", item.quantity), ("note", item.note)) if v and v != row[c]}
-        if "note" in changes:
-            changes["written_by_app"] = authorship.writing_app()
+        if changes:
+            changes.update(authorship.writes(row, list(changes), TEXT_COLUMNS))
         if changes:
             journal.item(conn, row["id"])
             conn.execute(f"UPDATE shopping_items SET {', '.join(f'{c} = ?' for c in changes)}, rev = rev + 1 "
@@ -191,10 +190,14 @@ def put(tx: events.Change, journal: Journal, user: User, list_id: str, item: Ite
                        "ORDER BY checked_at DESC LIMIT 1", (list_id, key)).fetchone()
     if row is not None:
         journal.item(conn, row["id"])
+        # Put back on the list: the name is the row's (its marks), the quantity and note the ones given now.
+        marks = authorship.writes(row, ["quantity", "note"], TEXT_COLUMNS,
+                                  {"quantity": item.quantity, "note": item.note})
         conn.execute("UPDATE shopping_items SET checked = 0, checked_at = NULL, checked_by = NULL, quantity = ?, "
-                     "note = ?, added_by = ?, written_by_app = ?, created_at = ?, seq = ?, rev = rev + 1 WHERE id = ?",
-                     (item.quantity, item.note, user.id, authorship.writing_app(), now, _next_seq(conn, list_id),
-                      row["id"]))
+                     "note = ?, added_by = ?, written_by_app = ?, app_text = ?, created_at = ?, seq = ?, "
+                     "rev = rev + 1 WHERE id = ?",
+                     (item.quantity, item.note, user.id, marks[authorship.SUMMARY], marks[authorship.MARKS], now,
+                      _next_seq(conn, list_id), row["id"]))
         tx.bump(list_id)
         return {"id": row["id"], "name": row["name"], "status": RESTORED}
     if keep_id is not None:
@@ -209,10 +212,12 @@ def put(tx: events.Change, journal: Journal, user: User, list_id: str, item: Ite
         unknown[key] = item.name
     item_id = _new_id(conn, item.id)
     journal.item(conn, item_id)
+    marks = authorship.writes(None, [c for c, v in (("name", item.name), ("quantity", item.quantity),
+                                                    ("note", item.note)) if v])
     conn.execute("INSERT INTO shopping_items (id, list_id, name, name_key, quantity, note, category, added_by, "
-                 "written_by_app, created_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 "written_by_app, app_text, created_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  (item_id, list_id, item.name, key, item.quantity, item.note, category, user.id,
-                  authorship.writing_app(), now, _next_seq(conn, list_id)))
+                  marks[authorship.SUMMARY], marks[authorship.MARKS], now, _next_seq(conn, list_id)))
     tx.bump(list_id)
     return {"id": item_id, "name": item.name, "status": ADDED}
 
@@ -334,8 +339,9 @@ def update(user: User, lst: ShoppingList, item_id: str, changes: Dict[str, Any],
             aisles.remember_choice(conn, lst.id, sets.get("name_key", row["name_key"]), category)
             if category != row["category"]:
                 sets["category"] = category
-        if "name" in sets or "note" in sets:  # an app's words, or the person's own once they change them
-            sets["written_by_app"] = authorship.writing_app()
+        written = [c for c in TEXT_COLUMNS if c in sets]
+        if written:  # each column written: an app's words, or the person's own once they write that column
+            sets.update(authorship.writes(row, written, TEXT_COLUMNS, sets))
         if sets:
             journal.item(conn, item_id)
             conn.execute(f"UPDATE shopping_items SET {', '.join(f'{c} = ?' for c in sets)}, rev = rev + 1 WHERE id = ?",

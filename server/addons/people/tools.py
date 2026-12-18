@@ -16,7 +16,8 @@ from addons.people.values import shown_phone
 from addons.tasks import links as task_links, service as tasks_service
 
 # What update_person can change, as returned by store.to_api.
-_PERSON_FIELDS = ("name", "aliases", "phones", "relation", "notes", "birthday", "pinned")
+# With which app wrote the text (core/authorship.py): an undo gives each column back to whoever wrote it.
+_PERSON_FIELDS = ("name", "aliases", "phones", "relation", "notes", "birthday", "pinned", "app_text")
 
 
 def _person_state(user: User, pid: str) -> Optional[dict]:
@@ -42,16 +43,17 @@ def _record_person_restore(user: User, pid: str, before: dict, after: Optional[d
         store.update_person(user, pid, {k: before[k] for k in _PERSON_FIELDS})
         if before["name"] != after.get("name"):
             # A rename keeps the old name as an alias; put the aliases back exactly.
-            store.update_person(user, pid, {"aliases": before["aliases"]})
+            store.update_person(user, pid, {"aliases": before["aliases"], "app_text": before["app_text"]})
 
     safe_record(f"Updated {after.get('name') or before.get('name')}", _undo, "update_person")
 
 
 def _person_line(p: dict) -> str:
     s = p.get("stats") or {}
-    bits = [p["name"]]
+    # a connected app's words framed, naming the app (core/authorship.py)
+    bits = [authorship.for_prompt(p, "name", "a person name")]
     if p.get("relation"):
-        bits.append(p["relation"])
+        bits.append(authorship.for_prompt(p, "relation", "who this person is to the user"))
     if s.get("last_contact_ago"):
         bits.append(f"last contact {s['last_contact_ago']}")
     if s.get("drifting"):
@@ -62,7 +64,8 @@ def _person_line(p: dict) -> str:
 
 
 # Names come from contacts and from senders' own display names (chosen by others).
-@addon.tool(untrusted_result=True, connector=Connector("list_people", "List people"))
+@addon.tool(untrusted_result=True, connector=Connector("list_people", "List people",
+            gives="the people you talk to: names, how they relate to you, phone numbers, birthdays"))
 async def list_people(conn: Connection, query: Optional[str] = None,
                       sort: Literal["recent", "drifting", "pinned", "name"] = "recent", limit: int = 15) -> str:
     """List the people the user talks to (built from calls and messages), e.g. who they talked to lately or who they haven't talked to in a while.
@@ -102,7 +105,8 @@ def _offer_person(p: Dict[str, Any]) -> None:
         answer_ui.Field("messages", "Messages", "number")])
 
 
-@addon.tool(untrusted_result=True, connector=Connector("get_person", "Get a person's details"))
+@addon.tool(untrusted_result=True, connector=Connector("get_person", "Get a person's details",
+            gives="a person in full: your notes, a brief written from your calls and messages with them, their tasks"))
 async def get_person(conn: Connection, person: str) -> str:
     """Everything Dana knows about one person: relation, notes, birthday, how often they talk, the AI brief (what's going on, open loops), recent calls with summaries, recent messages from them and open tasks involving them.
 
@@ -116,10 +120,11 @@ async def get_person(conn: Connection, person: str) -> str:
     _offer_person(p)
     s = p["stats"]
     b = p.get("brief") or {}
-    out = [f"{p['name']} [{p['id']}]"
-           + (f" — {authorship.framed(p, p['relation'], 'who this person is to the user')}" if p["relation"] else "")]
+    out = [f"{authorship.for_prompt(p, 'name', 'a person name')} [{p['id']}]"
+           + (f" — {authorship.for_prompt(p, 'relation', 'who this person is to the user')}" if p["relation"] else "")]
     if p["aliases"]:
-        out.append("Also known as: " + ", ".join(p["aliases"]))
+        out.append("Also known as: " + authorship.for_prompt(p, "aliases", "other names of this person",
+                                                             ", ".join(p["aliases"])))
     if p["phones"]:
         out.append("Phones: " + ", ".join(shown_phone(x) for x in p["phones"]))
     if p["emails"]:
@@ -127,7 +132,7 @@ async def get_person(conn: Connection, person: str) -> str:
     if p["birthday"]:
         out.append(f"Birthday: {p['birthday']}")
     if p["notes"]:  # notes a connected app wrote are framed, naming the app (core/authorship.py)
-        out.append(f"Notes: {authorship.framed(p, p['notes'], 'notes about this person')}")
+        out.append(f"Notes: {authorship.for_prompt(p, 'notes', 'notes about this person')}")
     out.append(f"Last contact: {s['last_contact_ago'] or 'never'} ({s['calls']} calls, {s['messages']} messages on record)"
                + (f"; usually every ~{s['typical_gap_days']} days" if s.get("typical_gap_days") else ""))
     if b.get("points"):
@@ -145,7 +150,8 @@ async def get_person(conn: Connection, person: str) -> str:
                 + " / ".join(m["texts"]) for m in msgs]
     if p["tasks"]:
         out.append("Open tasks:")
-        out += [f"- [{t['id']}] {t['title']}" + (f" (due {t['due_date']})" if t["due_date"] else "") for t in p["tasks"]]
+        out += [f"- [{t['id']}] {authorship.for_prompt(t, 'title', 'a task title')}"
+                + (f" (due {t['due_date']})" if t["due_date"] else "") for t in p["tasks"]]
     if p["suggestions"]:
         out.append("Suggestions waiting: " + "; ".join(f"[{x['id']}] {x['title']}" for x in p["suggestions"]))
     return "\n".join(out)
@@ -180,7 +186,7 @@ def _person_card(user: Optional[User], args: Dict[str, Any]) -> Approval:
 
 
 @addon.tool(is_write=True, describe=_person_card, connector=Connector(
-    "update_person", "Update a person", ask=_changes_who, pin=_pin_person, others_text=True))
+    "update_person", "Update a person", gives="changing a person's details and notes, and adding people", ask=_changes_who, pin=_pin_person, others_text=True))
 async def update_person(conn: Connection, person: str, relation: Optional[str] = None, notes: Optional[str] = None,
                         append_note: Optional[str] = None, birthday: Optional[str] = None,
                         add_alias: Optional[str] = None, add_phone: Optional[str] = None,

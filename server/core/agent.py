@@ -9,8 +9,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos, current_run
 from core.models import ModelProfile, escalation, resolve_profile
-from core import answer_ui, budget, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
-from core.text import carries_untrusted, framed_here, untrusted
+from core import answer_ui, authorship, budget, clock, llm, text_guard, tool_failure, undo, usage, user_locale, user_profile, users
+from core.text import carries_untrusted, untrusted, wholly_framed_here
 from core.users import User
 from core.addons import registry
 
@@ -23,6 +23,9 @@ LLM_ERROR_MESSAGE = LLM_ERROR_PREFIX + ". Try again in a moment."
 # Number of additional iterations granted each time the user extends the
 # tool-call budget after the agent hits its iteration limit.
 EXTRA_ITERATIONS_PER_EXTENSION = 10
+# A connected app's run that reached the step limit ends with this (it is never extended).
+APP_STEPS_REACHED = ("I stopped after {steps} steps, the most Dana takes for a connected app's request, before "
+                     "finishing. Nothing more was done; ask again with a narrower request.")
 
 # Name of the interactive user-selection tool, intercepted by the agent loop
 # before the write-tool approval check (the user picks an option instead of a
@@ -89,9 +92,10 @@ def limit_tool_output(text: str, limit: int = MAX_TOOL_RESULT_CHARS) -> str:
 def for_model(tool_name: str, result: str) -> str:
     """A tool's result as the model reads it and history keeps it: the result of an
     ``untrusted_result`` tool framed as text other people wrote (``core.text.untrusted``), unless
-    the tool framed it itself (a frame made here, not text that only looks like one); every other
-    result as is."""
-    if not registry.returns_untrusted(tool_name) or framed_here(result):
+    the tool framed all of it itself (one frame made here, not text that only looks like one: a result that
+    frames only a part, a person's notes an app wrote among the calls and messages, is framed whole); every
+    other result as is."""
+    if not registry.returns_untrusted(tool_name) or wholly_framed_here(result):
         return result
     return untrusted(f"what the {tool_name} tool returned", result)
 
@@ -572,6 +576,11 @@ class AgentOrchestrator:
             "num_retries": 2,
             "litellm_metadata": usage.meta(purpose),
         }
+        if registry.acting_for() is not None:
+            # Work done for a connected app: whatever its prompt holds (an event that fired its watch, the
+            # earlier fires, a context, the history) passes the verification net here, the one place every
+            # step's prompt is assembled (docs/connector.md, "Codes and card numbers").
+            kwargs["messages"] = text_guard.messages_for_app(kwargs["messages"])
         if tools_schemas:
             kwargs["tools"] = llm.cacheable_tools(tools_schemas, profile.model, prefix)
             kwargs["tool_choice"] = "auto"
@@ -731,6 +740,10 @@ class AgentOrchestrator:
                 ran, error = False, e
         add_undos(undos)
         ok = ran and not tool_failure.looks_failed(tool_result_str)
+        doing_for = registry.acting_for()
+        if doing_for is not None:  # work done for a connected app: its record and its limits count this call
+            from core.connector import policy as connector_policy
+            connector_policy.ran_in_run(users.current(), doing_for.app_id, tool_name, tool_args, ok, tool_result_str)
         emit({
             "type": "tool_end",
             "id": tc_id,
@@ -752,6 +765,24 @@ class AgentOrchestrator:
     # --- Loop ---------------------------------------------------------------
 
     async def _run_loop(
+        self,
+        messages: List[Dict[str, Any]],
+        new_entries: List[Dict[str, Any]],
+        iteration: int,
+        max_iterations: int,
+        pending_tool_calls: Optional[List[Any]] = None,
+        model_id: Optional[str] = None,
+        untrusted_content: Union[bool, str] = False,
+        purpose: str = "chat",
+    ) -> Any:
+        """:meth:`_loop` with the turn known to the tools it runs: whose words a text they write is
+        (core/authorship.py: an app's whose framed words the turn read, or the column's app in a turn
+        carrying others' text)."""
+        with authorship.turn(messages, untrusted_content):
+            return await self._loop(messages, new_entries, iteration, max_iterations, pending_tool_calls,
+                                    model_id=model_id, untrusted_content=untrusted_content, purpose=purpose)
+
+    async def _loop(
         self,
         messages: List[Dict[str, Any]],
         new_entries: List[Dict[str, Any]],
@@ -998,6 +1029,14 @@ class AgentOrchestrator:
                     "model_id": model_id,
                     "approval_reason": reason,
                 }
+
+        if registry.acting_for() is not None:
+            # A connected app's run is never given more steps (docs/connector.md, "Approve only on the card"): it
+            # ends here and says so, so no prompt can let it do more.
+            stopped = APP_STEPS_REACHED.format(steps=max_iterations)
+            new_entries.append({"role": "assistant", "content": stopped})
+            emit({"type": "final", "content": stopped})
+            return stopped, new_entries
 
         # Iteration budget exhausted — suspend and let the user decide whether
         # to extend the limit or stop and refine/rephrase the request.

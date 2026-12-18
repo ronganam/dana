@@ -166,7 +166,7 @@ source sent while the phone was active is not counted and not kept.
   the gym after more than 90 minutes" (`stayed_minutes gt 90`).
 - **Dry runs**: `core.signal.location` and `core.signal.car` read their history from it (`location_history`,
   `car_history`: each transition with the data it was emitted with), so a watch on them is tried on past days.
-- **`where_was_i(days, place)`** (the essentials add-on's tool, offered once anything is kept for the user): the stays
+- **`where_was_i(days, place)`** (the essentials add-on's tool, offered once anything is kept for the user; never to a connected app: docs/connector.md): the stays
   per day (`visits`: an arrival paired with the next departure from the same zone; "?" for one the history does not
   show; "still there"), and per place the days and the time in all. "Which days was I at the office this month", "when
   did I get home yesterday".

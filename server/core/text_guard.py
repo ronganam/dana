@@ -1,54 +1,137 @@
 """What a connected app never reads (docs/connector.md, "Codes and card numbers"): verification and login
-messages, and whole card numbers, in what other people wrote.
+messages, sign-in links, secret keys and tokens, and whole card numbers, in what other people wrote.
 
-A net, not a guarantee. A message that reads like a verification or login message (a word such as "code",
-"password", "sign in", "קוד", "אימות" with a code-like group close by; a sign-in or reset link that carries a
-long token; any message of Telegram's own service account; a code-like group from an SMS short code or
-alphanumeric sender) is replaced whole by :data:`HIDDEN`. A card number (13 to 19 digits, spaces or dashes
-between groups, passing the Luhn check) is cut to its last four digits in every result. Prices, amounts,
-dates, times, years and phone numbers are never a code-like group.
+A net, not a guarantee. Each code-like group in a message (4 to 8 digits; letters and digits mixed; a letters-only
+code right after "code") is weighed by signals, the way a person reads the message: a word that names a code
+("code", "OTP", "password", "PIN", "verification", "sign in", "קוד", "אימות", "código", "код"…) close by counts
+most; a weaker word ("confirm", "enter", "security", "הזן", "לזיהוי", "הרשמה"…) less; "don't share it" and "valid
+for 10 minutes" count; so does the message's form (the code alone, or after a sender's name: "Microsoft: 482915";
+a short message) and its sender (an SMS short code or alphanumeric sender, Telegram's service account). A message
+in the first person ("I'll…"), a code for a gate, a door or a locker, and an amount of money count against. A
+number right after a word that names a reference (an order, a booking, a room, a flight, "confirmation number",
+"אישור הזמנה") or an amount (a deposit, a price), a date, a time, a year, a phone number or part of a word is no
+code. A message that weighs enough is replaced whole by :data:`HIDDEN`. A sign-in, reset or magic link (a long
+token, with a sign-in word in the link or around it) hides its message too. Text is read as written and as meant:
+zero-width characters dropped, "c 0 d e" and "4 8 2 9 1 5" joined, "c0de" read as "code", digits of any script.
+
+Whatever the words around them, secret keys and tokens of known shapes (``ghp_…``, ``sk-…``, ``xoxb-…``, AWS
+keys, JWTs, private keys) become :data:`SECRET_HIDDEN`, and a card number (13 to 19 digits, spaces, dashes, dots,
+slashes or underscores between groups, passing the Luhn check) is cut to its last four digits, in every result.
 
 Only what goes to a connected app passes through here: ``registry.execute`` inside an app's work (a direct
-call, a held call once approved, an ``ask_dana`` run, a watch the app made) and the connector's way out
-(``core/connector/protocol.py``). Dana's own agent reads every message as it is.
+call, a held call once approved, an ``ask_dana`` run, a watch the app made), every step's prompt of Dana's agent
+working for an app (``core/agent.py``), and the connector's way out (``core/connector/protocol.py``). Dana's own
+agent reads every message as it is.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional, Set, Tuple
 
 HIDDEN = "[A verification or login message was hidden from this app.]"
+SECRET_HIDDEN = "[a secret key or token was hidden from this app]"
 # Telegram's own service account: login codes and new-login warnings.
 TELEGRAM_SERVICE_ID = 777000
-# How far (characters) a code-like group may be from the word that makes it a verification message.
+# How far (characters) a word may be from a code-like group to count as about it.
 NEAR = 60
+# How much a code-like group must weigh for its message to be hidden.
+ENOUGH = 2
 
 _HE = "\u05d0-\u05ea"
-_KEYWORDS = re.compile(
-    r"\b(?:codes?|otp|passcodes?|pass\s?code|passwords?|pins?|verify|verifying|verification|confirm|confirmation"
-    r"|sign[\s-]?in|signin|log[\s-]?in|login|logon|security|2fa|mfa|two[\s-]?factor|one[\s-]?time"
-    r"|authenticat\w*|auth)\b"
-    rf"|(?<![{_HE}])[ובלהמשכ]{{0,3}}(?:קוד|אימות|לאמת|סיסמ[הא]|סיסמת[{_HE}]*|כניסה|התחברות|להתחבר|חד[\s-]?פעמי[{_HE}]*"
-    rf"|הזדהות|אבטחה|אישור|לאשר)(?![{_HE}])",
-    re.IGNORECASE)
-# "code: ABCDEF", "הקוד הוא KXQ-PLM": letters only count right after the word code.
-_CODE_IS = re.compile(rf"(?:\b(?i:codes?)\b|(?<![{_HE}])[ובלהמשכ]{{0,3}}קוד(?![{_HE}]))\s*(?:(?i:is)|הוא|:|-)?\s*"
-                      r"([A-Z]{3,5}-[A-Z]{3,5}|[A-Z]{6,10})\b")
-_RESET_WORDS = re.compile(r"sign[\s-]?in|signin|log[\s-]?in|login|reset|verify|verification|magic|password|auth|otp"
-                          rf"|confirm|(?<![{_HE}])[ובלהמשכ]{{0,3}}(?:התחברות|כניסה|איפוס|אימות|סיסמ)", re.IGNORECASE)
+_PFX = rf"(?<![{_HE}])[ובלהמשכ]{{0,3}}"  # Hebrew's one-letter prefixes
+_NOT_HE = rf"(?![{_HE}])"
+
+
+def _words(latin: str, hebrew: str, other: str = "") -> re.Pattern:
+    return re.compile(rf"\b(?:{latin})\b" + (rf"|{_PFX}(?:{hebrew}){_NOT_HE}" if hebrew else "")
+                      + (rf"|(?<!\w)(?:{other})(?!\w)" if other else ""), re.IGNORECASE)
+
+
+# Words that name a code (they weigh most).
+_STRONG = _words(
+    r"codes?|otp|passcodes?|pass\s?code|passwords?|passwd|pins?|verify|verifying|verification|verified"
+    r"|sign[\s-]?in|signin|log[\s-]?in|login|logon|2fa|mfa|two[\s-]?factor|2[\s-]?step|two[\s-]?step"
+    r"|one[\s-]?time|authenticat\w*|auth|tokens?",
+    r"קוד|הקוד|אימות|לאמת|סיסמ[הא]|סיסמת[\u05d0-\u05ea]*|התחברות|להתחבר|חד[\s-]?פעמי[\u05d0-\u05ea]*|הזדהות|כניסה",
+    r"código|codigo|clave|contraseña|verificación|mot de passe|vérification|passwort|bestätigungscode|anmeldecode"
+    r"|codice|senha|код|кода|пароль|подтверждени\w*|رمز|كود|كلمة المرور")
+# Chinese, Japanese and Korean words for a code: no spaces around them to look for.
+_STRONG = re.compile(_STRONG.pattern + r"|验证码|校验码|动态码|動態碼|驗證碼|認証コード|確認コード|인증번호|인증 ?코드",
+                     re.IGNORECASE)
+# Words that make a code-like group likely one (they weigh less).
+_WEAK = _words(
+    r"confirm|confirmation|security|secure|enter|type|access|validate|validation|identify|identification"
+    r"|register|registration|activate|activation",
+    r"אישור|לאשר|אבטחה|הזן|הזינו|הזיני|הקש|הקישו|הקלד|הקלידו|זיהוי|הרשמה|רישום|גישה",
+    r"ingresa|introduce|saisissez|введите|eingeben")
+_USE = re.compile(r"\b(?:use|enter|type|הזן|הזינו|הקש)\W{0,3}$", re.IGNORECASE)  # "use 482915"
+_NO_SHARE = re.compile(
+    r"(?:don'?t|do not|never|not to)\s+(?:share|give|forward|tell|send)|will never ask|nobody else|no one else"
+    r"|אל\s+ת(?:מסור|מסרו|עביר|עבירו|שתף|שתפו|גלה)|אין\s+ל(?:מסור|העביר|שתף)|לא\s+ל(?:מסור|העביר)"
+    r"|no lo compartas|ne le partagez|никому не|не сообщайте|nicht weiter", re.IGNORECASE)
+_VALID = re.compile(r"valid (?:for|until)|expires? (?:in|at|after)|expiring|בתוקף|תקף ל|יפוג|válido|действителен",
+                    re.IGNORECASE)
+_FIRST_PERSON = re.compile(rf"\b(?:i|i'm|i'll|i've|we're|we'll|let's|im)\b|{_PFX}(?:אני|אנחנו|אגיע|נגיע|אשלח)"
+                           rf"{_NOT_HE}", re.IGNORECASE)
+_PHYSICAL = _words(r"gates?|doors?|building|lobby|lockers?|intercom|parking|garage|entrance|alarm|keypad|mailbox"
+                   r"|elevator|lift",
+                   r"שער|דלת|בניין|לובי|לוקר|אינטרקום|חניה|חנייה|חניון|מעלית|אזעקה|תיבת דואר")
+_REFERENCE = _words(
+    r"order|orders|booking|reservation|ref|reference|invoice|receipt|ticket|tracking|shipment|parcel no"
+    r"|flight|room|apartment|apt|unit|floor|seat|case|policy|account no|customer|member|claim|serial"
+    r"|confirmation\s+(?:number|no\.?|#)|confirmation\s+id|order\s+number",
+    r"הזמנה|הזמנתך|אסמכתא|חשבונית|קבלה|משלוח|מעקב|טיסה|דירה|חדר|קומה|מושב|תיק|פוליסה|לקוח|מספר אישור|מס'")
+_MONEY_WORD = _words(r"deposit|price|prices|cost|costs|paid|pay|payment|total|balance|rent|fee|fees|amount|salary"
+                     r"|refund|budget|charged|charge|bill|owe|owes",
+                     r"מחיר|תשלום|סכום|פיקדון|פקדון|יתרה|עלות|שכר|החזר|חיוב|שילמתי|שולם")
+_MONEY = re.compile(r"[₪$€£%]|ש[\"״]ח|\b(?:nis|ils|usd|eur|gbp|shekels?|dollars?|percent)\b", re.IGNORECASE)
+# "code" that names no secret: a dress code, a promo code, a code review.
+_DRESS = re.compile(r"(?:dress|promo|promotional|discount|coupon|voucher|referral|zip|postal|area|country|source|qr"
+                    r"|bar|tracking|colou?r|error|status|tax|product|sku)\s*codes?|code\s+(?:review|freeze|red|blue"
+                    r"|name|base|style)|קוד\s+(?:הנחה|קופון|קופה|לבוש|מוצר|שגיאה)", re.IGNORECASE)
+# "code: ABCDEF", "הקוד הוא KXQ-PLM", "your code is kxqplm": letters only count right after a word for a code.
+_CODE_IS = re.compile(rf"(?:\b(?:codes?|otp|passcodes?|pin)\b|{_PFX}קוד{_NOT_HE}|código|код)\s*"
+                      r"(?:is|הוא|es|est)?\s*[:\-]?\s*([A-Za-z]{3,5}-[A-Za-z]{3,5}|[A-Za-z]{6,10})\b", re.IGNORECASE)
+_SALE = _words(r"off|discount|sale|promo|coupon|voucher|deal", r"הנחה|מבצע|קופון|שובר")
+_RESET_WORDS = re.compile(r"sign[\s_-]?in|signin|log[\s_-]?in|login|reset|verify|verification|magic|password|passwd"
+                          r"|auth|otp|sso|session|activate|activation|confirm|invite|one[\s_-]?time"
+                          rf"|{_PFX}(?:התחברות|כניסה|איפוס|אימות|סיסמ)", re.IGNORECASE)
+_LINK_HOST = re.compile(r"^https?://(?:[\w-]+\.)*(?:accounts?|auth|login|signin|sso|id|identity|secure)[\w-]*\.",
+                        re.IGNORECASE)
+_LINK_PARAM = re.compile(r"[?&#](?:t|k|key|token|code|otp|auth|sig|signature|access_token|id_token|magic)=",
+                         re.IGNORECASE)
+_LINK_AROUND = re.compile(r"to (?:continue|proceed|access|log|sign|finish|complete)|this link|the link|expires?"
+                          r"|valid for|tap|click|press|בקישור|הקישור|להמשך|לחצו|לחץ", re.IGNORECASE)
+_MEETING = re.compile(r"meeting|join|webinar|zoom|teams|meet\b|call\b|פגישה|ישיבה|זום|שיחה", re.IGNORECASE)
 _URL = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
 _TOKEN = re.compile(r"[A-Za-z0-9_\-]{16,}")
 # A run of digits with single separators: what it holds decides whether it is a code.
 _RUN = re.compile(r"\d+(?:[ \-./:,]\d+)*")
-_MONEY = re.compile(r"[₪$€£%]|ש[\"״]ח|\b(?:nis|ils|usd|eur|gbp|shekels?|dollars?|percent)\b", re.IGNORECASE)
 _MIXED = re.compile(r"(?<![\w-])(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9]{1,12}(?:-[A-Za-z0-9]{1,12})?"
                     r"(?![\w-])")
 _UNIT = re.compile(r"^\d+(?:km|kg|gb|mb|tb|kb|pm|am|st|nd|rd|th|x|p|k|m|g|ml|cm|mm|h|hr|hrs|min|s|sec|kw|w|v|mah"
-                   r"|hz|fps|d)$", re.IGNORECASE)
+                   r"|hz|fps|d|y|yr|yrs|mo)$", re.IGNORECASE)
 _FRAME = re.compile(r"<<<UNTRUSTED_TEXT ([0-9a-f]{8})\n(.*?)\nUNTRUSTED_TEXT \1>>>", re.S)
-_CARD = re.compile(r"(?<![\d.,])\d+(?:[ \-]\d+)*(?![.,]?\d)")
+_ZERO_WIDTH = re.compile(r"[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]")
+# Letters or digits one by one, a space between ("c o d e", "4 8 2 9 1 5"): read joined.
+_SPACED = re.compile(r"(?<!\S)(?:\w ){2,}\w(?!\S)")
+_LEET = {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"}
+_LEET_AT = re.compile(r"(?<=[A-Za-z])[013457@$](?=[A-Za-z])")
+_LIST_HEAD = re.compile(r"^\s*(?:[-*•·]\s*)?(?:\[[^\]\n]{0,40}\]\s*)?")
+
+# Secret keys and tokens of a known shape: hidden wherever they are.
+_SECRET = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|glpat-[A-Za-z0-9_\-]{20,}"
+    r"|sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_\-]{20,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}"
+    r"|xox[abposr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{35}"
+    r"|ya29\.[0-9A-Za-z_\-]{20,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S)
+# A card number: groups of digits, one or two spaces or a dash, dot, slash or underscore between them.
+_CARD = re.compile(r"(?<![\d.,/])\d+(?:(?: {1,2}|\s?[\-./_]\s?)\d+)*(?![.,/]?\d)")
+_CARD_SEP = re.compile(r"( {1,2}|\s?[\-./_]\s?)")
 
 
 def _luhn(digits: str) -> bool:
@@ -62,9 +145,10 @@ def _luhn(digits: str) -> bool:
 
 
 def _card_in(run: str) -> str:
-    """``run`` (digits, single spaces or dashes between groups) with the card number in it cut to its last four:
-    the longest stretch of whole groups that holds 13 to 19 digits and passes the Luhn check."""
-    groups = re.split(r"[ \-]", run)
+    """``run`` (groups of digits and separators) with the card number in it cut to its last four: the longest
+    stretch of whole groups that holds 13 to 19 digits and passes the Luhn check."""
+    parts = _CARD_SEP.split(run)
+    groups, seps = parts[0::2], parts[1::2]
     best: Optional[Tuple[int, int]] = None
     for i in range(len(groups)):
         for j in range(len(groups), i, -1):
@@ -76,72 +160,191 @@ def _card_in(run: str) -> str:
     if best is None:
         return run
     i, j = best
-    seps = re.findall(r"[ \-]", run)
     head = "".join(g + seps[k] for k, g in enumerate(groups[:i]))
     tail = "".join(seps[k - 1] + groups[k] for k in range(j, len(groups)))
     return f"{head}•••• {''.join(groups[i:j])[-4:]}{tail}"
 
 
 def mask_cards(text: str) -> str:
-    """``text`` with every card number (13 to 19 digits, single spaces or dashes between, Luhn) cut to its
-    last four digits: ``•••• 1234``."""
+    """``text`` with every card number (13 to 19 digits, spaces, dashes, dots, slashes or underscores between
+    groups, Luhn) cut to its last four digits: ``•••• 1234``."""
     return _CARD.sub(lambda m: _card_in(m.group(0)), text) if text else text
 
 
-def _code_runs(text: str) -> List[Tuple[int, int]]:
-    """Where ``text`` has a code-like group: 4 to 8 digits (one space or dash between groups at most), not a
-    price or amount, a date, a time, a year, a phone number or part of a word; or letters and digits mixed
-    (``G-123456``, ``X7K9P2``)."""
+def mask_secrets(text: str) -> str:
+    """``text`` with secret keys and tokens of a known shape replaced by :data:`SECRET_HIDDEN`, and card numbers
+    cut to their last four (:func:`mask_cards`)."""
+    if not text:
+        return text
+    return mask_cards(_SECRET.sub(SECRET_HIDDEN, text))
+
+
+def _read(text: str) -> Tuple[str, str]:
+    """``text`` as meant (zero-width characters dropped, spaced-out letters and digits joined), and the same with
+    digits inside words read as letters ("c0de"), for the words. Lines stay where they are."""
+    base = _SPACED.sub(lambda m: m.group(0).replace(" ", ""), _ZERO_WIDTH.sub("", text))
+    return base, _LEET_AT.sub(lambda m: _LEET[m.group(0)], base)
+
+
+def _strong_before(words: str, at: int) -> bool:
+    """A word for a code ends within a few characters before ``at`` ("code: 2024", "OTP is 1999")."""
+    before = words[max(0, at - 16):at]
+    return bool(re.search(rf"(?:{_STRONG.pattern})\W*(?:is|הוא|es|est)?\W*$", before, re.IGNORECASE))
+
+
+def _is_reference(words: str, start: int) -> bool:
+    """A number at ``start`` names a reference or an amount: such a word just before it ("order 4829157",
+    "deposit is 4500", "אישור הזמנה 482915"), with no word for a code between."""
+    before = words[max(0, start - 28):start]
+    for pattern in (_REFERENCE, _MONEY_WORD):
+        last = None
+        for last in pattern.finditer(before):
+            pass
+        if last is not None and not _STRONG.search(before[last.end():]):
+            return True
+    after = re.match(r"\W*(?:\w+\W+){0,4}", words[start:start + 40])
+    return bool(after and _MONEY_WORD.search(after.group(0)))  # "4500 in the amount field"
+
+
+def _code_runs(base: str, words: str) -> List[Tuple[int, int]]:
+    """Where ``base`` has a code-like group: 4 to 8 digits (9 or 10, or a year, right after a word for a code;
+    one space or dash between groups at most), not a price or an amount, a reference, a date, a time, a year, a
+    phone number or part of a word; or letters and digits mixed (``G-123456``, ``X7K9P2``); or letters right
+    after a word for a code (``KXQPLM``, ``kxqplm``)."""
     found: List[Tuple[int, int]] = []
-    for m in _RUN.finditer(text):
+    for m in _RUN.finditer(base):
         run = m.group(0)
         if re.search(r"[./:,]", run):  # a date, a time, an amount, a decimal
             continue
         digits = re.sub(r"\D", "", run)
-        if not 4 <= len(digits) <= 8:
+        strong = _strong_before(words, m.start())
+        if not (4 <= len(digits) <= 8 or strong and len(digits) <= 10):
             continue  # too short to be a code; 9 or more: a phone, an account or a card
-        if len(digits) == 4 and run == digits and 1900 <= int(digits) <= 2099:
+        if len(digits) == 4 and run == digits and 1900 <= int(digits) <= 2099 and not strong:
             continue  # a year
-        before, after = text[max(0, m.start() - 6):m.start()], text[m.end():m.end() + 8]
+        before, after = base[max(0, m.start() - 6):m.start()], base[m.end():m.end() + 8]
         if before[-1:] in ("+", "#") or before[-1:].isalpha() or before.endswith("•••• "):  # or a card's last four
             continue  # an international phone, a reference number, part of a word
         if _MONEY.search(before[-3:]) or _MONEY.match(after.strip()[:8] if after.strip() else ""):
             continue  # a price or an amount
         if after[:1].isalpha():
             continue  # part of a word or a unit (10km, 3pm)
+        if not strong and _is_reference(words, m.start()):
+            continue
         found.append((m.start(), m.end()))
-    for m in _MIXED.finditer(text):
+    for m in _MIXED.finditer(base):
         token = m.group(0)
         digits = sum(c.isdigit() for c in token)
         if len(token.replace("-", "")) < 5 or digits < 2 or _UNIT.match(token.replace("-", "")):
             continue
+        if not _strong_before(words, m.start()) and _is_reference(words, m.start()):
+            continue
         found.append((m.start(), m.end()))
-    for m in _CODE_IS.finditer(text):
-        found.append((m.start(1), m.end(1)))
+    for m in _CODE_IS.finditer(words):
+        token = base[m.start(1):m.end(1)]
+        if _DRESS.search(words[max(0, m.start() - 14):m.end()]):
+            continue
+        letters = token.replace("-", "")
+        vowels = sum(c in "aeiouyAEIOUY" for c in letters) / max(1, len(letters))
+        if "-" in token or token.isupper() and vowels <= 0.34 or vowels <= 0.2:
+            found.append((m.start(1), m.end(1)))
     return found
 
 
-def _spans(text: str, sender: Optional[str] = None) -> List[Tuple[int, int]]:
-    """The stretches of ``text`` that make it a verification or login message (empty: it is not one)."""
-    out: List[Tuple[int, int]] = []
-    text = text.replace(HIDDEN, " " * len(HIDDEN))  # what was hidden already is no word near a code
-    codes = _code_runs(text)
+def _weight(base: str, words: str, line: str, line_words: str, code: Tuple[int, int], service: bool,
+            near: List[Tuple[int, int, int]]) -> int:
+    """How much the code-like group ``code`` in ``line`` weighs as a verification code (:data:`ENOUGH` hides)."""
+    cs, ce = code
+    weight = 0
+    strong = [w for w in near if w[2] == 2]
+    if strong:
+        weight += 2
+    elif _STRONG.search(line_words) and not _DRESS.search(line_words):
+        weight += 1
+    if any(w[2] == 1 for w in near) or _USE.search(words[max(0, cs - 12):cs]):
+        weight += 1
+    around = words[max(0, cs - NEAR):ce + NEAR]
+    if _NO_SHARE.search(line_words) or _NO_SHARE.search(around):
+        weight += 2
+    if _VALID.search(line_words):
+        weight += 1
+    if service:
+        weight += 2
+    head = _LIST_HEAD.sub("", line, count=1)
+    rest = head.replace(base[cs:ce], " ", 1).strip(" .!:-–—")
+    if _DRESS.search(line_words) or _SALE.search(line_words) and not base[cs:ce].replace(" ", "").isdigit():
+        weight -= 2  # a promo code, a discount (SUMMER2024: an OTP is digits)
+    elif not rest or (len(rest.split()) <= 2 and not re.search(r"\d", rest) and head.split(base[cs:ce])[0].rstrip()
+                    .endswith((":", "-", "–"))):
+        # the code alone, or after a sender's name ("Microsoft: 482915"); four digits alone weigh less
+        weight += 2 if len(re.sub(r"\W", "", base[cs:ce])) >= 5 else 1
+    elif weight > 0 and len(line.split()) <= 12:
+        weight += 1  # a short message with a sign of a code
+    if _FIRST_PERSON.search(line_words):
+        weight -= 1
+    if _PHYSICAL.search(around):
+        weight -= 2  # a code for a gate, a door, a locker: not an account's
+    if _MONEY.search(line):
+        weight -= 1
+    return weight
+
+
+def _secret_link(base: str, words: str, m: re.Match) -> bool:
+    """The URL ``m`` is a sign-in, reset or magic link: it carries a long token, and a sign-in word is in the
+    link (its host, its path, a parameter named for a token) or around it."""
+    url = m.group(0)
+    tokens = [t for t in _TOKEN.findall(url) if re.search(r"\d", t) or len(t) >= 24]
+    if not tokens:
+        return False
+    if _RESET_WORDS.search(url) or _LINK_HOST.search(url) or _LINK_PARAM.search(url):
+        return True
+    line_start = words.rfind("\n", 0, m.start()) + 1
+    line_end = words.find("\n", m.end())
+    line = words[line_start:line_end if line_end >= 0 else len(words)]
+    if _MEETING.search(line):
+        return False  # a meeting's link ("Login to the meeting: …zoom…?pwd=…")
+    around = words[max(0, m.start() - NEAR):m.start()] + " " + words[m.end():m.end() + 30]
+    return bool(_RESET_WORDS.search(around) or _STRONG.search(around)
+                or _LINK_AROUND.search(around) and len(line.split()) <= 15)
+
+
+def _hidden_lines(text: str, sender: Optional[str] = None) -> Set[int]:
+    """The lines of ``text`` that make up a verification or login message (empty: there is none)."""
+    if not text:
+        return set()
+    base, words = _read(text.replace(HIDDEN, " "))  # what was hidden already is no word near a code
+    starts = [0] + [i + 1 for i, c in enumerate(base) if c == "\n"]
+    lines = base.split("\n")
+
+    def line_of(at: int) -> int:
+        lo, hi = 0, len(starts) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if starts[mid] <= at:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
+    hidden: Set[int] = set()
+    service = sender is not None and service_sender(sender)
+    codes = _code_runs(base, words)
     if codes:
-        words = [(m.start(), m.end()) for m in _KEYWORDS.finditer(text)]
+        found = [(m.start(), m.end(), 2) for m in _STRONG.finditer(words) if not _DRESS.search(
+            words[max(0, m.start() - 14):m.end() + 8])] + [(m.start(), m.end(), 1) for m in _WEAK.finditer(words)]
         for cs, ce in codes:
-            for ws, we in words:
-                if ws - NEAR <= ce and cs <= we + NEAR:
-                    out.append((min(cs, ws), max(ce, we)))
-        if sender is not None and service_sender(sender):
-            out.extend(codes)
-    for m in _URL.finditer(text):
-        url = m.group(0)
-        if not _TOKEN.search(url):
-            continue
-        around = text[max(0, m.start() - NEAR):m.start()]
-        if _RESET_WORDS.search(url) or _RESET_WORDS.search(around) or _KEYWORDS.search(around):
-            out.append((m.start(), m.end()))
-    return out
+            near = [w for w in found if w[0] - NEAR <= ce and cs <= w[1] + NEAR]
+            at = line_of(cs)
+            line = lines[at]
+            line_words = words[starts[at]:starts[at] + len(line)]
+            if _weight(base, words, line, line_words, (cs, ce), service, near) >= ENOUGH:
+                first = min([cs] + [w[0] for w in near])
+                last = max([ce] + [w[1] for w in near])
+                hidden.update(range(line_of(first), line_of(max(first, last - 1)) + 1))
+    for m in _URL.finditer(base):
+        if _secret_link(base, words, m):
+            hidden.add(line_of(m.start()))
+    return hidden
 
 
 def service_sender(sender: str) -> bool:
@@ -156,32 +359,26 @@ def service_sender(sender: str) -> bool:
 def verification(text: str, sender: Optional[str] = None) -> bool:
     """``text`` (one message; ``sender``: its SMS sender, when known) reads like a verification or login
     message."""
-    return bool(text) and bool(_spans(text, sender))
+    return bool(text) and bool(_hidden_lines(text, sender))
 
 
 def message_for_app(text: str, sender: Optional[str] = None) -> str:
     """One message as a connected app reads it: :data:`HIDDEN` when it reads like a verification or login
-    message, else with card numbers cut to their last four."""
+    message, else with secret keys hidden and card numbers cut to their last four."""
     if verification(text or "", sender):
         return HIDDEN
-    return mask_cards(text or "")
+    return mask_secrets(text or "")
 
 
 def _lines(text: str) -> str:
     """``text`` of many messages (a line each, mostly): the lines a verification message spans are replaced
     by one :data:`HIDDEN` line."""
-    spans = _spans(text)
-    if not spans:
+    hide = _hidden_lines(text)
+    if not hide:
         return text
-    lines = text.split("\n")
-    starts, at = [], 0
-    for line in lines:
-        starts.append(at)
-        at += len(line) + 1
-    hide = [any(s < st + len(line) + 1 and e > st for s, e in spans) for st, line in zip(starts, lines)]
     out: List[str] = []
-    for line, hidden in zip(lines, hide):
-        if not hidden:
+    for i, line in enumerate(text.split("\n")):
+        if i not in hide:
             out.append(line)
         elif not out or out[-1] != HIDDEN:
             out.append(HIDDEN)
@@ -193,7 +390,7 @@ def _value(value: Any) -> Any:
     message is replaced by ``{"hidden": HIDDEN}``; strings elsewhere are read alone."""
     if isinstance(value, dict):
         own = "\n".join(v for v in value.values() if isinstance(v, str))
-        if own and _spans(own):
+        if own and _hidden_lines(own):
             return {"hidden": HIDDEN}
         return {k: _value(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -211,7 +408,7 @@ def others_for_app(text: str) -> str:
         return text
     if _FRAME.search(text):
         return framed_for_app(text)
-    return mask_cards(_guard(text))
+    return mask_secrets(_guard(text))
 
 
 def _guard(text: str) -> str:
@@ -229,7 +426,7 @@ def _guard(text: str) -> str:
 
 def _masked(value: Any) -> Any:
     if isinstance(value, str):
-        return mask_cards(value)
+        return mask_secrets(value)
     if isinstance(value, dict):
         return {k: _masked(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -242,7 +439,7 @@ def value_for_app(value: Any, others: bool) -> Any:
     four in any text; when ``others`` (the result carries what other people wrote), verification messages
     hidden too. Anything but text, a list or an object is left as it is."""
     if isinstance(value, str):
-        return others_for_app(value) if others else mask_cards(value)
+        return others_for_app(value) if others else mask_secrets(value)
     if isinstance(value, (dict, list)):
         return _masked(_value(value) if others else value)
     return value
@@ -260,4 +457,25 @@ def framed_for_app(text: str) -> str:
         out.append(_guard(m.group(2)))
         at = m.end(2)
     out.append(text[at:])
-    return mask_cards("".join(out))
+    return mask_secrets("".join(out))
+
+
+def messages_for_app(messages: List[Any]) -> List[Any]:
+    """The prompt of one step of work done for a connected app (core/agent.py, the one place each step's
+    messages are assembled): every text in it as :func:`framed_for_app` leaves it (verification messages
+    hidden inside each frame of others' text: an event that fired the app's watch, earlier fires, a context;
+    card numbers cut everywhere). Dana's own words around the frames are left as they are."""
+    out: List[Any] = []
+    for message in messages:
+        if not isinstance(message, dict):
+            out.append(message)
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            message = {**message, "content": framed_for_app(content)}
+        elif isinstance(content, list):
+            message = {**message, "content": [
+                {**part, "text": framed_for_app(part["text"])} if isinstance(part, dict)
+                and isinstance(part.get("text"), str) else part for part in content]}
+        out.append(message)
+    return out

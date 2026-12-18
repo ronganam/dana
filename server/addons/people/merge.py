@@ -9,6 +9,7 @@ import difflib
 import json
 from typing import Any, Dict, List
 
+from core import authorship
 from core.db import get_db_connection
 from core.users import User
 from addons.people import activity, store
@@ -28,16 +29,30 @@ def merge_people(user: User, keep_id: str, other_id: str) -> Dict[str, Any]:
         aliases = [a for a in aliases if norm_name(a) != norm_name(keep["name"])]
         notes = "\n".join(x for x in (keep["notes"], other["notes"]) if x).strip()
         emails = clean_emails([*loads(keep["emails"], []), *loads(other["emails"], [])])
+        # Each kept text stays whoever wrote it; the notes are an app's when either half was (core/authorship.py).
+        theirs, mine = authorship.marks(other, store.TEXT_COLUMNS), authorship.marks(keep, store.TEXT_COLUMNS)
+        found = dict(mine)
+        if not keep["relation"] and other["relation"] and theirs.get("relation"):
+            found["relation"] = theirs["relation"]
+        if other["notes"] and theirs.get("notes") and not mine.get("notes"):
+            found["notes"] = theirs["notes"]
+        if aliases and not found.get("aliases"):  # the other's name and aliases live on as aliases
+            carried = theirs.get("name") or theirs.get("aliases")
+            if carried:
+                found["aliases"] = carried
+        marked = authorship.writes({authorship.MARKS: json.dumps(found)}, [])
         conn.execute(
             # scoped: both people checked as the user's (store.row) above
             "UPDATE people SET aliases = ?, notes = ?, relation = ?, birthday = ?, emails = ?, contact_resource = ?, "
-            "pinned = ?, hidden = ?, source = ?, brief_signature = NULL, updated_at = ? WHERE id = ?",
+            "pinned = ?, hidden = ?, source = ?, brief_signature = NULL, written_by_app = ?, app_text = ?, updated_at = ? "
+            "WHERE id = ?",
             (json.dumps(aliases, ensure_ascii=False), notes[:4000], keep["relation"] or other["relation"],
              keep["birthday"] or other["birthday"], json.dumps(emails, ensure_ascii=False),
              keep["contact_resource"] or other["contact_resource"],
              1 if (keep["pinned"] or other["pinned"]) else 0,
              1 if (keep["hidden"] and other["hidden"]) else 0,
-             "manual" if "manual" in (keep["source"], other["source"]) else keep["source"], now_iso(), keep_id))
+             "manual" if "manual" in (keep["source"], other["source"]) else keep["source"],
+             marked[authorship.SUMMARY], marked[authorship.MARKS], now_iso(), keep_id))
         # scoped: both people checked as the user's (store.row) above
         conn.execute("UPDATE person_phones SET person_id = ? WHERE person_id = ?", (keep_id, other_id))
         activity.move_person(conn, other_id, keep_id)

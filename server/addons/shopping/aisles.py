@@ -21,7 +21,7 @@ import logging
 import sqlite3
 from typing import Dict, List, Optional, Set
 
-from core import llm, usage, users
+from core import authorship, llm, usage, users
 from core.users import User
 from addons.shopping import events
 from addons.shopping.names import name_key
@@ -101,6 +101,9 @@ _tasks: Set["asyncio.Task[None]"] = set()
 def _prompt(names: List[str]) -> str:
     aisles = "\n".join(f"- {k}: {n}" for k, n in CATEGORIES)
     listed = "\n".join(f"- {n}" for n in names)
+    app = authorship.writing_app()
+    if app:  # names a connected app's work wrote: framed, naming the app (core/authorship.py)
+        listed = authorship.for_prompt({authorship.MARKS: {"name": app}}, "name", "the item names", listed)
     return ("You sort grocery shopping-list items into supermarket aisles. The names may be in any language "
             "(several at once), with typos or brand names.\n\nAisles:\n" + aisles +
             "\n\nFor each item below give the one aisle it is usually found in; use 'other' only when none "
