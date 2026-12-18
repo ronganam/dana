@@ -24,7 +24,7 @@ from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
 from core import action_log, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage
-from core import user_profile, users
+from core import authorship, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -328,7 +328,8 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                 logger.info(f"User approved action: '{tool_name}' with args: {pending['tool_args']}")
                 try:
                     registry.count_call(user, tool_name)
-                    with action_log.answering():
+                    with action_log.answering(), authorship.turn(pending.get("messages"),
+                                                                 pending.get("untrusted_content")):
                         tool_result = await registry.execute(user, tool_name, pending["tool_args"])
                     tool_result_str = str(tool_result)
                     ok = True

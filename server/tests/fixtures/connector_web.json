@@ -103,7 +103,7 @@
         },
         "used": {
           "calls_per_minute": 1,
-          "result_chars_per_day": 14062,
+          "result_chars_per_day": 14360,
           "held_per_day": 10,
           "sends_per_day": 4,
           "asks_per_day": 0,

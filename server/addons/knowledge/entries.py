@@ -24,11 +24,12 @@ from core.users import User
 from core.addons import sharing
 from addons.knowledge import media, projects
 from addons.knowledge.values import (clean_fields, clean_str, clean_tags, norm_decision, norm_kind,
-                                           norm_priority, norm_status, serialize_entry, with_share)
+                                           norm_priority, norm_status, serialize_entry, with_share, TEXT_COLUMNS)
 
-# Columns a person edits (undo compares and restores these).
+# Columns a person edits (undo compares and restores these), with which app wrote the text (core/authorship.py:
+# an undo gives each text column back to whoever wrote it).
 ENTRY_COLUMNS = ("kind", "title", "body", "fields", "status", "priority", "due_at", "tags", "url", "section_id",
-                 "decision")
+                 "decision", "written_by_app", "app_text")
 # Who last set the URL: an undo of a URL change puts it back with the URL.
 URL_SETTER = "url_set_by"
 # Hebrew letters that prefix a word (the, and, in, to, from, that, as): "בחתונה" also finds "חתונה".
@@ -328,12 +329,14 @@ async def create_entry(user: User, project_id: str, *, kind: str = "note", title
     check_url(user, url)
     section = _section_of(project_id, section_id)
     entry_id = str(uuid.uuid4())
+    marks = authorship.writes(None, [c for c, v in (("title", clean_str(title)), ("body", body or ""),
+                                                    ("fields", clean_fields(fields))) if v not in ("", "[]")])
     with get_db_connection() as conn:
         conn.execute(
             """
             INSERT INTO entries (id, project_id, kind, title, body, fields, status, priority, due_at, tags, url,
-                                 user_id, created_by, url_set_by, section_id, decision, written_by_app)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 user_id, created_by, url_set_by, section_id, decision, written_by_app, app_text)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 entry_id, project_id,
@@ -341,7 +344,7 @@ async def create_entry(user: User, project_id: str, *, kind: str = "note", title
                 clean_fields(fields), norm_status(status), norm_priority(priority),
                 clean_str(due_at) or None, clean_tags(tags), clean_str(url) or None,
                 owner, user.id, user.id if clean_str(url) else None, section, norm_decision(decision),
-                authorship.writing_app(),
+                marks[authorship.SUMMARY], marks[authorship.MARKS],
             ),
         )
         conn.commit()
@@ -412,9 +415,13 @@ def update_entry(user: User, entry_id: str, *, kind: Optional[str] = None, title
     if url_changed:
         # Who set the link decides how freely it is downloaded (media.process_knowledge_media).
         sets.append("url_set_by = ?"); args.append(user.id)
-    if any(s.split(" ", 1)[0] in ("title", "body", "fields") for s in sets):
-        # An app's words, or the user's own once they change them (core/authorship.py).
-        sets.append("written_by_app = ?"); args.append(authorship.writing_app())
+    written = {s.split(" ", 1)[0]: a for s, a in zip(sets, args) if s.split(" ", 1)[0] in TEXT_COLUMNS}
+    written = {c: v for c, v in written.items() if (v or "") != (current.get(c) or "")}
+    if written:
+        # Each column written: an app's words, or the user's own once they write that column (core/authorship.py).
+        marks = authorship.writes(current, list(written), TEXT_COLUMNS, written)
+        sets.append("written_by_app = ?"); args.append(marks[authorship.SUMMARY])
+        sets.append("app_text = ?"); args.append(marks[authorship.MARKS])
     with get_db_connection() as conn:
         if sets:
             sets.append("updated_at = CURRENT_TIMESTAMP")

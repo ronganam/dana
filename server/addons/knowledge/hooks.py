@@ -8,6 +8,7 @@ docs/money.md, "Explaining a charge"); the files on entries other addons send
 import datetime
 from typing import Any, Dict, List, Optional
 
+from core import authorship
 from core.addons import Hit, helpers
 from core.db import get_db_connection
 from core.text import mentions_amount
@@ -53,7 +54,8 @@ def money_evidence(user: User, amount: float, start: datetime.datetime, end: dat
     where, args = entries.visible_sql(user)
     since = (start - datetime.timedelta(days=EVIDENCE_LEAD_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
     with get_db_connection() as conn:
-        rows = conn.execute(f"SELECT e.id, e.title, e.fields, e.updated_at, p.title AS project FROM entries e "
+        rows = conn.execute(f"SELECT e.id, e.title, e.fields, e.updated_at, e.written_by_app, e.app_text, "
+                            f"p.title AS project FROM entries e "
                             f"LEFT JOIN projects p ON p.id = e.project_id WHERE {where} AND e.updated_at >= ? "
                             f"AND e.updated_at < ?", (*args, since, end.strftime("%Y-%m-%d %H:%M:%S"))).fetchall()
     out = []
@@ -64,8 +66,13 @@ def money_evidence(user: User, amount: float, start: datetime.datetime, end: dat
             continue
         where_ = f" in {r['project']}" if r["project"] else ""
         detail = f"{hit.get('name') or 'Value'}: {hit.get('value')}" if hit else r["title"]
-        out.append({"source": "entry", "title": f"“{r['title']}”{where_}", "detail": detail,
-                    "at": str(r["updated_at"] or "").replace(" ", "T"), "ref": {"type": "entry", "id": r["id"]}})
+        found = {"source": "entry", "title": f"“{r['title']}”{where_}", "detail": detail,
+                 "at": str(r["updated_at"] or "").replace(" ", "T"), "ref": {"type": "entry", "id": r["id"]}}
+        # A connected app's words: named, so the prompt that shows them says whose they are (core/authorship.py).
+        written = authorship.any_app(r, values.TEXT_COLUMNS)
+        if written:
+            found["added_by_app"] = authorship.app_name(written)
+        out.append(found)
     return out
 
 
@@ -85,10 +92,13 @@ def entry_file(user: User, ref: str) -> Optional[Dict[str, Any]]:
 @addon.provide("project_note")
 async def project_note(user: User, title: str, body: str = "", project_id: Optional[str] = None) -> Dict[str, Any]:
     """A note ``title`` (``body``) in the project ``project_id`` when ``user`` can see it, else in a new
-    project of theirs named ``title`` (the tasks addon's weekly review turns a task into one).
+    project of theirs named ``title`` (the tasks addon's weekly review turns a task into one; "From <app>" when
+    the words are a connected app's).
     Returns ``{project_id, project, entry_id}``."""
     project = projects.get_project(user, project_id) if project_id else None
     if project is None:
-        project = projects.get_project(user, projects.create_project(user, title))
+        # A project's title keeps no app's mark: a connected app's words never name one (core/authorship.py).
+        app = authorship.app_name(authorship.writing_app())
+        project = projects.get_project(user, projects.create_project(user, f"From {app}" if app else title))
     entry_id = await entries.create_entry(user, project["id"], kind="note", title=title, body=body)
     return {"project_id": project["id"], "project": project["title"], "entry_id": entry_id}

@@ -697,6 +697,8 @@ def context_prompt(user: User, txn_id: str) -> Optional[str]:
         lines.append(untrusted("Dana's other add-ons: what names the same amount around that day (calls, emails, "
                                "notifications, projects)",
                                "\n".join(f"- {m['title']} ({m['at'][:10]}): {m['detail']}"
+                                         + (f" (written by the connected app {m['added_by_app']}, not by the "
+                                            "user)" if m.get("added_by_app") else "")
                                          for m in t["explanation"]["matches"])))
     # Framed with a random nonce (new every turn), so text inside cannot close the frame.
     external = [f"Merchant: {t['merchant']}", f"Description: {t['description'] or '-'}"]

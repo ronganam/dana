@@ -15,7 +15,7 @@ from typing import Any, Dict
 
 from aiohttp import web
 
-from core import budget, paths
+from core import authorship, budget, paths
 from addons.knowledge import projects as knowledge_projects
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.access import phone_user
@@ -109,7 +109,8 @@ async def get_call_detail_api(request: web.Request) -> web.Response:
     if payload.get("status") == "missing":
         return web.json_response({"error": "Call not found"}, status=404)
     payload["suggestions"] = phone_suggestions.list_suggestions(user, None, call_id=call_id)
-    payload["tasks"] = tasks_service.tasks_for_call(user, call_id)
+    payload["tasks"] = [{k: v for k, v in t.items() if k not in authorship.OWNER_COLUMNS}
+                        for t in tasks_service.tasks_for_call(user, call_id)]
     return web.json_response(payload)
 
 

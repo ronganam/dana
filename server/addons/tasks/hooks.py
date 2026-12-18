@@ -49,7 +49,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, undo, undoable
-from core import user_locale
+from core import authorship, user_locale
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
 from core.addons import helpers, registry, scheduler
 from core.db import get_db_connection
@@ -471,17 +471,21 @@ def _briefing(user: User, today: str) -> Section:
     where, args = service.visible_sql(user, "")
     with get_db_connection() as conn:
         rows = conn.execute(
-            "SELECT id, title, priority, due_date, triggers FROM tasks WHERE status = 'needs_action' "
+            "SELECT id, title, priority, due_date, triggers, written_by_app, app_text FROM tasks "
+            "WHERE status = 'needs_action' "
             f"AND due_date IS NOT NULL AND due_date != '' AND substr(due_date, 1, 10) <= ? AND {where} "
             "ORDER BY due_date, CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END LIMIT 12",
             (today, *args)).fetchall()
         high = conn.execute(
-            "SELECT id, title FROM tasks WHERE status = 'needs_action' AND priority = 'high' "
+            "SELECT id, title, written_by_app, app_text FROM tasks WHERE status = 'needs_action' AND priority = 'high' "
             f"AND (due_date IS NULL OR due_date = '') AND {where} ORDER BY updated_at DESC LIMIT 3", args).fetchall()
-        timed_rows = conn.execute("SELECT id, title, triggers FROM tasks WHERE status = 'needs_action' "
+        timed_rows = conn.execute("SELECT id, title, triggers, written_by_app, app_text FROM tasks "
+                                  "WHERE status = 'needs_action' "
                                   f"AND triggers LIKE '%\"time\"%' AND {where}", args).fetchall()
-    due = [{"id": r["id"], "title": r["title"], "priority": r["priority"], "due_date": r["due_date"][:10],
-            "overdue": r["due_date"][:10] < today} for r in rows]
+    # A title a connected app wrote says so: the briefing's prompt frames it (core/authorship.py).
+    due = [authorship.item_of(r, {"id": r["id"], "title": r["title"], "priority": r["priority"],
+                                  "due_date": r["due_date"][:10], "overdue": r["due_date"][:10] < today},
+                              service.TEXT_COLUMNS) for r in rows]
     timed = []
     for r in timed_rows:
         try:
@@ -489,9 +493,11 @@ def _briefing(user: User, today: str) -> Section:
         except Exception:
             t = None
         if t and str(t)[:10] == today:
-            timed.append({"id": r["id"], "title": r["title"], "time": _hhmm(t) or str(t)[11:16]})
+            timed.append(authorship.item_of(r, {"id": r["id"], "title": r["title"], "time": _hhmm(t) or str(t)[11:16]},
+                                            service.TEXT_COLUMNS))
     timed.sort(key=lambda x: x["time"])
-    data = {"due": due, "high_priority": [{"id": r["id"], "title": r["title"]} for r in high],
+    data = {"due": due, "high_priority": [authorship.item_of(r, {"id": r["id"], "title": r["title"]},
+                                                             service.TEXT_COLUMNS) for r in high],
             "reminders_today": timed[:6]}
     overdue = [x for x in due if x["overdue"]]
     today_due = [x for x in due if not x["overdue"]]
@@ -521,7 +527,8 @@ def _review(user: User, now: datetime.datetime) -> Section:
     with get_db_connection() as conn:
         tasks = [dict(r) for r in conn.execute(f"SELECT * FROM tasks WHERE status = 'needs_action' AND {where}", args)]
         done = [dict(r) for r in conn.execute(
-            f"SELECT title, updated_at FROM tasks WHERE status = 'completed' AND updated_at >= ? AND {where} "
+            f"SELECT title, updated_at, written_by_app, app_text FROM tasks WHERE status = 'completed' "
+            f"AND updated_at >= ? AND {where} "
             "ORDER BY updated_at DESC", (week_ago, *args))]
         created = conn.execute(f"SELECT COUNT(*) FROM tasks WHERE created_at >= ? AND {where}",
                                (week_ago, *args)).fetchone()[0]
@@ -532,11 +539,12 @@ def _review(user: User, now: datetime.datetime) -> Section:
         if t["id"] in seen:
             return
         seen.add(t["id"])
-        entry = {"ref": t["id"], "type": "task", "title": t["title"], "why": why,
-                 "facts": [f for f in facts if f], "group": names.get(t["group_id"] or "", ""),
-                 "due_date": (t["due_date"] or "")[:10] or None, "priority": t["priority"],
-                 # what "changed since the last review" means for a task (core/weekly_review.passed_over)
-                 "state": f"{t['updated_at']}|{t.get('snooze_count') or 0}"}
+        entry = authorship.item_of(t, {
+            "ref": t["id"], "type": "task", "title": t["title"], "why": why,
+            "facts": [f for f in facts if f], "group": names.get(t["group_id"] or "", ""),
+            "due_date": (t["due_date"] or "")[:10] or None, "priority": t["priority"],
+            # what "changed since the last review" means for a task (core/weekly_review.passed_over)
+            "state": f"{t['updated_at']}|{t.get('snooze_count') or 0}"}, service.TEXT_COLUMNS)
         snoozes, age = t.get("snooze_count") or 0, helpers.age_days(t["updated_at"], now)
         if snoozes >= WORN_SNOOZES or (age is not None and age >= WORN_DAYS):
             entry.update(why="worn_out", allowed=list(WORN_ACTIONS), default="someday",
@@ -567,6 +575,8 @@ def _review(user: User, now: datetime.datetime) -> Section:
             waiting = [k for k in ("location", "car", "wake") if trig.get(k)]
             item(t, "stale", [f"untouched {age} days", f"waits for a {'/'.join(waiting)} trigger" if waiting else ""])
     stats = {"done": len(done), "done_titles": [d["title"] for d in done[:8]], "created": created, "open": len(tasks)}
+    if any(authorship.marks(d, service.TEXT_COLUMNS) for d in done[:8]):  # the prompt frames an app's titles
+        stats["done_items"] = [authorship.item_of(d, {"title": d["title"]}, service.TEXT_COLUMNS) for d in done[:8]]
     return Section({"stats": stats, "groups": sorted(set(names.values()))}, items=items)
 
 
@@ -687,7 +697,7 @@ async def break_down(user: User, task_id: str, today: datetime.date) -> str:
     step = await first_step(task["title"])
     due = helpers.next_weekday(today, clock.week_start_day()).isoformat()
     service.create_task(user, title=step, description=f"A first step of: {task['title']}", due_date=due,
-                        priority=task.get("priority") or "medium", group_id=task.get("group_id"))
+                        priority=task.get("priority") or "medium", group_id=task.get("group_id"), carries=task)
     service.save_task(user, task_id, {"due_date": None, "snooze_count": 0})
     return f"first step: {step} (due {due})"
 
@@ -700,8 +710,9 @@ async def to_project(user: User, task_id: str) -> str:
         ValueError: no addon of the user keeps project notes.
     """
     task = service.writable_task(user, task_id)
-    _, made = await registry.answer("project_note", user, title=task["title"], body=task.get("description") or "",
-                                    project_id=task.get("project_id"))
+    with authorship.carrying(authorship.any_app(task, service.TEXT_COLUMNS)):  # the note keeps the app's mark
+        _, made = await registry.answer("project_note", user, title=task["title"],
+                                        body=task.get("description") or "", project_id=task.get("project_id"))
     if not made:
         raise ValueError("projects are not on for this user")
     service.delete_task(user, task_id)
@@ -776,8 +787,10 @@ def task_context(user: User, ref_id: str, req: ContextRequest) -> Optional[str]:
     t = service.get_task(user, ref_id)
     if not t:
         return None
-    block = (f"## Opened from a task\nTask {t['id']}: “{t['title']}” status={t['status']} priority={t['priority']} "
-             f"due={t['due_date']} triggers={t['triggers']}\nDescription: {t['description'] or ''}\n"
+    # A connected app's words are framed, naming the app: the turn then carries others' text (core/authorship.py).
+    block = (f"## Opened from a task\nTask {t['id']}: “{authorship.for_prompt(t, 'title', 'a task title')}” "
+             f"status={t['status']} priority={t['priority']} due={t['due_date']} triggers={t['triggers']}\n"
+             f"Description: {authorship.for_prompt(t, 'description', 'a task note')}\n"
              "Use update_task with this id for changes.")
     link = _call_link(user, ref_id)
     if link:

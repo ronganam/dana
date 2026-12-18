@@ -1,25 +1,219 @@
 """Which connected app wrote a row's text (docs/connector.md, "Whose words").
 
-A connected app's "changes" tools write free text that Dana later reads as the user's own (a task's title, a
-shopping item, a knowledge entry, a person's notes). The add-on that owns the row keeps which app wrote its
-text last (a column ``written_by_app``: the app's id, ``''`` when the user's): set when the text is written in
-an app's work (:func:`writing_app`), cleared when the user changes it (it is theirs then). Dana's own agent
-reads such text framed as others' words, naming the app (:func:`framed`); payloads carry the app's name as
-``added_by_app`` (:func:`app_name`), which clients show quietly ("added by Claude") and may ignore.
+A connected app's "changes" tools write free text that Dana later reads (a task's title, a shopping item, a
+knowledge entry, a person's notes). The add-on that owns the row keeps, **per text column**, which app wrote
+it: a column ``app_text`` holding a JSON object ``{column: app id}`` (a column missing from it is the user's
+own words), and ``written_by_app``, the id of an app that still has words in the row (``''`` when none; what
+payloads show as ``added_by_app``). A column becomes the user's only once the user writes that column
+(:func:`writes`); an undo gives each column back to whoever wrote it (:func:`restored`).
+
+Who writes (:func:`writer`): the connected app whose work it is (a direct call, an approved held call, an
+``ask_dana`` run, a watch the app made); else, inside a turn of Dana's own agent (:func:`turn`), an app whose
+framed words that turn read (the new text may carry them), or, in a turn that carries others' text, the app
+that wrote the column before; else the user.
+
+Every prompt of Dana's own agent or of a background model takes such text through :func:`for_prompt` (one
+column of a row) or :func:`lift` (a briefing's or a review's JSON data): framed as others' words, naming
+the app, so a turn that holds it is untrusted exactly as one holding others' messages
+(``tests/test_app_text.py`` renders every prompt builder on planted rows and checks it).
 """
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+import contextlib
+import contextvars
+import json
+import re
+import secrets
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from core.text import untrusted
+from core.text import carries_untrusted, untrusted
+
+# The per-column marks and the any-column summary (the add-ons' own columns).
+MARKS = "app_text"
+SUMMARY = "written_by_app"
+OWNER_COLUMNS = (MARKS, SUMMARY)
+
+# A frame :func:`for_prompt` made → the app whose words it holds (the nonces of this process, newest last).
+_frames: Dict[str, str] = {}
+_FRAMES_KEPT = 4096
+# A frame's opening, also as it reads inside another frame (core.text neutralises the fence's name there).
+_OPEN = re.compile(r"<<<(?:UNTRUSTED_TEXT|untrusted text) ([0-9a-f]{8})\n")
+
+
+def _keys(row: Any) -> Sequence[str]:
+    try:
+        return list(row.keys())
+    except AttributeError:
+        return ()
+
+
+def _get(row: Any, key: str) -> Any:
+    return row[key] if key in _keys(row) else None
+
+
+def marks(row: Any, columns: Iterable[str] = ()) -> Dict[str, str]:
+    """``{column: app id}`` of ``row``: the columns an app wrote. A row read before the marks were per column
+    (only ``written_by_app``) counts every one of ``columns`` as that app's."""
+    raw = _get(row, MARKS)
+    if isinstance(raw, dict):
+        return {str(k): str(v) for k, v in raw.items() if v}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            return {str(k): str(v) for k, v in parsed.items() if v}
+    legacy = _get(row, SUMMARY)
+    if raw is None and legacy:
+        return {c: str(legacy) for c in columns}
+    return {}
+
+
+def _stored(found: Mapping[str, str]) -> Dict[str, str]:
+    """The two mark columns for ``found`` (``{column: app id}``)."""
+    clean = {k: v for k, v in sorted(found.items()) if v}
+    return {MARKS: json.dumps(clean, ensure_ascii=False, sort_keys=True) if clean else "",
+            SUMMARY: next(iter(clean.values()), "")}
+
+
+def writes(before: Any, changed: Iterable[str], columns: Iterable[str] = (),
+           values: Optional[Mapping[str, Any]] = None) -> Dict[str, str]:
+    """The mark columns to store with a write of the text columns ``changed`` (``before``: the row as it was,
+    None for a new row; ``columns``: the add-on's text columns, for a row from before per-column marks;
+    ``values``: what is written, when known: an emptied column is nobody's). Each changed column becomes its
+    :func:`writer`'s; the others keep theirs (inside :func:`carrying`, every changed column is the carried
+    app's)."""
+    found = marks(before, columns) if before is not None else {}
+    for column in changed:
+        empty = values is not None and column in values and values[column] in (None, "", "[]")
+        who = "" if empty else writer(found.get(column, ""))
+        if who:
+            found[column] = who
+        else:
+            found.pop(column, None)
+    return _stored(found)
+
+
+def restored(before: Any, now: Any, changed: Iterable[str], columns: Iterable[str] = ()) -> Dict[str, str]:
+    """The mark columns for an undo that puts the text columns ``changed`` back as they were in ``before``:
+    each goes back to whoever wrote it then; the others keep their marks of ``now``."""
+    then, found = marks(before, columns), marks(now, columns)
+    for column in changed:
+        if then.get(column):
+            found[column] = then[column]
+        else:
+            found.pop(column, None)
+    return _stored(found)
+
+
+def any_app(row: Any, columns: Iterable[str] = ()) -> str:
+    """The id of an app that still has words in ``row`` ('' when the user wrote all of it)."""
+    found = marks(row, columns)
+    return next(iter(found.values()), "") if found else str(_get(row, SUMMARY) or "")
+
+
+# --- Who writes -----------------------------------------------------------------------------------
+
+class _Turn:
+    """A turn of Dana's own agent: its messages (read when asked) and whether it carries others' text."""
+
+    def __init__(self, messages: Optional[List[Dict[str, Any]]], untrusted: bool) -> None:
+        self.messages = messages
+        self.untrusted = untrusted
+
+    def carries_others(self) -> bool:
+        """The turn carries text other people wrote: its flag, or a tool's result of it that did."""
+        if self.untrusted:
+            return True
+        from core.addons import registry  # read at call time: core.addons imports its neighbours
+        for message in reversed(self.messages or []):
+            if not isinstance(message, dict):
+                continue
+            if message.get("role") == "user":
+                return False
+            if message.get("role") == "tool" and (registry.returns_untrusted(message.get("name"))
+                                                  or carries_untrusted(message.get("content"))):
+                return True
+        return False
+
+    def apps_read(self) -> List[str]:
+        """The apps whose framed words this turn holds: its context and everything after its last user
+        message (frames of earlier turns are not this turn's reading)."""
+        found: List[str] = []
+        messages = self.messages or []
+        last_user = max((i for i, m in enumerate(messages) if isinstance(m, dict) and m.get("role") == "user"),
+                        default=-1)
+        for i, message in enumerate(messages):
+            if not isinstance(message, dict):
+                continue
+            if i < last_user and message.get("role") != "system":
+                continue
+            content = message.get("content")
+            texts = [content] if isinstance(content, str) else [
+                part.get("text") for part in content if isinstance(part, dict)] if isinstance(content, list) else []
+            for text in texts:
+                for m in _OPEN.finditer(text or ""):
+                    app = _frames.get(m.group(1))
+                    if app and app not in found:
+                        found.append(app)
+        return found
+
+
+_turn: contextvars.ContextVar[Optional[_Turn]] = contextvars.ContextVar("authorship_turn", default=None)
+
+
+@contextlib.contextmanager
+def turn(messages: Optional[List[Dict[str, Any]]], untrusted_content: Any) -> Iterator[None]:
+    """Inside: the tools run for a turn of Dana's own agent with ``messages`` (the list the turn appends to)
+    and its untrusted flag (core/agent.py, an approved call's resume)."""
+    token = _turn.set(_Turn(messages, bool(untrusted_content)))
+    try:
+        yield
+    finally:
+        _turn.reset(token)
+
+
+_carried: contextvars.ContextVar[str] = contextvars.ContextVar("authorship_carried", default="")
+
+
+@contextlib.contextmanager
+def carrying(app_id: str) -> Iterator[None]:
+    """Inside: what is written moves or copies words ``app_id`` wrote (a task's text into a project note,
+    an item moved to another list, two people merged), so it stays that app's. ``''`` changes nothing."""
+    token = _carried.set(app_id or _carried.get())
+    try:
+        yield
+    finally:
+        _carried.reset(token)
+
+
+def writer(previous: str = "") -> str:
+    """Whose words a write of one text column is (``previous``: the app that wrote that column before, '' the
+    user): the connected app whose work it is; else an app whose framed words this turn of Dana's agent read
+    (the one that wrote the column before, when it is one of them); else, in a turn carrying others' text,
+    the app that wrote the column before; else '' (the user's own words)."""
+    from core.addons import registry  # read at call time: core.addons imports its neighbours
+    found = registry.acting_for()
+    if found is not None:
+        return found.app_id
+    if _carried.get():
+        return _carried.get()
+    current = _turn.get()
+    if current is not None:
+        read = current.apps_read()
+        if read:
+            return previous if previous in read else read[0]
+        if previous and current.carries_others():
+            return previous
+    return ""
 
 
 def writing_app() -> str:
-    """The connected app the current work writes for (its id), or ``''`` for the user's own work."""
-    from core.addons import registry  # read at call time: core.addons imports its neighbours
-    found = registry.acting_for()
-    return found.app_id if found is not None else ""
+    """The connected app the current work writes for (its id), or ``''`` for the user's own work (a new row:
+    nobody wrote it before). Prefer :func:`writes`, which keeps each column's own writer."""
+    return writer("")
 
 
 def app_name(app_id: Optional[str]) -> Optional[str]:
@@ -32,14 +226,139 @@ def app_name(app_id: Optional[str]) -> Optional[str]:
     return found.name if found is not None else "a connected app"
 
 
-def framed(row: Mapping[str, Any], text: Any, what: str) -> str:
-    """``text`` of ``row`` as Dana's agent reads it: as it is when the user wrote it; inside a frame of others'
-    words naming the app when ``row['written_by_app']`` (an app's id) or ``row['added_by_app']`` (a payload's
-    app name) says an app wrote it (``what``: "a task's title")."""
-    value = "" if text is None else str(text)
-    keys = row.keys() if hasattr(row, "keys") else ()
-    name = app_name(row["written_by_app"]) if "written_by_app" in keys and row["written_by_app"] else (
-        row["added_by_app"] if "added_by_app" in keys else None)
-    if not name or not value:
+# --- Into a prompt --------------------------------------------------------------------------------
+
+def _frame(app_id: str, name: str, what: str, text: str) -> str:
+    nonce = secrets.token_hex(4)
+    if app_id:
+        _frames[nonce] = app_id
+        while len(_frames) > _FRAMES_KEPT:
+            _frames.pop(next(iter(_frames)))
+    return untrusted(f"{what}, written by the connected app {name}, not by the user", text, nonce=nonce)
+
+
+def for_prompt(row: Any, column: str, what: str, text: Any = None) -> str:
+    """The text of ``row``'s ``column`` (or ``text``, a form of it: escaped, cut) as a prompt of Dana's agent
+    or of a background model reads it: as it is when the user wrote it; inside a frame of others' words naming
+    the app when an app wrote that column (``what``: "a task's title"). A payload row (``added_by_app``, the
+    app's name, no marks) counts every column as the app's."""
+    value = _get(row, column) if text is None else text
+    value = "" if value is None else str(value)
+    if not value:
         return value
-    return untrusted(f"{what}, written by the connected app {name}, not by the user", value)
+    keys = _keys(row)
+    if MARKS in keys or SUMMARY in keys:
+        app_id = marks(row, (column,)).get(column, "")
+        if not app_id:
+            return value
+        return _frame(app_id, app_name(app_id) or "a connected app", what, value)
+    name = _get(row, "added_by_app")
+    columns = _get(row, "app_columns")
+    if not name or (isinstance(columns, (list, tuple)) and column not in columns):
+        return value
+    return _frame(str(_get(row, "app_id") or ""), str(name), what, value)
+
+
+def framed(row: Any, text: Any, what: str, column: str = "") -> str:
+    """:func:`for_prompt` of ``text`` (a form of ``row``'s ``column``; with no column: any of the app's words
+    in the row frames it)."""
+    if column:
+        return for_prompt(row, column, what, text)
+    value = "" if text is None else str(text)
+    app_id = any_app(row) if (MARKS in _keys(row) or SUMMARY in _keys(row)) else ""
+    if app_id:
+        return _frame(app_id, app_name(app_id) or "a connected app", what, value) if value else value
+    name = _get(row, "added_by_app")
+    return _frame("", str(name), what, value) if name and value else value
+
+
+# The keys of a briefing's or review's item whose text :func:`lift` frames.
+TEXT_KEYS = ("title", "name", "note", "notes", "description", "body", "text", "relation", "summary")
+
+
+def item_mark(row: Any, columns: Iterable[str] = ()) -> Dict[str, Any]:
+    """The fields a briefing's or review's item about ``row`` carries so :func:`lift` frames it:
+    ``added_by_app`` (the app's name) and ``app_columns`` (which of the item's text the app wrote), or none
+    when the user wrote all of it."""
+    found = marks(row, columns)
+    if not found:
+        return {}
+    first = next(iter(found.values()))
+    return {"added_by_app": app_name(first), "app_id": first, "app_columns": sorted(found)}
+
+
+def item_of(row: Any, item: Dict[str, Any], columns: Iterable[str] = (), **renamed: str) -> Dict[str, Any]:
+    """``item`` (a dict made from ``row`` for a section, a list or a payload) with :func:`item_mark`'s fields, its
+    columns named as ``item`` names them (``renamed``: the item's key → the row's column, ``title="name"``)."""
+    mark = item_mark(row, columns)
+    if mark:
+        back = {v: k for k, v in renamed.items()}
+        mark["app_columns"] = sorted({back.get(c, c) for c in mark["app_columns"]})
+    return {**item, **mark}
+
+
+def _marked_texts(value: Any) -> Iterator[Tuple[Dict[str, Any], str, str]]:
+    """Every ``(item, key, text)`` of ``value`` (JSON data) that an app wrote (:func:`item_mark`)."""
+    if isinstance(value, list):
+        for v in value:
+            yield from _marked_texts(v)
+    elif isinstance(value, dict):
+        name, columns = value.get("added_by_app"), value.get("app_columns")
+        for key, v in value.items():
+            if name and isinstance(v, str) and v and key in TEXT_KEYS and (
+                    not isinstance(columns, (list, tuple)) or key in columns):
+                yield value, key, v
+            elif isinstance(v, (dict, list)):
+                yield from _marked_texts(v)
+
+
+def lift(value: Any) -> Tuple[Any, str]:
+    """``value`` (a briefing's or a review's JSON data) for a prompt: each text an app wrote replaced by a
+    placeholder (``⟦text 1, written by the connected app Claude: below⟧``), and the appendix that holds those
+    texts, each framed as others' words naming the app ('' when there is none). JSON cannot carry a frame
+    (its newlines would be escaped), so the texts follow it. The marks' own fields are left out."""
+    texts: List[str] = []
+
+    def walk(v: Any) -> Any:
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if not isinstance(v, dict):
+            return v
+        name, columns = v.get("added_by_app"), v.get("app_columns")
+        out: Dict[str, Any] = {}
+        for key, x in v.items():
+            if key in ("app_columns", "app_id") or (key == "added_by_app" and name):
+                continue
+            if name and isinstance(x, str) and x and key in TEXT_KEYS and (
+                    not isinstance(columns, (list, tuple)) or key in columns):
+                texts.append(_frame(str(v.get("app_id") or ""), str(name), f"text {len(texts) + 1}", x))
+                out[key] = f"⟦text {len(texts)}, written by the connected app {name}: below⟧"
+            else:
+                out[key] = walk(x)
+        return out
+
+    lifted = walk(value)
+    appendix = ("The texts the data above points to (⟦text N⟧), written by connected apps:\n" + "\n".join(texts)
+                if texts else "")
+    return lifted, appendix
+
+
+def frame_lines(lines: Iterable[str], data: Any) -> List[str]:
+    """``lines`` (Dana's own sentences made from ``data``: a briefing's points) with each line that repeats a
+    text an app wrote in ``data`` framed whole, naming the app."""
+    found = [(item, text) for item, _, text in _marked_texts(data)]
+    out: List[str] = []
+    for line in lines:
+        hit = next(((item, text) for item, text in found if text in str(line)), None)
+        if hit is None:
+            out.append(line)
+        else:
+            item = hit[0]
+            out.append(_frame(str(item.get("app_id") or ""), str(item.get("added_by_app")),
+                              "a line made from text a connected app wrote", str(line)))
+    return out
+
+
+def app_text_in(text: str) -> bool:
+    """``text`` holds a frame :func:`for_prompt` made around an app's words."""
+    return any(m.group(1) in _frames for m in _OPEN.finditer(text or ""))

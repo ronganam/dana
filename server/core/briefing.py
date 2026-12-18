@@ -48,7 +48,7 @@ import re
 import time
 from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
-from core import budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
+from core import authorship, budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
 from core.addons import BriefingContext, Section, registry, store
 from core.addons.addon import get_addon
 from core.db import get_db_connection
@@ -418,22 +418,34 @@ def briefing_prompt(d: Dict[str, Any], user: Optional[User]) -> str:
     language = user_locale.language_name(user_locale.languages(user)[0], native=False)
     unchanged = list(d.get(UNCHANGED) or [])
     shown = {k: v for k, v in d.items() if k not in _HIDDEN and k not in unchanged}
+    # Text a connected app wrote (a task's title) follows the data, framed, naming the app; so does each line
+    # that repeats it (core/authorship.py).
+    lifted, apps_wrote = authorship.lift(shown)
+    apps_wrote = f"{apps_wrote}\n" if apps_wrote else ""
     calendar = '' if d.get('calendar_ok', True) else '(The calendar could not be read today — say nothing about meetings.)'
     same = (f"Unchanged since yesterday's briefing (do not mention them): {', '.join(unchanged)}.\n"
             if unchanged else "")
     yesterday = (f"Yesterday's briefing said: {json.dumps(d['yesterday'], ensure_ascii=False)}\n"
                  if d.get("yesterday") else "")
+    if d.get("yesterday") and authorship.lift(shown)[1]:
+        said = d["yesterday"]
+        said_lines = [str(said.get("headline") or ""), *[str(p) for p in said.get("points") or []]] \
+            if isinstance(said, dict) else [json.dumps(said, ensure_ascii=False)]
+        yesterday = "Yesterday's briefing said:\n" + "\n".join(authorship.frame_lines(said_lines, shown)) + "\n"
     keys = ", ".join(k for k in shown if k not in CORE_KEYS)
     changed = f"New since yesterday, most useful first: {json.dumps(d['changed'], ensure_ascii=False)}\n" \
         if d.get("changed") else ""
+    if d.get("changed") and apps_wrote:
+        changed = ("New since yesterday, most useful first:\n"
+                   + "\n".join(authorship.frame_lines(d["changed"], shown)) + "\n")
     if d.get("edition") == EVENING:
         return f"""Write {who.name}'s evening note for tomorrow ({d['weekday']} {d['for_date']}). {who.pronoun.capitalize()} will glance at it on {his} phone before bed.
 
 {who.about()}Now: {clock.describe_now()}
 
 Tomorrow's data (JSON):
-{json.dumps(shown, ensure_ascii=False, indent=1)}
-{calendar}
+{json.dumps(lifted, ensure_ascii=False, indent=1)}
+{apps_wrote}{calendar}
 {same}{changed}
 Return:
 - `headline`: 3–8 words on the shape of tomorrow ("Early start, dentist at 8", "Quiet day, one bill due"). Any time in it must match the events.
@@ -445,8 +457,8 @@ Fragments, not sentences; no trailing periods; no emoji; no advice beyond the fa
 {who.about()}Now: {clock.describe_now()}
 
 Today's data (JSON):
-{json.dumps(shown, ensure_ascii=False, indent=1)}
-{calendar}
+{json.dumps(lifted, ensure_ascii=False, indent=1)}
+{apps_wrote}{calendar}
 {same}{yesterday}{changed}
 Return:
 - `headline`: 3–8 words capturing the shape of the day ("Busy morning, free after 2", "Quiet Friday, two things due"). Any time in it must match the events ("free after" only when nothing follows).

@@ -484,7 +484,8 @@ def _changes(person: Dict[str, Any], field: str, value: str) -> Dict[str, Any]:
     return {field: value}
 
 
-_RESTORE = ("name", "aliases", "relation", "notes", "birthday", "emails", "hidden")
+# With which app wrote the text (core/authorship.py): an undo gives each column back to whoever wrote it.
+_RESTORE = ("name", "aliases", "relation", "notes", "birthday", "emails", "hidden", "app_text")
 
 
 def accept(user: User, proposal_id: str, value: Optional[str] = None) -> Dict[str, Any]:

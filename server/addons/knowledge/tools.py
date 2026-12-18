@@ -317,7 +317,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
         await files.fill_texts(row["user_id"], entry.get("files") or [])
 
         # An entry a connected app wrote: its words framed, naming the app (core/authorship.py).
-        title = authorship.framed(entry, escape_markdown(entry.get("title") or "Untitled"), "an entry's title")
+        title = authorship.for_prompt(row, "title", "an entry's title", escape_markdown(entry.get("title") or "Untitled"))
         res = f"### {title}\n"
         res += f"- ID: `{entry['id']}` | kind: {entry['kind']} | status: {entry['status']} | priority: {entry['priority']}\n"
         if entry.get("section_id"):
@@ -339,13 +339,13 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
             res += "\n**Fields:**\n"
             for f in entry["fields"]:
                 if isinstance(f, dict):
-                    value = authorship.framed(entry, escape_markdown(str(f.get('value', ''))), "an entry's field")
+                    value = authorship.for_prompt(row, "fields", "an entry's field", escape_markdown(str(f.get('value', ''))))
                     res += f"- {escape_markdown(str(f.get('name', '?')))}: {value}\n"
         for label, key in (("Summary", "summary"), ("Transcript", "transcript")):
             if entry.get(key):
                 res += f"\n**{label}:**\n{escape_markdown(str(entry[key]))}\n"
         if entry.get("body"):
-            res += f"\n**Body:**\n{authorship.framed(entry, entry['body'], 'an entry written by a connected app')}"
+            res += f"\n**Body:**\n{authorship.for_prompt(row, 'body', 'an entry body', entry['body'])}"
         if entry.get("files"):
             res += "\n\n**Files:**\n"
             for f in entry["files"]:

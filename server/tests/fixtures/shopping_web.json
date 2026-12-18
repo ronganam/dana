@@ -63,16 +63,16 @@
    "items": [],
    "list": {
     "access": "owner",
-    "id": "d5eed24eb2b6",
+    "id": "bfe351a80c90",
     "name": "Shopping list",
     "owner": {
-     "id": "c1047e45c589",
+     "id": "bd1396cd2e2b",
      "name": "Tom Hadad"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      }
     ],
@@ -82,26 +82,26 @@
     {
      "access": "owner",
      "active": true,
-     "id": "d5eed24eb2b6",
+     "id": "bfe351a80c90",
      "name": "Shopping list",
      "owner": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      }
     },
     {
      "access": "edit",
      "active": false,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "e1a212f07415",
+    "id": "8920f4660531",
     "label": "Switched to your own shopping list"
    },
    "usuals": []
@@ -172,96 +172,102 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
@@ -269,16 +275,16 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     ],
@@ -288,48 +294,48 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "results": [
     {
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "status": "added"
     },
     {
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "status": "added"
     },
     {
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "status": "added"
     },
     {
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "status": "added"
     },
     {
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "status": "added"
     },
     {
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "status": "added"
     }
    ],
    "undo": {
-    "id": "35959f9aa44e",
+    "id": "aeeb32455a6f",
     "label": "Added 6 items to the shopping list"
    },
    "usuals": []
@@ -400,179 +406,190 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -580,16 +597,16 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     ],
@@ -599,33 +616,33 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "results": [
     {
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "status": "already"
     },
     {
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "status": "restored"
     },
     {
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "status": "added"
     }
    ],
    "undo": {
-    "id": "c15d182110a2",
+    "id": "684ad8be9a25",
     "label": "Added 'Avocado' and 'Eggs' to the shopping list"
    },
    "usuals": []
@@ -696,163 +713,173 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
@@ -860,16 +887,16 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     ],
@@ -879,16 +906,16 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "b0278f837787",
+    "id": "90b36ce5855f",
     "label": "Bought 'Eggs'"
    },
    "usuals": []
@@ -959,192 +986,204 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "for guacamole",
      "quantity": "3"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "eafddce0-767e-411d-b288-0f92f7adcb77",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "83d82069-18d4-4492-94be-bd56e4432f8a",
      "name": "Pasta",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "0e9a775c-ceed-4910-bd2c-93ac8c2d678c",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "3cea3a11-390e-4e4f-8554-22dbf8496ed4",
      "name": "Olive oil",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "745063d3-134e-4124-9f55-ce5f442e4b90",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "d11d80fd-d55f-4636-8c31-137106da8907",
      "name": "Toilet paper",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
@@ -1152,26 +1191,26 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      {
       "access": "edit",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      {
       "access": "read",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -1181,16 +1220,16 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "8cdf63ea4223",
+    "id": "748b32ce073a",
     "label": "Cleared 2 bought items"
    },
    "usuals": [
@@ -1282,182 +1321,193 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "ripe",
      "quantity": "3"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -1465,16 +1515,16 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     ],
@@ -1484,16 +1534,16 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "b6a09a2a6cd1",
+    "id": "87a79ac849c7",
     "label": "Changed 'Avocado' on the shopping list"
    },
    "usuals": [
@@ -1618,192 +1668,204 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "for guacamole",
      "quantity": "3"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "eafddce0-767e-411d-b288-0f92f7adcb77",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "83d82069-18d4-4492-94be-bd56e4432f8a",
      "name": "Pasta",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "0e9a775c-ceed-4910-bd2c-93ac8c2d678c",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "3cea3a11-390e-4e4f-8554-22dbf8496ed4",
      "name": "Olive oil",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "745063d3-134e-4124-9f55-ce5f442e4b90",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "d11d80fd-d55f-4636-8c31-137106da8907",
      "name": "Toilet paper",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
@@ -1811,26 +1873,26 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      {
       "access": "edit",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      {
       "access": "read",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -1840,16 +1902,16 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "b5152efdb50d",
+    "id": "33345832f01c",
     "label": "Stopped suggesting 'Hummus'"
    },
    "usuals": [
@@ -1936,16 +1998,16 @@
    "items": [],
    "list": {
     "access": "owner",
-    "id": "17aec5a3f789",
+    "id": "82f491ad6b24",
     "name": "Shopping list",
     "owner": {
-     "id": "0238787adee9",
+     "id": "b554f8be2d46",
      "name": "Gal"
     },
     "people": [
      {
       "access": "owner",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -1955,26 +2017,26 @@
     {
      "access": "owner",
      "active": true,
-     "id": "17aec5a3f789",
+     "id": "82f491ad6b24",
      "name": "Shopping list",
      "owner": {
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     },
     {
      "access": "read",
      "active": false,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "95e5e471909d",
+    "id": "469af8f4564d",
     "label": "Hid Noa Peretz's shopping list invitation"
    },
    "usuals": []
@@ -2045,230 +2107,244 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "for guacamole",
      "quantity": "3"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "eafddce0-767e-411d-b288-0f92f7adcb77",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "83d82069-18d4-4492-94be-bd56e4432f8a",
      "name": "Pasta",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "0e9a775c-ceed-4910-bd2c-93ac8c2d678c",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "3cea3a11-390e-4e4f-8554-22dbf8496ed4",
      "name": "Olive oil",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "745063d3-134e-4124-9f55-ce5f442e4b90",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "d11d80fd-d55f-4636-8c31-137106da8907",
      "name": "Toilet paper",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -2276,26 +2352,26 @@
    ],
    "list": {
     "access": "edit",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      {
       "access": "edit",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      {
       "access": "read",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -2305,26 +2381,26 @@
     {
      "access": "owner",
      "active": false,
-     "id": "d5eed24eb2b6",
+     "id": "bfe351a80c90",
      "name": "Shopping list",
      "owner": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      }
     },
     {
      "access": "edit",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "cb08df45b971",
+    "id": "dd60ccf3648a",
     "label": "Switched to Noa Peretz's shopping list and moved 3 items"
    },
    "usuals": [
@@ -2344,25 +2420,25 @@
  },
  "lists": {
   "body": {
-   "active": "d5eed24eb2b6",
+   "active": "bfe351a80c90",
    "lists": [
     {
      "access": "owner",
      "active": true,
-     "id": "d5eed24eb2b6",
+     "id": "bfe351a80c90",
      "name": "Shopping list",
      "owner": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      }
     },
     {
      "access": "edit",
      "active": false,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -2433,10 +2509,10 @@
    "invites": [
     {
      "access": "edit",
-     "list_id": "a016b394b9ea",
+     "list_id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -2444,48 +2520,51 @@
    "items": [
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "eafddce0-767e-411d-b288-0f92f7adcb77",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "83d82069-18d4-4492-94be-bd56e4432f8a",
      "name": "Pasta",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "0e9a775c-ceed-4910-bd2c-93ac8c2d678c",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "3cea3a11-390e-4e4f-8554-22dbf8496ed4",
      "name": "Olive oil",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "745063d3-134e-4124-9f55-ce5f442e4b90",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "d11d80fd-d55f-4636-8c31-137106da8907",
      "name": "Toilet paper",
      "note": "",
      "quantity": ""
@@ -2493,16 +2572,16 @@
    ],
    "list": {
     "access": "owner",
-    "id": "d5eed24eb2b6",
+    "id": "bfe351a80c90",
     "name": "Shopping list",
     "owner": {
-     "id": "c1047e45c589",
+     "id": "bd1396cd2e2b",
      "name": "Tom Hadad"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      }
     ],
@@ -2512,20 +2591,20 @@
     {
      "access": "owner",
      "active": true,
-     "id": "d5eed24eb2b6",
+     "id": "bfe351a80c90",
      "name": "Shopping list",
      "owner": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      }
     },
     {
      "access": "edit",
      "active": false,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -2598,230 +2677,244 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "for guacamole",
      "quantity": "3"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "eafddce0-767e-411d-b288-0f92f7adcb77",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "83d82069-18d4-4492-94be-bd56e4432f8a",
      "name": "Pasta",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "0e9a775c-ceed-4910-bd2c-93ac8c2d678c",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "3cea3a11-390e-4e4f-8554-22dbf8496ed4",
      "name": "Olive oil",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "745063d3-134e-4124-9f55-ce5f442e4b90",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "d11d80fd-d55f-4636-8c31-137106da8907",
      "name": "Toilet paper",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -2829,26 +2922,26 @@
    ],
    "list": {
     "access": "edit",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      {
       "access": "edit",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      {
       "access": "read",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -2858,20 +2951,20 @@
     {
      "access": "owner",
      "active": false,
-     "id": "d5eed24eb2b6",
+     "id": "bfe351a80c90",
      "name": "Shopping list",
      "owner": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      }
     },
     {
      "access": "edit",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -2955,182 +3048,193 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -3138,16 +3242,16 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     ],
@@ -3157,10 +3261,10 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -3244,230 +3348,244 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "for guacamole",
      "quantity": "3"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "eafddce0-767e-411d-b288-0f92f7adcb77",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "83d82069-18d4-4492-94be-bd56e4432f8a",
      "name": "Pasta",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "0e9a775c-ceed-4910-bd2c-93ac8c2d678c",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "3cea3a11-390e-4e4f-8554-22dbf8496ed4",
      "name": "Olive oil",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "745063d3-134e-4124-9f55-ce5f442e4b90",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "d11d80fd-d55f-4636-8c31-137106da8907",
      "name": "Toilet paper",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -3475,26 +3593,26 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      {
       "access": "edit",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      {
       "access": "read",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -3504,10 +3622,10 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -3591,166 +3709,176 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -3758,16 +3886,16 @@
    ],
    "list": {
     "access": "owner",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     ],
@@ -3777,16 +3905,16 @@
     {
      "access": "owner",
      "active": true,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
    ],
    "undo": {
-    "id": "24745e6f8ff1",
+    "id": "80f357040ba2",
     "label": "Removed 'Avocado' from the shopping list"
    },
    "usuals": [
@@ -3806,22 +3934,22 @@
  },
  "share_get": {
   "body": {
-   "id": "a016b394b9ea",
+   "id": "0a72cb9213e6",
    "item_type": "shopping_list",
    "owner": {
-    "id": "c433547a0d29",
+    "id": "3cabbda70e5d",
     "name": "Noa Peretz"
    },
    "shared_with": [
     {
      "level": "edit",
      "name": "Tom Hadad",
-     "user_id": "c1047e45c589"
+     "user_id": "bd1396cd2e2b"
     },
     {
      "level": "read",
      "name": "Gal",
-     "user_id": "0238787adee9"
+     "user_id": "b554f8be2d46"
     }
    ],
    "title": "Shopping list",
@@ -3831,23 +3959,23 @@
      "name": "Robin Levi"
     },
     {
-     "id": "5bd1544c4132",
+     "id": "f719d1fc26d5",
      "name": "Bob Builder"
     },
     {
-     "id": "1226050d9484",
+     "id": "86bbc5156dd5",
      "name": "Eve"
     },
     {
-     "id": "0e0a9c40e0df",
+     "id": "a27f009d310d",
      "name": "Carl"
     },
     {
-     "id": "c1047e45c589",
+     "id": "bd1396cd2e2b",
      "name": "Tom Hadad"
     },
     {
-     "id": "0238787adee9",
+     "id": "b554f8be2d46",
      "name": "Gal"
     }
    ]
@@ -3856,17 +3984,17 @@
  },
  "share_put": {
   "body": {
-   "id": "a016b394b9ea",
+   "id": "0a72cb9213e6",
    "item_type": "shopping_list",
    "owner": {
-    "id": "c433547a0d29",
+    "id": "3cabbda70e5d",
     "name": "Noa Peretz"
    },
    "shared_with": [
     {
      "level": "edit",
      "name": "Tom Hadad",
-     "user_id": "c1047e45c589"
+     "user_id": "bd1396cd2e2b"
     }
    ],
    "title": "Shopping list",
@@ -3876,23 +4004,23 @@
      "name": "Robin Levi"
     },
     {
-     "id": "5bd1544c4132",
+     "id": "f719d1fc26d5",
      "name": "Bob Builder"
     },
     {
-     "id": "1226050d9484",
+     "id": "86bbc5156dd5",
      "name": "Eve"
     },
     {
-     "id": "0e0a9c40e0df",
+     "id": "a27f009d310d",
      "name": "Carl"
     },
     {
-     "id": "c1047e45c589",
+     "id": "bd1396cd2e2b",
      "name": "Tom Hadad"
     },
     {
-     "id": "0238787adee9",
+     "id": "b554f8be2d46",
      "name": "Gal"
     }
    ]
@@ -3995,10 +4123,10 @@
    "invites": [
     {
      "access": "read",
-     "list_id": "a016b394b9ea",
+     "list_id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -4006,230 +4134,244 @@
    "items": [
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "859880dc-765f-4102-9fed-9ed12f4cd9f9",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "01ed318e-8e53-444c-9f4e-4fc805459d29",
      "name": "עגבניות שרי",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "85b734f4-f4f2-4cfb-aa5a-a5aa0069e92f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "12282723-cdab-4dbc-b3ce-da82c74b3751",
      "name": "bananas",
      "note": "",
      "quantity": "1 kg"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "produce",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5aa5482e-78c1-4bd4-9aa3-ad2c71d16914",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "3345c557-2637-4cfe-96c1-b58e9c5b8674",
      "name": "Avocado",
      "note": "for guacamole",
      "quantity": "3"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "bakery",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "5f08ec35-25cd-4f61-b053-b86353202e8f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "16bb22e6-5b52-4ea2-99f8-a4f92703b564",
      "name": "Bread",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "4567951d-32d7-4934-b772-70be951015b0",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "890bb1cf-db12-4506-83e1-0b2c942447e6",
      "name": "חלב",
      "note": "",
      "quantity": "2"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "bb2e19db-cb02-4578-9cb5-b3c2b053e387",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "fdc4439d-287e-41e8-9660-16018ee3858f",
      "name": "יוגורט",
      "note": "בלי סוכר",
      "quantity": "4"
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "a782f61f-5dbc-4a75-8c21-f854d46c002f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "ad1eba55-744f-4bbd-ba7c-c43e5d5796e4",
      "name": "Coffee beans",
      "note": "dark roast",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "eafddce0-767e-411d-b288-0f92f7adcb77",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "83d82069-18d4-4492-94be-bd56e4432f8a",
      "name": "Pasta",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "0e9a775c-ceed-4910-bd2c-93ac8c2d678c",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "3cea3a11-390e-4e4f-8554-22dbf8496ed4",
      "name": "Olive oil",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "58480ac5-b6dd-4c51-b5fd-ab9527f1a75f",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "097df7e5-a261-48c0-824a-2baa41072b93",
      "name": "Dish soap",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "household",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:03+00:00",
-     "id": "745063d3-134e-4124-9f55-ce5f442e4b90",
+     "created_at": "2026-12-18T01:21:05+00:00",
+     "id": "d11d80fd-d55f-4636-8c31-137106da8907",
      "name": "Toilet paper",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "other",
      "checked": false,
      "checked_at": null,
      "checked_by": null,
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "b0891d0a-95d3-4189-af0d-c7d2b3ebfc7b",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "55c5f861-ba0c-45d9-88ae-c11d89a7fb02",
      "name": "Birthday candles",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "dairy",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "1f729ebf-0831-4f85-9183-d7b99ffed3a3",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "5ef26516-82cd-4e60-92e6-061a28e3065d",
      "name": "Eggs",
      "note": "",
      "quantity": ""
     },
     {
      "added_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      "added_by_app": null,
+     "app_text": {},
      "category": "pantry",
      "checked": true,
-     "checked_at": "2026-12-18T00:32:02+00:00",
+     "checked_at": "2026-12-18T01:21:04+00:00",
      "checked_by": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
-     "created_at": "2026-12-18T00:32:02+00:00",
-     "id": "8baa0249-1093-4bf6-925d-efd6b8d72822",
+     "created_at": "2026-12-18T01:21:04+00:00",
+     "id": "1b9fcf50-3de7-428e-b97d-2fe1ab2031e6",
      "name": "Hummus",
      "note": "",
      "quantity": ""
@@ -4237,26 +4379,26 @@
    ],
    "list": {
     "access": "read",
-    "id": "a016b394b9ea",
+    "id": "0a72cb9213e6",
     "name": "Shopping list",
     "owner": {
-     "id": "c433547a0d29",
+     "id": "3cabbda70e5d",
      "name": "Noa Peretz"
     },
     "people": [
      {
       "access": "owner",
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      },
      {
       "access": "edit",
-      "id": "c1047e45c589",
+      "id": "bd1396cd2e2b",
       "name": "Tom Hadad"
      },
      {
       "access": "read",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -4266,20 +4408,20 @@
     {
      "access": "owner",
      "active": true,
-     "id": "17aec5a3f789",
+     "id": "82f491ad6b24",
      "name": "Shopping list",
      "owner": {
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     },
     {
      "access": "read",
      "active": false,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -4362,10 +4504,10 @@
    "invites": [
     {
      "access": "read",
-     "list_id": "a016b394b9ea",
+     "list_id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
@@ -4373,16 +4515,16 @@
    "items": [],
    "list": {
     "access": "owner",
-    "id": "17aec5a3f789",
+    "id": "82f491ad6b24",
     "name": "Shopping list",
     "owner": {
-     "id": "0238787adee9",
+     "id": "b554f8be2d46",
      "name": "Gal"
     },
     "people": [
      {
       "access": "owner",
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     ],
@@ -4392,20 +4534,20 @@
     {
      "access": "owner",
      "active": true,
-     "id": "17aec5a3f789",
+     "id": "82f491ad6b24",
      "name": "Shopping list",
      "owner": {
-      "id": "0238787adee9",
+      "id": "b554f8be2d46",
       "name": "Gal"
      }
     },
     {
      "access": "read",
      "active": false,
-     "id": "a016b394b9ea",
+     "id": "0a72cb9213e6",
      "name": "Shopping list",
      "owner": {
-      "id": "c433547a0d29",
+      "id": "3cabbda70e5d",
       "name": "Noa Peretz"
      }
     }
