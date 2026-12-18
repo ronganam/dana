@@ -15,6 +15,7 @@ approved once, the notices and the counts of refused requests.
 import asyncio
 import dataclasses
 import datetime
+import gc
 import logging
 import socket
 import io
@@ -1141,6 +1142,37 @@ async def test_bytes(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
     door.TOKEN_FAILURES.clear()
 
 
+async def test_descriptors(inside: Door) -> None:
+    """The third review's finding 4: about 350 keyed calls at 10 a second took the open descriptors from 19 to 145,
+    freed only by a garbage collection. A sqlite3.Connection is always in a reference cycle (its statement cache,
+    an lru_cache, wraps the connection itself), so one not closed waits for the collector: every reader on a keyed
+    call's path closes its connection (core.db.connection). Measured with the automatic collector off."""
+    if not os.path.isdir("/proc/self/fd"):
+        return
+    key, _ = apps.create(ROBIN, "Descriptors", ["gate"], kind="cloud")
+    methods = [("tools/call", {"name": "gate_read", "arguments": {"size": 3}}), ("tools/list", {}), ("ping", {}),
+               ("tools/call", {"name": "get_user_context", "arguments": {}}),
+               ("tools/call", {"name": "gate_read", "arguments": {"size": 2}})]
+    # A session of its own (one pooled connection, well under MAX_REQUESTS), so the other tests' connections keep
+    # their counts.
+    async with aiohttp.ClientSession() as s:
+        for method, params in methods:  # one of each first: the client's pooled connection, the caches
+            await mcp(s, inside.url, key, method, params)
+        gc.collect()
+        gc.disable()
+        try:
+            before = len(os.listdir("/proc/self/fd"))
+            statuses = set()
+            for i in range(40):
+                method, params = methods[i % len(methods)]
+                statuses.add((await mcp(s, inside.url, key, method, params))[0])
+            after = len(os.listdir("/proc/self/fd"))
+        finally:
+            gc.enable()
+    check("40 keyed calls (tool calls, lists, pings) leave no more open descriptors than before, without the garbage "
+          "collector", statuses == {200} and after <= before, (before, after, statuses))
+
+
 async def test_cost(s: aiohttp.ClientSession, inside: Door, outside: Door, t: Dict[str, Any]) -> None:
     """The order of the checks and what each refusal costs (the security review's finding 2): no database for an
     address outside the ranges, for no key or an unknown one; the switch read at most once a second."""
@@ -1766,6 +1798,7 @@ async def main() -> None:
             await test_connection(t)
             await test_bytes(inside, c, t)
             await test_text(inside, c, t)
+            await test_descriptors(inside)
             await test_cost(s, inside, outside, t)
             await test_failure_limit(s, inside, t)
             await test_crowd(s, c, t)

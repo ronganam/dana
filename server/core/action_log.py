@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple, Union
 
 from core import approval_text, clock, server_settings, undo
-from core.db import get_db_connection
+from core.db import connection, get_db_connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -173,7 +173,7 @@ def _insert(user: User, kind: str, *, tool: str, title: str, detail: str, why: W
             result: str = "", undos: Iterable[str] = (), surface: str = "", answered: bool = False) -> str:
     entry_id = uuid.uuid4().hex
     now = _utc()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO action_log (id, user_id, at, kind, tool, title, detail, why_kind, why_ref, "
                      "why_label, outcome, result, surface, answered_at, undo) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -370,7 +370,7 @@ def prune() -> int:
     _last_prune = time.monotonic()
     cutoff = (datetime.datetime.now(datetime.timezone.utc)
               - datetime.timedelta(days=retention_days())).isoformat(timespec="microseconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide retention of everyone's old rows
         gone = conn.execute("DELETE FROM action_log WHERE at < ?", (cutoff,)).rowcount
         conn.commit()
