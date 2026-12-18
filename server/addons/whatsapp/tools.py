@@ -512,7 +512,7 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
     return "\n".join(lines) + "\n"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_send, realtime=False, connector=Connector(
+@addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
     "send_whatsapp_message", "Send a WhatsApp message", stores={"text": "", "reply_to": ""}, gives="sending WhatsApp messages as you", pin=_pin_send, others_text=True, model=True,
     description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
                  "(ends in @c.us for a person, @g.us for a group; a bare phone number is not one); a name must match "
@@ -624,7 +624,7 @@ async def check_whatsapp_number(conn: Connection, phone: str) -> str:
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(stores={"caption": "", "filename": "", "file": "", "mimetype": ""}, is_write=True, confirm=True, describe=_describe_file, realtime=False)
+@addon.tool(stores={"caption": "", "filename": "", "file": "", "mimetype": ""}, is_write=True, confirm=True, describe=_describe_file)
 async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption: Optional[str] = None,
                              filename: Optional[str] = None, mimetype: Optional[str] = None) -> str:
     """Send a file to a WhatsApp chat: a file Dana holds (a call recording, a file on a project entry, an image sent in chat) or one at a public http(s) URL. The user approves it with the file's name and size shown.
@@ -688,7 +688,7 @@ async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption:
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(stores={"what": ""}, is_write=True, confirm=True, describe=_describe_forward, realtime=False)
+@addon.tool(stores={"what": ""}, is_write=True, confirm=True, describe=_describe_forward)
 async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
                                    what: Optional[str] = None) -> str:
     """Forward a WhatsApp message to another chat exactly as it is: a file (PDF, document),
@@ -737,7 +737,7 @@ async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: s
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(stores={"new_text": ""}, is_write=True, confirm=True, describe=_describe_edit, realtime=False)
+@addon.tool(stores={"new_text": ""}, is_write=True, confirm=True, describe=_describe_edit)
 async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str, new_text: str) -> str:
     """Edit a WhatsApp text message previously sent.
 
@@ -779,7 +779,7 @@ async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete, realtime=False)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete)
 async def delete_whatsapp_message(conn: Connection, chat_id: str, message_id: str) -> str:
     """Delete (revoke) a sent message from a WhatsApp chat.
 

@@ -12,9 +12,12 @@ other. Before a tool runs, :class:`Call` decides with the same rule as the chat
 (``registry.needs_confirmation``), on the trust of what the voice model has read in this call (``trust.read``
 over its instructions, the user's transcripts and every tool result): a call that would ask is **not run**;
 the voice model is told so in a sentence it can say ("that needs your approval in the app"), and once the
-call ends the user's own words of that request go to the chat of the same session (``start_agent_task``, as
-the car and the watch hand a request to the phone), where Dana asks with the approval card and the
-follow-up push. ``confirm`` tools never run from voice without that card. What Dana writes in a call that
+call ends the user's own words of every such request (up to :data:`MAX_HANDOFFS`, in the order asked) go to
+the chat of the same session as one message (``start_agent_task``, as the car and the watch hand a request
+to the phone), where Dana asks for each with its own approval card and the follow-up push. A request past
+the bound is not handed, and the voice model says so ("ask again in the chat"). ``confirm`` tools never run
+from voice without that card; a message's send is offered in voice in every add-on for this (Gmail's,
+Telegram's, WhatsApp's: ``@addon.tool(realtime=True)`` where the add-on is chat only). What Dana writes in a call that
 read others' or an app's words is theirs (``authorship.turn``), and the spoken replies kept in the history
 are framed the same way.
 """
@@ -50,8 +53,10 @@ DEFAULT_REALTIME_MODEL = "gpt-realtime"
 NEEDS_APPROVAL = ("Not done: this needs the user's approval in the Dana app, and a voice call cannot show it. Tell "
                   "them in one short sentence that it needs their approval in the app{handed}.")
 HANDED = ", where Dana will ask them once the call ends"
-# The most requests one call hands to the chat for approval (the rest: the user asks again in the app).
-MAX_HANDOFFS = 1
+NOT_HANDED = ", and that they should ask for it again in the chat"
+# The most requests one call hands to the chat for approval (the rest: the user asks again in the chat). They go
+# as one message, in the order asked: two messages would not do, as a new message declines an open card.
+MAX_HANDOFFS = 5
 
 
 class Call:
@@ -81,11 +86,17 @@ class Call:
         """The voice model's result for a call that would ask; the user's last words are handed to the chat."""
         found = self.reading()
         words = next((m["content"] for m in reversed(self.heard) if m.get("role") == "user"), "")
-        handed = bool(words) and len(self.handoffs) < MAX_HANDOFFS and all(w != words for w, _ in self.handoffs)
-        if handed:
+        if words and len(self.handoffs) < MAX_HANDOFFS and all(w != words for w, _ in self.handoffs):
             self.handoffs.append((words, found.untrusted or found.others_before))
+        # Handed: this request's words are among those the chat gets (a second call of the same request too).
+        handed = bool(words) and any(w == words for w, _ in self.handoffs)
         return json.dumps({"status": "needs_approval", "done": False,
-                           "message": NEEDS_APPROVAL.format(handed=HANDED if handed or self.handoffs else "")})
+                           "message": NEEDS_APPROVAL.format(handed=HANDED if handed else NOT_HANDED)})
+
+    def handed_message(self) -> Tuple[str, bool]:
+        """What goes to the chat once the call ends: the words of every handed request, one per line in the
+        order asked, and whether any was asked in a call that read others' or an app's words ("" when none)."""
+        return "\n".join(w for w, _ in self.handoffs), any(others for _, others in self.handoffs)
 
     def replies_for_history(self, replies: List[str]) -> List[str]:
         """Dana's spoken replies as the history keeps them: framed as an app's words when the call read a
@@ -465,14 +476,17 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                 logger.info(f"Recorded realtime dialogue to history for session {session_id}")
             except Exception as hist_err:
                 logger.warning(f"Could not persist realtime session history: {hist_err}")
-        # A request that needs the user's approval goes to the chat of this session in the user's own words, as
-        # the car and the watch hand one to the phone: Dana asks there, with the card and the follow-up push.
-        for words, others in call.handoffs:
+        # The requests that need the user's approval go to the chat of this session in the user's own words, as
+        # the car and the watch hand one to the phone: Dana asks there for each, with its card and the follow-up
+        # push. One message: a second would decline the first one's open card.
+        words, others = call.handed_message()
+        if words:
             try:
                 session_runner.start_agent_task(user, session_id, words, input="spoken", untrusted=others)
-                logger.info(f"Realtime: a request that needs approval was handed to the chat of {session_id}")
+                logger.info(f"Realtime: {len(call.handoffs)} request(s) that need approval were handed to the chat "
+                            f"of {session_id}")
             except Exception as hand_err:
-                logger.warning(f"Realtime: could not hand a request to the chat of {session_id}: {hand_err}")
+                logger.warning(f"Realtime: could not hand the requests to the chat of {session_id}: {hand_err}")
 
         if not client_ws.closed:
             try:

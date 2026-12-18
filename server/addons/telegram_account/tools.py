@@ -236,7 +236,7 @@ async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     return {**args, "chat": f"{EXACT_ID}{found.id}"}
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_send,
+@addon.tool(is_write=True, confirm=True, describe=_describe_send, realtime=True,
             connector=Connector("send_telegram_message", "Send a Telegram message", stores={"text": "", "chat": ""}, gives="sending Telegram messages as you", pin=_pin_send,
                                 others_text=True))
 async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
