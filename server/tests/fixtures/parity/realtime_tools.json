@@ -513,12 +513,14 @@
           "description": "The display name for the group (e.g. 'Fitness', 'Finance')."
         },
         "emoji": {
+          "format": "emoji",
           "type": "string",
-          "description": "An emoji icon for the group (e.g. '💪', '💰')."
+          "description": "One emoji for the group (e.g. '💪', '💰')."
         },
         "color": {
+          "format": "color",
           "type": "string",
-          "description": "A hex color for the group (e.g. '#ff6b6b')."
+          "description": "A hex color for the group (e.g. '#ff6b6b'), or a color's name."
         },
         "description": {
           "type": "string",
@@ -708,12 +710,14 @@
           "description": "Optional one-line details about the project."
         },
         "icon": {
+          "format": "emoji",
           "type": "string",
-          "description": "Optional emoji icon for the project (e.g. \"💍\" for a wedding)."
+          "description": "Optional emoji icon for the project, one emoji (e.g. \"💍\" for a wedding)."
         },
         "color": {
+          "format": "color",
           "type": "string",
-          "description": "Optional accent color as a hex value (e.g. \"#e11d48\")."
+          "description": "Optional accent color as a hex value (e.g. \"#e11d48\"), or a color's name."
         },
         "tags": {
           "anyOf": [
@@ -1006,24 +1010,26 @@
         "icon": {
           "anyOf": [
             {
+              "format": "emoji",
               "type": "string"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Optional new emoji icon."
+          "description": "Optional new emoji icon, one emoji."
         },
         "color": {
           "anyOf": [
             {
+              "format": "color",
               "type": "string"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Optional new accent color (hex)."
+          "description": "Optional new accent color (hex, or a color's name)."
         },
         "tags": {
           "anyOf": [
@@ -1342,8 +1348,9 @@
           "description": "For 'options': the facts every option is compared on, as"
         },
         "icon": {
+          "format": "emoji",
           "type": "string",
-          "description": "Optional emoji (e.g. \"📸\")."
+          "description": "Optional emoji, one (e.g. \"📸\")."
         },
         "summary": {
           "type": "string",
@@ -1404,13 +1411,14 @@
         "icon": {
           "anyOf": [
             {
+              "format": "emoji",
               "type": "string"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Optional new emoji."
+          "description": "Optional new emoji, one."
         },
         "kind": {
           "anyOf": [

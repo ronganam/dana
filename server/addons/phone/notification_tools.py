@@ -208,7 +208,7 @@ async def dismiss_notifications(conn: Connection, notification_ids: str = "", bu
     return f"Dismissed {result['updated']} notification(s){missed}."
 
 
-@addon.tool(is_write=True, connector=Connector("snooze_phone_notifications", "Snooze phone notifications", stores={},
+@addon.tool(is_write=True, connector=Connector("snooze_phone_notifications", "Snooze phone notifications", stores={"until": ""},
             gives="snoozing notifications"))
 async def snooze_notifications(conn: Connection, notification_ids: str, minutes: int = 0, until: str = "") -> str:
     """Snooze notifications: hide them from Dana's Inbox and the phone's notification shade until a time, then they come back.

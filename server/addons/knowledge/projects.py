@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from core import events, user_locale, users
 from core.db import get_db_connection
 from core.users import User
-from core.addons import may_see, sharing, store
+from core.addons import may_see, shapes, sharing, store
 from addons.knowledge.values import as_number, clean_str, clean_tags, loads_json, serialize_project, with_share
 from addons.tasks import service as tasks_service
 
@@ -264,7 +264,12 @@ def search_titles(user: Optional[User], like: str, limit: int = 10) -> List[Dict
 
 def create_project(user: User, title: str, description: str = "", icon: str = "📁", color: str = "#6366f1",
                    tags: Any = None, target_date: Optional[str] = None, budget: Any = None) -> str:
-    """Create a project owned by ``user`` and return its ID."""
+    """Create a project owned by ``user`` and return its ID.
+
+    Raises:
+        ValueError: an icon that is not one emoji, a color that is not a color (``core.addons.shapes``).
+    """
+    icon, color = shapes.emoji(clean_str(icon), "📁"), shapes.color(clean_str(color), "#6366f1")
     project_id = str(uuid.uuid4())
     with get_db_connection() as conn:
         conn.execute(
@@ -276,8 +281,8 @@ def create_project(user: User, title: str, description: str = "", icon: str = "�
                 project_id,
                 clean_str(title),
                 clean_str(description),
-                clean_str(icon, "📁") or "📁",
-                clean_str(color, "#6366f1") or "#6366f1",
+                icon,
+                color,
                 clean_tags(tags),
                 user.id,
                 clean_str(target_date) or None,
@@ -297,6 +302,7 @@ def update_project(user: User, project_id: str, *, title: Optional[str] = None, 
 
     Raises:
         sharing.NotOwner: it is shared with them, not theirs.
+        ValueError: a new icon that is not one emoji, a new color that is not a color (``core.addons.shapes``).
     """
     if not _owned(user, project_id, "change"):
         return None
@@ -314,10 +320,10 @@ def update_project(user: User, project_id: str, *, title: Optional[str] = None, 
         if status is not None:
             new_status = clean_str(status).lower()
             sets.append("status = ?"); args.append(new_status if new_status in ("active", "archived") else row["status"])
-        if icon is not None:
-            sets.append("icon = ?"); args.append(clean_str(icon) or row["icon"])
-        if color is not None:
-            sets.append("color = ?"); args.append(clean_str(color) or row["color"])
+        if icon is not None and clean_str(icon) and clean_str(icon) != row["icon"]:
+            sets.append("icon = ?"); args.append(shapes.emoji(clean_str(icon)))
+        if color is not None and clean_str(color) and clean_str(color) != row["color"]:
+            sets.append("color = ?"); args.append(shapes.color(clean_str(color)))
         if tags is not None:
             sets.append("tags = ?"); args.append(clean_tags(tags))
         if target_date is not None:

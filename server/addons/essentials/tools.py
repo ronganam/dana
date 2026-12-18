@@ -50,7 +50,7 @@ async def whats_up(conn: Connection) -> str:
 # The agent loop shows this tool as a single- or multi-select prompt on channels
 # with a selection UI (Telegram / web / Android: core/agent.py, SELECTION_TOOL_NAME);
 # the body runs only where there is none (realtime voice).
-@addon.tool(stores={}, is_write=True)
+@addon.tool(stores={"prompt": "", "options": "", "context": ""}, is_write=True)
 async def request_user_selection(
     conn: Connection,
     prompt: str,
@@ -147,7 +147,7 @@ def _describe_share_item(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     facts=[("They can", {"read": "see it", "edit": "see and change it"}.get(level, level))])
 
 
-@addon.tool(stores={}, confirm=True, available=sharing.tool_available, describe=_describe_share_item)
+@addon.tool(stores={"item": "", "user": ""}, confirm=True, available=sharing.tool_available, describe=_describe_share_item)
 def share_item(conn: Connection, item_type: str, item: str, user: str, level: str) -> str:
     """Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.
 
@@ -335,7 +335,7 @@ async def get_dashboard(conn: Connection, device: str = "") -> str:
     return "\n".join(lines)
 
 
-@addon.tool(stores={"widgets": "dashboards.widgets"}, is_write=True)
+@addon.tool(stores={"widgets": "dashboards.widgets", "device": "", "preset": ""}, is_write=True)
 async def set_dashboard(conn: Connection, widgets: List[Dict[str, Any]], device: str = "", preset: str = "") -> str:
     """Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change.
 

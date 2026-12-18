@@ -138,7 +138,7 @@ def _describe_kubectl(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     body_label="Command", body=a.get("command"), facts=[("Namespace", a.get("namespace"))])
 
 
-@addon.tool(wary=True, stores={"command": ""}, acts_outside=True, describe=_describe_kubectl)
+@addon.tool(wary=True, stores={"command": "", "namespace": ""}, acts_outside=True, describe=_describe_kubectl)
 async def run_kubectl(conn: Connection, command: str, namespace: Optional[str] = None) -> str:
     """Read the Kubernetes cluster with a kubectl-style command (read-only: get, describe, logs, top; no writes, no secret values).
 

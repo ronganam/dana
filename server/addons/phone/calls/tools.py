@@ -1,5 +1,6 @@
 """The agent's call and suggestion tools (the ``phone`` addon), each on the
 connection's user's own calls and suggestions."""
+import datetime
 import sqlite3
 import logging
 import re
@@ -242,13 +243,28 @@ def _not_a_task(user: User, args: Dict[str, Any]) -> bool:
 
 def _overrides(s: Optional[Dict[str, Any]], a: Dict[str, Any]) -> Dict[str, Any]:
     """What accepting suggestion ``s`` with the tool's arguments ``a`` changes of it (``accept_suggestion``'s
-    overrides): the fields given, and a task's reminders."""
+    overrides): the fields given, and a task's reminders. A choice or a time is kept only in its shape
+    (``stores=`` lists them as kept nowhere as text).
+
+    Raises:
+        ValueError: a priority, trigger or time outside its choices or shape.
+    """
+    for arg, choices in (("priority", ("low", "medium", "high")), ("location_event", ("arrive", "leave")),
+                         ("car_trigger", ("enter", "leave"))):
+        val = a.get(arg)
+        if val is not None and str(val).strip() and str(val).strip().lower() not in choices:
+            raise ValueError(f"{arg} must be one of {', '.join(choices)}")
+    if a.get("time_trigger"):
+        try:
+            datetime.datetime.strptime(str(a["time_trigger"]).strip(), "%Y-%m-%d %H:%M")
+        except ValueError:
+            raise ValueError("time_trigger: use 'YYYY-MM-DD HH:MM'") from None
     overrides: Dict[str, Any] = {}
     for key, arg in (("title", "title"), ("due_date", "due_date"), ("priority", "priority"), ("group", "group"),
                      ("description", "description"), ("start", "start_time"), ("end", "end_time")):
         val = a.get(arg)
         if val is not None and str(val).strip():
-            overrides[key] = str(val).strip()
+            overrides[key] = str(val).strip().lower() if key == "priority" else str(val).strip()
     if s and s["kind"] == "task":
         triggers = {} if a.get("clear_triggers") else dict(s["payload"].get("triggers") or {})
         if a.get("time_trigger"):
@@ -283,7 +299,10 @@ def _describe_accept(user: Optional[User], a: Dict[str, Any]) -> Approval:
         title = "Accept a suggestion that is no longer there"
         return Approval(title, "Suggestion", "💡", title + "?", yes="Accept", no="Don't",
                         facts=[("Suggestion", a.get("suggestion_id"))])
-    p = {**(s.get("payload") or {}), **_overrides(s, a)}
+    try:
+        p = {**(s.get("payload") or {}), **_overrides(s, a)}
+    except ValueError:  # the call itself answers with the error
+        p = dict(s.get("payload") or {})
     kind = s.get("kind")
     facts: List[Any] = []
     if kind == "event":
@@ -320,7 +339,7 @@ def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @addon.tool(is_write=True, needs=("tasks",), describe=_describe_accept, connector=Connector(
-    "accept_call_suggestion", "Accept a suggestion", stores={"title": "tasks.title", "description": "tasks.description", "location": "", "group": ""}, gives="accepting a suggestion (making its task or event)", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
+    "accept_call_suggestion", "Accept a suggestion", stores={"title": "tasks.title", "description": "tasks.description", "location": "", "group": "", "priority": "", "time_trigger": "", "location_event": "", "car_trigger": ""}, gives="accepting a suggestion (making its task or event)", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
     model=True,
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
@@ -368,10 +387,13 @@ async def accept_call_suggestion(
     if not sid:
         return f"Error: no suggestion with ID '{suggestion_id}'. Use list_call_suggestions."
     s = phone_suggestions.get_suggestion(conn.user, sid)
-    overrides = _overrides(s, dict(
-        title=title, due_date=due_date, priority=priority, group=group, time_trigger=time_trigger, location=location,
-        location_event=location_event, car_trigger=car_trigger, wake_trigger=wake_trigger,
-        clear_triggers=clear_triggers, description=description, start_time=start_time, end_time=end_time))
+    try:
+        overrides = _overrides(s, dict(
+            title=title, due_date=due_date, priority=priority, group=group, time_trigger=time_trigger,
+            location=location, location_event=location_event, car_trigger=car_trigger, wake_trigger=wake_trigger,
+            clear_triggers=clear_triggers, description=description, start_time=start_time, end_time=end_time))
+    except ValueError as e:
+        return f"Error: {e}."
     try:
         # Undos recorded inside (the calendar event) are folded into one
         # undo for the whole accept, so they're collected apart here.
