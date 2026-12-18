@@ -170,7 +170,7 @@ async def resume_watch(conn: Connection, watch_id: str) -> str:
     return await _status(conn, watch_id, store.ACTIVE, "Resumed")
 
 
-@addon.tool(stores={}, is_write=True)
+@addon.tool(wary=True, stores={}, is_write=True)
 async def delete_watch(conn: Connection, watch_id: str) -> str:
     """Delete a watch (with Undo).
 

@@ -83,7 +83,7 @@ The compiler prompt also says: a `semantic` question is judged from the event's 
 
 ## Tools
 
-`create_watch(request)`, `list_watches(include_closed)`, `update_watch(watch_id, change)`, `pause_watch`, `resume_watch`, `delete_watch` — every write with Undo; results say what was understood (each trigger in words) and what cannot be done (`unsupported`).
+`create_watch(request)`, `list_watches(include_closed)`, `update_watch(watch_id, change)`, `pause_watch`, `resume_watch`, `delete_watch` — every write with Undo (`create_watch`, `update_watch`, `resume_watch` and `delete_watch` are `wary`: in a chat that read others' words, earlier turns included, they ask first); results say what was understood (each trigger in words) and what cannot be done (`unsupported`).
 
 Another add-on makes a watch from a spec it built through the provider key `watch_create` (`hooks.provide_watch_create(user, spec, request, status="active" | "paused")` → the watch id, or None when the spec is refused): validated and saved like a compiled one, so the user sees, pauses, edits and deletes it on the Watches page. The money add-on's default watches are made this way (`docs/money.md`, "Money events").
 

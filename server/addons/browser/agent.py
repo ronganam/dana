@@ -532,7 +532,8 @@ def queued(user: User) -> List[Queued]:
     return [q for q in _unstarted.get(user.id) or [] if q.waiting]
 
 
-def fan_out(user: User, texts: List[str], profile_id: Optional[str], ask: str) -> List[Queued]:
+def fan_out(user: User, texts: List[str], profile_id: Optional[str], ask: str, *,
+            lan: Optional[bool] = None) -> List[Queued]:
     """Start each of ``texts`` as its own task in its own browser, side by side: a fresh sandbox
     each, except the first in ``profile_id`` when given (a profile opens in one browser only). A task
     that finds the user's (or the server's) browsers all busy waits for one to free up (a task ends,
@@ -544,13 +545,14 @@ def fan_out(user: User, texts: List[str], profile_id: Optional[str], ask: str) -
 
         async def job(q: Queued = q, pid: Optional[str] = pid) -> None:
             with users.acting_as(user), usage.scope(session=conversation or None):
-                await _start_queued(user, q, pid, ask)
+                await _start_queued(user, q, pid, ask, lan)
 
         q.job = asyncio.get_running_loop().create_task(job(), context=contextvars.Context())
     return items
 
 
-async def _start_queued(user: User, q: Queued, profile_id: Optional[str], ask: str) -> None:
+async def _start_queued(user: User, q: Queued, profile_id: Optional[str], ask: str,
+                        lan: Optional[bool] = None) -> None:
     deadline = time.monotonic() + QUEUE_WAIT
     unstarted = _unstarted.setdefault(user.id, [])
     unstarted.append(q)
@@ -562,7 +564,8 @@ async def _start_queued(user: User, q: Queued, profile_id: Optional[str], ask: s
                 return
             s: Optional[sessions.Session] = None
             try:
-                s = await sessions.open_session(user, profile_id=profile_id, fresh=profile_id is None, hold=True)
+                s = await sessions.open_session(user, profile_id=profile_id, fresh=profile_id is None, hold=True,
+                                                lan=lan)
                 if q.cancelled:  # stopped while its browser opened: the browser stays, idle
                     s.held = False
                     sessions.freed()

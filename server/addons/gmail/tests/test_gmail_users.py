@@ -459,9 +459,11 @@ def test_kind() -> None:
     reads = [t.name for t in kind.tools if not t.is_write]
     check("flags: only sending asks", asks == ["send_email", "reply_to_email"]
           and all(registry.needs_confirmation(n, {}) and registry.needs_confirmation(n, None) for n in asks), asks)
-    check("flags: drafts, archive, read state and trash run at once (also in an untrusted turn)",
+    check("flags: drafts, archive, read state and trash run at once; in a turn that read others' words only the trash asks",
           writes == ["create_email_draft", "archive_emails", "mark_emails_read", "trash_emails"]
-          and not any(registry.needs_confirmation(n, {}, untrusted=True) for n in writes), writes)
+          and not any(registry.needs_confirmation(n, {}) for n in writes)
+          and [n for n in writes if registry.needs_confirmation(n, {}, untrusted=True)] == ["trash_emails"]
+          and [n for n in writes if registry.needs_confirmation(n, {}, wary=True)] == ["trash_emails"], writes)
     check("flags: the five reads return untrusted content, nothing else does",
           reads == GMAIL_TOOLS[:5] and [t.name for t in kind.tools if t.untrusted_result] == reads
           and all(registry.returns_untrusted(n) for n in reads) and not registry.returns_untrusted("send_email")
