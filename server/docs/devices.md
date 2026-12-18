@@ -19,7 +19,7 @@ core migrations `m0005_devices`, `m0006_zones_wizard` (`user_wizard`). Tests: `b
 |---|---|
 | `id` | 12 hex chars |
 | `user_id` | whose device it is (never changes) |
-| `name` | one line, at most 60 characters; empty → the kind's name ("Phone") |
+| `name` | one line, at most 60 characters; empty → the kind's name ("Phone"). Its token carries it as its label, so a connected app's label (`mcp`, `mcp-cloud`, any case: `users.reserved_label`) is refused (400 `invalid` on `name` when made, renamed or paired; a name a pairing app sends is replaced by the kind's) |
 | `kind` | `phone`, `watch`, `tablet`, `tv`, `browser`, `other` (checked in code: `devices.KINDS`) |
 | `room` | free text, at most 40 characters, may be empty |
 | `role` | empty for a personal device; `kitchen`, `bedroom`, `hall`, `living_room` for a household tablet or TV (`devices.ROLES`; only a tablet or a TV has one): its dashboard starts from that room's preset (`docs/dashboard.md`) |

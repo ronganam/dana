@@ -1,12 +1,16 @@
 """The connector's server-wide state (server/docs/connector.md, "The switch" and "Refused requests").
 
 **The switch**: one setting, stored in the database (``server_settings`` key
-:data:`PAUSED_KEY`), read on every request, so a change made by the page, the phone
-app or ``bin/dana connector pause --all`` (another process) holds at once, without a
-restart. While it is on, every connected app is paused: the connector listener answers
-404 to everything, ``/mcp`` on the main listener answers 401 to every connected app
-(``apps.App.usable``), work done for an app stops as for a paused app, and held calls
-that wait cannot be approved (they expire as usual).
+:data:`PAUSED_KEY`) and kept in memory: a change made in this process (the page, the
+phone app, the API) holds at once; one made by another process (``bin/dana connector
+pause --all``) within :data:`SWITCH_SECONDS` (1), the longest the copy in memory is
+believed before the database is read again. No request reads the database for it more
+than once a second, however many arrive. While it is on, every connected app is
+paused: the connector listener answers 404 to everything, ``/mcp`` on the main listener
+answers 401 to every connected app (``apps.App.usable``), a call already running
+finishes its current tool but its answer is not given (the caller gets the refusal of
+a paused door), work done for an app stops as for a paused app, and held calls that
+wait cannot be approved (they expire as usual).
 
 **Refused requests**: what the connector listener refused before a request reached an
 app is counted per hour and reason (:data:`REASONS`), never stored one by one. Counts
@@ -18,6 +22,7 @@ long as the record (``record.retention_days``).
 import datetime
 import logging
 import threading
+import time
 from typing import Dict, Optional, Tuple
 
 from core import server_settings
@@ -26,19 +31,39 @@ from core.db import get_db_connection
 logger = logging.getLogger(__name__)
 
 PAUSED_KEY = "connector_paused"
-# Why a request was refused before it reached an app.
+# The longest the switch's copy in memory is believed before the database is read again.
+SWITCH_SECONDS = 1.0
+# Why a request was refused before it reached an app: paused, outside the ranges, a wrong path, the shape,
+# an unknown key (``token``), a key of the user's own app that is paused or expired (``inactive``), past the
+# door's ceiling on requests a second (``busy``).
 PAUSED, ADDRESS, PATH, SHAPE, TOKEN = "paused", "address", "path", "shape", "token"
+INACTIVE, BUSY = "inactive", "busy"
 # A connected app's call past one of its limits (core/connector/limits.py): it reached the app, but is counted here too.
 LIMIT = "limit"
-REASONS = (PAUSED, ADDRESS, PATH, SHAPE, TOKEN, LIMIT)
+REASONS = (PAUSED, ADDRESS, PATH, SHAPE, TOKEN, LIMIT, INACTIVE, BUSY)
 
 _pending: Dict[Tuple[str, str], int] = {}
 _lock = threading.Lock()
+_switch: Optional[Tuple[bool, float]] = None  # (paused, when it was read: time.monotonic())
 
 
 def paused() -> bool:
-    """Every connected app is paused (the switch is on)."""
-    return bool((server_settings.get(PAUSED_KEY) or {}).get("paused"))
+    """Every connected app is paused (the switch is on): the copy in memory, read again from the database
+    when it is older than :data:`SWITCH_SECONDS`."""
+    global _switch
+    now = time.monotonic()
+    known = _switch
+    if known is not None and now - known[1] < SWITCH_SECONDS:
+        return known[0]
+    value = bool((server_settings.get(PAUSED_KEY) or {}).get("paused"))
+    _switch = (value, now)
+    return value
+
+
+def forget_switch() -> None:
+    """Read the switch from the database at the next look (tests; another process changed it)."""
+    global _switch
+    _switch = None
 
 
 def switch() -> Dict[str, Optional[str]]:
@@ -51,7 +76,9 @@ def switch() -> Dict[str, Optional[str]]:
 def set_paused(value: bool, *, by: Optional[str] = None) -> None:
     """Turn the switch on (every connected app paused) or off; ``by``: the user id who did it."""
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    global _switch
     server_settings.put(PAUSED_KEY, {"paused": bool(value), "changed_at": now, "changed_by": by}, by=by)
+    _switch = (bool(value), time.monotonic())
     logger.warning(f"Connected apps {'paused' if value else 'resumed'}, all of them"
                    f"{f' (by user {by})' if by else ''}")
 
