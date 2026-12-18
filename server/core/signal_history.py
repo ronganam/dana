@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import clock
-from core.addons.helpers import parse_time
 from core.db import get_db_connection
 from core.users import User
 
@@ -84,10 +83,12 @@ def transitions(user: User, signals: Iterable[str], since: datetime.datetime,
         args.append(_utc_iso(until))
     with get_db_connection() as conn:
         rows = conn.execute(sql + " ORDER BY at, id", args).fetchall()
+    # Imported here: core.addons loads the registry, which loads core.events, which needs this module whole.
+    from core.addons import helpers
     tz = clock.get_timezone()
     out = []
     for r in rows:
-        when = parse_time(r["at"])
+        when = helpers.parse_time(r["at"])
         if when is not None:
             out.append(Transition(r["signal"], r["action"], r["zone"], when.astimezone(tz), r["source"],
                                   bool(r["late"])))
