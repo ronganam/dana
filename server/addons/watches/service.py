@@ -256,7 +256,10 @@ def describe(row: Mapping[str, Any]) -> str:
              f"{sp.get('window_start')} → {sp.get('window_end')}, {sp.get('repeat')}"
              + (f", fired {row['fires_count']}×" if row["fires_count"] else "") + ")"]
     if row.get("app_id"):
-        lines.append("  made by a connected app: it acts only with that app's tools and asks first")
+        app = connector_apps.by_id(str(row["app_id"]))
+        lines.append("  made by a connected app that acts like Dana: it acts only with that app's tools, as the "
+                     "user's own watch does" if app is not None and app.as_user
+                     else "  made by a connected app: it acts only with that app's tools and asks first")
     lines += [f"  - {d}" for d in S.describe(sp)]
     acts = [a.get("type") for a in sp.get("on_match") or []]
     lines.append(f"  then: {', '.join(acts)}" + (f"; if nothing by the end: "
