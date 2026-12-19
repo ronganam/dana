@@ -274,7 +274,8 @@
     ],
     "levels": [
       "read",
-      "act"
+      "act",
+      "full"
     ],
     "path": "/mcp",
     "kinds": [
@@ -288,7 +289,8 @@
       "url": "https://connect.example.com/mcp",
       "levels": [
         "read",
-        "act"
+        "act",
+        "full"
       ],
       "levels_why": null,
       "may_allow": true,
@@ -399,7 +401,8 @@
       "url": "https://connect.example.com/mcp",
       "levels": [
         "read",
-        "act"
+        "act",
+        "full"
       ],
       "levels_why": null,
       "may_allow": true,
@@ -461,6 +464,46 @@
   },
   "reads_only": {
     "apps": [
+      {
+        "id": "id-8",
+        "name": "Claude like Dana",
+        "addons": [
+          "gate"
+        ],
+        "level": "read",
+        "stored_level": "full",
+        "level_note": "You chose Acts like Dana for it, but apps over the internet only read here, so for now it only reads. It gets its level back if that changes.",
+        "allowed": [],
+        "may_allow": false,
+        "state": "on",
+        "expired": false,
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "cloud",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 15,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0,
+          "model_steps_per_day": 0
+        }
+      },
       {
         "id": "id-1",
         "name": "Claude Code",
@@ -732,7 +775,8 @@
     ],
     "levels": [
       "read",
-      "act"
+      "act",
+      "full"
     ],
     "path": "/mcp",
     "kinds": [
@@ -759,7 +803,7 @@
   "held_reads_only": {
     "held": [
       {
-        "id": "id-8",
+        "id": "id-9",
         "app": {
           "id": "id-3",
           "name": "Claude acts"

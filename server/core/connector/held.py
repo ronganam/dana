@@ -77,7 +77,7 @@ def blocked(user: User, held: "Held") -> Optional[Tuple[str, str]]:
     if state.paused():
         return "paused", PAUSED
     app = apps.get(user, held.app_id)
-    if app is not None and not app.acts and app.own_level == "act":
+    if app is not None and not app.acts and app.own_level in catalog.ACTING:
         return "reads_only", apps.APPROVE_READS_ONLY
     return None
 

@@ -141,8 +141,9 @@ def register(sub: Any) -> None:
     p.add_argument("name", help="what the app is, e.g. 'Claude Code on the laptop'")
     p.add_argument("--addons", required=True, help="comma-separated add-ons it may see, e.g. tasks,money")
     p.add_argument("--level", choices=list(catalog.LEVELS), default=None,
-                   help="read: read tools only; act: changes too, under the approval rules (default: act for a "
-                        "local app, read for a cloud one)")
+                   help="read: read tools only; act: changes too, under the approval rules; full: acts like Dana, "
+                        "only what Dana would ask you about asks first (default: act for a local app, read for a "
+                        "cloud one)")
     p.add_argument("--allowed", default=None,
                    help="comma-separated connector tools it may run without asking (level act; a cloud app only "
                         "while CONNECTOR_CLOUD_ACTS is on)")

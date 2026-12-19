@@ -3,7 +3,7 @@
 A tool exists for connected apps only when its add-on marked it
 (``@addon.tool(connector=Connector(...))``); a connected app sees the marked tools of
 the add-ons it may see that its user has (``registry.tools_for``), without those that
-change anything at level ``read``. Each has a **class**, from the flags it already has
+change anything at level ``read`` (``act`` and ``full`` see them all). Each has a **class**, from the flags it already has
 (:func:`tool_class`), and the MCP annotations of that class (:func:`annotations`).
 Nothing here knows connected apps: callers pass the user, the add-ons and the level.
 """
@@ -19,7 +19,15 @@ from core.users import User
 
 READ, CHANGE, OUTSIDE, SEND = "read", "change", "outside", "send_or_destroy"
 CLASSES = (READ, CHANGE, OUTSIDE, SEND)
-LEVELS = ("read", "act")
+# The levels of a connected app: ``read`` (reads only), ``act`` (changes too, under the connector's policy) and
+# ``full`` ("Acts like Dana": its calls are judged as a turn the user typed in Dana's own chat; docs/connector.md,
+# "Acts like Dana").
+READ_LEVEL, ACT, FULL = "read", "act", "full"
+LEVELS = (READ_LEVEL, ACT, FULL)
+# The levels that may change things.
+ACTING = (ACT, FULL)
+# Each level in the user's words (the CLI; the pages keep their own copy).
+LEVEL_LABELS = {READ_LEVEL: "Reads only", ACT: "Reads and acts", FULL: "Acts like Dana"}
 
 
 class Invalid(ValueError):
@@ -128,7 +136,7 @@ def visible(user: User, addons: Sequence[str], level: str) -> List[Tool]:
     """The tools a connected app of ``user`` with ``addons`` and ``level`` sees."""
     if not addons:
         return []
-    return [t for t in marked(user, addons) if level == "act" or not changes(t)]
+    return [t for t in marked(user, addons) if level in ACTING or not changes(t)]
 
 
 def find(user: User, addons: Sequence[str], level: str, name: str) -> Optional[Tool]:
@@ -276,7 +284,8 @@ def choices(user: User) -> List[Dict[str, Any]]:
 
 def check(user: User, addons: Iterable[Any], level: str, allowed: Iterable[Any]) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
     """``addons`` and ``allowed`` as stored (in order, each once), when ``user`` may give them to
-    an app at ``level``.
+    an app at ``level``. At ``full`` the list means nothing (only what Dana would ask about asks) and is
+    stored empty.
 
     Raises:
         Invalid: an add-on the user does not have or that has no connector tools, an unknown
@@ -295,6 +304,8 @@ def check(user: User, addons: Iterable[Any], level: str, allowed: Iterable[Any])
     order = list(dict.fromkeys(offered))
     stored = tuple(a for a in order if a in set(picked))
     names = [n for n in allowed]
+    if level == FULL:
+        return stored, ()
     if any(not isinstance(n, str) for n in names):
         raise Invalid("allowed", "allowed must be tool names")
     seen = {t.connector.name: t for t in visible(user, stored, level) if t.connector is not None}

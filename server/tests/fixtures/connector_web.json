@@ -306,7 +306,8 @@
     ],
     "levels": [
       "read",
-      "act"
+      "act",
+      "full"
     ],
     "path": "/mcp",
     "kinds": [

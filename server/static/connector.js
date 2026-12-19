@@ -41,8 +41,12 @@
   const LEVELS = [
     { id: "read", label: "Reads only", help: "It can look things up. It cannot change anything." },
     { id: "act", label: "Reads and acts", help: "It can also make changes, each with Undo; anything that reaches outside Dana waits for your OK." },
+    { id: "full", label: "Acts like Dana", help: "Does what you could ask Dana yourself: only what Dana would ask you about asks first (sending to people, deleting, paying).",
+      risk: "Whatever Claude read elsewhere could make it act, as if you typed it." },
   ];
   const levelLabel = (id) => (LEVELS.find((l) => l.id === id) || { label: id }).label;
+  /** The level may change things (`act`, or `full`: acts like Dana). */
+  const acting = (level) => level === "act" || level === "full";
 
   // The two kinds of app, named by where the other assistant runs (payload `kind`: local, cloud). A person knows
   // that, not how it reaches Dana.
@@ -264,10 +268,13 @@
   /** What a tool does, in words: reads; changes, with Undo; asks you first (it may be allowed without asking);
    *  always asks you first (it sends, deletes, or must ask every time: never allowed). Core's one tool that acts
    *  (asking Dana) runs Dana with the app's own tools only, and what it would do outside Dana asks you first.
-   *  `fixed`: nothing may be allowed for the app (`may_allow` false), so an allowable tool asks every time. */
-  function classWords(tool, core, fixed) {
+   *  `fixed`: nothing may be allowed for the app (`may_allow` false), so an allowable tool asks every time.
+   *  `full`: the app acts like Dana: only what Dana would ask you about asks. */
+  function classWords(tool, core, fixed, full) {
     if (tool.class === "read") return "Reads";
     if (tool.class === "change") return "Changes, with Undo";
+    if (full && core) return "Dana answers with this app's tools only, as if you asked her";
+    if (full) return tool.class === "outside" ? "Runs at once, as if you asked Dana" : "Asks you first, as Dana would";
     if (tool.class === "outside" && core) return "Dana answers with this app's tools only; anything outside Dana asks you first";
     if (tool.class === "outside" && tool.allowable) return fixed ? "Asks you first, every time" : "Asks you first";
     return "Always asks you first";
@@ -275,15 +282,16 @@
 
   /** What the app may do: core's own tools, then its add-ons', each [{addon, core, title, about, tools: [{name,
    *  title, words, switch, allowed}]}]. At level `read` only the reading tools exist for it. The switch only on an
-   *  allowable tool at level `act` of an app that may have tools allowed (`may_allow`). */
+   *  allowable tool at level `act` of an app that may have tools allowed (`may_allow`); never at `full`, where
+   *  only what Dana would ask you about asks. */
   function toolsView(app, choices) {
     const allowed = new Set(app.allowed || []);
     const groups = [...coreChoices(choices),
                     ...(app.addons || []).map((a) => addonChoices(choices).find((c) => c.addon === a)).filter(Boolean)];
     return groups.map((c) => ({
       addon: c.addon, core: Boolean(c.core), title: c.title, about: c.about || "",
-      tools: (c.tools || []).filter((t) => app.level === "act" || t.class === "read").map((t) => ({
-        name: t.name, title: t.title, words: classWords(t, c.core, !mayAllow(app)),
+      tools: (c.tools || []).filter((t) => acting(app.level) || t.class === "read").map((t) => ({
+        name: t.name, title: t.title, words: classWords(t, c.core, !mayAllow(app), app.level === "full"),
         switch: !c.core && mayAllow(app) && app.level === "act" && t.class === "outside" && Boolean(t.allowable),
         allowed: allowed.has(t.name),
       })),
@@ -303,7 +311,7 @@
     const f = form || {};
     const kind = f.kind === "cloud" ? "cloud" : "local";
     const body = { name: String(f.name || "").trim(), addons: [...(f.addons || [])], kind,
-                   level: f.level === "act" && !(kind === "cloud" && readsOnlyWords(cloud)) ? "act" : "read" };
+                   level: acting(f.level) && !(kind === "cloud" && readsOnlyWords(cloud)) ? f.level : "read" };
     if (f.expires) body.expires_at = String(f.expires);
     return body;
   }
@@ -533,6 +541,7 @@
         ${t.switch ? `<span class="dn-item-trail"><label class="cn-allow"><span>Without asking</span><input type="checkbox" class="nt-switch" role="switch" data-allow="${esc(t.name)}"${t.allowed ? " checked" : ""} aria-label="${esc(t.title)} without asking"></label></span>` : ""}
       </div>`).join("")}</div></div>`).join("");
     const support = none ? "It sees none of your add-ons."
+      : app.level === "full" ? `It acts like Dana: anything you could ask Dana yourself runs at once, and only what Dana would ask you about asks first. ${LEVELS.find((l) => l.id === "full").risk}`
       : asks ? "It reaches Dana over the internet, so anything that acts outside Dana asks you first, every time."
       : any ? "Without asking: the app may do that whenever it wants, without your OK each time. Leave it off and each call waits for you here and on your phone."
         + (isCloud(app) ? " Over the internet that call runs from Claude's side with no card for you: its key is all that stands between whoever holds it and that call." : "")
@@ -581,13 +590,19 @@
       <div class="dev-error" role="alert" data-error-for="addons">${errorField ? esc(errorField) : ""}</div>`;
   }
 
+  /** The chosen level's sentence, and its risk when it has one (acts like Dana). */
+  function levelHelp(level) {
+    const l = LEVELS.find((x) => x.id === level) || LEVELS[0];
+    return `<p class="dev-note cn-level-help">${esc(l.help)}</p>${l.risk ? `<p class="dev-note cn-level-help cn-level-risk">${esc(l.risk)}</p>` : ""}`;
+  }
+
   /** The level as a segmented control with the chosen one's sentence under it; `only`: the sentence shown instead
    *  when there is no choice (an app over the internet that may only read: readsOnlyWords). */
   function levelPick(level, only) {
     if (only) return `<p class="dev-note cn-level-help" data-reads-only>${esc(only)}</p>`;
     return `<div class="dn-seg cn-level" role="radiogroup" aria-label="Level">${LEVELS.map((l) =>
       `<button type="button" class="dn-seg-btn${l.id === level ? " active" : ""}" role="radio" data-level="${l.id}" aria-checked="${l.id === level}">${esc(l.label)}</button>`).join("")}</div>
-      <p class="dev-note cn-level-help">${esc((LEVELS.find((l) => l.id === level) || LEVELS[0]).help)}</p>`;
+      ${levelHelp(level)}`;
   }
 
   /** Where the other assistant runs, the Add dialog's first choice (the Devices page's kind tiles): each tile its
@@ -654,7 +669,7 @@
   }
 
   const core = {
-    LEVELS, KINDS, OUTCOMES, levelLabel, readsOnlyWords, kindOf, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
+    LEVELS, KINDS, OUTCOMES, levelLabel, acting, readsOnlyWords, kindOf, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
     classWords, toolsView, allowBody, argFacts, argHint, createBody, changesBody, clientSteps, errorOf, heldView,
     answerText, callRow, listHtml, toolsHtml, callsHtml, heldHtml, addonPicks, levelPick, tokenHtml, dateWords,
     endWords, daysUntil, renewal, limitNotes, limitShort, unavailableWords, refusedView, switchView, switchHtml,

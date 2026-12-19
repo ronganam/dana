@@ -714,6 +714,12 @@ async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
     await protocol.call(acting, ROBIN, "gate_send", {"to": "Gal", "text": "The gate is open"})
     waiting = [x for x in (await (await c.get("/api/connector/held", headers=robin)).json())["held"]
                if x["app"]["id"] == acting.id]
+    # An app that acts like Dana, made while cloud apps may act (docs/connector.md, "Acts like Dana").
+    r = await c.post("/api/connector/apps", headers=robin,
+                     json={"name": "Claude like Dana", "addons": ["gate"], "kind": "cloud", "level": "full"})
+    like_dana = (await r.json()).get("app") or {}
+    check("acts like Dana over the internet: made while CONNECTOR_CLOUD_ACTS is on",
+          r.status == 201 and like_dana.get("level") == "full" and like_dana.get("allowed") == [], like_dana)
     was_on = apps.cloud_acts()
     os.environ.pop("CONNECTOR_CLOUD_ACTS")
     check("reads only: the setting is off unless set (apps.cloud_acts)", was_on and not apps.cloud_acts())
@@ -726,6 +732,12 @@ async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
     check("reads only: a cloud app at act is refused when made or changed (400 invalid on level, the sentence)",
           r.status == 400 and made.get("field") == "level" and made.get("detail") == apps.CLOUD_READS_ONLY
           and r2.status == 400 and patched.get("field") == "level", (made, patched))
+    r = await c.post("/api/connector/apps", headers=robin,
+                     json={"name": "Like Dana", "addons": ["gate"], "kind": "cloud", "level": "full"})
+    r2 = await c.patch(f"/api/connector/apps/{t['cloud_id']}", headers=robin, json={"level": "full"})
+    check("reads only: a cloud app that acts like Dana is refused the same way",
+          r.status == 400 and (await r.json()).get("field") == "level"
+          and r2.status == 400 and (await r2.json()).get("field") == "level")
     r = await c.post("/api/connector/apps", headers=robin,
                      json={"name": "Allows", "addons": ["gate"], "kind": "cloud", "allowed": ["gate_open"]})
     made = await r.json()
@@ -744,6 +756,13 @@ async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
     listed = await (await c.get("/api/connector/apps", headers=robin)).json()
     CAPTURED["reads_only"] = listed
     one = next(a for a in listed["apps"] if a["id"] == acting.id)
+    full = next(a for a in listed["apps"] if a["id"] == like_dana.get("id"))
+    stored_full = apps.by_id(full["id"])
+    check("reads only: an app that acts like Dana is read as reads only, says so, and acts like Dana nowhere",
+          full["level"] == "read" and full["stored_level"] == "full" and "Acts like Dana" in (full["level_note"] or "")
+          and not stored_full.as_user and not stored_full.acts
+          and (await policy.judge(stored_full, ROBIN, next(x for x in all_tools() if x.name == "gate_open"),
+                                  {"which": "north"})).action == policy.REFUSE, full)
     check("reads only: the payload says it (cloud.levels, levels_why; the app's level in effect, stored_level, "
           "level_note)",
           listed["cloud"]["levels"] == ["read"] and listed["cloud"]["levels_why"] == apps.CLOUD_READS_ONLY
@@ -805,6 +824,10 @@ async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
           (err.getvalue(), listing.getvalue()))
     set_env()
     back = apps.by_id(acting.id)
+    back_full = apps.by_id(like_dana["id"])
+    check("reads only: turning the setting on again, the app acts like Dana again",
+          back_full.level == "full" and back_full.as_user and back_full.level_note is None)
+    apps.remove(ROBIN, back_full)
     check("reads only: turning the setting on gives the app its own level and allowed list back (and its held call)",
           back.level == "act" and back.level_note is None and back.allowed == ("gate_open",) and held.blocked(ROBIN, held.get(ROBIN, waiting[0]["id"]))
           is None and scope.acting_app(ROBIN, back.id) is not None)

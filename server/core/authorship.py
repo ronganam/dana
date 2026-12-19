@@ -246,21 +246,23 @@ def taint() -> str:
     a turn, and in a connected app's own work (what it writes is that app's, :func:`writer`)."""
     from core.addons import registry
     current = _turn.get()
-    if current is None or registry.acting_for() is not None:
+    found = registry.acting_for()
+    if current is None or (found is not None and not found.as_user):
         return ""
     return current.taint()
 
 
 def writer(previous: str = "", value: Any = None) -> str:
     """Whose words a write of one text column is (``previous``: the app that wrote that column before, '' the
-    user; ``value``: the text written, when known): the connected app whose work it is; else, unless ``value``
+    user; ``value``: the text written, when known): the connected app whose work it is (unless the app acts like
+    Dana: its work writes as the user's own turn would, docs/connector.md "Acts like Dana"); else, unless ``value``
     is made of the user's own typed words of this turn (:func:`owners_words`), an app whose words this turn of
     Dana's agent reads anywhere (core/trust.py: the history, earlier turns included; the one that wrote the
     column before, when it is one of them), or, in a turn carrying others' text, the app that wrote the column
     before, else :data:`OTHERS`; else '' (the user's own words)."""
     from core.addons import registry  # read at call time: core.addons imports its neighbours
     found = registry.acting_for()
-    if found is not None:
+    if found is not None and not found.as_user:  # an app that acts like Dana writes as the user (its turn's reading counts)
         return found.app_id
     if _carried.get():
         return _carried.get()

@@ -67,24 +67,27 @@ class ToolNotAvailable(ValueError):
 @dataclass(frozen=True)
 class ForApp:
     """Work done for a connected app of user ``user_id``: the app's id, the add-ons it may see and the
-    tools it may use."""
+    tools it may use. ``as_user``: the app acts like Dana (docs/connector.md, "Acts like Dana"): what its work
+    writes is the user's own words, judged as Dana's own chat would judge it (core/authorship.py)."""
     user_id: str
     app_id: str
     addons: FrozenSet[str]
     tools: FrozenSet[str]
+    as_user: bool = False
 
 
 _for: "contextvars.ContextVar[Optional[ForApp]]" = contextvars.ContextVar("registry_for_app", default=None)
 
 
 @contextlib.contextmanager
-def for_app(user_id: str, app_id: str, addons: Iterable[str], tools: Iterable[str]) -> Iterator[None]:
+def for_app(user_id: str, app_id: str, addons: Iterable[str], tools: Iterable[str], *,
+            as_user: bool = False) -> Iterator[None]:
     """Inside, the work is done for user ``user_id``'s connected app ``app_id``: the user's tools are at most ``tools``
     (listing: :func:`tools_for` and everything built on it: a turn's tools, :data:`LOAD_TOOL`, the
     prompt's add-on list; :func:`has_tool`, :func:`execute`, the prompt's sections and parts) and
     :func:`may_see` answers only for ``addons``. Tasks started inside keep it (a run's task copies
     the context)."""
-    token = _for.set(ForApp(str(user_id), str(app_id), frozenset(addons), frozenset(tools)))
+    token = _for.set(ForApp(str(user_id), str(app_id), frozenset(addons), frozenset(tools), bool(as_user)))
     try:
         yield
     finally:
@@ -389,8 +392,10 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
         else:
             value = await call()
     value = marks.frame_read(read, value, f"what the {name} tool returned")
-    if marks.writes(tool) and acting_for() is None:
-        # What a turn that read an app's or others' words writes goes into the net as theirs (core/connector/written.py).
+    found = acting_for()
+    if marks.writes(tool) and (found is None or found.as_user):
+        # What a turn that read an app's or others' words writes goes into the net as theirs (core/connector/written.py);
+        # an app that acts like Dana writes as the user does, so its run's writes are judged as Dana's own chat's.
         from core.connector import written
         written.remember_turn(user.id, arguments)
     # A connected app's words the add-on's result holds unframed are framed whole (core/addons/marks.py).
