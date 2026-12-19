@@ -307,11 +307,41 @@ check("reads only: an app chosen to act reads only now, says so in its notes, an
       && C.appNotes(roApp, RO.cloud, now, false).includes(esc(roApp.level_note))
       && C.toolsView(roApp, RO.choices).flatMap(g => g.tools).every(t => t.words === "Reads")
       && roApp.may_allow === false && RO.cloud.may_allow === false && !C.toolsHtml(roApp, RO.choices).includes("data-allow"));
+const roFull = RO.apps.find(a => a.stored_level === "full");
+check("reads only: an app chosen to act like Dana reads only now and says so with its own level's name",
+      roFull && C.appRow(roFull, RO.choices, now).level === "Reads only" && roFull.level_note.includes("Acts like Dana")
+      && C.appNotes(roFull, RO.cloud, now, false).includes(esc(roFull.level_note)));
 const roHeld = FC.held_reads_only.held[0];
 const roHeldHtml = C.heldHtml([roHeld], {}, false);
 check("reads only: its waiting call has no yes, only the no, and the server's sentence why",
       !roHeldHtml.includes('data-approve="yes"') && roHeldHtml.includes('data-approve="no"') && roHeldHtml.includes(esc(roHeld.blocked)));
 check("reads only: none of it says MCP, cloud, local, CIDR or token", [roFields, roHeldHtml].every(h => !SAYS_NOT.test(words(h))));
+
+// --- Acts like Dana (level full) ---------------------------------------------------------------------
+check("acts like Dana: a third level, offered in the server's levels, with its sentence and its risk",
+      C.levelLabel("full") === "Acts like Dana" && F.apps.levels.includes("full") && FC.apps.cloud.levels.includes("full")
+      && C.levelPick("full").includes('data-level="full" aria-checked="true"')
+      && C.levelPick("full").includes("only what Dana would ask you about asks first")
+      && C.levelPick("full").includes("Whatever Claude read elsewhere could make it act, as if you typed it.")
+      && !C.levelPick("act").includes("Whatever Claude read elsewhere"));
+check("acts like Dana: the add body keeps it (and reads only over the internet while such apps only read)",
+      C.createBody({ name: "Claude Code", addons: ["tasks"], level: "full" }).level === "full"
+      && C.createBody({ name: "Claude", kind: "cloud", addons: ["gate"], level: "full", expires: "2027-01-31" }, RO.cloud).level === "read"
+      && C.createBody({ name: "Claude", kind: "cloud", addons: ["gate"], level: "full", expires: "2027-01-31" }, FC.apps.cloud).level === "full");
+const likeDana = { ...claude, level: "full", allowed: [] };
+const fullView = C.toolsView(likeDana, choices);
+check("acts like Dana: every tool an act app has, no switch, each in words: what Dana would ask about asks, the rest runs",
+      fullView.flatMap(g => g.tools).length === view.flatMap(g => g.tools).length
+      && !fullView.some(g => g.tools.some(t => t.switch))
+      && eq(Object.fromEntries(fullView.flatMap(g => g.tools).filter(t => ["ask_dana", "add_task", "delete_task", "lab_switch", "lab_door", "lab_send"].includes(t.name)).map(t => [t.name, t.words])), {
+          ask_dana: "Dana answers with this app's tools only, as if you asked her", add_task: "Changes, with Undo",
+          delete_task: "Asks you first, as Dana would", lab_switch: "Runs at once, as if you asked Dana",
+          lab_door: "Runs at once, as if you asked Dana", lab_send: "Asks you first, as Dana would" }));
+const fullTools = C.toolsHtml(likeDana, choices);
+check("acts like Dana: its tools say what it means and the risk, with no 'Without asking' switch",
+      !fullTools.includes("data-allow") && fullTools.includes("It acts like Dana")
+      && fullTools.includes("Whatever Claude read elsewhere could make it act, as if you typed it."));
+check("acts like Dana: the list names the level", C.appRow(likeDana, choices, now).level === "Acts like Dana");
 
 // --- Errors ------------------------------------------------------------------------------------------
 const bad = C.errorOf(400, { error: "invalid", field: "expires_at", detail: "expires_at is already past" });

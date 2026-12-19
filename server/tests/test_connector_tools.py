@@ -378,6 +378,115 @@ def test_cloud_home_device() -> None:
             os.environ.pop(name, None)
 
 
+def test_acts_like_dana() -> None:
+    """An app that acts like Dana (level full, docs/connector.md, "Acts like Dana"): a call asks first iff Dana's own
+    agent would ask in a trusted turn (``registry.needs_confirmation``, nothing else): a lock, a gate's cover, a
+    switch, a script, the alarm, a loud TV and a link on the TV run at once whatever ``connector_domains`` and
+    ``connector_cover_classes`` say; a WhatsApp send (a confirm tool) and deleting a task are held exactly when Dana
+    would hold them; the pins still refuse malformed calls; it sees the act app's tools (no unmarked tool), has no
+    allowed list, and is told so (get_user_context, the server's instructions). Over the internet: only while
+    CONNECTOR_CLOUD_ACTS is on; off, it is refused, and one stored is read as reads only."""
+    from core.connector import protocol
+    robin = users.first_admin()
+    if not store.is_connected(robin, "whatsapp"):
+        store.connect(robin, "whatsapp", credentials={"url": "http://waha.invalid", "session": "default"})
+    for name in ("tasks", "people"):
+        if not store.is_connected(robin, name):
+            store.connect(robin, name)
+    store.update(robin, "homeassistant", settings={"connector_domains": "light", "connector_cover_classes": "blind"})
+    addons_seen = ["homeassistant", "whatsapp", "tasks", "people"]
+    _, full = apps.create(robin, "Claude, like Dana", addons_seen, level="full", allowed=["control_home_device"])
+    _, act = apps.create(robin, "Claude, acts", addons_seen, level="act")
+    ha, tv, volume = find_tool("call_ha_service"), find_tool("tv_open"), find_tool("tv_volume")
+    home = {
+        "a lock": {"domain": "lock", "service": "unlock", "entity_id": "lock.front_door"},
+        "the gate's cover (a garage)": {"domain": "cover", "service": "open_cover", "entity_id": "cover.garage"},
+        "a switch": {"domain": "switch", "service": "turn_on", "entity_id": "switch.kettle"},
+        "a script": {"domain": "script", "service": "turn_on", "entity_id": "script.leave_home"},
+        "the alarm": {"domain": "alarm_control_panel", "service": "alarm_disarm",
+                      "entity_id": "alarm_control_panel.home"},
+    }
+    got = {what: (asyncio.run(policy.judge(full, robin, ha, args)).action, policy.decide(act, robin, ha, args).action)
+           for what, args in home.items()}
+    check("acts like Dana: a lock, a gate's cover, a switch, a script and the alarm run at once through "
+          "control_home_device (an act app's calls of them are held)",
+          got == {what: ("run", "hold") for what in home}, got)
+    tv_calls = {"an unknown link": (tv, {"what": "https://example.com/watch"}),
+                "a player Dana does not know": (tv, {"what": "Netflix", "target_player": "media_player.neighbours"}),
+                "a loud volume": (volume, {"target_player": "media_player.tv", "level": 100})}
+    got = {what: asyncio.run(policy.judge(full, robin, tool, args)).action for what, (tool, args) in tv_calls.items()}
+    check("acts like Dana: open_on_tv with an unknown link or player and a loud set_tv_volume run (no Connector(ask=) "
+          "rule applies)", set(got.values()) == {"run"}, got)
+    pinned = {"homeassistant.restart on a light": (ha, {"domain": "homeassistant", "service": "restart",
+                                                        "entity_id": "light.kitchen"}),
+              "an intent link on the TV": (tv, {"what": "intent://settings#Intent;end"})}
+    got = {what: asyncio.run(policy.judge(full, robin, tool, args)).action for what, (tool, args) in pinned.items()}
+    check("acts like Dana: the pins still refuse malformed calls (another domain's service, a link that is not a "
+          "web one)", set(got.values()) == {"refuse"}, got)
+    send = find_tool("send_whatsapp_message")
+    delete = find_tool("delete_task")
+    person = find_tool("update_person")
+    rest = {
+        "a WhatsApp send": (send, {"chat_id": "15550100001@c.us", "text": "On my way"}),
+        "deleting a task": (delete, {"item": "a1b2c3d4"}),
+        "a person's new number": (person, {"person": "Gal", "add_phone": "+15550100003"}),
+        "adding a task": (find_tool("add_task"), {"title": "Water the plants"}),
+    }
+    got = {what: (policy.decide(full, robin, tool, args).action,
+                  "hold" if registry.needs_confirmation(tool.name, args) else "run")
+           for what, (tool, args) in rest.items()}
+    check("acts like Dana: held exactly when Dana's own agent would ask in a trusted turn (a WhatsApp send and "
+          "deleting a task are held; a person's new number and a task run)",
+          all(a == b for a, b in got.values()) and got["a WhatsApp send"][0] == "hold"
+          and got["deleting a task"][0] == "hold" and got["a person's new number"][0] == "run", got)
+    check("acts like Dana: it sees exactly the tools an act app sees (only marked ones: no run_code), and its "
+          "allowed list is empty (nothing to allow)",
+          [t.name for t in apps.tools(full, robin)] == [t.name for t in apps.tools(act, robin)]
+          and "run_code" not in {t.name for t in apps.tools(full, robin)} and full.allowed == ()
+          and full.level == "full" and full.acts and full.as_user, full)
+    told = core_tools._context(full, robin, {})["approval"]
+    check("acts like Dana: get_user_context says what asks (a send, a delete) and that the rest runs without asking",
+          {"send_whatsapp_message", "delete_task"} <= {f["name"] for f in told["always_asks"]}
+          and "control_home_device" in told["runs_without_asking"] and "open_on_tv" in told["runs_without_asking"]
+          and "add_task" in told["runs_without_asking"], told)
+    listed = {t["name"]: t for t in protocol.tool_list(full, robin)}
+    check("acts like Dana: the server's instructions and ask_dana's description say only what Dana would ask about "
+          "waits (an act app's still say anything acting outside Dana does)",
+          "acts outside Dana waits" not in protocol.instructions(full)
+          and "only what Dana would ask" in protocol.instructions(full)
+          and "acts outside Dana waits" in protocol.instructions(act)
+          and "only what Dana would ask" in listed["ask_dana"]["description"], listed.get("ask_dana"))
+    apps.remove(robin, full)
+    apps.remove(robin, act)
+    os.environ.update({"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp",
+                       "CONNECTOR_CLOUD_ACTS": "off"})
+    lock = home["a lock"]
+    try:
+        try:
+            apps.create(robin, "Claude", ["homeassistant"], level="full", kind=apps.CLOUD)
+            refused = ""
+        except catalog.Invalid as e:
+            refused = e.field
+        os.environ["CONNECTOR_CLOUD_ACTS"] = "on"
+        _, cloud = apps.create(robin, "Claude over the internet", ["homeassistant"], level="full", kind=apps.CLOUD)
+        on = asyncio.run(policy.judge(apps.by_id(cloud.id), robin, ha, lock)).action
+        os.environ["CONNECTOR_CLOUD_ACTS"] = "off"
+        stored = apps.by_id(cloud.id)
+        off = policy.decide(stored, robin, ha, lock).action
+        check("acts like Dana over the internet: refused while CONNECTOR_CLOUD_ACTS is off; on, the lock runs; "
+              "turned off again, the app reads only (the lock is not a tool it sees) and says why",
+              refused == "level" and on == "run" and stored.level == "read" and stored.own_level == "full"
+              and not stored.as_user and off == "refuse" and "Acts like Dana" in (stored.level_note or ""),
+              (refused, on, stored, off))
+        os.environ["CONNECTOR_CLOUD_ACTS"] = "on"
+        check("acts like Dana over the internet: on again, it acts like Dana again",
+              apps.by_id(cloud.id).as_user and policy.decide(apps.by_id(cloud.id), robin, ha, lock).action == "run")
+        apps.remove(robin, cloud)
+    finally:
+        for name in ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_CLOUD_ACTS"):
+            os.environ.pop(name, None)
+
+
 # Marked tools whose results are only what the user wrote or Dana computed (reviewed): nothing else may go
 # out unframed. A new marked tool is framed, or reviewed and added here.
 NOT_OTHERS_TEXT = {
@@ -721,6 +830,7 @@ test_names_and_titles()
 test_words()
 test_home_assistant_asks()
 test_cloud_home_device()
+test_acts_like_dana()
 test_others_text()
 test_people_and_suggestions()
 test_watches_ask()

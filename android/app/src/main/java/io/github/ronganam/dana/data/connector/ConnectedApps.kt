@@ -102,6 +102,7 @@ object ConnectorWords {
     fun appLine(app: ConnectedApp, now: ZonedDateTime): String {
         val level = when {
             app.level == "act" -> "Reads and acts"
+            app.level == "full" -> "Acts like Dana"
             app.levelNote != null -> "Reads only for now"
             else -> "Reads only"
         }

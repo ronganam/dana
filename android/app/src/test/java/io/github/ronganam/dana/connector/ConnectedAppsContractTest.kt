@@ -67,6 +67,13 @@ class ConnectedAppsContractTest {
         val local = apps.apps.first { it.kind == "local" }
         assertNull(local.levelNote)
         assertTrue(ConnectorWords.appLine(local, now).startsWith("Reads and acts · on your network"))
+        // One chosen to act like Dana reads only for now too, and the note names its own level.
+        val likeDana = apps.apps.first { it.name == "Claude like Dana" }
+        assertEquals("read", likeDana.level)
+        assertTrue(likeDana.levelNote!!.contains("Acts like Dana"))
+        assertTrue(ConnectorWords.appLine(likeDana, now).startsWith("Reads only for now · over the internet · "))
+        // In effect, the third level has its own words.
+        assertTrue(ConnectorWords.appLine(likeDana.copy(level = "full", levelNote = null), now).startsWith("Acts like Dana · over the internet · "))
     }
 
     @Test fun theSwitchDecodesAndSaysWhoPausedIt() {

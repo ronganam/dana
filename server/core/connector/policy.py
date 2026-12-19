@@ -12,6 +12,13 @@ changes run, ``confirm`` calls and ``acts_outside`` calls are held. The one exce
 is the app's ``allowed`` list: an ``acts_outside`` tool the user let this app run
 without asking runs, unless its ``confirm`` rule or its ``Connector(ask=)`` rule
 matches these arguments. A tool the app does not see is refused.
+
+An app that acts like Dana (level ``full``: ``App.as_user``) has another rule, Dana's own for a turn the user
+typed in her chat, ``registry.needs_confirmation(name, args)``: only what Dana would ask about asks (sending to
+people, deleting, paying), and neither ``allowed`` nor ``Connector(ask=)`` applies to it (its pins and limits
+do). A direct call of such an app is judged as a trusted turn whatever the app read before (no safety net, by
+the owner's choice); in a run done for it (``ask_dana``) the run's own reading counts, as in Dana's chat
+(:func:`judge_in_run`'s ``untrusted`` and ``wary``).
 """
 
 import logging
@@ -41,10 +48,17 @@ class Decision:
     why: str
 
 
-def decide(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Decision:
-    """What ``app`` of ``user`` may do with this call of ``tool``."""
+def decide(app: apps.App, user: User, tool: Tool, args: Dict[str, Any], *, untrusted: bool = False,
+           wary: bool = False) -> Decision:
+    """What ``app`` of ``user`` may do with this call of ``tool``. ``untrusted`` / ``wary``: what the run this call
+    is made in read (core/trust.py), which counts only for an app that acts like Dana (any other app's calls are
+    always judged as a turn carrying others' text)."""
     if tool.connector is None or all(t.name != tool.name for t in apps.tools(app, user)):
         return Decision(REFUSE, "not a tool this app sees")
+    if app.as_user:
+        if registry.needs_confirmation(tool.name, args, untrusted=untrusted, wary=wary):
+            return Decision(HOLD, "Dana would ask the user about this")
+        return Decision(RUN, "as if the user asked Dana")
     if catalog.asks(tool, user, args):
         return Decision(HOLD, "the tool always asks for these arguments")
     if not registry.needs_confirmation(tool.name, args, untrusted=True):
@@ -68,11 +82,12 @@ def schema_of(tool: Tool) -> Dict[str, Any]:
     return (tool.schema.get("function") or {}).get("parameters") or {}
 
 
-async def judge(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Verdict:
+async def judge(app: apps.App, user: User, tool: Tool, args: Dict[str, Any], *, untrusted: bool = False,
+                wary: bool = False) -> Verdict:
     """Judge ``app``'s call of ``tool`` for ``user``: the arguments checked against the tool's input
     schema, loose targets pinned (``catalog.pin``), then :func:`decide` on the pinned arguments. A
     call that would be held but whose approval card would be cut (``approval_text.too_long``) is
-    refused: nobody approves what they could not read in full."""
+    refused: nobody approves what they could not read in full. ``untrusted`` / ``wary``: :func:`decide`'s."""
     name = tool.connector.name if tool.connector is not None else tool.name
     bad = arguments.problem(name, schema_of(tool), args)
     if bad is not None:
@@ -84,7 +99,7 @@ async def judge(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> 
     except Exception as e:
         logger.warning(f"Connector call of {tool.name}: pinning failed for user {user.id}: {type(e).__name__}: {e}")
         return Verdict(REFUSE, args, tool_failure.sentence(tool.name, "Error", e))
-    decision = decide(app, user, tool, args)
+    decision = decide(app, user, tool, args, untrusted=untrusted, wary=wary)
     if decision.action == REFUSE:
         return Verdict(REFUSE, args, NOT_AVAILABLE)
     if decision.action == HOLD and approval_text.too_long(
@@ -93,14 +108,16 @@ async def judge(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> 
     return Verdict(decision.action, args)
 
 
-async def judge_in_run(user: User, app_id: Optional[str], name: str, args: Dict[str, Any]) -> Verdict:
+async def judge_in_run(user: User, app_id: Optional[str], name: str, args: Dict[str, Any], *,
+                       untrusted: bool = False, wary: bool = False) -> Verdict:
     """Judge a tool call Dana's agent makes in work done for app ``app_id`` (core/connector/scope.py):
     :func:`judge` with the app's own policy (``use_tools`` runs; anything the app does not see, and
     everything once the app is paused or removed, is refused), and the app's limits, as for its own calls
     (core/connector/limits.py): the result characters a day before any tool reads more, the model-backed calls
     a day before a tool marked ``Connector(model=True)``, the held calls a day (and the sends) before a prompt
     is held. A held call becomes the chat's approval of that run, made from the pinned arguments, and is
-    recorded (``via`` ``run``) so it counts; so is every call that runs (:func:`ran_in_run`)."""
+    recorded (``via`` ``run``) so it counts; so is every call that runs (:func:`ran_in_run`). ``untrusted`` /
+    ``wary``: what the run read so far (core/trust.py), for an app that acts like Dana."""
     from core.connector import scope
     app = scope.usable_app(user, app_id)
     if app is None:
@@ -115,7 +132,7 @@ async def judge_in_run(user: User, app_id: Optional[str], name: str, args: Dict[
         reached = limits.before_model(user.id, app.id, catalog.model_names())
     if reached is not None:
         return _over_limit(user, app, reached, args)
-    verdict = await judge(app, user, tool, args)
+    verdict = await judge(app, user, tool, args, untrusted=untrusted, wary=wary)
     if verdict.action == HOLD:
         cls = catalog.tool_class(tool, verdict.args)
         reached = limits.before_hold(user.id, app.id, cls, app.kind)

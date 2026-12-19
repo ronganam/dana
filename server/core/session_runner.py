@@ -204,7 +204,8 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
         await handle_agent_result(user, session_id, result, is_voice, user_text, model_id=model_id, device=device)
         # A phrase is learned only from a turn the user's own words steered (never a tap's).
         if not screen and not has_images and not device_screen and not untrusted and not tap \
-                and isinstance(result, tuple) and not _carried_others(history_for_llm + list(result[1])):
+                and registry.acting_for() is None and isinstance(result, tuple) \
+                and not _carried_others(history_for_llm + list(result[1])):
             _learn_shortcut(user, user_text, result)
         return result
 
@@ -880,9 +881,11 @@ def start_agent_task(
     if owner is not None:
         follow_up = True
     # A connected app's session holds what the app wrote, and a run done for an app (a watch it made)
-    # follows the app's words: every such turn carries others' text, whoever typed it
-    # (core/connector/scope.py).
-    untrusted = untrusted or connector_scope.app_of_run(user, session_id) is not None
+    # follows the app's words: every such turn carries others' text, whoever typed it, unless the app acts
+    # like Dana (its turn is judged as one the user typed: core/connector/scope.py). No learned phrase
+    # answers a run done for any app, nor is learned from it.
+    for_an_app = connector_scope.app_of_run(user, session_id) is not None
+    untrusted = untrusted or connector_scope.untrusted_run(user, session_id)
     if user_started is None:
         user_started = not purposes.is_background(purpose)
 
@@ -916,7 +919,7 @@ def start_agent_task(
             _drop_unanswered_prompt(user, session_id, device)
         append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
         shortcut = None
-        if (not images and not screen and not device_screen and not tap and not untrusted
+        if (not images and not screen and not device_screen and not tap and not untrusted and not for_an_app
                 and get_pending(user.id, session_id) is None
                 and not carries_untrusted(user_text) and not _untrusted_context(user, session_id, None)):
             try:

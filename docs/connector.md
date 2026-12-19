@@ -40,7 +40,7 @@ A **connected app** replaces the bare `mcp` token. It is one other app's access 
 | `name` | the user's words: "Claude", "Claude Code on the laptop" |
 | token | random, 256 bits, stored hashed, shown once (as `mcp` tokens today) |
 | `addons` | which of the user's add-ons it may see; nothing else exists for it |
-| `level` | `read`: read tools only. `act`: also changes, under the rules below |
+| `level` | `read`: read tools only. `act`: also changes, under the rules below. `full` ("Acts like Dana"): judged as a turn the user typed in Dana's own chat, no rule of its own per tool (built: `server/docs/connector.md`, "Acts like Dana") |
 | `allowed` | `acts_outside` tools the user let this connected app run without asking (see "Acting without asking") |
 | `kind` | step 2: `local` (the main listener only) or `cloud` (the connector listener, from the allowed ranges only); set when made, never changed. Built as the column `kind` (migration `m0019_connector_cloud`), a `cloud` app's token labelled `mcp-cloud` |
 | `expires_at` | optional for `local`; a `cloud` app always has one (90 days by default, at most 180) |

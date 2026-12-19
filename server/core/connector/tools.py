@@ -7,7 +7,8 @@ approval), ``search`` (Dana's search over the app's add-ons), ``get_today_overvi
 (what is going on now from the app's add-ons: ``core.now.overview_for``),
 ``list_live_activities`` (the app's add-ons'),
 ``get_action_status`` (a held call's answer, or an ``ask_dana``'s) and ``ask_dana`` (a
-turn of Dana's agent in the app's own session, carrying others' text). Their names are
+turn of Dana's agent in the app's own session, carrying others' text; for an app that acts
+like Dana, a turn as the user typed it). Their names are
 reserved for core (``core.addons.addon.CONNECTOR_CORE_TOOLS``). A tool that changes
 anything is left out at level ``read``.
 
@@ -15,7 +16,9 @@ anything is left out at level ``read``.
 in the app's own session (``asks.session_of``, titled with the app's name, listed with
 the user's chats; never the shared thread) as a turn that carries others' text
 (``session_runner.start_agent_task(untrusted=True)``: its ``acts_outside`` tools ask
-first) with exactly the app's tools (core/connector/scope.py); its reply goes back framed
+first), or, for an app that acts like Dana (``App.as_user``), as a turn the user typed in
+Dana's own chat (careful only for what the run itself reads), with exactly the app's tools
+(core/connector/scope.py); its reply goes back framed
 as others' text. It waits ``CONNECTOR_HOLD_SECONDS``: the reply when the run ended by then, else
 ``{"status": "working", "action_id"}``; ``get_action_status`` with that id answers for
 that ask (core/connector/asks.py): still working, waiting for the user (an approval
@@ -236,7 +239,8 @@ async def _ask(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
     # the last ask still open counts as declined (that ask is then superseded).
     session_runner.decline_prompt(user, sid, DEVICE)
     try:
-        run = session_runner.start_agent_task(user, sid, ask_message(app, message), device=DEVICE, untrusted=True)
+        run = session_runner.start_agent_task(user, sid, ask_message(app, message), device=DEVICE,
+                                              untrusted=not app.as_user)
     except SessionBusyError:
         raise busy from None
     action_id = asks.ACTION_PREFIX + run.run_id
@@ -273,12 +277,17 @@ def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
                 continue
             accounts.append({"addon": info.addon, "title": title, "account": info.account})
     household = [u.name for u in users.list_users() if u.id != user.id and u.demo == user.demo]
-    always, depends = [], []
+    always, depends, runs = [], [], []
     for tool in apps.tools(app, user):
         assert tool.connector is not None
         face = {"name": tool.connector.name, "title": tool.connector.title}
         cls = catalog.tool_class(tool)
-        if cls == catalog.SEND:
+        if app.as_user:  # only what Dana would ask the user about asks (core/connector/policy.py)
+            if cls == catalog.SEND:
+                (always if tool.confirm is True else depends).append(face)
+            elif cls != catalog.READ:
+                runs.append(tool.connector.name)
+        elif cls == catalog.SEND:
             (always if tool.confirm is True or tool.connector.ask is True else depends).append(face)
         elif cls == catalog.OUTSIDE:
             if tool.connector.name not in app.allowed or tool.connector.ask is True:
@@ -304,7 +313,7 @@ def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
         "household": household,
         "app": {"name": app.name, "level": app.level, "addons": addons},
         "approval": {"always_asks": always, "asks_for_some_arguments": depends,
-                     "runs_without_asking": list(app.allowed),
+                     "runs_without_asking": runs if app.as_user else list(app.allowed),
                      "how": "A call that waits answers status waiting_for_approval with an action_id: the user "
                             f"approves or denies it in the Dana app. Never repeat it; ask {STATUS}."},
     }
@@ -328,8 +337,12 @@ class CoreTool:
     run: Run
     annotations: Dict[str, bool] = field(default_factory=dict)
 
-    def describe(self) -> Dict[str, Any]:
-        return {"name": self.name, "title": self.title, "description": self.description, "inputSchema": self.schema,
+    as_user: str = ""  # its description for an app that acts like Dana, when it differs
+
+    def describe(self, level: str = catalog.ACT) -> Dict[str, Any]:
+        """Its face in ``tools/list`` for an app at ``level``."""
+        words = self.as_user if level == catalog.FULL and self.as_user else self.description
+        return {"name": self.name, "title": self.title, "description": words, "inputSchema": self.schema,
                 "annotations": self.annotations or {"readOnlyHint": True}}
 
 
@@ -367,7 +380,11 @@ CORE: Dict[str, CoreTool] = {t.name: t for t in (
              f"action_id: check it with {STATUS}.",
              _schema({"message": {"type": "string", "description": "The request, in the user's words or yours"}},
                      ("message",)), catalog.OUTSIDE, _ask,
-             {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}),
+             {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True},
+             "Hand Dana's own agent a request in words, as if the user typed it in Dana: it runs in this app's own "
+             "chat in Dana with the same tools this app has (nothing more), and only what Dana would ask the user "
+             "about (sending to people, deleting, paying) waits for the user's approval in the Dana app. Answers "
+             f"within about half a minute, else status working with an action_id: check it with {STATUS}."),
 )}
 if not set(CORE) <= set(CONNECTOR_CORE_TOOLS):
     raise RuntimeError("core's connector tools must be named in core.addons.addon.CONNECTOR_CORE_TOOLS")
@@ -393,4 +410,4 @@ def title_of(name: str) -> str:
 
 def core_tools(level: str) -> List[CoreTool]:
     """Core's tools an app at ``level`` sees (at ``read``, only those that read)."""
-    return [t for t in CORE.values() if level == "act" or t.cls == catalog.READ]
+    return [t for t in CORE.values() if level in catalog.ACTING or t.cls == catalog.READ]

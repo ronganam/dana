@@ -10,8 +10,9 @@ served only on the connector listener (core/connector/door.py). Its own token (a
 table names it, never because of its label: core/auth.py lets a local app's token open
 only ``/mcp`` and a cloud app's nothing on the main listener), the user's
 add-ons it may see, a level (``read``: read tools only;
-``act``: changes too), the ``acts_outside`` tools it may run without asking
-(``allowed``), a state (``on`` | ``paused``) and an optional expiry. A paused or
+``act``: changes too; ``full``, "Acts like Dana": its calls are judged as a turn the user typed in Dana's
+own chat, :attr:`App.as_user`), the ``acts_outside`` tools it may run without asking
+(``allowed``, at ``act`` only), a state (``on`` | ``paused``) and an optional expiry. A paused or
 expired app, one whose token or user is gone, and every app while all are paused
 (core/connector/state.py), is no app at all for ``/mcp`` (:func:`for_token`,
 and the connector listener's check of :func:`by_token`: 401 like a wrong token).
@@ -22,8 +23,8 @@ sends (:func:`create`, :func:`update`): it always has an end date (default
 empty (every call that acts outside Dana asks the user, each time), and its level is
 ``read`` unless the user chooses ``act``. It can be made only while the connector
 listener is configured (core/connector/network.py). While ``CONNECTOR_CLOUD_ACTS`` is off (the
-default) a cloud app only reads: ``act`` cannot be chosen for one, and one whose stored level is
-``act`` is read as ``read`` (:attr:`App.level`; its own in :attr:`App.stored_level`), so every path that
+default) a cloud app only reads: ``act`` and ``full`` cannot be chosen for one, and one whose stored level is
+either is read as ``read`` (:attr:`App.level`; its own in :attr:`App.stored_level`), so every path that
 asks what an app may do (the policy, ``ask_dana``'s runs, its watches, its held calls) gets the same answer
 from this one place (docs/connector.md, "Apps over the internet read only"). Deleting an app revokes its token;
 turning an add-on off for a user takes it out of their apps (the database does it:
@@ -68,9 +69,15 @@ _ON, _OFF = ("1", "true", "yes", "on"), ("", "0", "false", "no", "off")
 # The page's sentence instead of the level's choice for an app over the internet, and the refusal of "act" for one.
 CLOUD_READS_ONLY = ("Apps over the internet only read: they can look things up in the add-ons you pick, but they "
                     "can't change, send or switch anything. An app on your network can do more.")
-# An app over the internet whose own level is "reads and acts" while such apps only read (``App.level_note``).
+# An app over the internet whose own level is "reads and acts" (or "acts like Dana") while such apps only read
+# (``App.level_note``).
 READS_FOR_NOW = ("You chose Reads and acts for it, but apps over the internet only read here, so for now it only "
                  "reads. It gets its level back if that changes.")
+
+
+def reads_for_now(level: str) -> str:
+    """:data:`READS_FOR_NOW` for an app whose own level is ``level``."""
+    return READS_FOR_NOW.replace("Reads and acts", catalog.LEVEL_LABELS.get(level, "Reads and acts"))
 # A held call, or a prompt of its run, waiting for an app over the internet once such apps only read.
 APPROVE_READS_ONLY = ("This app reaches Dana over the internet, and such apps only read now, so this can't be "
                       "approved. Nothing was done: deny it, or let it expire.")
@@ -102,7 +109,7 @@ class App:
     last_client: str
     kind: str = LOCAL
     # The level as stored ("" for the same as level): differs from ``level`` only for a cloud app stored at "act"
-    # while cloud apps only read (:func:`cloud_acts`).
+    # or "full" while cloud apps only read (:func:`cloud_acts`).
     stored_level: str = ""
     # The allowed list as stored (empty for the same as allowed): differs from ``allowed`` only for a cloud app
     # with tools allowed while cloud apps only read (:func:`allowed_in_effect`).
@@ -120,13 +127,19 @@ class App:
 
     @property
     def acts(self) -> bool:
-        """It may change things now (level ``act`` in effect)."""
-        return self.level == "act"
+        """It may change things now (level ``act`` or ``full`` in effect)."""
+        return self.level in catalog.ACTING
+
+    @property
+    def as_user(self) -> bool:
+        """It acts like Dana now (level ``full`` in effect): its calls are judged as a turn the user typed in Dana's
+        own chat, and what it writes is the user's own words (docs/connector.md, "Acts like Dana")."""
+        return self.level == catalog.FULL
 
     @property
     def level_note(self) -> Optional[str]:
         """Why its level in effect is not the one the user chose (None when it is)."""
-        return READS_FOR_NOW if self.own_level != self.level else None
+        return reads_for_now(self.own_level) if self.own_level != self.level else None
 
     def expired(self, at: Optional[datetime.datetime] = None) -> bool:
         """Its expiry has passed."""
@@ -176,8 +189,8 @@ def cloud_levels() -> Tuple[str, ...]:
 
 def level_in_effect(kind: str, level: str) -> str:
     """The one rule: what an app of ``kind`` stored at ``level`` may do now (a cloud app reads only unless
-    :func:`cloud_acts`)."""
-    return "read" if kind == CLOUD and level == "act" and not cloud_acts() else level
+    :func:`cloud_acts`; then it may act, or act like Dana, as an app on the network)."""
+    return "read" if kind == CLOUD and level in catalog.ACTING and not cloud_acts() else level
 
 
 def may_allow(kind: str) -> bool:

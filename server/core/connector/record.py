@@ -76,6 +76,13 @@ def storable(text: str, what: str = "text") -> str:
         return re.sub("[\ud800-\udfff]", "\ufffd", text)
 
 
+def _as_user(user: User, app_id: str) -> bool:
+    """``user``'s app ``app_id`` acts like Dana now (``App.as_user``)."""
+    from core.connector import apps
+    app = apps.get(user, app_id)
+    return app is not None and app.as_user
+
+
 def add(user: User, app_id: str, tool: str, cls: str, args: Mapping[str, Any], outcome: str, *,
         result_chars: int = 0, client: str = "", held_id: Optional[str] = None, via: str = "") -> str:
     """Record one call of ``user``'s app ``app_id``; returns the row's id. ``via``: ``run`` for a tool call Dana's
@@ -91,9 +98,11 @@ def add(user: User, app_id: str, tool: str, cls: str, args: Mapping[str, Any], o
                       storable((client or "")[:64], "the client"), held_id, via))
         conn.commit()
     from core.connector import catalog
-    if outcome in ("ran", "held", "approved") and cls and cls != catalog.READ:
+    if outcome in ("ran", "held", "approved") and cls and cls != catalog.READ and not _as_user(user, app_id):
         # The net under "Whose words": the free text a call that changes something may have written
-        # (core/connector/written.py); a read keeps nothing, so an app that only reads cannot fill it.
+        # (core/connector/written.py); a read keeps nothing, so an app that only reads cannot fill it. An app that
+        # acts like Dana writes the user's own words: nothing of it is kept (what its run wrote after reading
+        # others' words is kept by registry.execute, as in Dana's own chat).
         from core.connector import written
         written.remember(user.id, app_id, args)
     _maybe_prune()

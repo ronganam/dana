@@ -674,17 +674,18 @@ class AgentOrchestrator:
             tool_name, tool_args or {}, untrusted=untrusted, wary=wary)
 
     @staticmethod
-    async def _judge_for_app(tc: Dict[str, Any], iteration: int
+    async def _judge_for_app(tc: Dict[str, Any], iteration: int, untrusted: bool = False, wary: bool = False
                              ) -> Union[Dict[str, Any], Tuple[bool, Tuple[str, str, Dict[str, Any]]]]:
         """In work done for a connected app (``registry.acting_for``): judge the call ``tc`` with the
-        connector's policy for that app (core/connector/policy.py ``judge_in_run``). Returns the tool
+        connector's policy for that app (core/connector/policy.py ``judge_in_run``; ``untrusted`` / ``wary``: what
+        the turn read, which an app that acts like Dana is judged by, as Dana's own chat). Returns the tool
         message of a refused call (its tool_start and tool_end emitted), else ``(held, (id, name,
         pinned args))``: held, it becomes this run's approval, made from the pinned arguments."""
         from core.connector import policy as connector_policy
         tc_id, tool_name, tool_args = AgentOrchestrator._parse_tool_call(tc)
         found = registry.acting_for()
         verdict = await connector_policy.judge_in_run(users.current(), found.app_id if found else None, tool_name,
-                                                      tool_args)
+                                                      tool_args, untrusted=untrusted, wary=wary)
         if verdict.action == connector_policy.REFUSE:
             logger.info(f"Refused {tool_name} in work done for a connected app: {verdict.sentence}")
             text = f"Error: {verdict.sentence}"
@@ -904,7 +905,7 @@ class AgentOrchestrator:
                 if registry.acting_for() is not None:
                     # Work done for a connected app: each call, one at a time, is judged by the
                     # connector's own policy for that app (pinned, then run, held or refused).
-                    judged = await self._judge_for_app(tool_calls_to_process[0], iteration)
+                    judged = await self._judge_for_app(tool_calls_to_process[0], iteration, tainted, wary)
                     if isinstance(judged, dict):
                         messages.append(judged)
                         new_entries.append(judged)

@@ -74,7 +74,8 @@ def acting_for(user: User, app_id: Optional[str]) -> Iterator[None]:
         yield
         return
     app = usable_app(user, app_id)
-    with registry.for_app(user.id, app_id, app.addons if app is not None else (), tool_names(user, app_id)):
+    with registry.for_app(user.id, app_id, app.addons if app is not None else (), tool_names(user, app_id),
+                          as_user=app is not None and app.as_user):
         yield
 
 
@@ -82,6 +83,17 @@ def current_app(user: User) -> Optional[apps.App]:
     """The usable app the current work is done for (None: Dana's own work, or the app is gone)."""
     found = registry.acting_for()
     return usable_app(user, found.app_id) if found is not None and found.user_id == user.id else None
+
+
+def untrusted_run(user: User, session_id: str) -> bool:
+    """A run starting in ``session_id`` carries others' text from its first step because it is done for a connected
+    app (:func:`app_of_run`), unless that app acts like Dana (``App.as_user``): such a run is judged as a turn the
+    user typed in Dana's own chat, careful only for what it reads itself (docs/connector.md, "Acts like Dana")."""
+    app_id = app_of_run(user, session_id)
+    if not app_id:
+        return False
+    app = usable_app(user, app_id)
+    return app is None or not app.as_user
 
 
 def app_of_run(user: User, session_id: str) -> Optional[str]:

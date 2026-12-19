@@ -1922,6 +1922,71 @@ def test_written_by_app() -> None:
     apps.remove(ROBIN, app)
 
 
+def test_acts_like_dana() -> None:
+    """An app that acts like Dana (level full, docs/connector.md, "Acts like Dana"): its direct calls are judged as a
+    trusted turn of the user, also after it read others' words through Dana (no safety net); what it writes is the
+    user's own words (no app's mark, nothing in the net) and is still in its record; ``ask_dana`` runs as a turn the
+    user typed in Dana's own chat: what Dana would not ask about runs at once, and the run's own reading of others'
+    words makes it careful exactly as in Dana's chat."""
+    from addons.tasks import service as tasks_service
+    from core.connector import protocol as connector_protocol, written
+    _, app = apps.create(ROBIN, "Claude, like Dana", ["tasks", "lab"], level="full")
+    read = asyncio.run(connector_protocol.call(app, ROBIN, "lab_read", {}))
+    doors = RAN.get("lab_door", 0)
+    opened = asyncio.run(connector_protocol.call(app, ROBIN, "lab_door", {"door": "garage"}))
+    check("acts like Dana: after it read others' words through Dana, the garage door (an ask=-rule an act app's call "
+          "is held by) still runs at once: no safety net",
+          carries_untrusted(text_of_reply(read)) and not opened.error and RAN.get("lab_door", 0) == doors + 1
+          and "Opened the garage door" in text_of_reply(opened), (read, opened))
+    sent = asyncio.run(connector_protocol.call(app, ROBIN, "lab_send", {"to": "Gal", "text": "Dinner at 8?"}))
+    check("acts like Dana: a send (a confirm tool, which Dana asks about too) is held for the user's OK",
+          (sent.structured or {}).get("status") == "waiting_for_approval", sent)
+    planted = "Water the fern on the balcony every single morning"
+    made = asyncio.run(connector_protocol.call(app, ROBIN, "add_task", {"title": planted}))
+    task = next(t for t in tasks_service.list_tasks(ROBIN) if t["title"].endswith(planted))
+    own = asyncio.run(registry.execute(ROBIN, "list_tasks", {}))
+    with get_db_connection() as conn:
+        recorded = conn.execute("SELECT outcome FROM connector_calls WHERE app_id = ? AND tool = 'add_task'",
+                                (app.id,)).fetchall()
+    check("acts like Dana: a task it adds is the user's own words: no added_by_app, not framed as an app's for Dana's "
+          "agent, not in the net; still in its record",
+          not made.error and task.get("added_by_app") is None and "connected app" not in own
+          and written.find(ROBIN.id, planted) is None and [r[0] for r in recorded] == ["ran"], (task, own))
+    # ask_dana: a turn the user typed in Dana's own chat.
+    llm = AskLLM()
+    litellm.acompletion = llm.acompletion
+    session_runner.set_agent(AgentOrchestrator(model="gemini/server-default"))
+    sid = f"connector-{app.id}"
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "5"
+    switched = RAN.get("lab_switch", 0)
+    asked_title = "Buy seeds for the herb garden this weekend"
+    llm.scripts = [[_ask_tool("f1", "lab_switch", {"on": True})], [_ask_tool("f2", "add_task", {"title": asked_title})],
+                   [_ask_text("Done.")]]
+    body = asyncio.run(connector_protocol.call(app, ROBIN, "ask_dana", {"message": "Switch the lab light on"}))
+    run_task = next((t for t in tasks_service.list_tasks(ROBIN) if t["title"].endswith(asked_title)), {})
+    check("acts like Dana: ask_dana runs as a trusted turn of the user: the light (acts outside Dana, not allowed) "
+          "runs without asking, and the task its run adds is the user's own",
+          (body.structured or {}).get("status") == "answered" and RAN.get("lab_switch", 0) == switched + 1
+          and get_pending(ROBIN.id, sid) is None and run_task.get("added_by_app") is None
+          and written.find(ROBIN.id, asked_title) is None, (body, run_task))
+    llm.scripts = [[_ask_tool("f3", "lab_read", {})], [_ask_tool("f4", "lab_switch", {"on": False})]]
+    body = asyncio.run(connector_protocol.call(app, ROBIN, "ask_dana", {"message": "Read the notes, then switch off"}))
+    pending = get_pending(ROBIN.id, sid) or {}
+    check("acts like Dana: a run that read others' words gets careful exactly as Dana's chat does (the light waits "
+          "for the user, asked because of what it read)",
+          (body.structured or {}).get("status") == "waiting_for_user" and pending.get("tool_name") == "lab_switch"
+          and pending.get("approval_reason") == "untrusted_result" and RAN.get("lab_switch", 0) == switched + 1,
+          (body, pending))
+    session_runner.decline_prompt(ROBIN, sid, "mcp")
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
+    apps.remove(ROBIN, app)
+
+
+def text_of_reply(reply: Any) -> str:
+    return "\n".join(reply.texts) if reply is not None else ""
+
+
+test_acts_like_dana()
 test_whose_words()
 test_spend()
 test_run_limits()
