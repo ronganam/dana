@@ -702,6 +702,49 @@ async def test_made_by_app() -> None:
     clear(BOB)
 
 
+async def test_made_by_full_app() -> None:
+    """A watch made by an app that acts like Dana (level full, docs/connector.md "Acts like Dana") fires as the
+    user's own watch: an act_and_tell tool runs at once (no run, nothing asked), an agent action keeps its autonomy
+    (its request the user's words, unframed, as for the user's own watch); app_id stays for the record. Once the
+    app is switched to "reads and acts", the app-watch rules apply again at the next fire."""
+    clear(BOB)
+    AGENT_TEXTS.clear()
+    AGENT_FOR.clear()
+    _, app = connector_apps.create(BOB, "Claude, like Dana", ["watches", "tasks"], level="full")
+    with connector_scope.acting_for(BOB, app.id):
+        w = await make(BOB, watch_spec([{"id": "t", "kind": "time", "at": at(-1)}], title="Plants",
+                                       on_match=[{"type": "tool", "tool": "add_task", "autonomy": "act_and_tell",
+                                                  "args_json": "{\"title\": \"Water the plants\"}"},
+                                                 {"type": "agent", "autonomy": "act_and_tell",
+                                                  "instructions": "Check the balcony plants"}]),
+                       request="water the plants and check the balcony")
+    row = store.get(BOB, w["id"])
+    fire_id = store.add_fire(BOB, w["id"], trigger_id="t", event_type="", event={})
+    acts = await actions.run_all(BOB, row, row["spec"]["on_match"], None, "t", fire_id)
+    await actions.drain()
+    with get_db_connection() as conn:
+        titles = [r["title"] for r in conn.execute("SELECT title FROM tasks WHERE user_id = ?", (BOB.id,)).fetchall()]
+    check("acts like Dana: its watch records the app; an act_and_tell tool runs at once as the user's own watch's "
+          "(no run, nothing asked)", row["app_id"] == app.id and acts[0]["status"] == "done"
+          and not acts[0].get("run_id") and any("Water the plants" in t for t in titles), (acts, titles))
+    told = AGENT_TEXTS[-1][2] if AGENT_TEXTS else ""
+    check("acts like Dana: its agent action keeps its autonomy (just do it and tell), the request the user's words "
+          "(not framed), still the app's work for its tools", acts[1].get("run_id") and AGENT_FOR == [app.id]
+          and "The user said to just do it" in told and not carries_untrusted(told)
+          and "The user's original request: water the plants" in told, told[-600:])
+    connector_apps.update(BOB, connector_apps.get(BOB, app.id), level="act")
+    AGENT_TEXTS.clear()
+    acts = await actions.run_all(BOB, row, row["spec"]["on_match"], None, "t", fire_id)
+    await actions.drain()
+    told = " ".join(t[2] for t in AGENT_TEXTS)
+    check("acts like Dana: switched to reads and acts, the app-watch rules apply again: the tool goes through a run "
+          "that asks, the agent action asks first with its request framed",
+          acts[0].get("run_id") and "Call the tool add_task" in told and "The user said to just do it" not in told
+          and carries_untrusted(told), (acts, told[-600:]))
+    clear(BOB)
+    connector_apps.remove(BOB, connector_apps.get(BOB, app.id))
+
+
 async def test_app_scope() -> None:
     """Attacks (third connector review): an app's watch sees and acts only within the app's add-ons, the user
     approves the compiled watch itself, and an app cannot quietly pause, list or keep what is not its own."""
@@ -1563,6 +1606,7 @@ async def main() -> None:
     await test_compiler()
     await test_actions()
     await test_made_by_app()
+    await test_made_by_full_app()
     await test_app_scope()
     await test_agent_live()
     await test_identity()

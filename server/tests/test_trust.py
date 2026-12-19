@@ -1096,6 +1096,8 @@ TOOL_CALLERS = {
     "addons/watches/actions.py:complete_task": "a watch's task action",
     "addons/watches/actions.py:run_one": "a watch's tool action: only a call that never asks, act_and_tell, not "
                                             "an app's; anything else goes through an agent run that asks",
+    "addons/watches/actions.py:_run_for_app": "the tool action of a watch whose app acts like Dana at fire time "
+                                              "(never asks, act_and_tell): policy.judge_in_run for the app first",
 }
 
 _TOOL_CALL = re.compile(r"\bregistry\.execute\(|\btool\.func\(")

@@ -27,7 +27,10 @@ runs every action as that app's work (core/connector/scope.py ``acting_for``): o
 app's tools, decided by the connector's policy for that app, its runs untrusted, never
 ``act_and_tell``. When the app is paused, expired or removed, the fire pauses the watch
 and tells the user instead (:func:`run_all`); so does a fire on an event of an add-on the app
-may not see.
+may not see. A watch of an app that acts like Dana at fire time (``ForApp.as_user``,
+docs/connector.md "Acts like Dana") keeps the app's tools, add-ons and limits but otherwise fires
+exactly as the user's own watch does (:func:`_app_rules` is false): a ``tool`` action may act and
+tell, an ``agent`` action keeps its autonomy, its runs are judged as the user's.
 
 A run waiting for an approval turns its live activity into the card (:func:`approval_activity`):
 Approve only when the whole card fits what the activity shows and Dana's own agent asks
@@ -488,6 +491,32 @@ def start_agent(user: User, watch: Dict[str, Any], instructions: str, autonomy: 
     return action
 
 
+def _app_rules() -> bool:
+    """The current fire is work done for a connected app that does not act like Dana now: its watch never acts and
+    tells (a ``tool`` action through a run that asks, an ``agent`` action ``ask_first``). False for Dana's own work
+    and for an app that acts like Dana (``ForApp.as_user``, read when the fire started: the one rule,
+    ``apps.level_in_effect``), whose watch fires as the user's own."""
+    found = registry.acting_for()
+    return found is not None and not found.as_user
+
+
+async def _run_for_app(user: User, kind: str, name: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A tool action run directly in work for an app that acts like Dana: judged by the connector's policy
+    (its pin, its limits, recorded) before it runs, as each call of its runs is. None when the policy would hold it
+    (it then goes through a run, which asks)."""
+    from core.connector import policy as connector_policy
+    found = registry.acting_for()
+    verdict = await connector_policy.judge_in_run(user, found.app_id if found else None, name, args)
+    if verdict.action == connector_policy.REFUSE:
+        return result(kind, FAILED, verdict.sentence)
+    if verdict.action == connector_policy.HOLD:
+        return None
+    out = str(await registry.execute(user, name, verdict.args))
+    connector_policy.ran_in_run(user, found.app_id if found else None, name, verdict.args,
+                                not out.startswith("Error"), out)
+    return result(kind, FAILED if out.startswith("Error") else DONE, out)
+
+
 async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], event: Optional[S.Event],
                   trigger_id: str, fire_id: str, index: int) -> Dict[str, Any]:
     """Run one action of a fire; never raises."""
@@ -511,10 +540,13 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
             if not registry.has_tool(user, name):
                 return result(kind, FAILED, f"{name} is not one of your tools now")
             asks = (registry.needs_confirmation(name, args) or registry.acts_outside(name)
-                    or action.get("autonomy") != "act_and_tell" or registry.acting_for() is not None)
-            if asks:
+                    or action.get("autonomy") != "act_and_tell" or _app_rules())
+            direct = None if asks or registry.acting_for() is None else await _run_for_app(user, kind, name, args)
+            if direct is not None:
+                return direct
+            if asks or registry.acting_for() is not None:
                 await identity.learn(user)
-                autonomy = "ask_first" if registry.acting_for() is not None else str(action.get("autonomy"))
+                autonomy = "ask_first" if _app_rules() else str(action.get("autonomy"))
                 return start_agent(user, watch, f"Call the tool {name} with these arguments: "
                                    f"{json.dumps(args, ensure_ascii=False)}", autonomy,
                                    event, trigger_id, fire_id, index, kind="tool")
@@ -530,8 +562,9 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
             return result(kind, DONE, str(out))
         if kind == "agent":
             await identity.learn(user)
-            # A watch an app made never acts and tells: its request is the app's words, framed and asked about.
-            autonomy = "ask_first" if registry.acting_for() is not None else str(action.get("autonomy") or "ask_first")
+            # A watch an app made never acts and tells: its request is the app's words, framed and asked about
+            # (unless the app acts like Dana: then its request is the user's words, as the user's own watch).
+            autonomy = "ask_first" if _app_rules() else str(action.get("autonomy") or "ask_first")
             return start_agent(user, watch, str(action.get("instructions") or action.get("text")),
                                autonomy, event, trigger_id, fire_id, index)
         return result(kind, SKIPPED, "unknown action")
