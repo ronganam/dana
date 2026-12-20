@@ -194,7 +194,8 @@ def build_main() -> web.Application:
 DOOR_ENV = ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_ALLOWED_CIDRS", "CONNECTOR_CLIENT_IP_HEADER",
             "CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_DEADLINE_SECONDS", "CONNECTOR_HOST", "CONNECTOR_REQUESTS_PER_SECOND",
             "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS", "CONNECTOR_APP_REQUESTS_PER_SECOND", "CONNECTOR_SOCKET",
-            "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY", "CONNECTOR_CLOUD_ACTS")
+            "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY", "CONNECTOR_CLOUD_ACTS",
+            "CONNECTOR_OPEN_HOST", "CONNECTOR_OPEN_APP_IDS")
 EDGE_SECRET = "9b1e4f0c7a2d58e3b6c1f9a4d7e02b5c8f3a6d1e4b7c0a9f2e5d8b1c4a7f0e3d"  # made up, shaped like openssl's
 # Cloud apps may act here (CONNECTOR_CLOUD_ACTS on), as for an owner who turned it on: most of the door's tests
 # need a cloud app that holds a call. Off, the default, is test_cloud_reads_only's subject.
@@ -216,8 +217,10 @@ class Door:
 
     def __init__(self, allowed: Optional[str] = None, header: Optional[str] = None, trusted: str = "",
                  per_address: int = 1000, per_second: int = 1000, per_app: int = 1000,
-                 deadline: float = DEADLINE) -> None:
-        self.changes: Dict[str, Any] = {"deadline": deadline, "header": header, "per_address": per_address,
+                 deadline: float = DEADLINE, open_host: Optional[str] = None, open_apps: Tuple[str, ...] = (),
+                 edge_secret: Optional[str] = None) -> None:
+        self.changes: Dict[str, Any] = {"open_host": open_host, "open_apps": open_apps, "edge_secret": edge_secret,
+                                        "deadline": deadline, "header": header, "per_address": per_address,
                                         "per_second": per_second, "per_app": per_app,
                                         "trusted": network.networks(trusted, "trusted")}
         if allowed is not None:
@@ -1617,6 +1620,55 @@ async def test_crowd(s: aiohttp.ClientSession, c: TestClient, t: Dict[str, Any])
                       "a new app, its first request": 200, "removed, its next request": 401}, revoked)
 
 
+async def test_open_host(s: aiohttp.ClientSession, t: Dict[str, Any]) -> None:
+    """CONNECTOR_OPEN_HOST: that hostname alone is not held to the source ranges, only its own apps' keys are served
+    there, and the edge's secret is still required; the other hostname is unchanged."""
+    host, edge = "open.example.com", {network.EDGE_HEADER: EDGE_SECRET}
+    ip = {"CF-Connecting-IP": "203.0.113.9"}
+    async with Door(header="CF-Connecting-IP", trusted="127.0.0.1/32", open_host=host,
+                    open_apps=(t["cloud_id"],), edge_secret=EDGE_SECRET) as d:
+        async def go(key: str, **extra: str) -> Tuple[int, bytes]:
+            return (await mcp(s, d.url, key, "ping", extra={**ip, **extra}))[:2]
+        served = await go(t["cloud"], Host=host, **edge)
+        check("open host: its own app, from an address outside the ranges, with the edge's secret: served",
+              served[0] == 200, served)
+        check("open host: the port in Host and capitals do not matter",
+              (await go(t["cloud"], Host=host.upper() + ":443", **edge))[0] == 200)
+        check("open host: no edge secret, or a wrong one: the empty 404",
+              await go(t["cloud"], Host=host) == (404, b"")
+              and await go(t["cloud"], Host=host, **{network.EDGE_HEADER: "x" * 64}) == (404, b""))
+        other = await go(t["act"], Host=host, **edge)
+        check("open host: a cloud app that is not listed gets the 401 of a wrong key, as does a made-up key",
+              other[0] == 401 and (await go("nope", Host=host, **edge))[0] == 401, other)
+        check("the other hostname (and a Host that is not the open one) is still held to the ranges: the empty 404",
+              await go(t["cloud"], Host="connect.example.com", **edge) == (404, b"")
+              and await go(t["cloud"], Host="evil." + host, **edge) == (404, b"")
+              and await go(t["cloud"], **edge) == (404, b""))
+        check("open host: still needs the client's address (no header: 404)",
+              (await mcp(s, d.url, t["cloud"], "ping", extra={"Host": host, **edge}))[:2] == (404, b""))
+    set_env(CONNECTOR_OPEN_HOST=host, CONNECTOR_OPEN_APP_IDS=t["cloud_id"], CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP",
+            CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32")
+    try:
+        network.config()
+        no_edge = False
+    except network.ConfigError as e:
+        no_edge = "CONNECTOR_EDGE_SECRET" in str(e)
+    check("open host: refused at start without the edge's secret", no_edge)
+    for name, env in (("only the host", {"CONNECTOR_OPEN_APP_IDS": ""}), ("only the ids", {"CONNECTOR_OPEN_HOST": ""}),
+                      ("the public host", {"CONNECTOR_OPEN_HOST": "connect.example.com"}),
+                      ("a bad id", {"CONNECTOR_OPEN_APP_IDS": "xyz"}), ("a bad name", {"CONNECTOR_OPEN_HOST": "a b"})):
+        set_env(**{"CONNECTOR_OPEN_HOST": host, "CONNECTOR_OPEN_APP_IDS": t["cloud_id"],
+                   "CONNECTOR_EDGE_SECRET": EDGE_SECRET, "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                   "CONNECTOR_TRUSTED_PROXIES": "127.0.0.1/32", **env})
+        try:
+            network.config()
+            refused = False
+        except network.ConfigError:
+            refused = True
+        check(f"open host: refused at start: {name}", refused)
+    set_env()
+
+
 async def test_header(s: aiohttp.ClientSession, c: TestClient, t: Dict[str, Any]) -> None:
     async with Door(header="CF-Connecting-IP", trusted="127.0.0.1/32") as proxied:
         served = await mcp(s, proxied.url, t["cloud"], "tools/call", {"name": "gate_read", "arguments": {}},
@@ -2166,6 +2218,7 @@ async def main() -> None:
             await test_failure_limit(s, inside, t)
             await test_crowd(s, c, t)
             await test_header(s, c, t)
+            await test_open_host(s, t)
             await test_socket(t)
             await test_tls_handshake()
             # Held calls wait CONNECTOR_HOLD_SECONDS before they answer: on a door with a long deadline, or a busy

@@ -19,7 +19,7 @@ that says so). With its own TLS a handshake must finish within :data:`HEAD_SECON
 
 In this order, each refusal costing as little as it can:
 
-1. **The source address** (``network.client``: the socket's peer; the trusted proxy's header; on a
+1. **The source address**, except on ``CONNECTOR_OPEN_HOST`` (see below) (``network.client``: the socket's peer; the trusted proxy's header; on a
    Unix socket, the tunnel client's header, required) outside ``CONNECTOR_ALLOWED_CIDRS``, or, when
    ``CONNECTOR_EDGE_SECRET`` is set, without that secret in ``X-Dana-Edge-Secret`` (once, compared in
    constant time) → 404, empty. Arithmetic only: no database, no file.
@@ -398,6 +398,15 @@ class Keys:
 KEYS = Keys()
 
 
+def is_open_host(request: web.BaseRequest, cfg: network.Config) -> bool:
+    """The request is for ``CONNECTOR_OPEN_HOST`` (its one ``Host`` header, port ignored): the one hostname whose
+    requests are not held to the source ranges."""
+    if cfg.open_host is None:
+        return False
+    values = request.headers.getall("Host", [])
+    return len(values) == 1 and values[0].strip().lower().rsplit(":", 1)[0] == cfg.open_host
+
+
 class Door:
     """The connector listener's request handler for one :class:`network.Config`."""
 
@@ -443,7 +452,9 @@ class Door:
         """One request (the checks in this module's docstring, in order)."""
         cfg = self.cfg
         found = client_of(request, cfg)
-        if not network.within(found, cfg.allowed) or not edge_passed(request, cfg):
+        # The open host (CONNECTOR_OPEN_HOST) is held to the edge's secret and to its own apps' keys, not to ranges.
+        opened = is_open_host(request, cfg)
+        if found is None or not (opened or network.within(found, cfg.allowed)) or not edge_passed(request, cfg):
             state.count(state.ADDRESS)
             return nothing()
         assert found is not None
@@ -453,6 +464,8 @@ class Door:
         client = str(found)
         token = presented_token(request)
         app_id = KEYS.app_of(token) if token else None
+        if opened and app_id not in cfg.open_apps:
+            app_id = None  # on the open host only its own apps' keys count: any other is a wrong key
         # A cloud app's key is held to its own bucket and never to the ceiling, so requests without one (anyone
         # Anthropic's servers call for) cannot hold the owner's Claude at 429.
         if not (self.bucket(app_id).take() if app_id is not None else self.ceiling.admit(client)):
