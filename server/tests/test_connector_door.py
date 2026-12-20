@@ -218,8 +218,9 @@ class Door:
     def __init__(self, allowed: Optional[str] = None, header: Optional[str] = None, trusted: str = "",
                  per_address: int = 1000, per_second: int = 1000, per_app: int = 1000,
                  deadline: float = DEADLINE, open_host: Optional[str] = None, open_apps: Tuple[str, ...] = (),
-                 edge_secret: Optional[str] = None) -> None:
+                 edge_secret: Optional[str] = None, any_source: bool = False) -> None:
         self.changes: Dict[str, Any] = {"open_host": open_host, "open_apps": open_apps, "edge_secret": edge_secret,
+                                        "any_source": any_source,
                                         "deadline": deadline, "header": header, "per_address": per_address,
                                         "per_second": per_second, "per_app": per_app,
                                         "trusted": network.networks(trusted, "trusted")}
@@ -1669,6 +1670,36 @@ async def test_open_host(s: aiohttp.ClientSession, t: Dict[str, Any]) -> None:
     set_env()
 
 
+async def test_any_source(s: aiohttp.ClientSession, t: Dict[str, Any]) -> None:
+    """CONNECTOR_ALLOWED_CIDRS=any: no source ranges on any hostname, for every cloud app; the edge's secret and
+    the key still decide."""
+    edge, ip = {network.EDGE_HEADER: EDGE_SECRET}, {"CF-Connecting-IP": "203.0.113.9"}
+    async with Door(header="CF-Connecting-IP", trusted="127.0.0.1/32", edge_secret=EDGE_SECRET,
+                    any_source=True) as d:
+        async def go(key: str, **extra: str) -> Tuple[int, bytes]:
+            return (await mcp(s, d.url, key, "ping", extra={**ip, **extra}))[:2]
+        check("any source: every cloud app, from an address outside the ranges, with the edge's secret: served",
+              (await go(t["cloud"], **edge))[0] == 200 and (await go(t["act"], **edge))[0] == 200)
+        check("any source: without the edge's secret, the empty 404; a wrong key, 401",
+              await go(t["cloud"]) == (404, b"") and (await go("nope", **edge))[0] == 401)
+        check("any source: still needs the client's address (no header: 404)",
+              (await mcp(s, d.url, t["cloud"], "ping", extra=edge))[:2] == (404, b""))
+    set_env(CONNECTOR_ALLOWED_CIDRS="any", CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP",
+            CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32")
+    try:
+        network.config()
+        refused = False
+    except network.ConfigError as e:
+        refused = "CONNECTOR_EDGE_SECRET" in str(e)
+    check("any source: refused at start without the edge's secret", refused)
+    set_env(CONNECTOR_ALLOWED_CIDRS="ANY", CONNECTOR_EDGE_SECRET=EDGE_SECRET,
+            CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP", CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32")
+    cfg = network.config()
+    check("any source: read from the setting (any case), and the start line says the ranges are off",
+          cfg.any_source and cfg.allowed == () and any("CONNECTOR_ALLOWED_CIDRS=any" in o for o in network.protections(cfg)[1]))
+    set_env()
+
+
 async def test_header(s: aiohttp.ClientSession, c: TestClient, t: Dict[str, Any]) -> None:
     async with Door(header="CF-Connecting-IP", trusted="127.0.0.1/32") as proxied:
         served = await mcp(s, proxied.url, t["cloud"], "tools/call", {"name": "gate_read", "arguments": {}},
@@ -2219,6 +2250,7 @@ async def main() -> None:
             await test_crowd(s, c, t)
             await test_header(s, c, t)
             await test_open_host(s, t)
+            await test_any_source(s, t)
             await test_socket(t)
             await test_tls_handshake()
             # Held calls wait CONNECTOR_HOLD_SECONDS before they answer: on a door with a long deadline, or a busy

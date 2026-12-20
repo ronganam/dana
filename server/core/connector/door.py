@@ -454,7 +454,8 @@ class Door:
         found = client_of(request, cfg)
         # The open host (CONNECTOR_OPEN_HOST) is held to the edge's secret and to its own apps' keys, not to ranges.
         opened = is_open_host(request, cfg)
-        if found is None or not (opened or network.within(found, cfg.allowed)) or not edge_passed(request, cfg):
+        if found is None or not (cfg.any_source or opened or network.within(found, cfg.allowed)) \
+                or not edge_passed(request, cfg):
             state.count(state.ADDRESS)
             return nothing()
         assert found is not None
