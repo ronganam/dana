@@ -125,7 +125,7 @@ SETTINGS = (
     "CONNECTOR_CALLS_PER_MINUTE", "CONNECTOR_RESULT_CHARS_PER_DAY", "CONNECTOR_HELD_PER_DAY",
     "CONNECTOR_CLOUD_HELD_PER_DAY", "CONNECTOR_SENDS_PER_DAY", "CONNECTOR_ASKS_PER_DAY",
     "CONNECTOR_MODEL_CALLS_PER_DAY", "CONNECTOR_MODEL_STEPS_PER_DAY", "CONNECTOR_USER_LIMIT_TIMES",
-    "CONNECTOR_MAX_APPS", "CONNECTOR_CLOUD_ACTS",
+    "CONNECTOR_MAX_APPS", "CONNECTOR_CLOUD_ACTS", "CONNECTOR_OPEN_HOST", "CONNECTOR_OPEN_APP_IDS",
 )
 
 
@@ -152,6 +152,11 @@ class Config:
     socket_mode: int = 0o600
     # The value the edge adds in EDGE_HEADER (None: not required); never shown (repr) nor logged.
     edge_secret: Optional[str] = field(default=None, repr=False)
+    # A second hostname whose requests skip the source-range check (``CONNECTOR_OPEN_HOST``), for an app whose
+    # servers publish no addresses; only the cloud apps in ``open_apps`` (their ids) are served there, and it
+    # needs the edge's secret. None: every request is held to ``allowed``.
+    open_host: Optional[str] = None
+    open_apps: Tuple[str, ...] = ()
 
     @property
     def where(self) -> str:
@@ -287,11 +292,45 @@ def config() -> Config:
     if raw_mode and raw_mode not in SOCKET_MODE_SPELLINGS:
         raise ConfigError(f"CONNECTOR_SOCKET_MODE: {raw_mode[:8]!r} is not 600 (Dana's user only: the tunnel client "
                           "runs as the same user) or 660 (its group too).")
+    open_host, open_apps = _open_door(public, _edge_secret())
     return Config(port=port, host=host, public_url=public, allowed=allowed,
                   header=header, trusted=trusted, tls_cert=cert, tls_key=key, deadline=deadline,
                   per_second=overall, per_address=per_address, per_app=per_app, socket=sock,
                   socket_mode=SOCKET_MODES[SOCKET_MODE_SPELLINGS[raw_mode] if raw_mode else "600"],
-                  edge_secret=_edge_secret())
+                  edge_secret=_edge_secret(), open_host=open_host, open_apps=open_apps)
+
+
+_HOSTNAME = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+_APP_ID = re.compile(r"[0-9a-f]{12}")
+
+
+def _open_door(public: str, edge: Optional[str]) -> Tuple[Optional[str], Tuple[str, ...]]:
+    """``CONNECTOR_OPEN_HOST`` and ``CONNECTOR_OPEN_APP_IDS``: a hostname whose requests are not held to the source
+    ranges, and the cloud apps (ids) served there; both or neither. It needs the edge's secret (a request must have
+    come through the owner's edge, which is the only thing left to say so) and is not the public address's host.
+
+    Raises:
+        ConfigError: one without the other, a name that is no hostname, the same host as the public address, an
+            id that is no app id, or no edge secret."""
+    host = (_env("CONNECTOR_OPEN_HOST") or "").strip().lower()
+    ids = [i.strip().lower() for i in (_env("CONNECTOR_OPEN_APP_IDS") or "").split(",") if i.strip()]
+    if not host and not ids:
+        return None, ()
+    if not host or not ids:
+        raise ConfigError("CONNECTOR_OPEN_HOST and CONNECTOR_OPEN_APP_IDS go together: set both or neither.")
+    if not _HOSTNAME.fullmatch(host):
+        raise ConfigError(f"CONNECTOR_OPEN_HOST: {host[:64]!r} is not a hostname (like open.example.com).")
+    if host == (urlsplit(public).hostname or "").lower():
+        raise ConfigError("CONNECTOR_OPEN_HOST must be another hostname than CONNECTOR_PUBLIC_URL's: that one stays "
+                          "held to the source ranges.")
+    bad = next((i for i in ids if not _APP_ID.fullmatch(i)), None)
+    if bad is not None:
+        raise ConfigError(f"CONNECTOR_OPEN_APP_IDS: {bad[:32]!r} is not a connected app's id (12 hex characters, "
+                          "as `dana connector list` shows).")
+    if edge is None:
+        raise ConfigError("CONNECTOR_OPEN_HOST needs CONNECTOR_EDGE_SECRET: with no source ranges, the edge's secret "
+                          "is what says a request came through your own edge.")
+    return host, tuple(dict.fromkeys(ids))
 
 
 # The suffixes of the names Kubernetes' service links (a Service ``connector-tunnel`` in Dana's namespace gives
@@ -396,6 +435,9 @@ def protections(cfg: Config) -> Tuple[List[str], List[str]]:
     else:
         off.append("the edge's secret (CONNECTOR_EDGE_SECRET unset: a request need not come through your edge, "
                    "only name an address in the ranges)")
+    if cfg.open_host:
+        off.append(f"the source ranges on {cfg.open_host}: its requests may come from any address; only the cloud "
+                   f"apps {', '.join(cfg.open_apps)} are served there, by their keys and the edge's secret")
     defaults = _collapsed(networks(DEFAULT_ALLOWED, "default"))
     on.append("sources: " + ", ".join(str(n) for n in cfg.allowed)
               + (" (Anthropic's published ranges)" if tuple(cfg.allowed) == defaults else " (not the default ranges)"))
