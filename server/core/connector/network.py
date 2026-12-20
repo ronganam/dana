@@ -57,6 +57,8 @@ Address = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 
 # Anthropic's published source ranges for connectors (https://platform.claude.com/docs/en/api/ip-addresses).
 DEFAULT_ALLOWED = "160.79.104.0/21,153.61.216.0/21"
+# CONNECTOR_ALLOWED_CIDRS's one word instead of ranges: every source address (the key and the edge's secret only).
+ANY_SOURCE = "any"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_DEADLINE = 30.0
 MIN_DEADLINE, MAX_DEADLINE = 5.0, 90.0
@@ -157,6 +159,9 @@ class Config:
     # needs the edge's secret. None: every request is held to ``allowed``.
     open_host: Optional[str] = None
     open_apps: Tuple[str, ...] = ()
+    # ``CONNECTOR_ALLOWED_CIDRS=any``: no source ranges at all, on every hostname, for every cloud app (needs the
+    # edge's secret); ``allowed`` is then empty.
+    any_source: bool = False
 
     @property
     def where(self) -> str:
@@ -238,9 +243,16 @@ def config() -> Config:
                           "https://connect.example.com/mcp).")
     if parts.path != PATH:
         raise ConfigError(f"CONNECTOR_PUBLIC_URL: the address must end in {PATH} (like https://connect.example.com/mcp).")
-    allowed = networks(_env("CONNECTOR_ALLOWED_CIDRS") or DEFAULT_ALLOWED, "CONNECTOR_ALLOWED_CIDRS")
-    _check_allowed(allowed)
-    allowed = _collapsed(allowed)
+    any_source = (_env("CONNECTOR_ALLOWED_CIDRS") or "").strip().lower() == ANY_SOURCE
+    if any_source:
+        if _edge_secret() is None:
+            raise ConfigError("CONNECTOR_ALLOWED_CIDRS=any needs CONNECTOR_EDGE_SECRET: with no source ranges, the "
+                              "edge's secret is what says a request came through your own edge.")
+        allowed: Tuple[Network, ...] = ()
+    else:
+        allowed = networks(_env("CONNECTOR_ALLOWED_CIDRS") or DEFAULT_ALLOWED, "CONNECTOR_ALLOWED_CIDRS")
+        _check_allowed(allowed)
+        allowed = _collapsed(allowed)
     header = _env("CONNECTOR_CLIENT_IP_HEADER") or None
     trusted: Tuple[Network, ...] = ()
     if header is not None:
@@ -297,7 +309,7 @@ def config() -> Config:
                   header=header, trusted=trusted, tls_cert=cert, tls_key=key, deadline=deadline,
                   per_second=overall, per_address=per_address, per_app=per_app, socket=sock,
                   socket_mode=SOCKET_MODES[SOCKET_MODE_SPELLINGS[raw_mode] if raw_mode else "600"],
-                  edge_secret=_edge_secret(), open_host=open_host, open_apps=open_apps)
+                  edge_secret=_edge_secret(), open_host=open_host, open_apps=open_apps, any_source=any_source)
 
 
 _HOSTNAME = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
@@ -439,8 +451,12 @@ def protections(cfg: Config) -> Tuple[List[str], List[str]]:
         off.append(f"the source ranges on {cfg.open_host}: its requests may come from any address; only the cloud "
                    f"apps {', '.join(cfg.open_apps)} are served there, by their keys and the edge's secret")
     defaults = _collapsed(networks(DEFAULT_ALLOWED, "default"))
-    on.append("sources: " + ", ".join(str(n) for n in cfg.allowed)
-              + (" (Anthropic's published ranges)" if tuple(cfg.allowed) == defaults else " (not the default ranges)"))
+    if cfg.any_source:
+        off.append("source ranges (CONNECTOR_ALLOWED_CIDRS=any): requests may come from any address on every hostname; "
+                   "every cloud app's key works from anywhere, with the edge's secret")
+    else:
+        on.append("sources: " + ", ".join(str(n) for n in cfg.allowed)
+                  + (" (Anthropic's published ranges)" if tuple(cfg.allowed) == defaults else " (not the default ranges)"))
     on.append(f"without a cloud app's key at most {cfg.per_address} requests a second per address, {cfg.per_second} "
               f"in all; {cfg.per_app} a second per cloud app")
     on.append(f"every call answered within {cfg.deadline:g} s")
