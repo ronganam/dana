@@ -96,9 +96,10 @@ private fun AddonScreenPage(controller: AddonScreensController, state: io.github
             if (screen != null && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape))
         }
         when {
-            // The old answer dimmed while the new one comes (a filter changed): never mistaken for it.
-            screen != null -> Box(Modifier.fillMaxSize().alpha(if (state.loading) 0.45f else 1f)) {
-                ScreenBody(screen, state.ref, busy || state.loading, done, onPress = { action, inputs, values ->
+            // Another question's answer dimmed while the new one comes (a filter changed): never mistaken
+            // for it. This screen's own recent answer (kept) is drawn as it is and usable meanwhile.
+            screen != null -> Box(Modifier.fillMaxSize().alpha(if (state.loading && !state.kept) 0.45f else 1f)) {
+                ScreenBody(screen, state.ref, busy || (state.loading && !state.kept), done, onPress = { action, inputs, values ->
                     controller.press(screen.addon, action, inputs, values)
                 }, onOpen = { controller.push(it) })
             }

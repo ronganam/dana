@@ -8,16 +8,29 @@ import io.github.ronganam.dana.data.models.ScreenRef
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.UndoOutcome
 import io.github.ronganam.dana.data.screens.ScreenActAnswer
+import io.github.ronganam.dana.data.screens.ScreenCache
 import io.github.ronganam.dana.data.screens.ScreenForms
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The screen on top of the stack: what it is, what it shows (null while loading), why it failed. */
-data class AddonScreenState(val ref: ScreenRef, val screen: AddonScreen? = null, val loading: Boolean = true, val error: String? = null)
+/**
+ * The screen on top of the stack: what it is, what it shows (null while loading), why it failed.
+ * [kept]: [screen] is this same screen's recent answer (kept, or the one just shown), drawn as it is
+ * and usable while the fresh one comes, not dimmed like another question's answer.
+ */
+data class AddonScreenState(
+    val ref: ScreenRef,
+    val screen: AddonScreen? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val kept: Boolean = false
+)
 
 /** A question to ask before an action runs (its `confirm`, or a tool asking first). */
 data class ScreenConfirm(val question: String, val addon: String, val action: ScreenAction, val inputs: List<ScreenInput>, val values: Map<String, String>, val destructive: Boolean)
@@ -28,8 +41,16 @@ data class ScreenConfirm(val question: String, val addon: String, val action: Sc
  * pushes one, Back pops), pressing an action — its `confirm` asked first, the
  * answer's message with Undo, then its next screen or this one drawn again.
  * Nothing here knows any add-on.
+ *
+ * Snappy: a screen opens at once with its last answer ([cache], for the
+ * signed-in [user]) while the fresh one comes, and More's list fetches each
+ * screen ahead, so the first look is already current.
  */
-class AddonScreensController(private val ctx: ControllerContext) {
+class AddonScreensController(
+    private val ctx: ControllerContext,
+    private val cache: ScreenCache = ScreenCache(null),
+    private val user: () -> String = { "" }
+) {
 
     private val _entries = MutableStateFlow<List<AddonScreenEntry>>(emptyList())
     /** The screens in the user's navigation, in order (More lists them). */
@@ -54,22 +75,52 @@ class AddonScreensController(private val ctx: ControllerContext) {
 
     fun fetchEntries() {
         ctx.scope.launch {
-            ctx.load("AddonScreens") { ctx.api.screens.list() }?.let { _entries.value = it }
+            val list = ctx.load("AddonScreens") { ctx.api.screens.list() } ?: return@launch
+            _entries.value = list
+            // Each screen ahead (unless just read): opening one then shows a current answer at once.
+            for (e in list) {
+                val ref = ScreenRef(e.addon, e.id)
+                val kept = cache.get(user(), ref)
+                if (kept != null && System.currentTimeMillis() - kept.savedAt < AHEAD_MS) continue
+                launch { runCatching { fetch(ref) } }
+            }
         }
     }
 
     /** Open [ref] as the only screen (from More). */
     fun open(ref: ScreenRef) {
-        _stack.value = listOf(AddonScreenState(ref))
+        _stack.value = listOf(stateFor(ref, null))
         load(ref)
     }
 
     /** Show [ref] over the current one (a row's open, an answer's next screen); the same screen is replaced. */
     fun push(ref: ScreenRef) {
         val top = _stack.value.lastOrNull()
-        _stack.value = if (top != null && top.ref.addon == ref.addon && top.ref.id == ref.id) _stack.value.dropLast(1) + AddonScreenState(ref, top.screen)
-        else _stack.value + AddonScreenState(ref)
+        _stack.value = if (top != null && top.ref.addon == ref.addon && top.ref.id == ref.id) _stack.value.dropLast(1) + stateFor(ref, top.screen)
+        else _stack.value + stateFor(ref, null)
         load(ref)
+    }
+
+    /** [ref] about to load: its kept answer when there is a recent one (drawn as it is), else [shown] (dimmed). */
+    private fun stateFor(ref: ScreenRef, shown: AddonScreen?): AddonScreenState {
+        val kept = cache.get(user(), ref)
+        val fresh = kept != null && System.currentTimeMillis() - kept.savedAt < KEPT_FRESH_MS
+        return AddonScreenState(ref, kept?.screen ?: shown, kept = fresh)
+    }
+
+    /** Read [ref] from the server and keep its answer. */
+    private suspend fun fetch(ref: ScreenRef): AddonScreen {
+        val (screen, json) = ctx.api.screens.screenWithJson(ref)
+        val who = user()
+        withContext(Dispatchers.IO) { cache.put(who, ref, screen, json) }
+        return screen
+    }
+
+    /** The account or the server changed: the kept answers were someone else's. */
+    fun forget() {
+        close()
+        _entries.value = emptyList()
+        ctx.scope.launch(Dispatchers.IO) { cache.clear() }
     }
 
     /** The shown screen's filters changed: show it again with their [values] (Back still goes one level up). */
@@ -83,7 +134,11 @@ class AddonScreensController(private val ctx: ControllerContext) {
     fun back(): Boolean {
         if (_stack.value.size <= 1) return false
         _stack.value = _stack.value.dropLast(1)
-        _stack.value.lastOrNull()?.let { load(it.ref) }
+        // The screen below is drawn as it was, usable, while it reads again.
+        _stack.value.lastOrNull()?.let { below ->
+            update(below.ref) { it.copy(loading = true, error = null, kept = it.screen != null) }
+            load(below.ref, quiet = true)
+        }
         return true
     }
 
@@ -102,8 +157,8 @@ class AddonScreensController(private val ctx: ControllerContext) {
         if (!quiet) update(ref) { it.copy(loading = true, error = null) }
         loadJob = ctx.scope.launch {
             try {
-                val screen = ctx.api.screens.screen(ref)
-                update(ref) { it.copy(screen = screen, loading = false, error = null) }
+                val screen = fetch(ref)
+                update(ref) { it.copy(screen = screen, loading = false, error = null, kept = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -111,11 +166,18 @@ class AddonScreensController(private val ctx: ControllerContext) {
                 if (e.code == 404 && _stack.value.size > 1 && _stack.value.last().ref == ref) {
                     _stack.value = _stack.value.dropLast(1)
                     _stack.value.lastOrNull()?.let { load(it.ref, quiet = true) }
-                } else update(ref) { it.copy(loading = false, error = if (e.code == 502) "This add-on's screen couldn't be drawn." else e.message) }
+                } else failed(ref, if (e.code == 502) "This add-on's screen couldn't be drawn." else e.message, quiet)
             } catch (e: Exception) {
-                update(ref) { it.copy(loading = false, error = ctx.texts.reason(e)) }
+                failed(ref, ctx.texts.reason(e), quiet)
             }
         }
+    }
+
+    /** Reading [ref] failed: over an answer already shown, said once (not on every quiet refresh). */
+    private fun failed(ref: ScreenRef, reason: String?, quiet: Boolean) {
+        val shown = _stack.value.lastOrNull { it.ref == ref }?.screen != null
+        update(ref) { it.copy(loading = false, error = reason) }
+        if (shown && !quiet) ctx.messages.post("Couldn't refresh: ${reason ?: "no answer"}")
     }
 
     private fun update(ref: ScreenRef, change: (AddonScreenState) -> AddonScreenState) {
@@ -170,6 +232,13 @@ class AddonScreensController(private val ctx: ControllerContext) {
                 _busy.value = false
             }
         }
+    }
+
+    companion object {
+        /** A kept answer younger than this is drawn as it is (usable) while the fresh one comes; older, dimmed. */
+        const val KEPT_FRESH_MS = 15 * 60 * 1000L
+        /** More's list fetches a screen ahead unless its kept answer is younger than this. */
+        const val AHEAD_MS = 45 * 1000L
     }
 
     private fun say(message: String, undoId: String?) {

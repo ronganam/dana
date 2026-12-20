@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.viewmodels
 
+import io.github.ronganam.dana.data.network.Me
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.pairing.DevicePairing
 import io.github.ronganam.dana.data.pairing.PairingClient
@@ -13,11 +14,13 @@ import io.github.ronganam.dana.BuildConfig
 import io.github.ronganam.dana.data.network.ServerStatus
 import io.github.ronganam.dana.data.network.Reachability
 import io.github.ronganam.dana.data.network.ServerStatusMonitor
+import io.github.ronganam.dana.data.screens.ScreenCache
 import io.github.ronganam.dana.data.sync.TaskActionQueue
 import io.github.ronganam.dana.data.update.AppVersionInfo
 import io.github.ronganam.dana.data.update.UpdateManager
 import io.github.ronganam.dana.data.wear.WearSyncManager
 import io.github.ronganam.dana.protocol.WearVersion
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -107,7 +110,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** What Dana did (Settings → What Dana did; route "actions"). */
     val actionLogController = ActionLogController(ctx)
     /** Add-ons' own screens (More → an add-on; server docs/screens.md). */
-    val addonScreensController = AddonScreensController(ctx)
+    val addonScreensController = AddonScreensController(
+        ctx, ScreenCache(File(appContext.cacheDir, "addon_screens"))
+    ) { Me.cached(appContext)?.id.orEmpty() }
     /** More → Browser (the `browser` add-on: sessions, tasks, the live view). */
     val browserController = BrowserController(ctx)
     /** Settings → Signals: where each signal comes from, the wake window, the phone sources. */
@@ -336,6 +341,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         moneyController.forget()
         loopsController.forget()
         projectsController.forget()
+        addonScreensController.forget()
         syncToWear()
     }
 
