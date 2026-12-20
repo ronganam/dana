@@ -40,12 +40,16 @@ class ScreensApi(private val http: ApiClient) {
             .screens.filter { it.addon.isNotBlank() && it.id.isNotBlank() && it.title.isNotBlank() }
 
     /** `GET /api/screens/{addon}/{id}?params`: what the screen shows now. */
-    suspend fun screen(ref: ScreenRef): AddonScreen {
+    suspend fun screen(ref: ScreenRef): AddonScreen = screenWithJson(ref).first
+
+    /** [screen], with the server's JSON as text (what [ScreenCache] keeps). */
+    suspend fun screenWithJson(ref: ScreenRef): Pair<AddonScreen, String> {
         val query = ref.params.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
         val path = "/api/screens/${enc(ref.addon)}/${enc(ref.id)}" + if (query.isNotEmpty()) "?$query" else ""
         val r = http.result(http.request(path))
         if (!r.ok) throw ApiException(r.code, r.json().text("message") ?: r.error.ifBlank { "Couldn't open it (HTTP ${r.code})" })
-        return ApiJson.decodeFromJsonElement(AddonScreen.serializer(), r.json())
+        val json = r.json()
+        return ApiJson.decodeFromJsonElement(AddonScreen.serializer(), json) to json.toString()
     }
 
     /** `POST /api/screens/{addon}/act`: run [action] (a screen action or a tool) with [args]. */
