@@ -994,7 +994,7 @@ async def test_api(client: TestClient) -> None:
     check("POST /api/watches compiles and stores (201)", r.status == 201 and body["watch"]["title"] == "Transfer of ~22k"
           and set(body["watch"]) == {"id", "title", "kind", "status", "request", "spec", "created_at", "window",
                                      "fires_count", "last_fired_at", "next_time", "task_id", "load", "checks", "noise", "job",
-                                     "app"}, body)
+                                     "app", "looked_at", "paused_why"}, body)
     bob_id = body["watch"]["id"]
     check("a new watch is on by default", body["watch"]["status"] == "active", body["watch"]["status"])
     COMPILE_REPLIES[:] = [spec_json()]
@@ -1487,9 +1487,10 @@ async def test_interest() -> None:
 
     got: List[Tuple[str, str, str, Any]] = []
     had = getattr(events, "set_interest", None)
-    old_hints = interest.HINTS
+    old_pairs = interest.pairs
     events.set_interest = lambda uid, et, field, values: got.append((uid, et, field, None if values is None else list(values)))
-    interest.HINTS = (("phone.notification.received", "sender"),)
+    check("interest: the pages watches follow are told too", ("pages.page.changed", "url") in interest.pairs())
+    interest.pairs = lambda: [("phone.notification.received", "sender")]
     try:
         clear(BOB)
         got.clear()
@@ -1506,7 +1507,7 @@ async def test_interest() -> None:
         await hooks.hint_interest(BOB)
         check("interest: sent at start-up per user", got == [(BOB.id, "phone.notification.received", "sender", [])], got)
     finally:
-        interest.HINTS = old_hints
+        interest.pairs = old_pairs
         if had is None:
             del events.set_interest
         else:

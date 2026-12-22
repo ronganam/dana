@@ -1,7 +1,8 @@
 """The watches addon's background work and Now card: the 30-second time pass,
 the daily prune of old fires and trace rows, the interest hints at start-up, the Now card offering a standing
-watch for a repeated ask, the briefing's section; the ``watch_create`` provider, through which another add-on
-stores a watch it made from a spec (its default watches: money's alerts)."""
+watch for a repeated ask, the briefing's section; the providers ``watch_create``, through which another add-on
+stores a watch it made from a spec (its default watches: money's alerts), and ``watch_stop`` / ``watch_paused_why``,
+through which one that follows something for the watches says it can no longer (a page that is gone)."""
 
 import datetime as dt
 from typing import Any, Dict, List, Optional
@@ -46,6 +47,20 @@ async def provide_watch_create(user: User, spec: Dict[str, Any], request: str,
     if status == store.PAUSED:
         row = service.set_status(user, row, store.PAUSED)
     return row["id"]
+
+
+@addon.provide("watch_stop")
+async def provide_watch_stop(user: User, event_type: str, field: str, value: str, why: str) -> List[Dict[str, str]]:
+    """Pause ``user``'s active watches that follow ``value`` (a page Dana can no longer look at), each showing
+    ``why``; returns ``[{id, title}]``. Turning one on again tries once more (``Follow.start``)."""
+    return [{"id": w["id"], "title": w["title"]} for w in service.stop(user, event_type, field, value, why)]
+
+
+@addon.provide("watch_paused_why")
+async def provide_watch_paused_why(user: User, watch_id: str) -> Optional[str]:
+    """Why Dana paused this watch of ``user`` herself; None when it is on, gone, or the user paused it."""
+    row = store.get(user, watch_id)
+    return (service.paused_why(row) or None) if row is not None else None
 
 
 @addon.job(daily="04:20")
@@ -161,6 +176,8 @@ async def offer_act(user: User, ref: str, action: str, args: Dict[str, Any], now
         await offers.answer(user, offer, offers.ACCEPTED)
     except compiler.CompileError as e:
         raise cards.ActError(e.message)
+    except service.Invalid as e:
+        raise cards.ActError(str(e))
     return cards.result(f"Watching: {offer['title']}")
 
 

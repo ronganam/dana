@@ -412,6 +412,14 @@ check("checks grouped: fired, couldn't check, held back, didn't match (unknown o
   eq(groupsOf.map((g) => [g.key, g.items.map((r) => r.at.slice(11, 16))]), [["fired", ["08:00"]], ["failed", ["07:00"]], ["held", ["06:00"]], ["missed", ["09:20", "09:00", "05:00"]]])
   && eq(C.checkGroups([{ outcome: "fired" }]).map((g) => g.key), ["fired"]) && C.checkGroups(null).length === 0
   && eq(C.checkGroups([{ outcome: "repeat" }]).map((g) => g.key), ["held"]));
+const lookedAt = new Date(new Date(NOW).getTime() - 20 * 60000).toISOString().replace(".000Z", "+00:00");
+const onPage = { status: "active", kind: "watch", created_at: "2026-11-03T10:00:00", fires_count: 0, looked_at: lookedAt, paused_why: "" };
+const gone = { ...onPage, status: "paused", looked_at: null, paused_why: "There is no page at this address." };
+check("a watch on a web page: when Dana last looked; when she paused it herself, that and why",
+  C.detailLine(onPage, NOW).endsWith("not fired yet · looked 20 min ago") && C.pausedWords(onPage) === ""
+  && C.rowWhen(gone, NOW) === "Dana paused it" && C.pausedWords(gone) === "There is no page at this address."
+  && C.eventLabel("pages.page.changed") === "Web page" && page.includes("C.pausedWords(w)"),
+  [C.detailLine(onPage, NOW), C.rowWhen(gone, NOW), C.eventLabel("pages.page.changed")]);
 check("dry run in words", C.dryWords({ t1: { matches: 2 }, t2: { matches: 1 } }) === "Would have matched 3 times in the last 2 weeks"
   && C.dryWords({ t1: { matches: 1 } }) === "Would have matched once in the last 2 weeks"
   && C.dryWords({ t1: { matches: 0 } }) === "Wouldn't have matched anything in the last 2 weeks" && C.dryWords({}) === "");

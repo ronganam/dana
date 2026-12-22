@@ -109,6 +109,7 @@ The kinds Dana's own add-ons declare, and where each starts:
 | `money.card_bill` | moment | Days ahead, and nothing to do at once | The start of that day; it is no longer bigger than usual |
 | `money.price` | quiet | Good to know, rarely to act on | None; the price changed back, or it is no longer new |
 | `money.move` | quiet | An idea for the month; Now shows it too | None; the month ended, or the idea was answered |
+| `pages.broken` | moment | A page the user waits on can't be read any more, so its watch is paused; nothing to do this minute | None; the watch is on again, or gone |
 | `tasks.marked_done` | quiet | Dana did what the user would have done; the day's line has "Not done" (`own_entry`) | None; it was opened again |
 
 The money kinds are told by the default money watches (`docs/money.md`): a watch an add-on made with a `say_kind` hands its words here instead of sending them, until the user changes what it does (`docs/watches.md`).
