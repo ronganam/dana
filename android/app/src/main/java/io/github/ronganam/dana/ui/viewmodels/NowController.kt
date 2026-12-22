@@ -208,6 +208,19 @@ class NowController(
         _drafts.value = _drafts.value + (item.id to d.copy(checks = d.checks + (key to next)))
     }
 
+    /** The answers Dana prepared on the cards, as the user edits and sends them. */
+    val replies = DraftsController(ctx, onDone = { item, result ->
+        pending.add(item.id)
+        pending.finished(item.id)
+        publishHidden()
+        if (result != null) announce(result) {
+            pending.restore(item.id)
+            publishHidden()
+        }
+        onChanged(item.kind)
+        refresh()
+    }, onMoved = { refresh() })
+
     // --- Acting -------------------------------------------------------------------------------
 
     /**
@@ -231,23 +244,33 @@ class NowController(
     }
 
     private val _undoing = MutableStateFlow<Set<String>>(emptySet())
-    /** Entries of the day so far being taken back ([PastEntry.back]); their button is gone meanwhile. */
+    /** Entries of the day so far being taken back or answered ([PastEntry.back], an answer's id); their buttons are gone meanwhile. */
     val undoing: StateFlow<Set<String>> = _undoing.asStateFlow()
 
     /** An entry's way back: its Undo (`POST /api/undo/{id}`) or its act ("Not done", `POST /api/now/act`). */
     fun undoEntry(entry: PastEntry) {
         val id = entry.back ?: return
+        val act = entry.act
+        settle(id) {
+            if (entry.undo != null) ctx.messages.post(
+                when (ctx.api.now.undo(entry.undo.id)) {
+                    UndoOutcome.DONE -> "Undone"
+                    UndoOutcome.TOO_LATE -> "Too late to undo that"
+                }
+            ) else if (act != null) announce(ctx.api.now.act(act.id, act.action)) {}
+        }
+    }
+
+    /** One of the answers of something Dana noticed ("Useful", "Less like this"). */
+    fun answerEntry(answer: PastEntry.Act) = settle(answer.id) { announce(ctx.api.now.act(answer.id, answer.action)) {} }
+
+    /** Run what an entry of the day so far offers; its buttons are gone meanwhile ([undoing]). */
+    private fun settle(id: String, block: suspend () -> Unit) {
         if (id in _undoing.value) return
         _undoing.value += id
         ctx.scope.launch {
             try {
-                val act = entry.act
-                if (entry.undo != null) ctx.messages.post(
-                    when (ctx.api.now.undo(entry.undo.id)) {
-                        UndoOutcome.DONE -> "Undone"
-                        UndoOutcome.TOO_LATE -> "Too late to undo that"
-                    }
-                ) else if (act != null) announce(ctx.api.now.act(act.id, act.action)) {}
+                block()
                 onChanged("undo")
             } catch (e: CancellationException) {
                 throw e

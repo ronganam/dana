@@ -12,6 +12,7 @@ import io.github.ronganam.dana.data.models.LineSomeday
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.models.NowRef
+import io.github.ronganam.dana.data.models.PastEntry
 import io.github.ronganam.dana.data.models.QuietEntry
 import io.github.ronganam.dana.data.models.TodayLine
 import io.github.ronganam.dana.ui.screens.now.NowModel
@@ -141,6 +142,12 @@ object DayModel {
         "Dana does this".takeIf { i.byDana },
         i.until?.let { "Until $it" },
         i.note?.trim()?.takeIf { it.isNotEmpty() }
+    ).joinToString(" · ").ifEmpty { null }
+
+    /** What happened, on one line: "Dana · 120 ₪ from the shoe shop"; what Dana noticed says only its note. */
+    fun entryLine(e: PastEntry): String? = listOfNotNull(
+        "Dana".takeIf { e.byDana && e.note?.contains("Dana") != true && !(e.noticed && !e.note.isNullOrBlank()) },
+        e.note?.trim()?.takeIf { it.isNotEmpty() }
     ).joinToString(" · ").ifEmpty { null }
 
     /** Tomorrow's item: what it waits for first ("When you wake up"), then [itemLine]. */

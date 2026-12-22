@@ -152,7 +152,7 @@ object LiveActivities {
     /** The app's screens a "/path" can name (`ShellController.openRoute`); other paths open the web app. */
     private val SCREENS = setOf(
         "chat", "now", "tasks", "reminders", "inbox", "notifications", "projects", "calls", "people", "shopping",
-        "money", "memory", "about", "settings", "signals", "review", "browser", "jobs",
+        "money", "memory", "about", "settings", "signals", "review", "browser", "jobs", "loops",
     )
 
     @DrawableRes
@@ -227,6 +227,9 @@ object LiveActivities {
         }
         else -> Open.Home
     }
+
+    /** Where [open] leads inside the app: a screen or a conversation, never a page of the web; null when it leads nowhere here. */
+    fun inApp(open: String?): Open? = open?.let { openTarget(it, "") }?.takeIf { it is Open.Screen || it is Open.Session }
 
     /** The session a "/path" names: `/chat/<id>`, `/sessions/<id>`, or `/chat?session=<id>` (`session_id=` too); else null. */
     fun sessionOf(path: String): String? {
@@ -405,7 +408,9 @@ object LiveActivities {
     }
 
     /** The intent that goes where [open] leads ([openTarget]) from outside the app (a notification, the assistant sheet). */
-    fun openIntent(context: Context, open: String): Intent = when (val target = openTarget(open, ServerConfig.load(context).url)) {
+    fun openIntent(context: Context, open: String): Intent = openIntent(context, openTarget(open, ServerConfig.load(context).url))
+
+    fun openIntent(context: Context, target: Open): Intent = when (target) {
         is Open.Web -> Intent(Intent.ACTION_VIEW, target.url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
         is Open.Screen -> Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_OPEN_SCREEN, target.route)
