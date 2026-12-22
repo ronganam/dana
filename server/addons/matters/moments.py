@@ -75,7 +75,10 @@ _MONTH = "|".join(f"(?P<m{i}>{names})" for i, names in enumerate(_MONTHS, 1))
 _DAY_MONTH = re.compile(rf"(?<!\d)(?P<d>\d{{1,2}})(?:st|nd|rd|th)?[\s.,-]*(?:of\s+)?[בל]?(?:{_MONTH})(?![a-zא-ת])", re.I)
 _MONTH_DAY = re.compile(rf"(?<![a-zא-ת])(?:{_MONTH})\.?\s*(?P<d>\d{{1,2}})(?:st|nd|rd|th)?(?![\d:])", re.I)
 _MONTH_YEAR = re.compile(rf"(?<![a-zא-ת])[בל]?(?:{_MONTH})\.?,?\s*(?P<y>20\d\d)(?!\d)", re.I)
-_NUMBERS = re.compile(r"(?<![\d./-])(\d{1,4})([./-])(\d{1,2})(?:\2(\d{2,4}))?(?![\d]|[./-]\d)")
+# ("ב-15/01": a dash after a letter belongs to the word, not to the date.)
+_NUMBERS = re.compile(r"(?<![\d./])(?<!\d-)(\d{1,4})([./-])(\d{1,2})(?:\2(\d{2,4}))?(?![\d]|[./-]\d)")
+# The first day of a range that names its month once: "12-14/01", "27 to 29 December".
+_RANGE = re.compile(rf"(?<![\d./:])(?P<a>\d{{1,2}})\s?(?:-|to|עד)\s?(?P<d>\d{{1,2}})(?:[./](?P<n>\d{{1,2}})(?!\d)|\s(?:of\s)?[בל]?(?:{_MONTH})(?![a-zא-ת]))", re.I)
 _WEEKDAYS = (("mon(?:day)?", "שני"), ("tue(?:s|sday)?", "שלישי"), ("wed(?:nesday)?", "רביעי"), ("thu(?:rs?|rsday)?", "חמישי"),
              ("fri(?:day)?", "שישי"), ("sat(?:urday)?", "שבת"), ("sun(?:day)?", "ראשון"))
 _WEEKDAY = [re.compile(rf"(?<![a-z])(?:{en})(?![a-z])|(?:יום |(?<![א-ת])[בל]){he}(?![א-ת])", re.I) for en, he in _WEEKDAYS]
@@ -119,6 +122,9 @@ def day_written(day: datetime.date, text: str, sent: datetime.date, *, month_fir
     for rx in (_DAY_MONTH, _MONTH_DAY):
         if any((int(m.group("d")), _month_of(m)) == (day.day, day.month) for m in rx.finditer(text)):
             return True
+    for m in _RANGE.finditer(text):
+        if day.day in (int(m.group("a")), int(m.group("d"))) and day.month == (int(m.group("n")) if m.group("n") else _month_of(m)):
+            return True
     ahead = (day - sent).days
     if any(ahead == n and rx.search(text) for rx, n in _RELATIVE):
         return True
@@ -152,7 +158,7 @@ _HOUR = re.compile(r"(?<![\d.:/])(\d{1,2})\s*(a\.?m|p\.?m|בבוקר|בצהרי�
 _BARE = re.compile(r"(?:\bat|\bbetween|\bfrom|\bto|\band|\buntil|[-–]|(?<![א-ת])(?:ב?שעה|בין|מ|ל|ב|עד|לשעה))\s?-?(\d{1,2})(?![\d.:/%]|\s?[%₪$€£])", re.I)
 _ZONES = "utc|gmt|est|edt|cst|cdt|mst|mdt|pst|pdt|cet|cest|bst|eet|eest"
 _ELSEWHERE = re.compile(rf"\d\s?(?:[ap]\.?m\.?)?\s?\(?(?:{_ZONES})\b|\b(?:utc|gmt)\s?[+-]\s?\d|\blocal time\b|שעון מקומי|"
-                        r"\d{2}:\d{2}\s?[+-]\d{2}:?\d{2}\b", re.I)
+                        r"t\d{2}:\d{2}(?::\d{2})?[+-]\d{2}:?\d{2}\b|\d{2}:\d{2}\s?\+\d{2}:?\d{2}\b|\d{2}:\d{2}\s-\d{4}\b", re.I)
 
 
 def other_zone(text: str) -> bool:

@@ -7,7 +7,8 @@ certain is silent.
 
 Code: `addons/matters/`. Tests: `bin/test test_matters` (`test_matters_rules.py`: every rule as a table on plain values;
 `test_matters.py`: from a message to what is said, with fakes for the model, the calendar, the statements and the
-channels).
+channels). How much is found with a real model: `development.md`, "Evals of proactive Dana"; run it before and after a
+change to the question in `extract.py` or the words in `prefilter.py`.
 
 | File | What |
 |---|---|
@@ -48,12 +49,16 @@ The queue is a table, so a restart loses nothing: a message leaves it only when 
 
 - The sender is a **business for certain** when WhatsApp names it a verified business, an SMS has a name or a short code
   instead of a number, a mail came from a machine (no-reply, or Gmail's "updates") or an office (`orders@`, `info@`) at a
-  domain of its own, or it is an app's own notification. Everybody else may be a person.
+  domain of its own, its name says a place of business ("Oak Garage", "מרפאת …", also when saved as a contact), or it is an
+  app's own notification. Everybody else may be a person.
 - Someone in the user's people or contacts (`known_names`) is a person.
 - Another sender who may be a person must **write as a business does**: "your booking", "dear customer", "הזמנתך", "נקבע לך
   תור", or an order's number.
-- Every message must use the words of a booking, an order, a refund and so on, and have a number or a day.
-- Left out: sign-in codes, advertising ("20% off", "מבצע", unless it has an order's number), notices of banks and cards.
+- Every message must use the words of a booking, an order, a refund and so on, and have a number or a day. From a
+  business, a day with an hour is enough without such words; not from an app's own notification (a match, a show).
+- Left out: sign-in codes; a text that gives orders to an assistant; and, unless it has an order's number, advertising
+  ("20% off", "מבצע"), notices of banks and cards, and what is said to everybody ("dear residents", an app's notification
+  that speaks of nothing of the user's).
 
 Nothing older than 3 days is read, so an account just connected does not bring its past.
 
@@ -64,7 +69,8 @@ try after 10 minutes, and while the month's budget is spent (`usage.md`) message
 
 The model (`matter_read`, the fast model) gets the message between the untrusted-text fences, today's date and the day
 the message was sent, no tools, and a schema: up to two records of `{type, party, title, starts_at, ends_at, due_at,
-cancel_by, amount, currency, reference, status, evidence}`. Then code decides (`records.validate`). The record is
+cancel_by, amount, currency, reference, status, evidence}`, only of what is booked, bought, promised or done: no offer,
+waiting list, unpaid basket, notice to everybody or news about others. Then code decides (`records.validate`). The record is
 **dropped** when
 
 - the type is unknown, or what the type needs is missing (a start for a booking, an appointment or a visit, an amount
@@ -73,7 +79,13 @@ cancel_by, amount, currency, reference, status, evidence}`. Then code decides (`
 - a date is no date, is more than two years away, or its start is not named in the message: in figures, with the month's name, as
   a weekday of the next two weeks, or as today or tomorrow (`moments.day_written`; `03/04` is read as the country writes it);
 - the amount is not in the message;
-- the status is cancelled, delivered or refunded and the message does not say it in such words.
+- the status is cancelled or delivered and the message does not say it in such words (a refund only promised is kept as
+  confirmed);
+- it is a parcel held for a payment by a link, as tricks are written;
+- it is an appointment, a visit or a booking that was over before the day the message was sent.
+
+A parcel that waits to be collected is **ready** ("Ready to collect"): the day to fetch it by is no promised day, and it is
+never late.
 
 Only **left out** of the record: an hour that is not written or is on another zone's clock, a deadline, an end or a
 reference that is not in the message. A party that is not in the message becomes the sender.
@@ -88,13 +100,15 @@ model. The record's `title` (what it is, "table for 2") is shown only when these
 `records.same_as`, among the open matters and those finished in the last 30 days, of one family (booking, appointment
 and visit; order and delivery; renewal, document and warranty; the others alone):
 
-- the same reference (from the same business, or at least 6 characters long);
-- else the same business, no other reference, and dates within two days (for something with an hour: the same day and
+- the same reference (from the same business, or at least 6 characters long); of several under one number (a flight there
+  and back) the one nearest in date;
+- else the same business (or a clinic and its doctor at one hour), no other reference (a shop's order number and the
+  courier's number do not contradict), and dates within two days (for something with an hour: the same day and
   hour);
 - else a message that says it was moved, when only one open matter could be meant;
 - else, when exactly one could be it (the same place that day at another hour, or no dates to compare), one yes/no
   question (`matter_same`), joined at 0.8 or more;
-- else it is a new one.
+- else it is a new one. Two records of one message are never joined to each other.
 
 A copy of a message (the same words again, or through another app the same start: WhatsApp by WAHA and by the phone's
 notification) is known by hashes and adds only its source. A later message changes the matter; an older one fills only
@@ -115,11 +129,11 @@ same finding is said once and a changed date is a new one.
 | `over_quote` | `mismatch` | an invoice above the only quote of that business in 120 days, in the same currency. Not when it is 15 to 28 % above (the tax), nor over three times |
 | `charged_twice` | `mismatch` | two settled charges of the amount by that business within 3 days, for one thing with one reference, none given back |
 | `cancel_by` | `cancel_by` | free cancellation ends within 24 hours |
-| `late` | `late` | a refund (promised day, else 14 days, and 2 more) that no money of that sum came for, on statements read past that day; a delivery (promised day, else 10 days when it has a number, and 1 more) with no word from them since the day before it was due |
+| `late` | `late` | a refund (promised day, else 14 days, and 2 more) that no money of that sum came for, on statements read past that day; a delivery (promised day, else 10 days when it has a number, and 1 more) with no word from them since the day before it was due, and none that it came under another matter |
 | `expires` | `expires` | a document or a warranty within 30 days, a subscription within 7 |
 
 An event names the matter when it has at least half of the telling words of the party ("clinic", "ltd" and the like do
-not count) in its title, place or notes, or what the matter is in its title. The calendar is every calendar of the
+not count) in its title, place or notes, or what the matter is (its title, or the message's own quote) in its title. The calendar is every calendar of the
 account, read whole or not at all (provider `calendar_range`): when it cannot be read, nothing is said and nothing
 changes. A finding about something ahead helps until two hours before it starts (`by`) and is worth nothing after.
 

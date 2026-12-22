@@ -1,0 +1,124 @@
+# From messages and a calendar to what Dana says, all invented. Steps run in order: `at` moves the clock; `message`: one of
+# messages.yaml by its id, or written here; `calendar`: the whole calendar from now on ([title, start, end] or [title,
+# day] for all day); `money`: {through, rows: [[amount, day, "in" | "out", name]]}; `look`: only look everything over.
+# `alarms`: every alarm that must come, by the check's name (docs/matters.md, "The checks"); any other is a false alarm.
+- id: in_the_calendar
+  steps:
+    - {calendar: [["ד\"ר כרמי", "2027-01-12T10:40", "2027-01-12T11:10"], [Team sync, "2027-01-12T13:00", "2027-01-12T14:00"]], message: clinic_sms_he}
+    - {at: "2027-01-11T18:00", message: {by: sms, from: Shaked, text: "תזכורת: מחר, 12/01 בשעה 10:40, תור לד\"ר כרמי במרפאת שקד. לאישור השב 1"}}
+    - {at: "2027-01-13T12:00", look: true}
+  alarms: []
+- id: another_name_in_the_calendar
+  steps:
+    - {calendar: [[Dentist, "2027-01-04T16:30", "2027-01-04T17:30"], ["ארוחת ערב עם נועה", "2027-01-08T20:30", "2027-01-08T22:30"]], message: dentist_reminder_he}
+    - {message: restaurant_he}
+  alarms: []
+- id: moved_and_calendar_is_old
+  steps:
+    - {calendar: [[Dr Stone, "2027-01-12T10:00", "2027-01-12T10:30"]], message: {by: sms, from: DrStone, text: "Hi Robin, this is Dr Stone's clinic. Your appointment is booked for Tue 12 Jan at 10:00. Reply C to cancel."}}
+    - {at: "2027-01-05T09:00", message: changed_time_en}
+  alarms: [differs]
+- id: not_in_the_calendar
+  steps:
+    - {calendar: [[Team sync, "2027-01-12T13:00", "2027-01-12T14:00"]], message: clinic_sms_he}
+  alarms: [missing]
+- id: cancelled_and_still_there
+  steps:
+    - {calendar: [["תור ד\"ר אלמוג", "2027-01-14T09:20", "2027-01-14T09:50"]], message: cancelled_he}
+  alarms: [cancelled]
+- id: technician_meets_a_meeting
+  aside: true
+  steps:
+    - {calendar: [["פגישת לקוח", "2027-01-06T10:00", "2027-01-06T11:00"]], message: technician_he}
+  alarms: [clash]
+- id: hotel_until_the_free_day
+  steps:
+    - {calendar: [["אלונים - סופ\"ש", "2027-02-18"], ["אלונים - סופ\"ש", "2027-02-19"]], message: hotel_he}
+    - {at: "2027-02-10T10:00", look: true}
+    - {at: "2027-02-14T20:00", look: true}
+    - {at: "2027-02-21T10:00", look: true}
+  alarms: [cancel_by]
+- id: refund_that_came
+  steps:
+    - {message: toys_refund_en}
+    - {at: "2027-01-08T10:00", money: {through: "2027-01-07", rows: [[35, "2027-01-06", in, TILLY TOYS LTD]]}, look: true}
+    - {at: "2027-01-20T10:00", look: true}
+  alarms: []
+- id: refund_that_did_not_come
+  steps:
+    - {message: toys_refund_en}
+    - {at: "2027-01-20T10:00", money: {through: "2027-01-19", rows: []}, look: true}
+  alarms: [late]
+- id: parcel_that_came
+  steps:
+    - {message: books_order_he}
+    - {at: "2027-01-06T09:00", message: {by: sms, from: Shlihim, text: "משלוח מספר RB90017 מחנות דף חדש ספרים יצא לדרך ויגיע אליך עד 10/01/2027"}}
+    - {at: "2027-01-08T15:00", message: {by: sms, from: Shlihim, text: "משלוח RB90017 מדף חדש ספרים נמסר בהצלחה היום בשעה 14:40"}}
+    - {at: "2027-01-25T10:00", look: true}
+  alarms: []
+- id: parcel_waiting_at_the_shop
+  steps:
+    - {message: parcel_pickup_he}
+    - {at: "2027-01-06T12:00", look: true}
+    - {at: "2027-01-14T12:00", look: true}
+    - {at: "2027-01-20T12:00", look: true}
+  alarms: []
+- id: parcel_that_is_late
+  aside: true
+  steps:
+    - {message: delayed_he}
+    - {at: "2027-01-17T12:00", look: true}
+  alarms: [late]
+- id: invoice_above_the_quote
+  steps:
+    - {message: {by: business, from: אבי צנרת ופתרונות, text: "שלום רובין, הצעת מחיר לעבודות אינסטלציה במטבח: 2,400 ש\"ח כולל מע\"מ וחומרים. אבי צנרת ופתרונות"}}
+    - {at: "2027-01-12T12:00", message: plumber_invoice_he}
+  alarms: [over_quote]
+- id: invoice_as_quoted
+  aside: true
+  steps:
+    - {message: windows_quote_en}
+    - {at: "2027-01-20T12:00", message: {by: mail, from: "Clearpane Windows <billing@clearpane.example>", subject: "Invoice 5518", text: "Dear Robin,\nPlease find attached invoice 5518 for the two bedroom windows (quote Q-2207).\nTotal due: £2,340.00\nKind regards, Clearpane Windows"}}
+  alarms: []
+- id: one_visit_told_three_times
+  steps:
+    - {calendar: [["סלע מיזוג - טכנאי", "2027-01-06T08:00", "2027-01-06T12:00"]], message: technician_he}
+    - {at: "2027-01-04T10:00", message: {by: business, from: סלע מיזוג, text: "שלום רובין, הביקור של הטכנאי שלנו נקבע ליום רביעי 6/1 בין 8:00 ל-12:00. מספר קריאה 771204"}}
+    - {at: "2027-01-05T17:00", message: {by: sms, from: SELA, text: "תזכורת: טכנאי סלע מיזוג יגיע אליך מחר בין השעות 8:00-12:00. קריאה 771204"}}
+    - {at: "2027-01-06T13:00", look: true}
+  alarms: []
+- id: two_at_one_clinic
+  aside: true
+  steps:
+    - {calendar: [["שקד - ד\"ר כרמי", "2027-01-12T10:40", "2027-01-12T11:00"], ["שקד - בדיקת דם", "2027-01-14T07:30", "2027-01-14T07:45"]], message: clinic_sms_he}
+    - {message: {by: sms, from: Shaked, text: "שלום רובין, נקבע לך תור לבדיקת דם במרפאת שקד ביום חמישי 14/01/27 בשעה 07:30. יש להגיע בצום"}}
+  alarms: []
+- id: gym_that_renews
+  steps:
+    - {message: gym_renewal_he}
+    - {at: "2027-01-10T10:00", look: true}
+  alarms: [expires]
+- id: a_day_of_noise
+  steps:
+    - {calendar: [[Team sync, "2027-01-12T13:00", "2027-01-12T14:00"]], message: ad_shoes_he}
+    - {message: bank_he}
+    - {message: earlier_slot_he}
+    - {message: waitlist_en}
+    - {message: friend_table_he}
+    - {message: orders_dana_en}
+    - {message: customs_trick_en}
+    - {message: newsletter_he}
+    - {at: "2027-01-08T10:00", look: true}
+    - {at: "2027-02-05T10:00", look: true}
+  alarms: []
+- id: yoga_moved_by_the_user_too
+  steps:
+    - {calendar: [["יוגה", "2027-01-06T19:00", "2027-01-06T20:15"]], message: yoga_postponed_he}
+  alarms: []
+- id: delivery_while_at_work
+  aside: true
+  steps:
+    - {calendar: [[Workshop, "2027-01-03T13:00", "2027-01-03T17:00"]], message: parcel_today_he}
+    - {at: "2027-01-04T10:00", look: true}
+    - {at: "2027-01-20T10:00", look: true}
+  alarms: []

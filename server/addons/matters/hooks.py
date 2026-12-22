@@ -60,7 +60,7 @@ async def notifications_came(user: User, data: Dict[str, Any]) -> None:
         # Without a sender it is the app's own notification: "Your parcel is waiting".
         text = n["text"] if who else f"{n['title']}\n{n['text']}"
         work.offer(user, Incoming(PHONE, n["id"], text, who or n["app"], f"{n['package']}:{who}", at=n["posted_at"],
-                                  service=business_sms(who) if who else True))
+                                  service=business_sms(who) if who else True, app=not who))
 
 
 @addon.on("phone.call.ended")

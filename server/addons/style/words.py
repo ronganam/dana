@@ -163,8 +163,8 @@ class Masker:
         return w
 
     def mask(self, text: str, *, strict: bool = False) -> str:
-        """``text`` masked. ``strict``: English names only where they are written as names (a card's own
-        sentences hold the words people are named after)."""
+        """``text`` masked. ``strict``: for a card's own sentences: English names only where they are written as names
+        (they hold the words people are named after), and a small count stays ("about 10 words", "1-2 lines")."""
         s = str(text or "")
         s = _MAIL_RE.sub(MAIL, s)
         s = _LINK_RE.sub(LINK, s)
@@ -172,7 +172,7 @@ class Masker:
             if title.casefold() in s.casefold():
                 s = re.sub(r"(?<!\w)" + re.escape(title) + r"(?!\w)", NAME, s, flags=re.I)
         s = _STREET_EN.sub(ADDRESS, _STREET_HE.sub(ADDRESS, s))
-        s = _NUMBER_RE.sub(NUMBER, s)
+        s = _NUMBER_RE.sub(lambda m: m.group(0) if strict and re.fullmatch(r"\d{1,2}(?:[-–]\d{1,2})?", m.group(0)) else NUMBER, s)
         parts = re.split(r"(\[(?:name|number|address|link|mail)\])", s)
         s = "".join(p if PLACEHOLDER.fullmatch(p) else WORD.sub(lambda m: self._word(m, strict), p) for p in parts)
         if not strict:

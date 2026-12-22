@@ -5,7 +5,8 @@ them. It is on by default and learns nothing by itself: every source is off unti
 it writes is sent by it.
 
 Code: `addons/style/`. Tests: `bin/test test_style` (rules, learning, writing, screens) and `bin/test
-test_style_sources` (what WhatsApp, Telegram and Gmail give).
+test_style_sources` (what WhatsApp, Telegram and Gmail give). How good the texts are with a real model:
+`development.md`, "Evals of proactive Dana".
 
 | File | What |
 |---|---|
@@ -64,7 +65,7 @@ runs in the background; the page shows what it does.
    there is no card; pasted samples are still kept as examples.
 
 **Masking** (`words.Masker`): names (from `known_names` providers: people, contacts; whom the messages went to; chat
-names), numbers, addresses, links and mail addresses become `[name]`, `[number]`, `[address]`, `[link]`, `[mail]` before
+names), numbers, addresses, links and mail addresses (in a card's own words a small count stays: "1-2 lines") become `[name]`, `[number]`, `[address]`, `[link]`, `[mail]` before
 the model sees anything. An example that still holds a long number, a code or a link is dropped. A name nobody saved is
 not known to code; the model is asked for examples that say nothing private, and the user can remove any.
 
@@ -86,11 +87,16 @@ them all.
 (`style_draft`, balanced; the budget holds it unless the user started it) sees the card, the counts, the examples, the
 thread, and `own`: the user's latest messages **in that same chat**, never another's (nor Dana's drafts they sent),
 given by the caller and not kept. The thread, the names and the facts are framed as others' text. A chat with nothing learned uses what was learned
-in groups, and the other way round. With every source off it writes plainly and short.
+in groups, and the other way round. In a language with no card of its own the card of another one is used, for the manner
+and not its words. With every source off it writes plainly and short.
 
 It answers only from the thread, the facts and the request. What it does not know comes back in `missing`, never
-invented. A yes or no question gets two options, "Yes" and "No". Code then checks each text: the language, at most 2.5
-times the usual length (with a floor), no blank to fill in, no link and no number that was not given. What fails is
+invented. When the very thing they asked for is missing, the text is a holding line ("I'll check and let you know"), without
+saying when. A yes or no question or a request ("can you send me…?") gets two options, "Yes" and "No", the no without a
+reason nobody gave; a choice between times or things does not. It answers the moment first (sorrow, a complaint) and
+fits the other side's grammatical gender, as far as it shows. Code then checks each text: the language, at most 2.5
+times the usual length (with a floor), no blank to fill in, no link and no number that was not given, and a mail longer
+than 60 characters not all on one line. What fails is
 asked for once more with the reasons; then the answer is None, as it is when the model fails or the budget is spent.
 
 `draft_sent` (`def f(user, draft_id, text) -> bool`) tells the add-on what the user really sent. Where it differs, the

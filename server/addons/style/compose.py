@@ -27,6 +27,7 @@ THREAD_MESSAGES, THREAD_CHARS = 12, 5000
 OWN_MESSAGES, OWN_CHARS = 8, 1500
 EXAMPLES_SHOWN = 12
 MAX_MISSING = 5
+ONE_LINE = 60                       # a mail longer than this has lines
 LABELS = {"yes": "Yes", "no": "No", "reply": "Reply"}
 ME = "Me"
 _BLANK = re.compile(r"\[[^\]\n]{1,40}\]|<[^>\n]{1,40}>|_{3,}")
@@ -65,21 +66,25 @@ def language_of(user: User, ask: DraftAsk) -> str:
     return user_locale.languages(user)[0]
 
 
-def _learned(user: User, register: str, language: str) -> Tuple[str, Dict[str, Any], List[str]]:
-    """The card, measures and examples to write by: of this register, else (chats and groups) the other's.
+def _learned(user: User, register: str, language: str) -> Tuple[str, Dict[str, Any], List[str], str]:
+    """The card, measures and examples to write by: of this register, else (chats and groups) the other's; and the
+    language the card is of, when it is another one: too little was written in this one, so only the manner is taken.
     Nothing while every source is off, but a card the user wrote themselves."""
     on = bool(store.active(user))
     cards = {(c["register"], c["language"]): c for c in store.cards(user) if on or c["edited"]}
     measures = store.measures(user) if on else {}
     tries = [register, *({"chat": ["group"], "group": ["chat"]}.get(register, []))]
     card = next((cards[(r, language)]["text"] for r in tries if (r, language) in cards), "")
+    other = "" if card else next((lang for r in tries for (r_, lang) in cards if r_ == r), "")
+    if other:
+        card = next(cards[(r, other)]["text"] for r in tries if (r, other) in cards)
     measured = next((measures[(r, language)] for r in tries if (r, language) in measures), {})
     examples: List[str] = []
     for r in tries if on else []:
         examples = [e["text"] for e in store.examples(user, r, language)]
         if examples:
             break
-    return card, measured, examples[:EXAMPLES_SHOWN]
+    return card, measured, examples[:EXAMPLES_SHOWN], other
 
 
 def _tail(lines: Sequence[str], count: int, chars: int) -> List[str]:
@@ -97,7 +102,7 @@ def _prompt(user: User, ask: DraftAsk, register: str, language: str, limit: int)
     who = user_profile.for_user(user)
     name = who.first_name or "the user"
     lang = user_locale.language_name(language)
-    card, measured, examples = _learned(user, register, language)
+    card, measured, examples, other = _learned(user, register, language)
     parts = [
         f"Write a {'mail' if register == 'mail' else 'chat message'} that {name} will send as {who.reflexive}, in {lang}. "
         f"It is {name} speaking, in the first person ({name}'s pronoun is \"{who.pronoun}\": use the matching grammatical "
@@ -106,14 +111,28 @@ def _prompt(user: User, ask: DraftAsk, register: str, language: str, limit: int)
         "- Use only what the conversation and the facts below say. Never invent a time, a place, a price, a name, a reason "
         "or a promise. What the message needs and you don't know goes in missing, as a few English words each "
         "(\"what time you arrive\"), and the text is written without it, never with a blank or a [placeholder].\n"
+        f"- When what they ask for is itself missing (a code, a time, a name, what {name} likes, what happened), the text is the "
+        f"short honest line a person says for now, in {name}'s everyday words: a fact they will look up or send, a wish they "
+        "will think about, what happened they will tell. It does not say when, and a greeting or a thank-you alone is no answer.\n"
         "- If the message answers a question that takes a yes or a no and the request doesn't say which: yes_no is true and "
-        "options are two, answer \"yes\" and answer \"no\". Else yes_no is false and options is one, answer \"reply\".\n"
+        f"options are two, answer \"yes\" and answer \"no\", each a whole answer; so with a request (\"can you send me…?\"). The no "
+        f"is as kind as {name} says no, and gives no reason. Else yes_no is false and options is one, answer \"reply\". A question "
+        "what, when, who or which is not a yes or no one, nor is a choice between times or things: take what the facts allow, "
+        "and when they don't tell, it is missing.\n"
+        "- Fit the moment. When they are hurt, worried or grieving, answer that first and in earnest: no laughter, no playful "
+        "emoji or nickname. When they waited for something or complain, say sorry first, and for what.\n"
+        "- Habits are seasoning: one or two in a message, never a row of them, and only where they suit who it goes to.\n"
+        "- Address the other side in the grammatical gender and number their name or messages show; when nothing shows it, "
+        "word it so that it does not matter.\n"
         f"- At most {limit} characters. No link and no number that is not in the conversation or the facts.\n"
         "- Don't explain, don't quote the other side, don't mention an assistant."
-        + (" Only the body of the mail, without a subject line." if register == "mail" else ""),
+        + (" Only the body of the mail, without a subject line: the greeting, the text and the closing each on lines of "
+           "their own." if register == "mail" else ""),
     ]
     if card:
-        parts.append(f"How {name} writes (a description; follow it):\n{card}")
+        parts.append(f"How {name} writes (a description; follow it):\n{card}" if not other else
+                     f"How {name} writes in {user_locale.language_name(other)} (a description; keep the manner, in natural {lang}, "
+                     f"and none of its words):\n{card}")
     if measured:
         parts.append(f"Counted in {name}'s messages: {'; '.join(measure.in_words(measured))}.")
     if examples:
@@ -141,12 +160,14 @@ def _numbers(text: str) -> Set[str]:
     return {re.sub(r"[:.]00$", "", n.replace(",", "")) for n in words.numbers(text)}
 
 
-def _faults(user: User, text: str, language: str, limit: int, given: str) -> List[str]:
+def _faults(user: User, text: str, register: str, language: str, limit: int, given: str) -> List[str]:
     """Why ``text`` cannot be offered ([] when it can). ``given``: everything the writer was told."""
     out = []
     found = words.language(text, user)
     if found and words.script(found) != words.script(language):
         out.append(f"it must be in {user_locale.language_name(language, native=False)}")
+    if register == "mail" and len(text) > ONE_LINE and "\n" not in text:
+        out.append("it is all on one line; put the greeting, the text and the closing on lines of their own")
     if len(text) > limit:
         out.append(f"it is {len(text)} characters; at most {limit}")
     if _BLANK.search(text):
@@ -159,7 +180,7 @@ def _faults(user: User, text: str, language: str, limit: int, given: str) -> Lis
     return out
 
 
-def _checked(user: User, raw: Dict[str, Any], language: str, limit: int,
+def _checked(user: User, raw: Dict[str, Any], register: str, language: str, limit: int,
              given: str) -> Tuple[List[DraftOption], List[str], bool]:
     """The options that pass, what was wrong with the others, and whether every one passed."""
     yes_no = raw.get("yes_no") is True
@@ -170,7 +191,7 @@ def _checked(user: User, raw: Dict[str, Any], language: str, limit: int,
         kind, text = (str(o.get("answer")), str(o.get("text") or "").strip()) if isinstance(o, dict) else ("", "")
         if kind not in kinds or not text or kind in good:
             continue
-        wrong = _faults(user, text, language, limit, given)
+        wrong = _faults(user, text, register, language, limit, given)
         if wrong:
             faults += [f"{LABELS[kind]}: {w}" for w in wrong]
         else:
@@ -197,7 +218,7 @@ async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
         return None
     ask = dataclasses.replace(ask, own=_own(user, ask.own))
     register, language = register_of(ask), language_of(user, ask)
-    _, measured, _ = _learned(user, register, language)
+    measured = _learned(user, register, language)[1]
     usual = measured.get("chars") or PLAIN[register]
     limit = max(int(TOO_LONG * usual), LEAST[register], int(1.5 * len(ask.intent)))
     prompt = _prompt(user, ask, register, language, limit)
@@ -210,7 +231,7 @@ async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
         except Exception as e:
             logger.warning(f"How you write: no draft for user {user.id}: {type(e).__name__}: {e}")
             return None
-        options, faults, ok = _checked(user, raw, language, limit, given)
+        options, faults, ok = _checked(user, raw, register, language, limit, given)
         if ok:
             missing = [" ".join(str(m).split())[:120] for m in raw.get("missing") or [] if str(m).strip()][:MAX_MISSING]
             return Draft(store.add_draft(user, ask.channel, register, language, options), tuple(options), tuple(missing))

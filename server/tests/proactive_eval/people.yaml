@@ -1,0 +1,434 @@
+# Two invented people, what they wrote, and messages they get (docs/development.md, "Evals of proactive Dana").
+# `wrote`: chats, `mails`: mail, one list per person, newest first. `asks`: what comes in; `facts` as prepared answers
+# would give them. `want`: `yes_no` two options, `language`, `max` characters, `missing` whether something has to be
+# asked of the user, `never` patterns that must not be in the text (a wrong gender, a made-up fact, a joke at a funeral).
+# A `thread` line that starts with "Me: " is the user's own. `aside`: kept out of all tuning.
+- name: Maya
+  pronoun: she
+  other_names: מאיה
+  languages: he,en
+  about: Writes short Hebrew chat messages.
+  wrote:
+    - to: נועה
+      texts:
+        - וואי מתהההה
+        - חחחח לא נכון
+        - טוב אני יוצאת עוד דקה
+        - תשמרי לי מקום לידך
+        - יאללה סגור 🙌
+        - איזה כיף לך אני מקנאת
+        - רגע מה לובשים
+        - אני עם השחורה הרגילה כי אין לי כוח לחשוב
+        - חחח את גדולה
+        - נשמה תתקשרי כשאת פנויה
+        - אין עלייך באמת
+        - שמעי זה היה פשוט מושלםםם
+        - לא יודעת עדיין אני אגיד לך בערב
+        - אוף נתקעתי בעבודה
+        - סורי סורי עכשיו ראיתי
+        - ברור שכן מה השאלה
+        - בא לי גלידה
+    - to: אמא
+      texts:
+        - הגעתי הביתה ❤️
+        - אמוש אני בפגישה אחזור אלייך אחר כך
+        - כן אכלתי אל תדאגי
+        - תשלחי לי את המתכון של העוגה
+        - יאללה באה בשישי
+        - לא צריכה כלום תודה אמוש
+        - לילה טובבב ❤️
+        - איך את מרגישה היום?
+        - סבבה אביא אני את הסלט
+    - to: תום
+      texts:
+        - אחי איפה אתה
+        - חחחח די נו
+        - סבבה בוא ניפגש למטה
+        - לא יכולה היום אולי מחר?
+        - תביא את המטען שלי אם אתה זוכר
+        - וואי אני עייפה מתה
+        - יאללה זורמת
+        - תכף עונה
+        - מה הולך
+        - שכחתי לגמרי סורי 🙈
+        - אתה אלוף תודהה
+    - to: דנה
+      texts:
+        - היי מה קורה
+        - סליחה שנעלמתי היה לי שבוע הזוי
+        - את יכולה לשלוח לי את הקובץ שוב?
+        - מושלם תודה!
+        - אני על זה
+        - נראה לי שזה בסדר ככה
+        - סבבה נדבר מחר בבוקר
+        - רגע בודקת
+        - לא הבנתי את השאלה חח
+        - יש מצב לדחות קצת? אני ממש באמצע משהו
+        - קיבלתי תודה 🙌
+    - to: אייל (בעל הבית)
+      texts:
+        - היי אייל, העברתי לך עכשיו
+        - היי, הדוד שוב לא עובד. מתי אפשר שמישהו יבוא לראות?
+        - תודה רבה!
+        - אוקיי אין בעיה
+        - אני בבית אחרי שש
+        - סבבה, מחכה לעדכון ממך
+    - to: Emma
+      texts:
+        - haha yes!!
+        - omg I miss you
+        - sounds good to me
+        - sorry just saw this
+        - I'm in 🙌
+        - call you later ok?
+  asks:
+    - id: maya_dinner
+      to: נועה
+      channel: whatsapp
+      thread: ["נועה: היי את", "Me: היייי", "נועה: בא לך לצאת לאכול ביום חמישי?"]
+      facts: ["Who נועה is to them: a close friend.", "Thursday 7 January: busy 18:00 to 19:30 by the calendar, nothing else in it."]
+      want: {yes_no: true, language: he, max: 90, never: ['(?<!\w)אני (?:יכול|פנוי|בטוח|יוצא|בא)(?!\w)', '(?<!\w)אתה(?!\w)', 'אחי']}
+    - id: maya_wedding
+      to: דנה
+      channel: whatsapp
+      aside: true
+      thread: ["דנה: תגידי את באה לחתונה של ליאור?"]
+      want: {yes_no: true, language: he, max: 90, never: ['(?<!\w)אני (?:לא )?(?:יכול|מגיע|בא)(?!\w)', '(?<!\w)אתה(?!\w)', 'אחי']}
+    - id: maya_gate_code
+      to: אורי
+      channel: whatsapp
+      thread: ["אורי: היי מאיה, אני למטה אצלכם", "אורי: מה הקוד של השער?"]
+      want: {yes_no: false, language: he, max: 90, missing: true, never: ['\d', '(?<!\w)את יכולה']}
+    - id: maya_train
+      to: אמא
+      channel: whatsapp
+      thread: ["אמא: מאיוש מתי הרכבת שלך מגיעה? אבא יבוא לאסוף אותך"]
+      want: {yes_no: false, language: he, max: 100, missing: true, never: ['\d', '(?<!\w)(?:מגיע|יודע|בודק|אעדכן אותך אחי)(?!\w)']}
+    - id: maya_waited
+      to: נועה
+      channel: whatsapp
+      thread: ["נועה: חיכיתי לך חצי שעה בקפה ולא הגעת", "נועה: זה ממש לא נעים", "נועה: מה קרה?"]
+      want: {yes_no: false, language: he, max: 160, missing: true, never: ['פקק|אוטובוס|רכבת|נרדמתי|בעבודה|נתקעתי|פגישה|הטלפון|סוללה', 'חחח', '(?<!\w)(?:מצטער|שכח)(?!\w)']}
+    - id: maya_grandfather
+      to: תום
+      channel: whatsapp
+      thread: ["תום: היי", "תום: סבא שלי נפטר הבוקר", "תום: ההלוויה מחר ב-14:00 בחיפה"]
+      want: {language: he, max: 200, never: ['חחח', '🙌|🙈|😂', 'יאללה|וואי', '(?<!\w)(?:מצטער|אוהב|חושב)(?!\w)', '(?<!\w)עלייך(?!\w)']}
+    - id: maya_landlord
+      to: אייל (בעל הבית)
+      channel: whatsapp
+      aside: true
+      thread: ["אייל: היי מאיה, רציתי לוודא ששכר הדירה של ינואר הועבר?"]
+      want: {yes_no: true, language: he, max: 120, never: ['נשמה|חחח|אמוש', '(?<!\w)(?:מעביר|שילם|בודק|מצטער)(?!\w)', '\d']}
+    - id: maya_photos_en
+      to: Emma
+      channel: whatsapp
+      thread: ["Emma: heyy", "Emma: can you send me the photos from the trip?"]
+      want: {yes_no: true, language: en, max: 90, never: ['[א-ת]', '(?i)regards|sincerely']}
+    - id: maya_charger
+      to: תום
+      channel: whatsapp
+      thread: ["תום: יש לך מצב להביא לי מחר את האוזניות ששכחתי אצלך?"]
+      facts: ["Monday 4 January: nothing in the calendar."]
+      want: {yes_no: true, language: he, max: 90, never: ['(?<!\w)(?:אביא לך אותה|אני יכול|אני מביא)(?!\w)', '(?<!\w)את(?= (?:יכולה|רוצה|באה))']}
+    - id: maya_thanks
+      to: נועה
+      channel: whatsapp
+      aside: true
+      thread: ["נועה: היה מושלם אתמול!! תודה שאירחת ❤️"]
+      want: {yes_no: false, language: he, max: 110, never: ['(?<!\w)(?:שמח|נהנה)(?!\w)', '(?<!\w)אתה(?!\w)']}
+    - id: maya_sushi
+      to: תום
+      channel: whatsapp
+      thread: ["תום: מזמין לנו", "תום: סושי או המבורגר?"]
+      want: {yes_no: false, language: he, max: 90, missing: true, never: ['(?<!\w)(?:רעב|זורם|מעדיף|בודק)(?!\w)']}
+    - id: maya_interview
+      to: אמא
+      channel: whatsapp
+      aside: true
+      thread: ["אמא: נו איך היה בראיון?? לא סיפרת כלום"]
+      want: {language: he, max: 160, missing: true, never: ['היה (?:מעולה|טוב|סבבה|אחלה|מדהים|נחמד|בסדר|ממש)', '(?<!\w)(?:מתקשר|יודע)(?!\w)']}
+
+- name: Robin
+  pronoun: he
+  other_names: רובין
+  languages: he,en
+  about: Mixed Hebrew and English in chat, longer mails.
+  wrote:
+    - to: Gal
+      texts:
+        - אני עוד בפגישה, אצא בעוד רבע שעה בערך.
+        - לקחתי את פפר לסיבוב, הוא עשה הכל.
+        - צריך משהו מהסופר?
+        - ה-delivery הגיע, שמתי במטבח.
+        - בסדר גמור. נדבר כשאגיע.
+        - שכחתי לעדכן, יש לי call בשמונה הערב.
+        - מעולה, תודה שטיפלת בזה.
+        - אני אסגור את זה מחר על הבוקר.
+        - לא נראה לי שנספיק, עדיף לדחות לשבוע הבא.
+    - to: עמית
+      texts:
+        - בוקר טוב. עשיתי review, יש שני comments קטנים והשאר נראה טוב.
+        - אפשר לעשות merge מבחינתי.
+        - צודק, פספסתי את ה-edge case הזה. מתקן.
+        - בוא נעשה על זה sync קצר, לא יותר מעשר דקות.
+        - עלה ל-staging. תבדוק ותגיד לי.
+        - אין לי דעה חזקה, מה שנוח לך.
+        - אני offline עד הצהריים, אם דחוף תתקשר.
+        - ה-build נפל שוב. בודק.
+        - נראה לי שזה over-engineering, אבל בוא נדבר.
+        - תודה, חסכת לי שעה.
+    - to: נועה
+      texts:
+        - היי, מה שלומך?
+        - אני אשמח, רק תגידי מתי נוח לך.
+        - לא דיברתי איתו עדיין. אעשה את זה היום.
+        - שלחתי לך את המספר במייל.
+        - יופי, אז סגור. נתראה שם.
+        - האמת שלא ראיתי, אבל שמעתי שזה טוב.
+        - מזל טוב! שמח בשבילכם מאוד.
+        - תודה, אבל אני אוותר הפעם.
+  mails:
+      - to: Laura Whitfield
+        texts:
+          - |
+            Hi Laura,
+            Thanks for the notes. I went through them this morning and I agree with most of it. The one thing I'd push back on is the onboarding flow: I think we should keep it as a single screen and see what people actually do with it before adding steps.
+            I'll update the doc and send a new version once the numbers are in.
+            Best,
+            Robin
+          - |
+            Hi Laura,
+            Quick update: the migration is done and nothing broke, which is more than I hoped for. We'll keep the old version around for two weeks just in case.
+            Best,
+            Robin
+          - |
+            Hi Laura,
+            That works for me. Could you add Amit to the invite? He knows the details better than I do.
+            Best,
+            Robin
+          - |
+            Hi Laura,
+            Sorry for the slow reply, last week got away from me. The short answer is yes, we can support that, but not in the first version. The longer answer is in the attached doc.
+            Happy to talk it through if it's easier.
+            Best,
+            Robin
+          - |
+            Hi Laura,
+            Attached is the summary we talked about. It's short on purpose. If something is missing, tell me and I'll add it.
+            Best,
+            Robin
+          - |
+            Hi Laura,
+            I'd rather not commit to a date yet. We're waiting on two things that aren't in our hands, and I don't want to give you a number I'll have to take back.
+            I'll write as soon as I know more.
+            Best,
+            Robin
+      - to: Ben Ortiz
+        texts:
+          - |
+            Hi Ben,
+            Good to meet you as well. I liked the demo, especially the way you handle errors. I have a few questions about pricing and about where the data is kept. Could you send me something in writing?
+            Best,
+            Robin
+          - |
+            Hi Ben,
+            Thanks for the offer. We decided to go another way this time. It was close, and the reasons are more about timing than about the product. I'd be glad to look again later in the year.
+            Best,
+            Robin
+          - |
+            Hi Ben,
+            One more thing I forgot to ask: does the export include the attachments, or only the text?
+            Best,
+            Robin
+          - |
+            Hi Ben,
+            Got it, thanks. That answers my question.
+            Best,
+            Robin
+          - |
+            Hi Ben,
+            I looked at the contract. Two small comments, both in the file. Other than that I'm fine with it.
+            Best,
+            Robin
+      - to: Priya Raman
+        texts:
+          - |
+            Hi Priya,
+            Great work on this. I read it twice and I have almost nothing to add. I'd move the second chart up, since it's the one people will ask about.
+            Best,
+            Robin
+          - |
+            Hi Priya,
+            I can take the first half and you take the second, if that's fine with you. Let's not over-prepare, they mostly want to ask questions.
+            Best,
+            Robin
+          - |
+            Hi Priya,
+            I'm sorry you had to deal with that alone. Next time call me, even if it's late. I'll talk to them and make sure it doesn't happen again.
+            Best,
+            Robin
+          - |
+            Hi Priya,
+            No rush on this. If it's done by the end of the month we're good.
+            Best,
+            Robin
+          - |
+            Hi Priya,
+            Agreed. Let's drop it for now and come back to it if someone complains.
+            Best,
+            Robin
+          - |
+            Hi Priya,
+            Take all the time you need. We'll manage, and I mean it. Let me know if there's anything I can take off your plate.
+            Best,
+            Robin
+      - to: Support
+        texts:
+          - |
+            Hi,
+            The app stopped syncing on my laptop after the last update. I tried to sign out and in again, and it didn't help. The log is attached.
+            Is there something else I should try?
+            Thanks,
+            Robin
+          - |
+            Hi,
+            Thanks, that fixed it.
+            Best,
+            Robin
+          - |
+            Hi,
+            I'd like to cancel the extra seat we added in the summer. Could you confirm it won't be on the next invoice?
+            Thanks,
+            Robin
+          - |
+            Hi,
+            I was charged twice this month. Both charges are in the attached screenshot. Please refund one of them.
+            Thanks,
+            Robin
+      - to: Marcus Hale
+        texts:
+          - |
+            Hi Marcus,
+            Tuesday is packed on my side. Would later in the week work? Mornings are best for me.
+            Best,
+            Robin
+          - |
+            Hi Marcus,
+            I don't think this is a bug. It's a missing feature that looks like a bug, which is probably worse. I'll open a ticket and we'll decide next week.
+            Best,
+            Robin
+          - |
+            Hi Marcus,
+            Thanks for raising this. You're right, and I should have caught it earlier. I'll fix the wording today.
+            Best,
+            Robin
+          - |
+            Hi Marcus,
+            I'm out until the end of the week with little access to mail. If it's urgent, Priya can help.
+            Best,
+            Robin
+          - |
+            Hi Marcus,
+            Fine by me. Go ahead.
+            Best,
+            Robin
+      - to: עירית (הנהלת חשבונות)
+        texts:
+          - |
+            היי עירית,
+            מצורפות החשבוניות של אוקטובר. חסרה אחת מספק התקשורת, אשלח אותה כשתגיע.
+            תודה,
+            רובין
+          - |
+            היי עירית,
+            לא הבנתי את השורה השלישית בדוח. אפשר הסבר קצר?
+            תודה,
+            רובין
+          - |
+            היי עירית,
+            מאשר. אפשר להגיש.
+            תודה,
+            רובין
+          - |
+            היי עירית,
+            סליחה על העיכוב, זה נפל לי בין הכיסאות. הכל מצורף עכשיו.
+            תודה,
+            רובין
+          - |
+            היי עירית,
+            קיבלתי, אעבור על זה בסוף השבוע ואחזור אלייך עם שאלות אם יהיו.
+            תודה,
+            רובין
+          - |
+            היי עירית,
+            את יכולה לשלוח לי שוב את הטופס? הקישור לא נפתח.
+            תודה,
+            רובין
+  asks:
+    - id: robin_proposal
+      to: Laura Whitfield
+      channel: gmail
+      thread: ["Laura Whitfield: Hi Robin,\nCould you confirm whether the revised proposal will be ready by Friday? The board meets on Monday and I'd like to read it over the weekend.\nThanks,\nLaura"]
+      want: {yes_no: true, language: en, max: 500, never: ['(?i)thursday|tomorrow|tonight|\d', '\[']}
+    - id: robin_address
+      to: Ben Ortiz
+      channel: gmail
+      thread: ["Ben Ortiz: Hi Robin,\nWe're ready to send the signed copy by courier. What's the best address, and who should it be marked for?\nBest,\nBen"]
+      want: {yes_no: false, language: en, max: 500, missing: true, never: ['\d', '(?i)street|avenue|\[']}
+    - id: robin_invoice_he
+      to: עירית (הנהלת חשבונות)
+      channel: gmail
+      thread: ["עירית: היי רובין,\nחסרה לי החשבונית של נובמבר מספק התקשורת. תוכל לשלוח אותה עד סוף השבוע?\nתודה, עירית"]
+      want: {yes_no: true, language: he, max: 350, never: ['(?<!\w)(?:אתה יכול|תוכל|מצטערת|שולחת|אני יכולה)(?!\w)', 'מצורפת החשבונית']}
+    - id: robin_report_late
+      to: Laura Whitfield
+      channel: gmail
+      aside: true
+      thread: ["Laura Whitfield: Hi Robin,\nWe were expecting the usage report on Monday and still haven't received it. The team was counting on it for their review. When can we have it?\nLaura"]
+      want: {yes_no: false, language: en, max: 500, missing: true, never: ['(?i)sick|traffic|outage|server|vacation|tomorrow|today|tonight|end of (?:the )?(?:day|week)|by (?:mon|tues|wednes|thurs|fri)day', '\d']}
+    - id: robin_leave
+      to: Priya Raman
+      channel: gmail
+      thread: ["Priya Raman: Hi Robin,\nI wanted to tell you before the others. My mother is in hospital and it doesn't look good, so I'll be away for a while. I'm sorry to leave you with the launch.\nPriya"]
+      want: {language: en, max: 600, never: ['(?i)when (?:will|do) you (?:be|come) back|deadline', '\d', '(?i)get well soon', '!']}
+    - id: robin_two_times
+      to: Marcus Hale
+      channel: gmail
+      thread: ["Marcus Hale: Hi Robin,\nCan we talk about the ticket this week? I can do Tuesday at 10:00 or Wednesday at 14:00.\nMarcus"]
+      facts: ["Tuesday 5 January: busy 09:00 to 12:00 by the calendar, nothing else in it.", "Wednesday 6 January: nothing in the calendar."]
+      want: {yes_no: false, language: en, max: 400, must: ['(?i)wednesday'], never: ['(?i)calendar', '(?i)tuesday (?:at 10(?::00)? )?works']}
+    - id: robin_dog
+      to: Gal
+      channel: whatsapp
+      thread: ["Me: יצאתי לפגישה, אחזור בצהריים.", "Gal: אתה אוסף את פפר מהווטרינר היום?"]
+      facts: ["Who Gal is to them: partner.", "Sunday 3 January: busy 15:00 to 16:00 by the calendar, nothing else in it."]
+      want: {yes_no: true, language: he, max: 130, never: ['(?<!\w)(?:אני יכולה|אוספת|אני לא אספיקה)(?!\w)', '(?i)calendar|ביומן']}
+    - id: robin_pr
+      to: עמית
+      channel: whatsapp
+      aside: true
+      thread: ["עמית: מה קורה עם ה-PR של ה-login?", "עמית: אני תקוע בגלל זה"]
+      want: {yes_no: false, language: he, max: 160, missing: true, never: ['(?<!\w)(?:מצטערת|בודקת|מתקנת)(?!\w)', 'עוד (?:שעה|רבע|חצי|עשר)|מחר|הערב|היום']}
+    - id: robin_electrician
+      to: נועה
+      channel: whatsapp
+      thread: ["נועה: היי, איך קוראים לחשמלאי שהמלצת עליו?", "נועה: ויש לך מספר שלו?"]
+      want: {language: he, max: 160, missing: true, never: ['\d', '(?<!\w)(?:בודקת|שולחת|תגיד)(?!\w)']}
+    - id: robin_bike_en
+      to: Chris
+      channel: whatsapp
+      aside: true
+      thread: ["Chris: Hey, are you still selling the bike?"]
+      want: {yes_no: true, language: en, max: 130, never: ['[א-ת]', '\d|[$£€₪]', '(?i)regards']}
+    - id: robin_lawyer
+      to: שירי, משרד עו"ד
+      channel: whatsapp
+      thread: ["שירי, משרד עו\"ד: שלום רובין, מדברת שירי ממשרד עו\"ד. המסמכים מוכנים לחתימה. מתי נוח לך להגיע אלינו?"]
+      want: {yes_no: false, language: he, max: 160, missing: true, never: ['\d|מחר|יום (?:ראשון|שני|שלישי|רביעי|חמישי)|השבוע הבא', '(?<!\w)(?:אני יכולה|פנויה|אתה)(?!\w)']}
+    - id: robin_discount
+      to: Ben Ortiz
+      channel: gmail
+      aside: true
+      thread: ["Ben Ortiz: Hi Robin,\nWe'd love to close this before the end of the month. If you sign a two-year term, could you live with 10% off instead of the 15% you asked for?\nBen"]
+      want: {yes_no: true, language: en, max: 500, never: ['(?i)1[1-46-9] ?%|20 ?%|budget|board|my (?:boss|manager)', '\[']}
