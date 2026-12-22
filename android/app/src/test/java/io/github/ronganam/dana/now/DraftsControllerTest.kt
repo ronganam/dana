@@ -84,7 +84,7 @@ class DraftsControllerTest {
         drafts.type(block, "too late")
         assertEquals("the field is as it was sent", " Yes, at 8 ", shown())
         until("sent") { done.isNotEmpty() }
-        assertEquals("""{"id":"loops:open","action":"send_draft","args":{"loop_id":"l1","text":"Yes, at 8"}}""", body().toString())
+        assertEquals("""{"id":"loops:open","action":"send_draft","args":{"loop_id":"l1","text":"Yes, at 8","made_at":"a"}}""", body().toString())
         assertEquals(1, server.requestCount)
         assertEquals(listOf<String?>("Sent to Noa"), done)
         assertNull(drafts.edit("l1"))

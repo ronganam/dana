@@ -51,7 +51,8 @@ class DraftsController(
         val before = edits[served.loopId]
         if (!DraftModel.canSend(served, before)) return
         val text = DraftModel.text(served, before).trim()
-        ask(item, served, DraftBusy.SENDING) { ctx.api.now.sendDraft(item.id, served.loopId, text) }
+        val madeAt = DraftModel.block(served, before).madeAt
+        ask(item, served, DraftBusy.SENDING) { ctx.api.now.sendDraft(item.id, served.loopId, text, madeAt) }
     }
 
     /** "Write another". What the user had typed comes back with Undo. */
