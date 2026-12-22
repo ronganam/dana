@@ -33,7 +33,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Awaitable, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
 # --- Manifest values ----------------------------------------------------------------
 
@@ -253,6 +253,30 @@ MAX_ABOUT = 200
 PastEvent = Tuple[datetime.datetime, Dict[str, Any]]
 
 
+class NeedsUser(ValueError):
+    """What a watch asks for lacks something only the user can give (:class:`Follow`'s ``check``); said to them as it is."""
+
+
+@dataclass(frozen=True)
+class Follow:
+    """How a watch is set up on an event Dana finds out by going to look (a web page), not by being told:
+    every trigger on the event names what to look at.
+
+    ``field``: the event's field that says what is looked at (the page's address). The add-on reads which values the
+    active watches name from ``core.events.interest``. ``days``: how long such a watch lasts unless the user said.
+    ``check(trigger, words)``: puts the trigger right in place, or returns what is wrong with it, for the watch
+    builder; ``words`` is what the user asked (None for a spec edited by hand); raises :class:`NeedsUser` when they
+    must say more. Pure. ``start(user, trigger)``: async, asked when a watch on it starts (made, changed, turned on
+    again); may change the trigger; returns one plain sentence worth telling the user, or ""; raises ``ValueError`` in
+    plain words when it can not be followed. ``looked(user, value)``: when Dana last looked at it (ISO 8601), or None;
+    sync, one query."""
+    field: str
+    days: int
+    check: Callable[[Dict[str, Any], Optional[str]], str]
+    start: Callable[[Any, Dict[str, Any]], Awaitable[str]]
+    looked: Callable[[Any, str], Optional[str]]
+
+
 @dataclass(frozen=True)
 class EventType:
     """An event an addon (``Addon(events=)``) or core (``core.events.CORE_EVENTS``)
@@ -277,7 +301,8 @@ class EventType:
     name for a place, so the user's own watch that fires on it is not a turn
     that read others' words (docs/watches.md, "What Dana measured itself"). Core's and Dana's
     own add-ons' only: an installed add-on that sets it is not loaded
-    (``core.addons.loader``)."""
+    (``core.addons.loader``). ``follow``: for an event Dana goes to look
+    for herself, how a watch on it is set up (:class:`Follow`)."""
     name: str
     about: str
     fields: Dict[str, str]
@@ -288,6 +313,7 @@ class EventType:
     # lookup(user: core.users.User, event id) -> the event's data, or None.
     lookup: Optional[Callable[[Any, str], Optional[Dict[str, Any]]]] = None
     measured: bool = False
+    follow: Optional[Follow] = None
 
     def __post_init__(self) -> None:
         owner = f"EventType({self.name!r})"
@@ -303,6 +329,8 @@ class EventType:
             raise ValueError(f"{owner}: values must be a function of (user)")
         if self.lookup is not None and not callable(self.lookup):
             raise ValueError(f"{owner}: lookup must be a function of (user, event id)")
+        if self.follow is not None and self.follow.field not in self.fields:
+            raise ValueError(f"{owner}: follow names the field {self.follow.field!r}, which the event does not have")
 
     def to_json(self) -> Dict[str, Any]:
         return {"name": self.name, "about": self.about, "fields": dict(self.fields)}

@@ -869,6 +869,7 @@
               <span class="dn-item-trail">${switchHtml(w)}</span>
             </div>
           </div>` : `<p class="wch-quiet-line">${esc(C.detailLine(w))}</p>`}
+          ${C.pausedWords(w) ? `<p class="wch-quiet-line" dir="auto">${esc(C.pausedWords(w))}</p>` : ""}
           ${noiseHtml(w)}
           ${standingHtml(w)}
 

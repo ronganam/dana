@@ -45,12 +45,14 @@
     { key: "places", test: (t) => /location|place|zone/.test(t), label: "Places", icon: "map-pin", hue: "sky" },
     { key: "wake", test: (t) => /woke|wake/.test(t), label: "Waking", icon: "sunrise", hue: "amber" },
     { key: "tasks", test: (t) => /^tasks\./.test(t), label: "Tasks", icon: "list-checks", hue: "amber" },
+    { key: "pages", test: (t) => /^pages\./.test(t), label: "Web pages", icon: "globe", hue: "sky" },
   ];
   const CLOCK = { key: "clock", label: "Clock", icon: "clock", hue: "amber" };
   const EVENT_WORDS = {
     "phone.notification.received": "Notification", "phone.email.received": "Email", "phone.call.ended": "Call ended",
     "money.transaction.added": "Money", "core.signal.car": "Car", "core.signal.location": "Place",
     "core.user.woke": "Woke up", "tasks.task.created": "Task added", "tasks.task.completed": "Task done",
+    "pages.page.changed": "Web page",
   };
 
   const words = (s) => String(s == null ? "" : s).replace(/[_.]+/g, " ").trim();
@@ -357,6 +359,7 @@
     if (!w) return "";
     if (w.status === "expired") return "Expired";
     if (w.status === "done") return w.last_fired_at ? `Done ${agoWords(w.last_fired_at, now)}` : "Done";
+    if (pausedWords(w)) return "Dana paused it";
     if (w.status !== "paused" && w.next_time) return `Next ${whenWords(w.next_time, now)}`;
     if (w.last_fired_at) return `Fired ${agoWords(w.last_fired_at, now)}`;
     return "";
@@ -374,8 +377,12 @@
       n ? `fired ${n === 1 ? "once" : `${n} times`}` : "not fired yet",
       w.last_fired_at ? `last ${agoWords(w.last_fired_at, now)}` : "",
       w.next_time && w.status === "active" ? `next ${whenWords(w.next_time, now)}` : "",
+      w.looked_at && w.status === "active" ? `looked ${agoWords(w.looked_at, now)}` : "",
     ].filter(Boolean).join(" · ");
   }
+
+  /** Why Dana paused a watch herself ("The page is gone…"); "" for one the user paused, or one that is on. */
+  const pausedWords = (w) => (w && w.status === "paused" && w.paused_why) || "";
 
   /** A noisy watch's words (payload ``noise``; docs/watches.md, "Noisy watches"), or null when it is not noisy:
    *  {line: "Checked 680 times, fired 3", suggestion, narrowed: "Only checks messages with: rent, lease" | "",
@@ -1088,7 +1095,7 @@
     laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips, takeOverWords, saidWords,
     parseWhen, whenWords, agoWords, toInput, fromInput, splitDuring, joinDuring,
     matchesQuery, groupWatches, rowStatus, rowHue, kicker,
-    sourceWords, actionShort, rowLine, rowWhen, detailLine, noiseWords, standingRows, steps, CHECK_GROUPS, checkGroups, dryWords,
+    sourceWords, actionShort, rowLine, rowWhen, detailLine, pausedWords, noiseWords, standingRows, steps, CHECK_GROUPS, checkGroups, dryWords,
     clone, same, nextTriggerId, fieldsOf, addTrigger, removeTrigger, setTrigger, addCondition, removeCondition, setCondition,
     addKeyword, removeKeyword, addAction, removeAction, setAction, setSpec,
     validate, normalizeErrors, errorsAt, errorsElsewhere, loadWords, eventSummary, money, fireActions,

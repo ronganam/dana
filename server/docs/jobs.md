@@ -186,6 +186,9 @@ needed the user for 48 hours gets one push "<title> is waiting for you: <ask or 
 1. `addons.watches.compiler.compile_request(user, condition)` compiles the words as any watch request ("Noam
    replies on WhatsApp", "a payment of about ₪350 shows up", "an email from the provider's billing team"). A
    `CompileError` is the tool's result in words (the run can rephrase, or use `check_at`).
+   A wait on a web page (`pages.md`) is added only when the user wrote its address in the job's chat: an address the
+   job met in a message or found is answered with a sentence that tells the run to ask the user for it. A page that
+   can't be read is answered in words too.
 2. The spec's actions are replaced: `on_match` and `on_deadline` = `[{"type": "job", "job_id": <id>}]`,
    `repeat: once`, `window_end` = `until`, else 14 days; title `"<job title>: <condition>"`. Saved with
    `watches.service.save_new`. It shows in Watching with "Part of the job <title>" (`watch.job: {id, title}`)

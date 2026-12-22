@@ -39,6 +39,9 @@ ACTIONS = ["notify", "create_task", "complete_task", "tool", "agent"]
 # Actions another add-on binds a watch to, never offered to the compiler or the spec editor: ``job`` wakes a job
 # (the jobs add-on's waits: ``{"type": "job", "job_id": 12}``); accepted only by ``validate(internal=True)``.
 INTERNAL_ACTIONS = ["job"]
+# Marks a spec whose watch Dana paused herself: why, in words (service.stop); gone once it is turned on or changed.
+PAUSED_WHY = "paused_why"
+DEFAULT_DAYS = 7
 EVERY = ["daily", "weekdays", "weekly", "monthly"]
 URGENCY = ["now", "glance", "later"]
 AUTONOMY = ["ask_first", "act_and_tell"]
@@ -291,7 +294,7 @@ def _known_errors(cond: Mapping[str, Any], known: Sequence[str], path: str) -> L
 
 
 def _clean_trigger(t: Any, catalog: Mapping[str, EventType], errs: List[str], path: str,
-                   values: Optional[Known] = None) -> Dict[str, Any]:
+                   values: Optional[Known] = None, words: Optional[str] = None) -> Dict[str, Any]:
     if not isinstance(t, dict):
         errs.append(f"{path}: a trigger must be an object")
         return {}
@@ -358,6 +361,10 @@ def _clean_trigger(t: Any, catalog: Mapping[str, EventType], errs: List[str], pa
             out["semantic"] = str(t["semantic"]).strip()
         if not (conds or out["keywords"] or out.get("semantic")) and et not in BARE_EVENTS:
             errs.append(f"{path}: an event trigger needs where, keywords or semantic")
+        follow = catalog[et].follow
+        wrong = follow.check(out, words) if follow is not None else ""
+        if wrong:
+            errs.append(f"{path}.where: {wrong}")
     else:
         errs.append(f"{path}.kind: kind must be time or event")
     return out
@@ -385,7 +392,7 @@ def own(watch: Mapping[str, Any]) -> bool:
 
 def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
              tools: Optional[Set[str]] = None, values: Optional[Known] = None,
-             internal: bool = False) -> Tuple[Dict[str, Any], List[str]]:
+             internal: bool = False, words: Optional[str] = None) -> Tuple[Dict[str, Any], List[str]]:
     """The spec in its stored form (defaults filled in, times resolved, the
     window set) and the errors the compiler or the page gets back (empty: valid).
 
@@ -394,7 +401,11 @@ def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
     real values of its closed fields (:func:`known_values`): an ``eq`` / ``in``
     value outside them is an error naming close matches (None: not checked); ``internal``: the
     :data:`INTERNAL_ACTIONS` are accepted too (a spec Dana made itself or the page re-saves, never the
-    compiler's: ``service.validate`` checks they are the user's)."""
+    compiler's: ``service.validate`` checks they are the user's); ``words``: what the user asked, for the events
+    Dana goes to look for (``EventType.follow``: a page's address must stand in it; None: a spec edited by hand).
+
+    Raises:
+        NeedsUser: only the user can say what is missing."""
     errs: List[str] = []
     if not isinstance(spec, dict):
         return {}, ["the spec must be a JSON object"]
@@ -416,7 +427,7 @@ def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
         raw_triggers = []
     if len(raw_triggers) > MAX_TRIGGERS:
         errs.append(f"triggers: at most {MAX_TRIGGERS} triggers")
-    triggers = [_clean_trigger(t, catalog, errs, f"triggers[{i}]", values)
+    triggers = [_clean_trigger(t, catalog, errs, f"triggers[{i}]", values, words)
                 for i, t in enumerate(raw_triggers[:MAX_TRIGGERS])]
     ids = [t.get("id") for t in triggers]
     if len(set(ids)) != len(ids):
@@ -460,7 +471,8 @@ def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
         elif times:
             end = max(times + [now]) + dt.timedelta(days=365)
         else:
-            end = now + dt.timedelta(days=7)
+            follows = [catalog[t["event_type"]].follow for t in triggers if t.get("kind") == "event"]
+            end = now + dt.timedelta(days=max([DEFAULT_DAYS, *(f.days for f in follows if f is not None)]))
     if end is not None and end <= start:
         errs.append("window_end: window_end is before window_start")
     out["window_start"] = fmt(start)
@@ -502,6 +514,8 @@ def cond_ok(c: Mapping[str, Any], data: Mapping[str, Any]) -> bool:
     sv = "" if v is None else str(v)
     if op == "exists":
         return sv != ""
+    if op == "eq" and "://" in str(val):  # an address: its dashes, dots and capitals tell two pages apart
+        return sv.strip() == str(val).strip()
     if op == "eq":
         return norm(sv) == norm(val) or (_num(v) is not None and _num(v) == _num(val))
     if op == "ne":
@@ -623,11 +637,11 @@ def pinned_values(watches: Iterable[Mapping[str, Any]], event_type: str, field: 
 
 
 def source_of(e: Event) -> str:
-    """Who an event comes from, for the per-source cooldown: the counterparty, sender, address, person, app or
-    entity."""
+    """Who an event comes from, for the per-source cooldown: the counterparty, sender, address, person, app,
+    entity or page."""
     d = e.data
     who = d.get("counterparty") or d.get("sender") or d.get("from") or d.get("person") or d.get("app") \
-        or d.get("entity_id") or ""
+        or d.get("entity_id") or d.get("url") or ""
     return f"{e.type}|{norm(who)}"
 
 

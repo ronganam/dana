@@ -1,5 +1,6 @@
 """Dana's watch tools. Creating or changing a watch asks first in a turn that
-carries text others wrote (``acts_outside``: a watch acts later on its own);
+carries text others wrote (``acts_outside``: a watch acts later on its own), and when it names
+a web address the user did not type (``_address_not_typed``: Dana will open it);
 every write runs at once with an Undo. Over the connector (docs/watches.md, "Made by a
 connected app"): adding a watch is compiled before it is held (``Connector(pin=)``: the
 card shows the compiled watch, approving creates exactly it) and always asks, as resuming
@@ -8,9 +9,9 @@ it may see (``service.app_sees``). A watch made for a connected app is that app'
 (``service.save_new``, ``actions.run_all``)."""
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
-from core import undo
+from core import authorship, undo, web_address
 from core.addons import Approval, Connection, Connector, quoted, registry
 from core.users import User
 from addons.watches import compiler, service, store, words
@@ -38,7 +39,17 @@ async def _compile_first(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     return {**args, "_spec": compiled.spec}
 
 
-@addon.tool(is_write=True, acts_outside=True, wary=True, describe=words.describe, connector=Connector(
+def _address_not_typed(argument: str) -> Callable[[Dict[str, Any]], bool]:
+    """Asks before Dana opens a page the user did not name themselves: an address in ``argument`` that is in none of
+    their own messages of this conversation came from others' words, a search or the model."""
+    def rule(args: Dict[str, Any]) -> bool:
+        named = web_address.find(str(args.get(argument) or ""))
+        typed = "\n".join(authorship.typed_texts()) if named else ""
+        return any(not web_address.named_in(address, typed) for address in named)
+    return rule
+
+
+@addon.tool(is_write=True, acts_outside=True, wary=True, confirm=_address_not_typed("request"), describe=words.describe, connector=Connector(
     "add_watch_rule", "Add a watch rule", stores={"request": "watches.request"}, gives="making watches that act on your events (messages, calls, places) as this app", ask=True, pin=_compile_first, others_text=True, model=True,
     description=("Set up a watch from the user's own words: a standing instruction Dana follows when something happens "
                  "or by a deadline ('make sure the transfer from Maya arrives by tomorrow', 'when the dishwasher "
@@ -56,14 +67,17 @@ async def create_watch(conn: Connection, request: str, *, _spec: Optional[Dict[s
         outside = service.outside_app(user, _spec) if isinstance(_spec, dict) else ["no watch was approved"]
         if outside:
             return f"Error: could not make that watch: {outside[0]}."
-        row = await service.save_new(user, dict(_spec), request)
+        try:
+            row = await service.save_new(user, dict(_spec), request)
+        except service.Invalid as e:
+            return f"Error: could not make that watch: {' '.join(e.errors)}"
     else:
         try:
             row, _ = await service.create_from_text(user, request)
-        except compiler.CompileError as e:
+        except (compiler.CompileError, service.Invalid) as e:
             return f"Error: could not build a watch from that: {e}"
     undo.record(f"Added watch “{row['title']}”", lambda: store.delete(user, row["id"]), source="create_watch")
-    return "Watching: " + _understood(row)
+    return "Watching: " + _understood(row) + (f"\n  {row['note']}" if row.get("note") else "")
 
 
 @addon.tool(connector=Connector(
@@ -84,7 +98,8 @@ async def list_watches(conn: Connection, include_closed: bool = False) -> str:
     return "\n".join(service.describe(r) for r in rows[:30])
 
 
-@addon.tool(stores={"change": "watches.request"}, is_write=True, acts_outside=True, wary=True)
+@addon.tool(stores={"change": "watches.request"}, is_write=True, acts_outside=True, wary=True,
+            confirm=_address_not_typed("change"))
 async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
     """Change a watch in plain words ('until Friday instead', 'also when I leave work', 'send it to Gal too').
 
@@ -98,7 +113,7 @@ async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
         return f"Error: no watch {watch_id}."
     try:
         after = await service.change(user, row, change)
-    except compiler.CompileError as e:
+    except (compiler.CompileError, service.Invalid) as e:
         return f"Error: could not change it: {e}"
     undo.record(f"Changed watch “{after['title']}”",
                 lambda: store.update(user, watch_id, spec=row["spec"], title=row["title"], kind=row["kind"],
@@ -114,11 +129,11 @@ async def _status(conn: Connection, watch_id: str, status: str, verb: str) -> st
     if row is None or not service.app_sees(user, row):  # a connected app changes only the watches it may see
         return f"Error: no watch {watch_id}."
     try:
-        after = service.set_status(user, row, status)
+        after = await service.resume(user, row) if status == store.ACTIVE else service.set_status(user, row, status)
     except service.Invalid as e:
         return f"Error: {' '.join(e.errors)}"
     undo.record(f"{verb} watch “{row['title']}”",
-                lambda: store.update(user, watch_id, status=row["status"], closed_at=row["closed_at"],
+                lambda: store.update(user, watch_id, status=row["status"], closed_at=row["closed_at"], spec=row["spec"],
                                      next_time=row["next_time"], app_id=row.get("app_id")),
                 source=f"{verb.lower()}_watch")
     return f"{verb} “{after['title']}” (ID: {watch_id})."

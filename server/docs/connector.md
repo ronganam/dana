@@ -121,7 +121,7 @@ Marked: the design's first set (money, phone, whatsapp, telegram_account, homeas
 | money | `get_meal_card` | Check the meal card | `read` | `meal_card` |
 | money | `get_investment_portfolio` | Get the investment portfolio | `read` | `investment_portfolio` |
 | money | `list_saving_opportunities` | List ways to save | `read` | `saving_opportunities` |
-| watches | `add_watch_rule` | Add a watch rule | `outside` | `create_watch` |
+| watches | `add_watch_rule` | Add a watch rule | `send_or_destroy` | `create_watch` |
 | watches | `list_watch_rules` | List watch rules | `read` | `list_watches` |
 | watches | `pause_watch_rule` | Pause a watch rule | `change` | `pause_watch` |
 | watches | `resume_watch_rule` | Resume a watch rule | `change` | `resume_watch` |

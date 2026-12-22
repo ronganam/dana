@@ -241,6 +241,24 @@ def owners_words(value: Any) -> bool:
     return all(w in typed for w in found)
 
 
+def typed_texts() -> List[str]:
+    """What the user wrote in this conversation: the turn's user messages, but those that carry a frame of others'
+    words. Nothing outside a turn of Dana's own agent, nor in a connected app's work (its asks are not the user's)."""
+    from core.addons import registry
+    current = _turn.get()
+    if current is None or registry.acting_for() is not None:
+        return []
+    out: List[str] = []
+    for message in current.messages or []:
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            text = content if isinstance(content, str) else "\n".join(
+                str(p.get("text") or "") for p in content or [] if isinstance(p, dict))
+            if text and not carries_untrusted(text):
+                out.append(text)
+    return out
+
+
 def taint() -> str:
     """Whose words the current turn of Dana's own agent reads besides the user's (:meth:`_Turn.taint`): '' outside
     a turn, and in a connected app's own work (what it writes is that app's, :func:`writer`)."""

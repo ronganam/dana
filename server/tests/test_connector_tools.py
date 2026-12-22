@@ -115,7 +115,7 @@ FIRST_SET = [
     ("watches", "list_watches", "list_watch_rules", R),
     ("watches", "pause_watch", "pause_watch_rule", C),
     ("watches", "resume_watch", "resume_watch_rule", C),
-    ("watches", "create_watch", "add_watch_rule", O),
+    ("watches", "create_watch", "add_watch_rule", S),
     ("essentials", "get_weather", "get_weather", R),
     ("essentials", "get_current_time", "get_current_time", R),
 ]

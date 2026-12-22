@@ -266,12 +266,13 @@ async def answer(user: User, offer: Dict[str, Any], status: str) -> Dict[str, An
 
     Raises:
         compiler.CompileError: no watch could be built from the request.
+        service.Invalid: the watch can not run.
     """
     watch_id = offer.get("watch_id")
     row = store.get(user, watch_id) if watch_id else None
     if status == ACCEPTED:
         if row is not None:
-            service.set_status(user, row, store.ACTIVE)
+            await service.resume(user, row)
         else:
             row, _ = await service.create_from_text(user, offer["request"])
             watch_id = row["id"]
