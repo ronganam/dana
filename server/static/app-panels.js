@@ -165,7 +165,7 @@ function paintBadges() {
         b.dataset.tone = tone;
         b.classList.toggle("hidden", !text);
     });
-    paintMoreBadges(panelBadges);   // the More buttons add up the badges under them (app-nav.js)
+    paintMoreBadges(panelBadges);   // the Library's dot (app-nav.js)
 }
 
 let appToastTimer = null;

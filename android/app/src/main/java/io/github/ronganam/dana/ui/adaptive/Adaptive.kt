@@ -47,10 +47,6 @@ object PaneWidth {
     val sideNarrow = 248.dp
     val aside = 288.dp
     val asideNarrow = 256.dp
-    // Back-compat aliases
-    val list = side
-    val listNarrow = sideNarrow
-    val context = aside
 }
 
 @Composable
@@ -61,12 +57,6 @@ fun sidePaneWidth(): Dp = if (windowWidthDp() >= 960) PaneWidth.side else PaneWi
 
 @Composable
 fun asidePaneWidth(): Dp = if (windowWidthDp() >= 960) PaneWidth.aside else PaneWidth.asideNarrow
-
-@Composable
-fun listPaneWidth(): Dp = sidePaneWidth()
-
-@Composable
-fun contextPaneWidth(): Dp = asidePaneWidth()
 
 /** Horizontal multi-pane container. Children are [Pane]s; hairlines separate them. */
 @Composable

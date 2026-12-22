@@ -2,7 +2,6 @@ package io.github.ronganam.dana.ui.screens.reminders
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,7 +34,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +43,8 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.Task
 import io.github.ronganam.dana.ui.components.arrive
-import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.shell.rememberNow
@@ -71,7 +70,6 @@ private val GUTTER = 16.dp
 fun ReminderListPane(
     viewModel: MainViewModel,
     onMoments: (String) -> Unit,
-    headerExtra: (@Composable () -> Unit)? = null,
     belowHeader: (@Composable () -> Unit)? = null,
     top: (@Composable () -> Unit)? = null,
     /** The reminder open on the stage beside the list (its row is lifted). */
@@ -129,16 +127,13 @@ fun ReminderListPane(
             val summary = if (loading && tasks.isEmpty()) null else listSummary(sections)
             // A narrow pane (unfolded, beside the editor) puts its buttons on a row of their own.
             if (belowHeader != null) {
-                PlaceHeader("Reminders", supporting = summary)
+                PageHeader("Reminders", onBack = LocalPageBack.current, supporting = summary)
                 Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     belowHeader()
                     Spacer(Modifier.weight(1f))
                     add()
                 }
-            } else PlaceHeader("Reminders", supporting = summary, trailing = {
-                add()
-                headerExtra?.invoke()
-            })
+            } else PageHeader("Reminders", onBack = LocalPageBack.current, supporting = summary, actions = { add(); Spacer(Modifier.width(12.dp)) })
         }
         if (top != null) item(key = "top") { top() }
         if (groups.size > 1) item(key = "filters") {

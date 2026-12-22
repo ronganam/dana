@@ -17,7 +17,7 @@ import io.github.ronganam.dana.data.network.ServerConfig
 import kotlinx.coroutines.launch
 
 /**
- * Dana's root screen on Android Auto: five large driving-safe tiles — Ask Dana, Home, Now (with
+ * Dana's root screen on Android Auto: five large driving-safe tiles — Ask Dana, Home, Today (with
  * the count in its title only), On the way, and Live.
  */
 class CarHomeScreen(carContext: CarContext) : Screen(carContext) {

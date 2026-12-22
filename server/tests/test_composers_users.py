@@ -615,7 +615,7 @@ async def test_now(client: TestClient) -> None:
           and f"task:{IDS['admin_task']}" not in ids_of(b) and f"sug:{IDS['admin_sug']}" not in ids_of(b), ids_of(b))
     check("now: Carl (no phone) sees his reminder and no suggestions / notifications",
           f"task:{IDS['carl_task']}" in ids_of(c) and not any(i.startswith(("sug:", "notif:")) for i in ids_of(c))
-          and c["notifications"] == {"total": 0, "noise": 0, "needs_you": 0} and c["quiet"] == [], ids_of(c))
+          and c["notifications"] == {"total": 0, "noise": 0, "needs_you": 0, "people": 0} and c["quiet"] == [], ids_of(c))
     check("now: Eve (no addons) has an empty screen", e["items"] == [] and e["quiet"] == [] and e["lede"] is None
           and e["day"]["calendar"] is False, e)
     slot_keys = {NAMES[u.id]: [s["key"] for s in p["day"]["slots"] if not s["key"].isdigit()]

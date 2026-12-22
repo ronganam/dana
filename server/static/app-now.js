@@ -1,48 +1,49 @@
-/* The web app — the Now screen (static/app.js says how the app's scripts fit together).
+/* The web app — the Day screen (static/app.js says how the app's scripts fit together).
  *
- * The screen the app opens on, from GET /api/now (server/docs/now.md; a core composer, so the shell names it),
- * in a fixed order so position carries meaning (docs/design.md; the phone's Now): the place header (a greeting,
- * the date, the server's lede as one plain line), **Needs you** (approvals answered in place: the question
- * naming the target, the exact words, the filled yes and the text no; a connected app's held calls among them,
- * saying which app asks and answered on POST /api/connector/held/{id}; then the other cards as joined rows: a
- * 40 px leading tile, the title, one supporting line, the one visible primary and every other action in the
- * row's "⋯" menu, details folded, acted on optimistically with Undo), **Dana is on it** (the active jobs from
- * GET /api/jobs, read with Now when the user has the page that opens jobs: title, state line, the server's chip;
- * a tap opens the job), **Home** (the pinned Home Assistant controls as tiles: a tap toggles at once with a
- * receipt; Edit picks them), **Going on** (live activities, static/app-live.js), **Today** (what is left today as a timeline), **Can wait**, the folded "Dana needs
- * setup · N" row, the notifications line and Hidden. Nothing needs you: one plain sentence. Refreshed when it
- * opens, when the window comes back, and every minute while it is on screen (never in the background); a
- * refresh keeps the cards on screen as they are and only new ones rise in. "Hidden" lists the cards hidden
- * from Now and the kinds turned down with "Fewer like this" (GET /api/now/hidden, read when it opens), each
- * with the way back. Keyboard: j / k (or the arrows on a card) between cards, Enter = its primary action
- * (else its menu), e = details, m = the menu. The pure part is DanaNow (static/app-now-core.js); the approval
- * card is DanaCards' (static/app-cards-core.js). server/docs/web-design.md, "Now".
+ * The screen the app opens on, from GET /api/now (server/docs/now.md; a core composer, so the shell names it): one
+ * line through the user's day (server/docs/day.md, "On screen"; docs/design.md, "The line"), always in this order:
+ * the header (Today, the date, the server's lede), **Earlier** folded (what happened, each entry with its Undo or
+ * "Not done"), the **Now** block at the current time (the briefing row, what is happening, the live activities of
+ * static/app-live.js, the jobs Dana is on, then the queue: approvals answered in place: the question naming the
+ * target, the exact words, the filled yes and the text no; a connected app's held calls among them, answered on
+ * POST /api/connector/held/{id}; the first other card open with its buttons, the rest one line each, opening in
+ * place; "N can wait" with what waits and the quiet suggestions; the home controls), what is **ahead**,
+ * **Tomorrow** folded, and the reminders without a time. Acting is optimistic, with Undo.
+ *
+ * Refreshed when it opens, when the window comes back, and every minute while it is on screen (never in the
+ * background); a refresh redraws only what changed, keeps what was opened open and the focus where it was, and only
+ * new cards rise in. Keyboard: j / k (or the arrows on a card) between cards, Enter = open a folded card, else its
+ * primary action (else its menu), e = details, m = the menu. The hidden cards (GET /api/now/hidden) are listed in
+ * Settings, "Hidden cards", drawn here. The pure part is DanaNow (static/app-now-core.js); the approval card is
+ * DanaCards' (static/app-cards-core.js). server/docs/web-design.md, "Day".
  */
 
 // ══════════════════════════════════════════════════════════════════════
-// NOW
+// THE DAY
 // ══════════════════════════════════════════════════════════════════════
 
 const NOW_REFRESH_MS = 60000;
 
 const nowState = {
     data: null,            // the last payload that answered
-    fetchedAt: 0,          // when it was fetched (ms): the day strip's clock runs on from its `now`
+    fetchedAt: 0,          // when it was fetched (ms): the line's clock runs on from its `now`
     lastOk: 0,
     failed: false,         // the last refresh failed: the "Updated … ago" note shows
-    items: [],             // the needs-you cards on screen (the payload's, without the ones being acted on)
-    quiet: [],
-    setup: [],             // Dana's own failing self-checks (`setup`, docs/now.md): one folded row after the queue
+    items: [],             // the cards on screen, what asks first, then what can wait (without the ones being acted on)
+    rest: new Set(),       // the ids among them that can wait
+    quiet: [],             // the quiet suggestions, under "N can wait" too
+    someday: [],           // the day's suggestion for a reminder without a time: none or one card
+    line: null,            // DanaNow.lineView of the payload
     pending: new Set(),    // ids being acted on: kept off screen until the server answers
-    expanded: new Set(),   // cards with their blocks open
+    expanded: new Set(),   // cards with their details (blocks) open
     forms: {},             // id → {choices: {key: index}, checks: {key: [index]}}
     errors: {},            // id → the message of a failed action, shown on the card
     iconsShown: new Set(), // app packages whose icon loaded (redrawn cards show it at once)
     iconsMissing: new Set(), // app packages with no icon on the server (not asked again until a reload)
-    quietOpen: false,
-    setupOpen: false,
-    hiddenOpen: false,
-    hidden: null,          // GET /api/now/hidden while "Hidden" is open
+    auto: null,            // the card open by itself: the first that asks (it stays the one while it is there)
+    open: new Map(),       // id → whether the user opened (true) or folded (false) that card
+    folds: {},             // "earlier" / "wait" / "tomorrow" → whether the user opened it
+    hidden: null,          // GET /api/now/hidden, read when Settings shows the hidden cards
     jobs: null,            // GET /api/jobs, read with Now when the user has the page that opens jobs
     jobsPage: null,        // that page's id
     drawn: false,          // the first data is on screen (rows rise in only then)
@@ -115,7 +116,8 @@ async function refreshJobs() {
     if (!page || (r && r.status === 403)) nowState.jobs = null;
     else if (r && r.status === 200 && r.body && Array.isArray(r.body.jobs)) nowState.jobs = r.body;
     nowState.jobsPage = page;
-    if (nowState.drawn && nowEl("now-jobs")) { drawJobs(); refreshIcons(); }
+    // The pages have said what they open by now: the line's items become buttons.
+    if (nowState.drawn && nowEl("now-jobs")) { drawJobs(); drawLine(); refreshIcons(); }
 }
 
 function nowSkeleton() {
@@ -124,19 +126,19 @@ function nowSkeleton() {
     root.dataset.state = "skeleton";
     root.innerHTML = `<div class="now-skel" aria-hidden="true"><div class="now-skel-line short dn-shimmer"></div>
         <div class="now-skel-line wide dn-shimmer"></div><div class="now-skel-card dn-shimmer"></div>
-        <div class="now-skel-card dn-shimmer"></div></div><p class="nav-sr-only" role="status">Loading Now</p>`;
+        <div class="now-skel-card dn-shimmer"></div></div><p class="nav-sr-only" role="status">Loading your day</p>`;
 }
 
 function nowFailedFirst() {
     const root = nowEl("now-root");
     if (!root) return;
     root.dataset.state = "error";
-    root.innerHTML = `<div class="now-offline"><p class="now-title-place">Now couldn't be loaded.</p>
+    root.innerHTML = `<div class="now-offline"><p class="now-title-place">Your day couldn't be loaded.</p>
         <p class="dn-support">Check the connection; Dana keeps trying while this screen is open.</p>
         <button type="button" class="btn-secondary" data-now-retry>Try again</button></div>`;
 }
 
-/** The screen's frame, drawn once; each refresh fills its parts, in the fixed order of docs/design.md. */
+/** The screen's frame, drawn once; each refresh fills its parts, in the fixed order of docs/day.md. */
 function nowFrame() {
     const root = nowEl("now-root");
     if (root.dataset.state === "ready") return root;
@@ -152,55 +154,37 @@ function nowFrame() {
             </div>
             <p class="now-lede" id="now-lede" hidden></p>
         </header>
-        <div class="dn-group now-brief" id="now-brief" hidden></div>
-        <p class="now-calm" id="now-calm" hidden></p>
-        <section class="dn-section now-needs" id="now-needs" aria-labelledby="now-needs-h" hidden>
-            <div class="dn-section-head"><h2 class="dn-section-title" id="now-needs-h">Needs you</h2><span class="dn-section-meta warm" id="now-count"></span></div>
-            <div class="now-approvals" id="now-approvals"></div>
-            <div class="dn-group now-list" id="now-list"></div>
-        </section>
-        <section class="dn-section now-jobs" id="now-jobs" aria-labelledby="now-jobs-h" hidden></section>
-        <section class="dn-section now-home" id="now-home" aria-labelledby="now-home-h" hidden>
-            <div class="dn-section-head"><h2 class="dn-section-title" id="now-home-h">Home</h2>
-                <button type="button" class="btn-text now-home-edit" id="now-home-edit" aria-label="Edit home controls">Edit</button></div>
-            <p class="now-home-note" id="now-home-note" hidden></p>
-            <div class="now-tiles" id="now-tiles"></div>
-        </section>
-        <section class="dn-section now-live" id="now-live" aria-labelledby="now-live-h" hidden></section>
-        <section class="dn-section now-next" id="now-day" aria-labelledby="now-next-h" hidden></section>
-        <section class="dn-section now-quiet" id="now-quiet" hidden>
-            <div class="dn-section-head now-quiet-head">
-                <button type="button" class="now-quiet-toggle" id="now-quiet-toggle" aria-expanded="false" aria-controls="now-quiet-list">
-                    <span>Can wait</span><span class="dn-section-meta" id="now-quiet-n"></span><i data-lucide="chevron-down" aria-hidden="true"></i>
-                </button>
-                <button type="button" class="btn-text" id="now-quiet-all" hidden>Dismiss all</button>
-            </div>
-            <div class="dn-group now-quiet-list" id="now-quiet-list" hidden></div>
-        </section>
-        <div class="dn-group now-folds">
-            <section class="now-fold now-setup" id="now-setup" hidden>
-                <button type="button" class="now-fold-row" id="now-setup-toggle" aria-expanded="false" aria-controls="now-setup-list">
-                    <span class="now-lead" aria-hidden="true"><i data-lucide="wrench"></i></span>
-                    <span class="now-fold-text"><span class="now-fold-title">Dana needs setup<span class="now-fold-n" id="now-setup-n"></span></span>
-                    <span class="now-fold-sub">What Dana can't do yet without you</span></span>
-                    <i data-lucide="chevron-down" class="now-fold-chev" aria-hidden="true"></i>
-                </button>
-                <div class="now-fold-list" id="now-setup-list" hidden></div>
+        <div class="day-line">
+            <section class="day-part" id="day-earlier" aria-label="Earlier" hidden></section>
+            <section class="day-row day-now" aria-labelledby="day-now-h">
+                <span class="day-time" id="day-clock"></span><span class="day-node" aria-hidden="true"></span>
+                <h2 class="day-now-title" id="day-now-h">Now</h2>
+                <div class="day-block">
+                    <div class="now-brief" id="now-brief" hidden></div>
+                    <div class="day-happening" id="day-happening" hidden></div>
+                    <section class="now-live" id="now-live" aria-labelledby="now-live-h" hidden></section>
+                    <div class="now-approvals" id="now-approvals" hidden></div>
+                    <div class="now-list" id="now-list" hidden></div>
+                    <p class="now-calm" id="now-calm" hidden></p>
+                    <section class="now-wait" id="now-wait" aria-label="Can wait" hidden>
+                        <button type="button" class="day-fold" id="now-wait-toggle" data-fold="wait" aria-expanded="false" aria-controls="now-wait-body">
+                            <span id="now-wait-n"></span><i data-lucide="chevron-down" aria-hidden="true"></i></button>
+                        <div id="now-wait-body" hidden>
+                            <div class="now-list" id="now-rest"></div>
+                            <div class="now-quiet-list" id="now-quiet-list"></div>
+                            <button type="button" class="btn-text now-quiet-all" id="now-quiet-all" hidden></button>
+                        </div>
+                    </section>
+                    <section class="now-jobs" id="now-jobs" aria-labelledby="now-jobs-h" hidden></section>
+                    <section class="now-home" id="now-home" aria-label="Home controls" hidden>
+                        <p class="now-home-note" id="now-home-note" hidden></p>
+                        <div class="now-tiles" id="now-tiles"></div>
+                    </section>
+                </div>
             </section>
-            <button type="button" class="now-fold-row now-notifs" id="now-notifs" hidden>
-                <span class="now-lead" aria-hidden="true"><i data-lucide="bell"></i></span>
-                <span class="now-fold-text"><span class="now-fold-title">Notifications</span><span class="now-fold-sub" id="now-notifs-text"></span></span>
-                <i data-lucide="chevron-right" class="now-fold-chev" aria-hidden="true"></i>
-            </button>
-            <section class="now-fold now-hidden" id="now-hidden">
-                <button type="button" class="now-fold-row" id="now-hidden-toggle" aria-expanded="false" aria-controls="now-hidden-list">
-                    <span class="now-lead" aria-hidden="true"><i data-lucide="eye-off"></i></span>
-                    <span class="now-fold-text"><span class="now-fold-title">Hidden<span class="now-fold-n" id="now-hidden-n"></span></span>
-                    <span class="now-fold-sub">Cards you hid or turned down, with the way back</span></span>
-                    <i data-lucide="chevron-down" class="now-fold-chev" aria-hidden="true"></i>
-                </button>
-                <div class="now-fold-list" id="now-hidden-list" hidden></div>
-            </section>
+            <section class="day-part" id="day-ahead" aria-label="Ahead" hidden></section>
+            <section class="day-part" id="day-tomorrow" aria-label="Tomorrow" hidden></section>
+            <section class="day-part" id="day-someday" aria-label="Without a time" hidden></section>
         </div>`;
     return root;
 }
@@ -210,7 +194,7 @@ function drawNow() {
     const d = nowState.data;
     const first = !nowState.drawn;
     const root = nowFrame();
-    if (first) { window.Dana.motion.arrive(root); liveDraw(); }   // Going on (static/app-live.js)
+    if (first) { window.Dana.motion.arrive(root); liveDraw(); }   // the live activities (static/app-live.js)
 
     const head = C.header(d);
     nowEl("now-greet").textContent = head.title;
@@ -226,20 +210,161 @@ function drawNow() {
     drawBriefRow(brief);
     paintStale();
 
-    const rec = C.reconcile(nowState.items, C.needsItems(d), nowState.pending);
+    const minutes = C.minutesNow(d.now, nowState.fetchedAt, Date.now());
+    nowEl("day-clock").textContent = minutes === null ? "" : C.clock(minutes);
+    nowState.line = C.lineView(d, minutes);
+    const queue = C.queueOf(d);
+    nowState.rest = new Set(queue.rest.map(c => c.id));
+    const rec = C.reconcile(nowState.items, [...queue.first, ...queue.rest], nowState.pending);
     nowState.items = rec.items;
-    for (const id of rec.removed) { nowState.expanded.delete(id); delete nowState.forms[id]; delete nowState.errors[id]; }
+    for (const id of rec.removed) { nowState.expanded.delete(id); nowState.open.delete(id); delete nowState.forms[id]; delete nowState.errors[id]; }
+    nowState.quiet = (d.quiet || []).filter(q => !nowState.pending.has(q.id));
+    const idea = nowState.line.someday && nowState.line.someday.suggestion;
+    nowState.someday = idea && !nowState.pending.has(idea.id) ? [idea] : [];
     drawCards(rec, first);
+    drawQuiet();
     drawJobs();
     drawHome();
-    nowState.quiet = (d.quiet || []).filter(q => !nowState.pending.has(q.id));
-    drawQuiet();
-    nowState.setup = (Array.isArray(d.setup) ? d.setup : []).filter(q => !nowState.pending.has(q.id));
-    drawSetup();
-    drawDay();
-    drawNotifs();
+    drawLine();
+    // The Messages badge: people waiting for an answer (the page that opens notifications, or the place it belongs to).
+    const page = panelOpening("notification");
+    if (page && d.notifications) setPanelBadge(nav.owners[page] || page, Number(d.notifications.people) || "");
     nowState.drawn = true;
     refreshIcons();
+}
+
+/** The line's points around the Now block's cards. */
+function drawLine() {
+    drawEarlier();
+    drawHappening();
+    drawAhead();
+    drawTomorrow();
+    drawSomeday();
+}
+
+/** Fills `el` with `html` unless it already shows it; the focus stays on the control with the same data-k. */
+function nowFill(el, html) {
+    el.hidden = !html;
+    if (el.dayHtml === html) return false;
+    const at = el.contains(document.activeElement) ? document.activeElement.closest("[data-k]")?.dataset.k : null;
+    el.innerHTML = html;
+    el.dayHtml = html;
+    if (!at) return true;
+    const to = el.querySelector(`[data-k="${CSS.escape(at)}"]`) || el;
+    (to.matches("button") ? to : to.querySelector("button"))?.focus();
+    return true;
+}
+
+// ── The line: its points ───────────────────────────────────────────────
+
+/** An item of the line: the title and one supporting line, a button when something opens it (`data-ref`), then `trail`. */
+function lineItemHtml(it, k, trail = "") {
+    const opens = window.DanaNow.refTarget(it.ref, panelOpening);
+    const text = `<span class="day-title" dir="auto">${escapeHtml(it.title)}</span>`
+        + (it.failed ? `<span class="day-sub day-failed" dir="auto">${escapeHtml(it.sub || "Didn't work")}</span>`
+            : it.sub ? `<span class="day-sub">${nowSource(it.sub)}</span>` : "");
+    const main = opens
+        ? `<button type="button" class="day-item" data-k="${escapeHtml(k)}" data-ref-type="${escapeHtml(it.ref.type)}" data-ref-id="${escapeHtml(it.ref.id)}">${text}</button>`
+        : `<div class="day-item">${text}</div>`;
+    return `<div class="day-item-row">${main}${trail}</div>`;
+}
+
+/** A point of the line: the time column, the node, the content. */
+const dayRow = (cls, time, body) => `<div class="day-row${cls ? ` ${cls}` : ""}"><span class="day-time">${escapeHtml(time)}</span>`
+    + `<span class="day-node" aria-hidden="true"></span><div class="day-body">${body}</div></div>`;
+
+/** A folded part's button: its words, what it holds on a second line, the chevron. */
+const foldBtn = (name, title, sub, open) => `<button type="button" class="day-fold" data-fold="${name}" data-k="fold:${name}" aria-expanded="${open}">`
+    + `<span class="day-fold-text"><span class="day-title" dir="auto">${escapeHtml(title)}</span>${sub ? `<span class="day-sub" dir="auto">${escapeHtml(sub)}</span>` : ""}</span>`
+    + `<i data-lucide="chevron-down" aria-hidden="true"></i></button>`;
+
+function drawEarlier() {
+    const e = nowState.line.earlier;
+    const open = Boolean(nowState.folds.earlier);
+    let html = "";
+    if (e) {
+        html = dayRow("past fold", "", foldBtn("earlier", "Earlier", e.summary, open));
+        if (open) html += e.entries.map((x, i) => {
+            const say = x.undo ? x.undo.label : x.act ? x.act.label : "";
+            const trail = say ? `<button type="button" class="btn-text day-undo" data-k="undo:${i}" data-entry="${i}" aria-label="${escapeHtml(`${say}: ${x.title}`)}">${escapeHtml(say)}</button>` : "";
+            return dayRow(`past${x.failed ? " failed" : ""}`, x.when, lineItemHtml(x, `earlier:${i}`, trail));
+        }).join("");
+    }
+    nowFill(nowEl("day-earlier"), html);
+}
+
+function drawHappening() {
+    const list = nowState.line.happening;
+    nowFill(nowEl("day-happening"), list.map((it, i) => lineItemHtml(it, `on:${i}`)).join(""));
+}
+
+function drawAhead() {
+    const v = nowState.line;
+    const items = (list, k) => list.map((it, i) => lineItemHtml(it, `${k}:${i}`)).join("");
+    let html = "";
+    if (v.anytime.length) html += dayRow("moment", "", `<h3 class="day-label">Today, no set time</h3>${items(v.anytime, "any")}`);
+    for (const p of v.ahead) {
+        html += p.label
+            ? dayRow("moment", "", `<h3 class="day-label"><span dir="auto">${escapeHtml(p.label)}</span>${p.about ? `<span class="day-about">${escapeHtml(p.about)}</span>` : ""}</h3>${items(p.items, p.key)}`)
+            : dayRow("", p.time, items(p.items, p.key));
+    }
+    if (v.calendarNote) html += dayRow("moment", "", `<p class="now-cal-note"><i data-lucide="calendar-x" aria-hidden="true"></i>Your calendar couldn't be read.</p>`);
+    nowFill(nowEl("day-ahead"), html);
+}
+
+function drawTomorrow() {
+    const t = nowState.line.tomorrow;
+    const open = nowState.folds.tomorrow === undefined ? Boolean(t && t.open) : nowState.folds.tomorrow;
+    let html = "";
+    if (t) {
+        html = dayRow("fold", "", foldBtn("tomorrow", "Tomorrow", open ? t.date : t.first, open));
+        // A moment's name ("When you wake up") is a label over its items, a time stands in the time column.
+        let label = "";
+        if (open) html += t.items.map((it, i) => {
+            const timed = /^\d{1,2}:\d{2}$/.test(it.when);
+            const head = !timed && it.when && it.when !== label ? `<h3 class="day-label">${escapeHtml(it.when)}</h3>` : "";
+            label = timed ? "" : it.when;
+            return dayRow(timed ? "" : head || !it.when ? "moment" : "same", timed ? it.when : "", head + lineItemHtml(it, `tomorrow:${i}`));
+        }).join("");
+    }
+    nowFill(nowEl("day-tomorrow"), html);
+}
+
+/** The reminders without a time: today's suggestion as a card, then how many there are, opening Reminders. */
+function drawSomeday() {
+    const el = nowEl("day-someday");
+    const s = nowState.line.someday;
+    const page = panelOpening("task");
+    const card = nowState.someday[0];
+    const key = JSON.stringify([s && s.text, card || null, card ? [nowState.errors[card.id], nowState.expanded.has(card.id)] : 0, page]);
+    el.hidden = !(s && (s.text || card));
+    if (el.hidden) { el.replaceChildren(); delete el.dataset.key; return; }
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    const text = s.text ? `<span class="day-title">${escapeHtml(s.text)}</span>` : "";
+    el.innerHTML = dayRow("moment", "", `<div class="now-list" id="now-someday"></div>`
+        + (!text ? "" : page ? `<button type="button" class="day-item day-more" data-ref-type="task" data-ref-id="">${text}<i data-lucide="chevron-right" aria-hidden="true"></i></button>`
+            : `<div class="day-item">${text}</div>`));
+    if (card) nowEl("now-someday").append(cardEl(card)); else nowEl("now-someday").remove();
+}
+
+/** Opens what an item of the line stands for (DanaNow.refTarget). */
+function openRef(ref) {
+    const t = window.DanaNow.refTarget(ref, panelOpening);
+    if (!t) return;
+    if (t.type === "context") openContext(t.kind, t.id);
+    else openScreen(t.id, t.arg ?? null);
+}
+
+/** Undo or "Not done" on an entry of Earlier. */
+async function earlierUndo(entry, btn) {
+    btn.disabled = true;
+    if (entry.undo) { await nowUndo(entry.undo.id); btn.disabled = false; return; }
+    const r = await nowRequest("POST", "/api/now/act", { id: entry.act.id, action: entry.act.action });
+    btn.disabled = false;
+    const ok = r.status === 200 && r.body && r.body.ok !== false;
+    nowToast((r.body && (r.body.message || r.body.error)) || (ok ? "Done" : r.status ? "Couldn't undo" : "No connection: nothing changed"), ok ? r.body.undo_id || null : null);
+    refreshNow();
 }
 
 // ── Dana is on it: the active jobs (server/docs/jobs.md, "Now") ─────────
@@ -247,7 +372,9 @@ function drawNow() {
 function drawJobs() {
     const el = nowEl("now-jobs");
     if (!el) return;
-    const v = nowState.jobs && nowState.jobsPage ? window.DanaNow.jobsView(nowState.jobs) : { show: false };
+    // A job whose card asks above is not said twice.
+    const asked = nowState.items.filter(i => !nowState.rest.has(i.id) && i.ref && i.ref.type === "job").map(i => String(i.ref.id));
+    const v = nowState.jobs && nowState.jobsPage ? window.DanaNow.jobsView(nowState.jobs, asked) : { show: false };
     el.hidden = !v.show;
     if (!v.show) { el.replaceChildren(); delete el.dataset.key; return; }
     const key = JSON.stringify(v);
@@ -262,13 +389,11 @@ function drawJobs() {
         + `</button>`;
     const more = v.more ? `<button type="button" class="dn-item now-job-all" data-day-page="${page}"><span class="dn-item-text"><span class="dn-item-title">${escapeHtml(v.more)}</span></span>`
         + `<span class="dn-item-trail"><i data-lucide="chevron-right" aria-hidden="true"></i></span></button>` : "";
-    el.innerHTML = `<div class="dn-section-head"><h2 class="dn-section-title" id="now-jobs-h">Dana is on it</h2>`
-        + `<span class="dn-section-meta">${escapeHtml(String(v.count))}</span></div>`
-        + `<div class="dn-group now-jobs-list">${v.rows.map(row).join("")}${more}</div>`;
+    el.innerHTML = `<h3 class="nav-sr-only" id="now-jobs-h">Dana is on it</h3><div class="now-jobs-list">${v.rows.map(row).join("")}${more}</div>`;
     if (had) window.Dana.motion.flash(el.querySelector(".now-jobs-list"));
 }
 
-/** The briefing row under the header: opens the full-screen briefing (static/briefing.js). */
+/** The briefing row, first in the Now block: opens the full-screen briefing (static/briefing.js). */
 function drawBriefRow(row) {
     const el = nowEl("now-brief");
     if (!el) return;
@@ -292,37 +417,6 @@ function paintStale() {
     if (nowState.failed) el.textContent = window.DanaNow.updatedAgo(nowState.lastOk, Date.now());
 }
 
-// ── Today: what is left today, as a timeline ────────────────────────────
-
-function drawDay() {
-    const C = window.DanaNow;
-    const d = nowState.data;
-    const minutes = C.minutesNow(d.now, nowState.fetchedAt, Date.now());
-    const el = nowEl("now-day");
-    const next = C.nextRows(d.day, minutes);
-    el.hidden = !next.show && !next.calendarNote;
-    if (el.hidden) { el.replaceChildren(); return; }
-    const upcoming = next.rows.filter(r => !r.past).length;
-    const nextRow = next.rows.find(r => r.next);
-    const meta = nextRow ? `Next at ${nextRow.when}` : upcoming ? `${upcoming} left` : "";
-    const row = (r) => {
-        const page = r.ref ? panelOpening(r.ref.type) : null;
-        const cls = `now-tl${r.past ? " past" : ""}${r.next ? " next" : ""}${r.allDay ? " allday" : ""}`;
-        const icon = r.moment === "home" ? "house" : r.moment === "wake" ? "sunrise" : "";
-        const inner = `<span class="now-tl-when">${icon ? `<i data-lucide="${icon}" aria-hidden="true"></i>` : ""}${escapeHtml(r.when)}</span>`
-            + `<span class="now-tl-node" style="--hue: var(--${r.hue})" aria-hidden="true"></span>`
-            + `<span class="now-tl-title" dir="auto">${escapeHtml(r.title)}</span>`
-            + (r.past ? `<span class="nav-sr-only">, done</span>` : "");
-        return `<li>${page
-            ? `<button type="button" class="${cls}" data-day-page="${escapeHtml(page)}" data-day-arg="${escapeHtml(r.ref.id)}"${r.next ? ' aria-current="time"' : ""}>${inner}</button>`
-            : `<div class="${cls}"${r.next ? ' aria-current="time"' : ""}>${inner}</div>`}</li>`;
-    };
-    el.innerHTML = `<div class="dn-section-head"><h2 class="dn-section-title" id="now-next-h">Today</h2>`
-        + (meta ? `<span class="dn-section-meta">${escapeHtml(meta)}</span>` : "") + `</div>`
-        + (next.show ? `<ul class="dn-group now-timeline">${next.rows.map(row).join("")}</ul>` : "")
-        + (next.calendarNote ? `<p class="now-cal-note"><i data-lucide="calendar-x" aria-hidden="true"></i>Your calendar couldn't be read.</p>` : "");
-}
-
 // ── Cards ──────────────────────────────────────────────────────────────
 
 const cardDomId = (id) => "now-c-" + String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -330,7 +424,8 @@ const cardDomId = (id) => "now-c-" + String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
 // A row's glyph by its kind (an addon's own kind gets the neutral dot).
 const NOW_GLYPHS = { approval: "list-checks", suggestion: "lightbulb", reminder: "bell", money: "wallet", check: "wrench",
                      reconnect: "plug-zap", review: "calendar-check", loops: "messages-square", budget: "piggy-bank",
-                     notification: "message-circle", job: "briefcase" };
+                     notification: "message-circle", job: "briefcase", someday: "calendar-clock" };
+
 function blockHtml(b, item, bi) {
     const C = window.DanaNow;
     const form = nowState.forms[item.id];
@@ -368,33 +463,31 @@ function blockHtml(b, item, bi) {
     }
 }
 
-/** The row's "⋯" menu: every action but the primary (a reply the web cannot send drawn disabled), then the
- *  details when the card has blocks. */
-function cardMenu(item, holder, anchor) {
+// "Fewer like this" turns a kind of card down; not a question, nor the day's one suggestion for a loose reminder.
+const canFewer = (item) => Boolean(item.kind) && !["approval", "job", "someday"].includes(item.kind);
+
+/** The row's "⋯" menu: the actions it has no button for (`shown`: the indexes of those that have; a reply the web
+ *  cannot send drawn disabled), then "Fewer like this". */
+function cardMenu(item, anchor, shown = []) {
     const C = window.DanaNow;
     const id = item.id;
     const items = [];
     const acts = [...(item.primary && !C.canDo(item.primary) ? [[item.primary, "p"]] : []),
-                  ...(item.secondary || []).map((a, i) => [a, String(i)])];
+                  ...(item.secondary || []).map((a, i) => [a, String(i)]).filter(([, i]) => !shown.includes(Number(i)))];
     for (const [a, which] of acts) {
         if (!C.canDo(a)) items.push({ label: `${a.label || "Reply"} on phone`, hint: "Phone only", icon: "smartphone", disabled: true });
         else items.push({ label: a.label || a.action, onSelect: () => nowAct(id, which) });
     }
-    if (item.kind && item.kind !== "approval" && item.kind !== "job") {
+    if (canFewer(item)) {
         if (items.length) items.push(null);
         items.push({ label: "Fewer like this", icon: "minus-circle", onSelect: () => nowFewer(item.kind, true) });
-    }
-    if (Array.isArray(item.blocks) && item.blocks.length && holder) {
-        if (items.length) items.push(null);
-        const open = nowState.expanded.has(id);
-        items.push({ label: open ? "Hide details" : "Show details", icon: open ? "chevron-up" : "chevron-down", onSelect: () => toggleCard(id) });
     }
     window.Dana.menu(anchor, items, { label: `More for ${item.title || "this"}` });
 }
 
-/** Whether a row has anything for its menu (other actions, a reply on phone, details). */
-const hasMenu = (item, withDetails) => Boolean((item.secondary || []).length
-    || (item.primary && !window.DanaNow.canDo(item.primary)) || (withDetails && Array.isArray(item.blocks) && item.blocks.length));
+/** Whether a row has anything for its menu. */
+const hasMenu = (item, shown = []) => canFewer(item) || (item.secondary || []).length > shown.length
+    || Boolean(item.primary && !window.DanaNow.canDo(item.primary));
 
 /** The visible primary: a quiet pill (an ember fill for an approval), or nothing when the web cannot do it. */
 function primaryPill(item, small) {
@@ -404,8 +497,8 @@ function primaryPill(item, small) {
     return `<button type="button" class="dn-pill${item.kind === "approval" ? " solid" : ""}${small ? " small" : ""}" data-act="p">${escapeHtml(label)}</button>`;
 }
 
-const overflowBtn = (item, dom) => `<button type="button" class="dn-overflow" data-menu aria-haspopup="menu" aria-expanded="false"`
-    + ` aria-label="More for ${escapeHtml(item.title || "this")}"${dom ? ` aria-controls="${dom}-b"` : ""} title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>`;
+const overflowBtn = (item) => `<button type="button" class="dn-overflow" data-menu aria-haspopup="menu" aria-expanded="false"`
+    + ` aria-label="More for ${escapeHtml(item.title || "this")}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>`;
 
 /** The row's 40 px leading tile: a notification's app icon over its letter (the letter stays when the icon
  *  fails), else the kind's glyph on its hue's tint. */
@@ -437,118 +530,153 @@ function approvalEl(item, ap) {
     return el;
 }
 
+/** Whether a card shows its buttons: what the user last did with it, else only the one open by itself. An approval, the
+ *  suggestion for a reminder without a time and a card with an error always do. */
+const cardFixed = (item) => window.DanaNow.isApproval(item) || item.kind === "someday";
+const cardOpen = (item) => cardFixed(item) || Boolean(nowState.errors[item.id])
+    || (nowState.open.has(item.id) ? nowState.open.get(item.id) : item.id === nowState.auto);
+
 function cardEl(item) {
     const C = window.DanaNow;
     const ap = C.approvalOf(item);
     if (ap && window.DanaCards) return approvalEl(item, ap);
     const dom = cardDomId(item.id);
     const blocks = Array.isArray(item.blocks) ? item.blocks : [];
-    const open = nowState.expanded.has(item.id);
+    const open = cardOpen(item);
+    const details = nowState.expanded.has(item.id);
     const el = document.createElement("article");
-    el.className = "now-card" + (open ? " open" : "") + (blocks.length ? " has-details" : "")
-        + (C.appIcon(item) ? " has-icon" : "");
+    el.className = "now-card" + (open ? " open" : " folded");
     el.id = dom;
     el.dataset.id = item.id;
+    el.dataset.open = String(open);
     if (item.kind) el.dataset.kind = item.kind;
     el.tabIndex = -1;
-    el.setAttribute("role", "region");
     el.setAttribute("aria-labelledby", `${dom}-t`);
     el.style.setProperty("--hue", `var(--${C.hueOf(item)})`);
+    const title = `<span class="now-title" id="${dom}-t" dir="auto">${escapeHtml(item.title || "")}</span>`;
+    // The head opens and folds the card in place; one that is always whole has plain text.
+    const head = cardFixed(item) ? `<h3 class="now-card-head">${markHtml(item)}${title}</h3>`
+        : `<h3><button type="button" class="now-card-head" data-toggle aria-expanded="${open}"${open ? ` aria-controls="${dom}-body"` : ""}>${markHtml(item)}${title}`
+            + `<i data-lucide="chevron-down" class="now-card-chev" aria-hidden="true"></i></button></h3>`;
+    if (!open) { el.innerHTML = head; return el; }
     const err = nowState.errors[item.id];
-    const source = item.source || "";
-    const meta = [source ? `<span class="now-src">${nowSource(source)}</span>` : "",
-                  item.why ? `<span class="now-why"${nowRtl(item.why)}>${escapeHtml(item.why)}</span>` : ""].filter(Boolean);
-    el.innerHTML = `
-        ${markHtml(item)}
-        <div class="now-body">
-            <h3 class="now-title" id="${dom}-t"${nowRtl(item.title)}>${escapeHtml(item.title || "")}</h3>
+    const side = C.sideActs(item);
+    const sideBtns = side.map(i => `<button type="button" class="btn-text" data-act="${i}">${escapeHtml(item.secondary[i].label || item.secondary[i].action)}</button>`).join("");
+    const meta = [item.source ? `<span class="now-src">${nowSource(item.source)}</span>` : "",
+                  item.why ? `<span class="now-why" dir="auto">${escapeHtml(item.why)}</span>` : ""].filter(Boolean);
+    el.innerHTML = `${head}
+        <div class="now-body" id="${dom}-body">
             ${meta.length ? `<p class="now-meta">${meta.join('<span class="now-sep" aria-hidden="true"> · </span>')}</p>` : ""}
-            ${blocks.length ? `<div class="now-blocks" id="${dom}-b"${open ? "" : " hidden"}>${blocks.map((b, i) => blockHtml(b, item, i)).join("")}</div>` : ""}
+            ${blocks.length ? `<div class="now-blocks" id="${dom}-b"${details ? "" : " hidden"}>${blocks.map((b, i) => blockHtml(b, item, i)).join("")}</div>` : ""}
             <p class="now-err" role="alert"${err ? "" : " hidden"}>${escapeHtml(err || "")}</p>
-        </div>
-        <div class="now-acts">${primaryPill(item)}${hasMenu(item, true) ? overflowBtn(item, blocks.length ? dom : "") : ""}</div>`;
+            <div class="now-acts">${primaryPill(item)}${sideBtns}${blocks.length ? `<button type="button" class="btn-text" data-details aria-expanded="${details}" aria-controls="${dom}-b">${details ? "Less" : "Details"}</button>` : ""}${hasMenu(item, side) ? overflowBtn(item) : ""}</div>
+        </div>`;
     return el;
 }
 
-/** The cards in server order (approvals answered in place above the joined rows): an element kept as it is
- *  unless its card changed; new ones rise in (except on the first load, where the whole screen arrives). */
+/** The cards in server order: approvals whole, the others that ask, then what can wait under its fold. An element stays
+ *  as it is unless its card (or whether it is open) changed; new ones rise in (except on the first load, where the
+ *  whole screen arrives). */
 function drawCards(rec, first) {
     const C = window.DanaNow;
-    const lists = { approval: nowEl("now-approvals"), row: nowEl("now-list") };
-    const have = new Map([...lists.approval.children, ...lists.row.children].map(el => [el.dataset.id, el]));
+    const lists = { approval: nowEl("now-approvals"), row: nowEl("now-list"), rest: nowEl("now-rest") };
+    const have = new Map(Object.values(lists).flatMap(l => [...l.children]).map(el => [el.dataset.id, el]));
     const changed = new Set(rec.changed);
     const added = new Set(rec.added);
-    const placed = { approval: [], row: [] };
+    const placed = { approval: [], row: [], rest: [] };
+    const where = (item) => (C.approvalOf(item) && window.DanaCards ? "approval" : nowState.rest.has(item.id) ? "rest" : "row");
+    nowState.auto = C.autoOpen(nowState.auto, nowState.items.filter(i => where(i) === "row"));
     for (const item of nowState.items) {
         let el = have.get(item.id);
-        if (!el || changed.has(item.id)) {
-            const fresh = cardEl(item);
-            if (el) { el.replaceWith(fresh); if (!first) window.Dana.motion.flash(fresh); }
+        const stale = el && el.dataset.open !== undefined && el.dataset.open !== String(cardOpen(item));
+        if (!el || changed.has(item.id) || stale) {
+            const old = el;
+            el = cardEl(item);
+            if (old) { swapCard(old, el); if (!first && changed.has(item.id)) window.Dana.motion.flash(el); }
             else if (!first && added.has(item.id) && !window.Dana.motion.reduced()) {
+                const fresh = el;
                 fresh.classList.add("dn-new");
                 fresh.addEventListener("animationend", () => fresh.classList.remove("dn-new"), { once: true });
             }
-            el = fresh;
         }
-        placed[el.classList.contains("now-approval") ? "approval" : "row"].push(el);
+        placed[where(item)].push(el);
     }
     for (const [key, list] of Object.entries(lists)) {
         const keep = new Set(placed[key]);
+        const at = list.contains(document.activeElement) ? document.activeElement : null;
         for (const el of [...list.children]) if (!keep.has(el)) el.remove();
         let cursor = list.firstChild;
         for (const el of placed[key]) {
             if (el === cursor) cursor = cursor.nextSibling;
             else list.insertBefore(el, cursor);
         }
-        list.hidden = !placed[key].length;
+        if (at && at.isConnected && document.activeElement !== at) at.focus();   // moving an element drops its focus
     }
-    paintNeedsCount();
+    paintQueue();
 }
 
-function paintNeedsCount() {
-    const n = nowState.items.length;
-    window.Dana.motion.number(nowEl("now-count"), n ? String(n) : "");
-    nowEl("now-approvals").hidden = !nowEl("now-approvals").children.length;
-    nowEl("now-list").hidden = !nowEl("now-list").children.length;
-    nowEl("now-needs").hidden = !n;
-    const calm = nowState.data ? window.DanaNow.calmLine(nowState.data, nowState.items) : "";
-    const calmEl = nowEl("now-calm");
-    calmEl.textContent = calm;
-    calmEl.hidden = !calm;
-    nowEl("now-root").classList.toggle("clear", Boolean(calm));
+/** What shows when: the lists that hold a card, the calm sentence when nothing asks, "N can wait". */
+function paintQueue() {
+    const C = window.DanaNow;
+    for (const id of ["now-approvals", "now-list"]) nowEl(id).hidden = !nowEl(id).children.length;
+    const calm = nowState.data ? C.calmLine(nowState.items.filter(i => !nowState.rest.has(i.id))) : "";
+    nowEl("now-calm").textContent = calm;
+    nowEl("now-calm").hidden = !calm;
+    const d = nowState.data || {};
+    const shown = nowState.quiet.length;
+    const total = Math.max(shown, (Number(d.quiet_total) || 0) - ((d.quiet || []).length - shown));
+    const text = C.waitLine(nowState.items.filter(i => nowState.rest.has(i.id)), nowState.quiet, total);
+    const open = Boolean(nowState.folds.wait);
+    window.Dana.motion.number(nowEl("now-wait-n"), text);
+    nowEl("now-wait").hidden = !text;
+    nowEl("now-wait-toggle").setAttribute("aria-expanded", String(open));
+    nowEl("now-wait-body").hidden = !open;
+}
+
+/** Puts `fresh` in the place of the card `old`; the focus stays on the same control. */
+function swapCard(old, fresh) {
+    const at = old.contains(document.activeElement) ? document.activeElement : null;
+    old.replaceWith(fresh);
+    if (!at) return;
+    const sel = at.dataset.act ? `[data-act="${at.dataset.act}"]` : ["data-menu", "data-toggle", "data-details"].filter(a => at.hasAttribute(a)).map(a => `[${a}]`)[0]
+        || (at.name && at.value !== undefined ? `[name="${CSS.escape(at.name)}"][value="${CSS.escape(at.value)}"]` : "");
+    refreshIcons();
+    ((sel && fresh.querySelector(sel)) || fresh).focus();
 }
 
 function redrawCard(id) {
-    const item = nowState.items.find(i => i.id === id);
+    const item = NOW_LISTS.flatMap(k => nowState[k]).find(i => i.id === id);
     const old = nowEl(cardDomId(id));
     if (!item || !old) return null;
-    const focused = document.activeElement && old.contains(document.activeElement) ? document.activeElement : null;
-    const sel = focused ? (focused.dataset.act ? `[data-act="${focused.dataset.act}"]` : focused.hasAttribute("data-menu") ? "[data-menu]" : null) : null;
     const fresh = cardEl(item);
-    old.replaceWith(fresh);
+    swapCard(old, fresh);
     refreshIcons();
-    if (focused) (sel && fresh.querySelector(sel) || fresh).focus();
     return fresh;
 }
 
+/** Opens a folded card in place, whole; or folds it back to its line. */
+function toggleOpen(id, open) {
+    nowState.open.set(id, open);
+    if (open) nowState.expanded.add(id); else nowState.expanded.delete(id);
+    delete nowState.errors[id];
+    redrawCard(id);
+}
+
+/** Shows or hides a card's details (its blocks). */
 function toggleCard(id, open) {
     const want = open === undefined ? !nowState.expanded.has(id) : open;
     if (want) nowState.expanded.add(id); else nowState.expanded.delete(id);
-    const el = nowEl(cardDomId(id));
-    if (!el) return;
-    el.classList.toggle("open", want);
-    const blocks = el.querySelector(".now-blocks");
-    if (blocks) {
-        blocks.hidden = !want;
-        if (want && !window.Dana.motion.reduced()) {
-            blocks.classList.remove("dn-new");
-            void blocks.offsetWidth;
-            blocks.classList.add("dn-new");
-        }
-    }
+    const item = NOW_LISTS.flatMap(k => nowState[k]).find(i => i.id === id);
+    if (item && !cardFixed(item)) nowState.open.set(id, true);
+    const el = redrawCard(id);
+    const blocks = el && el.querySelector(".now-blocks:not([hidden])");
+    if (blocks && !window.Dana.motion.reduced()) blocks.classList.add("dn-new");
 }
 
 // ── Acting ─────────────────────────────────────────────────────────────
+
+// The lists a card can be in: the queue, the quiet suggestions, the suggestion for a reminder without a time.
+const NOW_LISTS = ["items", "quiet", "someday"];
 
 let nowToastTimer = null;
 function nowToast(text, undoId) {
@@ -576,21 +704,25 @@ async function nowClient(item, action) {
     if (t.type === "screen" || t.type === "page") { openScreen(t.id, t.arg ?? null); return; }
     if (t.type === "connect") { window.DanaAddons?.openAddon(t.addon); return; }
     if (t.type === "url") { window.open(t.url, "_blank", "noopener"); return; }
-    if (t.type === "context") {
-        const r = await nowRequest("POST", "/api/chat/context", { kind: t.kind, id: t.id });
-        if (r.status === 200 && r.body && r.body.session_id) window.danaOpenSession(r.body.session_id);
-        else nowToast((r.body && (r.body.message || r.body.error)) || "Couldn't open the chat");
-    }
+    if (t.type === "context") openContext(t.kind, t.id);
 }
+
+/** The chat about a thing (a charge, a saving): made on the server, opened here. */
+async function openContext(kind, id) {
+    const r = await nowRequest("POST", "/api/chat/context", { kind, id });
+    if (r.status === 200 && r.body && r.body.session_id) window.danaOpenSession(r.body.session_id);
+    else nowToast((r.body && (r.body.message || r.body.error)) || "Couldn't open the chat");
+}
+
+/** The card `el` as it is now (it may have been drawn again since), or null. */
+const focusNext = (el) => (!el ? null : el.isConnected ? el : el.id ? nowEl(el.id) : null);
 
 /** Carry out action `which` ("p" or a secondary's index) of card `id`. `read`: it is the approval card's yes, which acts
  *  only once its whole text shows (DanaCards.approvalHtml), so the request says so (server/docs/connector.md). */
 async function nowAct(id, which, read) {
     const C = window.DanaNow;
-    const inQuiet = !nowState.items.some(i => i.id === id);
-    const inSetup = inQuiet && nowState.setup.some(i => i.id === id);
-    const folded = () => (inSetup ? nowState.setup : nowState.quiet);   // the folded list the row is in
-    const item = (inQuiet ? folded() : nowState.items).find(i => i.id === id);
+    const list = NOW_LISTS.find(k => nowState[k].some(i => i.id === id));   // the list the card is in
+    const item = list && nowState[list].find(i => i.id === id);
     if (!item || nowState.pending.has(id)) return;
     const action = which === "p" ? item.primary : (item.secondary || [])[Number(which)];
     if (!action) return;
@@ -598,18 +730,22 @@ async function nowAct(id, which, read) {
     const body = C.actBody(item, action, nowState.forms[id], which === "p", read);
     nowState.pending.add(id);
     delete nowState.errors[id];
-    const el = inQuiet ? document.querySelector(`.now-qrow[data-id="${CSS.escape(id)}"]`) : nowEl(cardDomId(id));
+    const el = list === "quiet" ? document.querySelector(`.now-qrow[data-id="${CSS.escape(id)}"]`) : nowEl(cardDomId(id));
     // Keep the keyboard on the list: the next card (or the one before) takes focus once this one is gone.
     const hadFocus = el && el.contains(document.activeElement);
     const neighbour = el && (el.nextElementSibling || el.previousElementSibling);
     const held = C.heldRequest(item, action, read);   // a connected app's call: answered on its own route
     const request = held ? nowRequest("POST", held.path, held.body) : nowRequest("POST", "/api/now/act", body);
     await window.Dana.motion.complete(el);
-    const out = C.removeItem(inQuiet ? folded() : nowState.items, id);
-    if (inSetup) nowState.setup = out.items; else if (inQuiet) nowState.quiet = out.items; else nowState.items = out.items;
+    const out = C.removeItem(nowState[list], id);
+    nowState[list] = out.items;
     el?.remove();
-    if (hadFocus) (neighbour && neighbour.isConnected ? neighbour : nowEl("now-greet"))?.focus?.();
-    if (inSetup) paintSetupCount(); else if (inQuiet) paintQuietCount(); else paintNeedsCount();
+    // The next card that asks opens by itself.
+    if (list === "items") drawCards({ items: nowState.items, added: [], changed: [], removed: [id] }, false);
+    else if (list === "someday") drawSomeday();
+    else { nowEl("now-quiet-list").dayHtml = null; paintQueue(); }
+    refreshIcons();
+    if (hadFocus) (focusNext(neighbour) || nowEl("now-greet"))?.focus?.();
     const r = await request;
     nowState.pending.delete(id);
     const answered = held ? C.heldOutcome(r.status, r.body) : null;
@@ -622,21 +758,17 @@ async function nowAct(id, which, read) {
     // The card comes back with the message.
     const msg = answered ? answered.message : (r.body && (r.body.error || r.body.message))
         || (r.status ? `Couldn't do that (${r.status})` : "No connection: nothing changed");
-    if (inSetup) {
-        nowState.setup = C.restoreItem(nowState.setup, item, out.index);
-        drawSetup();
-        nowToast(msg);
-    } else if (inQuiet) {
-        nowState.quiet = C.restoreItem(nowState.quiet, item, out.index);
+    nowState[list] = C.restoreItem(nowState[list], item, out.index);
+    if (list === "quiet") {
         drawQuiet();
         nowToast(msg);
     } else {
         nowState.errors[id] = msg;
-        nowState.items = C.restoreItem(nowState.items, item, out.index);
-        drawCards({ items: nowState.items, added: [], changed: [id], removed: [] }, true);
-        refreshIcons();
+        if (list === "someday") drawSomeday();
+        else drawCards({ items: nowState.items, added: [], changed: [id], removed: [] }, true);
         window.Dana.motion.flash(nowEl(cardDomId(id)));
     }
+    refreshIcons();
     if (r.status === 404 || r.status === 409) refreshNow();   // the card's object is gone or already handled
 }
 
@@ -661,7 +793,7 @@ async function nowDismissAllQuiet() {
     refreshNow();
 }
 
-// ── Hidden: cards hidden from Now and kinds turned down, each with the way back ──
+// ── Hidden cards (Settings): cards hidden from the day and kinds turned down, each with the way back ──
 
 async function loadHidden() {
     const r = await nowRequest("GET", "/api/now/hidden");
@@ -676,8 +808,7 @@ function hiddenWhen(h) {
     return `Until ${day === String(nowState.data?.now || "").slice(0, 10) ? time : `${day} ${time}`}`;
 }
 
-/** A compact row of a folded list (Can wait, Dana needs setup, Hidden): the kind's glyph, the title, one line,
- *  the trailing actions. */
+/** A compact row (a quiet suggestion, a hidden card): the kind's glyph, the title, one line, the trailing actions. */
 function qrowHtml(attrs, item, title, sub, acts) {
     const hue = window.DanaNow.hueOf(item || {});
     return `<div class="now-qrow" ${attrs} style="--hue: var(--${hue})">`
@@ -688,21 +819,14 @@ function qrowHtml(attrs, item, title, sub, acts) {
 }
 
 function drawHidden() {
-    const list = nowEl("now-hidden-list");
-    if (!list) return;
-    const toggle = nowEl("now-hidden-toggle");
-    toggle.setAttribute("aria-expanded", String(nowState.hiddenOpen));
-    nowEl("now-hidden").classList.toggle("open", nowState.hiddenOpen);
-    list.hidden = !nowState.hiddenOpen;
+    const list = nowEl("hidden-list");
     const h = nowState.hidden;
-    const n = h ? (h.items || []).length + (h.fewer || []).length : 0;
-    nowEl("now-hidden-n").textContent = h && n ? ` · ${n}` : "";
-    if (!nowState.hiddenOpen) return;
-    if (!h) { list.innerHTML = `<p class="now-fold-note">Loading…</p>`; return; }
-    if (h.failed) { list.innerHTML = `<p class="now-fold-note">Couldn't read what is hidden.</p>`; return; }
-    if (!n) { list.innerHTML = `<p class="now-fold-note">Nothing is hidden.</p>`; return; }
+    if (!list) return;
+    const note = !h ? "Loading…" : h.failed ? "Couldn't read what is hidden."
+        : !(h.items || []).length && !(h.fewer || []).length ? "Nothing is hidden." : "";
+    if (note) { list.innerHTML = `<p class="now-fold-note">${note}</p>`; return; }
     list.innerHTML = (h.fewer || []).map(f => qrowHtml(`data-fewer="${escapeHtml(f.kind)}"`, { kind: f.kind },
-            `Fewer ${escapeHtml(String(f.label || f.kind).toLowerCase())}`, "One at a time on Now",
+            `Fewer ${escapeHtml(String(f.label || f.kind).toLowerCase())}`, "One at a time on your day",
             `<button type="button" class="dn-pill small" data-fewer-off>Show all</button>`)).join("")
         + (h.items || []).map(i => qrowHtml(`data-hidden="${escapeHtml(i.id)}"`, i, escapeHtml(i.title),
             `${i.source ? `${nowSource(i.source)} · ` : ""}${escapeHtml(hiddenWhen(i))}`,
@@ -712,68 +836,35 @@ function drawHidden() {
 
 async function nowRestore(id) {
     const r = await nowRequest("POST", "/api/now/hidden/restore", { id });
-    nowToast((r.body && (r.body.message || r.body.error)) || (r.status === 200 ? "Back on Now" : "Couldn't bring it back"),
-             r.body && r.body.undo_id || null);
+    showAppToast((r.body && (r.body.message || r.body.error)) || (r.status === 200 ? "Back on your day" : "Couldn't bring it back"));
     loadHidden();
-    refreshNow();
 }
 
 async function nowFewer(kind, on) {
     const r = await nowRequest("POST", "/api/now/fewer", { kind, on });
-    nowToast((r.body && (r.body.message || r.body.error)) || "Couldn't change that", r.body && r.body.undo_id || null);
-    if (nowState.hiddenOpen) loadHidden(); else nowState.hidden = null;
+    const said = (r.body && (r.body.message || r.body.error)) || "Couldn't change that";
+    if (activeTab !== "now") { showAppToast(said); loadHidden(); return; }
+    nowToast(said, r.body && r.body.undo_id || null);
     refreshNow();
 }
 
-// ── Can wait, the notifications line ───────────────────────────────────
+nowEl("hidden-list")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-restore], [data-fewer-off]");
+    if (!btn) return;
+    btn.disabled = true;
+    if (btn.hasAttribute("data-restore")) nowRestore(btn.closest("[data-hidden]").dataset.hidden);
+    else nowFewer(btn.closest("[data-fewer]").dataset.fewer, false);
+});
 
-function paintQuietCount() {
-    const d = nowState.data || {};
-    const shown = nowState.quiet.length;
-    const total = Math.max(shown, Number(d.quiet_total) || 0) - ((d.quiet || []).length - shown);
-    window.Dana.motion.number(nowEl("now-quiet-n"), total > 0 ? String(total) : "");
-    nowEl("now-quiet").hidden = total <= 0;
-}
+// ── The quiet suggestions, under "N can wait" ──────────────────────────
 
 function drawQuiet() {
-    const list = nowEl("now-quiet-list");
-    const toggle = nowEl("now-quiet-toggle");
-    toggle.setAttribute("aria-expanded", String(nowState.quietOpen));
-    nowEl("now-quiet").classList.toggle("open", nowState.quietOpen);
-    list.hidden = !nowState.quietOpen;
-    nowEl("now-quiet-all").hidden = !nowState.quietOpen || nowState.quiet.length < 2;
-    list.innerHTML = nowState.quiet.map(q => qrowHtml(`data-id="${escapeHtml(q.id)}"`, q, escapeHtml(q.title || ""),
-        q.source ? nowSource(q.source) : "", `${primaryPill(q, true)}${hasMenu(q, false) ? overflowBtn(q, "") : ""}`)).join("");
-    paintQuietCount();
-}
-
-/** "Dana needs setup · N": Dana's own failing checks, one folded row after the queue; open, compact rows. */
-function paintSetupCount() {
-    const n = nowState.setup.length;
-    window.Dana.motion.number(nowEl("now-setup-n"), n > 0 ? ` · ${n}` : "");
-    nowEl("now-setup").hidden = n <= 0;
-}
-
-function drawSetup() {
-    const list = nowEl("now-setup-list");
-    nowEl("now-setup-toggle").setAttribute("aria-expanded", String(nowState.setupOpen));
-    nowEl("now-setup").classList.toggle("open", nowState.setupOpen);
-    list.hidden = !nowState.setupOpen;
-    list.innerHTML = nowState.setup.map(q => qrowHtml(`data-id="${escapeHtml(q.id)}"`, q, escapeHtml(q.title || ""),
-        q.why ? `<span dir="auto">${escapeHtml(q.why)}</span>` : "", `${primaryPill(q, true)}${hasMenu(q, false) ? overflowBtn(q, "") : ""}`)).join("");
-    paintSetupCount();
-}
-
-function drawNotifs() {
-    const n = (nowState.data && nowState.data.notifications) || {};
-    const text = window.DanaNow.notificationsLine(n);
-    const el = nowEl("now-notifs");
-    const page = panelOpening("notification");
-    el.hidden = !text;
-    el.disabled = !page;
-    el.classList.toggle("loud", Number(n.needs_you) > 0);
-    window.Dana.motion.number(nowEl("now-notifs-text"), text);
-    if (page) el.dataset.page = page; else delete el.dataset.page;
+    nowFill(nowEl("now-quiet-list"), nowState.quiet.map(q => qrowHtml(`data-id="${escapeHtml(q.id)}" data-k="${escapeHtml(q.id)}"`, q, escapeHtml(q.title || ""),
+        q.source ? nowSource(q.source) : "", `${primaryPill(q, true)}${hasMenu(q) ? overflowBtn(q) : ""}`)).join(""));
+    const all = nowEl("now-quiet-all");
+    all.hidden = nowState.quiet.length < 2;
+    all.textContent = "Dismiss all suggestions";
+    paintQueue();
 }
 
 // ── Home: the pinned Home Assistant controls (docs/design.md, "Home controls"; docs/access.md) ─────
@@ -798,13 +889,11 @@ function drawHome() {
     const v = C.homeView({ ...raw, pinned: raw.pinned.map(t => homeState.overrides[t.entity_id] || t) });
     sec.hidden = !v.show;
     const note = nowEl("now-home-note");
-    const noteText = !v.tiles.length ? "Nothing pinned yet. Edit picks the controls you want here."
-        : !v.reachable ? "Home Assistant didn't answer. These are the last states Dana read." : "";
+    const noteText = !v.reachable && v.tiles.length ? "Home Assistant didn't answer. These are the last states Dana read." : "";
     note.textContent = noteText;
     note.hidden = !noteText;
     note.classList.toggle("warn", !v.reachable && v.tiles.length > 0);
-    const tiles = nowEl("now-tiles");
-    tiles.innerHTML = v.tiles.map(t => {
+    const html = v.tiles.map(t => {
         const failed = homeState.failed[t.id];
         const busy = homeState.busy.has(t.id);
         const cls = `now-tile${t.on ? " on" : ""}${t.disabled ? " disabled" : ""}${busy ? " busy" : ""}${failed ? " failed" : ""}`;
@@ -812,10 +901,12 @@ function drawHome() {
             + `<span class="now-tile-text"><span class="now-tile-name" dir="auto">${escapeHtml(t.name)}</span>`
             + `<span class="now-tile-state">${escapeHtml(failed ? "Couldn't switch" : t.state)}</span></span>`;
         return t.canToggle
-            ? `<button type="button" class="${cls}" data-tile="${escapeHtml(t.id)}" aria-pressed="${t.on}"${t.disabled ? " disabled" : ""}`
+            ? `<button type="button" class="${cls}" data-tile="${escapeHtml(t.id)}" data-k="${escapeHtml(t.id)}" aria-pressed="${t.on}"${t.disabled ? " disabled" : ""}`
                 + ` title="${escapeHtml(failed || (t.on ? "Tap to turn off" : "Tap to turn on"))}">${inner}</button>`
             : `<div class="${cls} static" role="group" aria-label="${escapeHtml(`${t.name}: ${t.state}`)}">${inner}</div>`;
-    }).join("");
+    }).join("") + `<button type="button" class="now-tile edit" id="now-home-edit" data-k="edit" aria-label="Edit home controls"><span class="now-tile-icon"><i data-lucide="${v.tiles.length ? "sliders-horizontal" : "plus"}" aria-hidden="true"></i></span>`
+        + `<span class="now-tile-text"><span class="now-tile-name">${v.tiles.length ? "Edit" : "Add controls"}</span></span></button>`;
+    nowFill(nowEl("now-tiles"), html);
 }
 
 /** A tap: the tile flips at once, Home Assistant is asked, the answer settles it (a receipt) or puts it back
@@ -856,7 +947,7 @@ async function homeEdit(opener) {
     overlay.className = "modal-overlay open now-pin-sheet";
     overlay.innerHTML = `<div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="now-pin-h">
         <div class="modal-header"><h2 class="modal-title" id="now-pin-h">Home controls</h2></div>
-        <div class="modal-body"><p class="dn-support">Pick the controls Now shows, in this order.</p>
+        <div class="modal-body"><p class="dn-support">Pick the controls your day shows, in this order.</p>
             <div class="dn-group now-pin-list" id="now-pin-list"><p class="now-fold-note">Loading…</p></div>
             <p class="now-pin-err" role="alert" hidden></p></div>
         <div class="modal-footer"><button type="button" class="btn-text now-pin-reset" data-pin="reset">Use the defaults</button>
@@ -903,11 +994,19 @@ async function homeEdit(opener) {
     });
 }
 
-/** Opens the menu of the row `holder` (a needs-you card or a Can wait row) under its "⋯" button. */
+/** Opens the menu of the row `holder` (a card or a quiet suggestion) under its "⋯" button. */
 function openRowMenu(holder, anchor) {
     const id = holder.dataset.id;
-    const item = nowState.items.find(i => i.id === id) || nowState.quiet.find(i => i.id === id) || nowState.setup.find(i => i.id === id);
-    if (item) cardMenu(item, holder.classList.contains("now-card") ? holder : null, anchor);
+    const item = NOW_LISTS.flatMap(k => nowState[k]).find(i => i.id === id);
+    if (item) cardMenu(item, anchor, holder.classList.contains("now-card") ? window.DanaNow.sideActs(item) : []);
+}
+
+/** Opens or folds Earlier, "N can wait" or Tomorrow (kept through refreshes while the app is open). */
+function toggleFold(name) {
+    const was = document.querySelector(`#now-root [data-fold="${name}"]`)?.getAttribute("aria-expanded") === "true";
+    nowState.folds[name] = !was;
+    if (name === "earlier") drawEarlier(); else if (name === "tomorrow") drawTomorrow(); else paintQueue();
+    refreshIcons();
 }
 
 // ── Events ─────────────────────────────────────────────────────────────
@@ -932,21 +1031,16 @@ function openRowMenu(holder, anchor) {
         if (tile && !tile.disabled) { homeToggle(tile.dataset.tile); return; }
         const edit = t.closest("#now-home-edit");
         if (edit) { homeEdit(edit); return; }
-        if (t.closest("#now-quiet-toggle")) { nowState.quietOpen = !nowState.quietOpen; drawQuiet(); refreshIcons(); return; }
         if (t.closest("#now-quiet-all")) { nowDismissAllQuiet(); return; }
-        if (t.closest("#now-setup-toggle")) { nowState.setupOpen = !nowState.setupOpen; drawSetup(); refreshIcons(); return; }
-        if (t.closest("#now-hidden-toggle")) {
-            nowState.hiddenOpen = !nowState.hiddenOpen;
-            drawHidden();
-            if (nowState.hiddenOpen) loadHidden();
-            return;
-        }
-        const restore = t.closest("[data-restore]");
-        if (restore) { restore.disabled = true; nowRestore(restore.closest("[data-hidden]").dataset.hidden); return; }
-        const fewerOff = t.closest("[data-fewer-off]");
-        if (fewerOff) { fewerOff.disabled = true; nowFewer(fewerOff.closest("[data-fewer]").dataset.fewer, false); return; }
-        const notifs = t.closest("#now-notifs");
-        if (notifs && notifs.dataset.page) openScreen(notifs.dataset.page);
+        const fold = t.closest("[data-fold]");
+        if (fold) { toggleFold(fold.dataset.fold); return; }
+        const toggle = t.closest("[data-toggle]");
+        if (toggle && holder) { toggleOpen(holder.dataset.id, toggle.getAttribute("aria-expanded") !== "true"); return; }
+        if (t.closest("[data-details]") && holder) { toggleCard(holder.dataset.id); return; }
+        const entry = t.closest("[data-entry]");
+        if (entry) { earlierUndo(nowState.line.earlier.entries[Number(entry.dataset.entry)], entry); return; }
+        const ref = t.closest("[data-ref-type]");
+        if (ref) openRef({ type: ref.dataset.refType, id: ref.dataset.refId });
     });
     // An app icon loaded or failed (neither event bubbles: caught on the way down).
     panel.addEventListener("load", (e) => {
@@ -968,7 +1062,7 @@ function openRowMenu(holder, anchor) {
         const card = input.closest(".now-card");
         if (!card) return;
         const id = card.dataset.id;
-        const item = nowState.items.find(i => i.id === id);
+        const item = [...nowState.items, ...nowState.someday].find(i => i.id === id);
         if (!item) return;
         const form = nowState.forms[id] || (nowState.forms[id] = { choices: {}, checks: {} });
         if (input.dataset.choice !== undefined) {
@@ -984,13 +1078,14 @@ function openRowMenu(holder, anchor) {
     });
 })();
 
-// The keyboard: j / k between cards (the arrows too, on a card), Enter = the card's primary (else its menu), m = the menu, e = the details.
+// The keyboard: j / k between cards (the arrows too, on a card), Enter = open a folded card, else its primary (else its
+// menu), m = the menu, e = the details.
 document.addEventListener("keydown", (e) => {
     if (activeTab !== "now" || e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target;
     if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
     if (document.querySelector("#nav-more:not([hidden])")) return;
-    const cards = [...document.querySelectorAll("#now-list .now-card")];
+    const cards = [...document.querySelectorAll("#now-list .now-card, #now-wait-body:not([hidden]) #now-rest .now-card")];
     const current = t && t.closest ? t.closest(".now-card") : null;
     const onCard = current && t === current;
     const index = current ? cards.indexOf(current) : -1;
@@ -1008,6 +1103,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && onCard) {
         e.preventDefault();
         const p = current.querySelector('[data-act="p"]:not(:disabled)');
-        if (p) p.click(); else if (menuBtn) openRowMenu(current, menuBtn); else toggleCard(current.dataset.id);
+        if (current.classList.contains("folded")) { toggleOpen(current.dataset.id, true); nowEl(cardDomId(current.dataset.id))?.focus(); }
+        else if (p) p.click(); else if (menuBtn) openRowMenu(current, menuBtn); else toggleCard(current.dataset.id);
     }
 });

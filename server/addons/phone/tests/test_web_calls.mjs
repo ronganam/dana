@@ -64,6 +64,8 @@ check("gist: the title, still working, or the failure in words", eq(C.gist({ tit
   && C.gist({ summary: "S" }).text === "S" && C.gist({}).text === "Phone call");
 check("meta line: direction, day and time, length", C.metaLine({ direction: "incoming", call_timestamp: at(6, 13, 25), duration_seconds: 74 }, now) === "Incoming · Today, 13:25 · 1 min"
   && C.metaLine({ call_timestamp: at(3, 8, 0), duration_seconds: 40 }, now) === "Thu 3 Dec, 08:00 · 40 s");
+check("a call's facts are their sentences, never an object; the summary is not repeated",
+  eq(C.factTexts([{ kind: "date", text: "Monday at nine" }, "Plain", { kind: "x" }, null, "Sum"], "Sum"), ["Monday at nine", "Plain"]) && eq(C.factTexts(undefined), []));
 check("transcript turns: lines with speakers", eq(C.transcriptTurns("Gal: Hi\n\nMe: Hello there"), [{ speaker: "Gal", text: "Hi" }, { speaker: "Me", text: "Hello there" }]));
 check("transcript turns: one line split at dashes, none for empty", eq(C.transcriptTurns("Hi — Monday works. — Great"), [{ speaker: "", text: "Hi" },
   { speaker: "", text: "Monday works." }, { speaker: "", text: "Great" }]) && eq(C.transcriptTurns(""), []) && eq(C.transcriptTurns(null), []));

@@ -44,7 +44,7 @@ fun rememberProjectsDestination(viewModel: MainViewModel): Destination {
 
     val picked = stacked && projectId != null && !auto
     return Destination(
-        place = Place.MORE,
+        place = Place.LIBRARY,
         picked = picked,
         onBack = { c.back() },
         list = {
@@ -54,7 +54,6 @@ fun rememberProjectsDestination(viewModel: MainViewModel): Destination {
         stage = {
             ProjectsStage(viewModel, cover = stacked)
             if (stacked) ProjectsOverlays(c)
-        },
-        wide = true
+        }
     )
 }

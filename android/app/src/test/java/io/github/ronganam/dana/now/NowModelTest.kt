@@ -2,6 +2,7 @@ package io.github.ronganam.dana.now
 
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.NowBlock
+import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NotificationsOverview
 import io.github.ronganam.dana.data.models.OverviewApp
 import io.github.ronganam.dana.data.models.OverviewCounts
@@ -18,15 +19,11 @@ import io.github.ronganam.dana.ui.components.kindLabel
 import io.github.ronganam.dana.ui.components.metaLine
 import io.github.ronganam.dana.ui.components.momentNote
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
-import io.github.ronganam.dana.ui.screens.notifications.summaryPoint
 import io.github.ronganam.dana.ui.screens.now.ItemDraft
 import io.github.ronganam.dana.ui.screens.now.NowGlyph
 import io.github.ronganam.dana.ui.screens.now.NowVisual
 import io.github.ronganam.dana.ui.screens.now.NowModel
 import io.github.ronganam.dana.ui.screens.now.PendingRemovals
-import io.github.ronganam.dana.ui.screens.now.RowLead
-import io.github.ronganam.dana.ui.theme.Hue
-import io.github.ronganam.dana.ui.shell.DaySlot
 import io.github.ronganam.dana.ui.viewmodels.AppRule
 import io.github.ronganam.dana.ui.viewmodels.OverviewMath
 import io.github.ronganam.dana.ui.viewmodels.SearchController
@@ -204,19 +201,6 @@ class NowModelTest {
     }
 
     @Test
-    fun slotKeysAndNextSelection() {
-        assertEquals("21", NowModel.slotKey(DaySlot.Hour(21)))
-        assertEquals("home", NowModel.slotKey(DaySlot.AtHome))
-        assertEquals("wake", NowModel.slotKey(DaySlot.OnWaking))
-
-        val ids = listOf("a", "b", "c")
-        assertEquals("c", NowModel.nextSelection(ids, "b"))
-        assertEquals("b", NowModel.nextSelection(ids, "c"))
-        assertEquals("b", NowModel.nextSelection(ids, "a"))
-        assertNull(NowModel.nextSelection(listOf("a"), "a"))
-    }
-
-    @Test
     fun actResultParsesBothKindsOfDeviceKeys() {
         val dismissed = NotificationsApi.actResult(obj("""{"message":"Cleared","undo_id":"u1","device_keys":["k1","",null]}"""))
         assertEquals("Cleared", dismissed.message)
@@ -231,28 +215,28 @@ class NowModelTest {
     @Test
     fun optimisticRemovalAndUndo() {
         val p = PendingRemovals()
-        val items = payload.items
+        fun shown() = payload.items.map { it.id }.filter { it !in p.ids }
 
         // Acted on: hidden at once.
         p.add("task:9")
-        assertEquals(listOf("sug:41", "notif:5"), p.visible(items).map { it.id })
+        assertEquals(listOf("sug:41", "notif:5"), shown())
 
         // A refresh that started before the action finished must not bring it back.
         val early = p.refreshStarted()
         p.finished("task:9")
         p.refreshed(early)
-        assertEquals(listOf("sug:41", "notif:5"), p.visible(items).map { it.id })
+        assertEquals(listOf("sug:41", "notif:5"), shown())
 
         // One that started after: the server's answer wins (still there = shown again).
         val late = p.refreshStarted()
         p.refreshed(late)
-        assertEquals(3, p.visible(items).size)
+        assertEquals(3, shown().size)
 
         // Failure / Undo: back at once, even before a refresh.
         p.add("sug:41")
         p.finished("sug:41")
         p.restore("sug:41")
-        assertEquals(3, p.visible(items).size)
+        assertEquals(3, shown().size)
         assertTrue(p.ids.isEmpty())
 
         // Still running when a refresh comes back: stays hidden.
@@ -357,50 +341,10 @@ class NowModelTest {
     }
 
     @Test
-    fun summaryPointStripsTheModelsNeedsFlag() {
-        assertEquals("גל שואל מתי אתה מגיע" to true, summaryPoint("גל שואל מתי אתה מגיע [needs Robin]"))
-        assertEquals("Build failed on main" to false, summaryPoint("Build failed on main"))
-    }
-
-    @Test
     fun isolatedPartsKeepsEachPartInItsOwnDirection() {
         val s = isolatedParts("WHATSAPP · גל · 7 MIN AGO")
         assertEquals("\u2068WHATSAPP\u2069 \u200E·\u200E \u2068גל\u2069 \u200E·\u200E \u20687 MIN AGO\u2069", s)
         assertEquals("\u2068one\u2069", isolatedParts("one"))
-    }
-
-    @Test
-    fun aNotificationRowLeadsWithItsAppIconTheRestWithTheDot() {
-        // The notification's own package; the letter tile until the icon is there.
-        assertEquals(RowLead.App("com.whatsapp", "W"), NowModel.rowLead(notif))
-        // Other kinds keep their dot in the kind's hue.
-        assertEquals(RowLead.Dot(Hue.SAGE), NowModel.rowLead(sug))
-        assertEquals(RowLead.Dot(Hue.AMBER), NowModel.rowLead(task))
-        fun item(json: String) = NowApi.parse("""{"items":[$json]}""").items.single()
-        // A suggestion from a notification knows only the app's name: still a dot (no package for an icon).
-        assertEquals(
-            RowLead.Dot(Hue.PLUM),
-            NowModel.rowLead(item("""{"id":"sug:2","kind":"suggestion","source":"Slack · 2 h ago","title":"x","ref":{"type":"notification","id":"n"}}"""))
-        )
-        // No app name on the notification: the source's, else the package's last part; Hebrew letters stay whole.
-        assertEquals(
-            RowLead.App("com.example.bank", "B"),
-            NowModel.rowLead(item("""{"id":"n:1","kind":"notification","source":"Bank · now","title":"x","notification":{"id":"1","package":"com.example.bank"}}"""))
-        )
-        assertEquals(
-            RowLead.App("org.example.mail", "M"),
-            NowModel.rowLead(item("""{"id":"n:2","kind":"notification","title":"x","notification":{"id":"2","package":"org.example.mail"}}"""))
-        )
-        assertEquals(
-            RowLead.App("com.example.shop", "ש"),
-            NowModel.rowLead(item("""{"id":"n:3","kind":"notification","title":"x","notification":{"id":"3","package":"com.example.shop","app":"שופ"}}"""))
-        )
-        // A notification without a package has nothing to show: the dot.
-        assertEquals(
-            RowLead.Dot(Hue.TEAL),
-            NowModel.rowLead(item("""{"id":"n:4","kind":"notification","title":"x","notification":{"id":"4","package":""}}"""))
-        )
-        assertEquals("?", NowModel.initial("  "))
     }
 
     @Test
@@ -478,7 +422,6 @@ class NowModelTest {
         assertEquals("loops", loopsItem.kind)
         assertTrue(NowModel.opensLoops(loopsItem))
         assertTrue(NowModel.canFewer(loopsItem))
-        assertEquals(Hue.EMBER, NowModel.hueOf(loopsItem))
         assertEquals(NowVisual.Glyph(NowGlyph.LOOPS), NowModel.visual(loopsItem))
         assertEquals("Mark done", loopsItem.primary?.label)
         assertEquals("Tomorrow", NowModel.snoozeAction(loopsItem)?.label)
@@ -520,7 +463,6 @@ class NowModelTest {
                  {"action":"later","label":"Not today"}
                ],"ref":{"type":"person","id":"per1"}}]}"""
         ).items.single()
-        assertEquals(Hue.PLUM, NowModel.hueOf(personProposal))
         assertEquals(NowVisual.Glyph(NowGlyph.PERSON), NowModel.visual(personProposal))
         assertEquals("Not right", NowModel.dismissAction(personProposal)?.label)
         assertEquals("p1", NowModel.argsFor(personProposal, personProposal.primary!!, null, isPrimary = true).text("proposal_id"))
@@ -567,6 +509,25 @@ class NowModelTest {
         val habitTask = CallSuggestion(id = "s3", callId = "c1", kind = "task", status = "pending", payload = obj("""{"title":"Call dentist","moment":"habit"}"""), source = null)
         assertEquals("Your usual moment", habitTask.momentNote())
         assertTrue("Your usual moment" in habitTask.metaLine())
+    }
+
+    private fun chat(title: String, blocks: List<NowBlock>) = NowItem(
+        id = "notif:1", kind = "notification", source = "WhatsApp · Maya", title = title, why = "",
+        primary = null, secondary = emptyList(), schedulable = false, ref = null, notification = null, blocks = blocks
+    )
+
+    @Test
+    fun anOpenedRowDoesNotRepeatItsTitle() {
+        val same = chat("Can you pick up the chalk?", listOf(NowBlock.Chat("The chat", listOf(NowBlock.Chat.Message("Can you pick up the chalk?", false, null)))))
+        assertTrue(NowModel.evidence(same).isEmpty())
+        val named = chat("Maya: can you pick up the chalk?", listOf(NowBlock.Chat("The chat", listOf(NowBlock.Chat.Message("can you pick up the chalk", false, "Maya")))))
+        assertTrue(NowModel.evidence(named).isEmpty())
+        val more = chat("Can you pick up the chalk?", listOf(
+            NowBlock.Chat("The chat", listOf(NowBlock.Chat.Message("Hi!", false, null), NowBlock.Chat.Message("Can you pick up the chalk?", false, null))),
+            NowBlock.Facts("When", listOf("Today 14:02")),
+            NowBlock.Choices("Remind me", "triggers", emptyList())
+        ))
+        assertEquals(2, NowModel.evidence(more).size)
     }
 }
 

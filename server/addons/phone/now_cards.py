@@ -11,13 +11,14 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import cards, clock, now as now_screen, now_hidden, undo
-from core.addons import Card, NowContext, helpers, store
+from core.addons import Card, DayItem, NowContext, helpers, store
 from core.db import get_db_connection
 from core.users import User
 from addons.calendar import config as calendar_config, tools as calendar_tools
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.addon import addon
 from addons.phone.calls import actions as suggestion_actions
+from addons.phone.calls import store as calls_store
 from addons.phone.calls.store import parse_call_time
 from addons.phone.notifications import (format as notif_format, overview as notification_overview,
                                         shade as notification_shade, store as notification_store)
@@ -70,6 +71,14 @@ def transcript_lines(transcript: str, evidence: str, around: int = 2) -> Optiona
     return out
 
 
+# How long a card asks on the day line (docs/day.md); after it, it is one of those that can wait.
+CHAT_HOURS, SECURITY_HOURS, NOTICE_HOURS, SUGGESTION_HOURS = 24, 12, 3, 12
+
+
+def _asks_until(at: Optional[datetime.datetime], hours: float, now: datetime.datetime) -> datetime.datetime:
+    return (at or now) + datetime.timedelta(hours=hours)
+
+
 # --- Notification cards ---------------------------------------------------------------------
 
 @addon.now_cards(order=20)
@@ -113,6 +122,8 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
                 title=title, why=why, primary=primary,
                 secondary=[cards.action("snooze", "In 1 h", {"minutes": 60}), cards.action("dismiss", "Dismiss")],
                 schedulable=True, ref={"type": "notification", "id": n["id"]}, blocks=blocks,
+                asks_until=_asks_until(posted, CHAT_HOURS if can_reply else SECURITY_HOURS
+                                       if n.get("category") == "security" else NOTICE_HOURS, now),
                 extra={"notification": {"id": n["id"], "key": n.get("device_key"), "package": n["package"],
                                         "app": n.get("app_name"), "can_reply": can_reply, "on_phone": api["on_phone"],
                                         "actions": api["actions"]}},
@@ -202,8 +213,8 @@ def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, tran
         blocks.append({"type": "choices", "label": "Remind me", "key": "triggers",
                        "options": suggestion_choices(user, trig, now)})
     lines = transcript_lines(transcript or "", p.get("evidence") or "") if transcript else None
+    when = parse_call_time(c.get("call_timestamp") or "") if c.get("call_timestamp") else None
     if lines:
-        when = parse_call_time(c.get("call_timestamp") or "") if c.get("call_timestamp") else None
         label = "The call" + (f" · {helpers.when_phrase(when, now)}" if when else "")
         blocks.insert(0, {"type": "lines", "label": label, "lines": lines})
     elif c.get("summary"):
@@ -216,7 +227,7 @@ def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, tran
         title=cards.clip(p.get("title") or "Suggestion", 160), why=why,
         primary=primary, secondary=secondary, schedulable=s["kind"] == "task",
         ref={"type": "call" if s["source_type"] == "call" else "notification", "id": s["source_id"]},
-        blocks=blocks,
+        blocks=blocks, asks_until=_asks_until(when, SUGGESTION_HOURS, now),
     )
 
 
@@ -265,7 +276,29 @@ def provide_quiet(user: User, now: datetime.datetime, hidden: Dict[str, Any]) ->
 @addon.provide("notification_counts")
 def provide_notification_counts(user: User) -> Dict[str, int]:
     c = notification_overview.counts(user)
-    return {"total": c["total"], "noise": c["noise"], "needs_you": c["needs_you"]}
+    return {"total": c["total"], "noise": c["noise"], "needs_you": c["needs_you"], "people": c["people"]}
+
+
+# --- The day so far ---------------------------------------------------------------------------
+
+@addon.day_past
+def calls_today(user: User, ctx: NowContext) -> List[DayItem]:
+    """The phone calls of the day, each opening its page."""
+    where, args = calls_store.owned_sql(user)
+    since = ctx.since or ctx.now
+    out: List[DayItem] = []
+    with get_db_connection() as conn:
+        rows = conn.execute(f"SELECT * FROM phone_calls WHERE {where} AND status != 'duplicate' "
+                            "AND datetime(created_at) >= datetime(?) ORDER BY created_at DESC LIMIT 40",
+                            (*args, since.isoformat())).fetchall()
+    for r in rows:
+        at = parse_call_time(r["call_timestamp"] or "")
+        if at is None:
+            continue
+        note = {"failed": "Dana couldn't read the recording", "ready": r["title"] or ""}.get(r["status"], "Dana is reading it")
+        out.append(DayItem(f"Call with {calls_store.contact_of(r)}", "call", at=at,
+                           fields={"call_id": r["id"], "note": cards.clip(note, 120)}))
+    return out
 
 
 # --- Acting on suggestions & notifications --------------------------------------------------

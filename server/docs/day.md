@@ -1,0 +1,87 @@
+# The day
+
+Dana's home on every surface is **one line through the user's day**: what happened, what is happening now, and what comes next. Reminders, the calendar, watches, calls, the briefing and Dana's own actions are points on it, each once, instead of a list per feature. The order never changes; only the contents do. Server: `core/day.py` (the line), `core/routine.py` (usual times), `addons/tasks/someday.py`; it rides on `GET /api/now` (`docs/now.md`) as **`line`**. Tests: `tests/test_day.py`, whose fixture `tests/fixtures/day_web.json` the web's and the Android app's tests read.
+
+No model call: a line is plain reads (about 50 ms on a real year of data), built with Now and shared by its cache and polling.
+
+## `line`
+
+```json
+{"day": "2026-12-15",
+ "queue": {"first": ["notif:…", "task:…"], "rest": ["review:…"]},
+ "briefing": {"edition": "morning", "date": "2026-12-15", "headline": "…", "points": 4},
+ "earlier": {"count": 5, "summary": "Dana did 2 things, 1 call", "entries": [Entry]},
+ "happening": [LineItem],
+ "ahead": [Point],
+ "anytime": [LineItem],
+ "tomorrow": {"date": "2026-12-16", "count": 3, "items": [LineItem], "first": "09:30 Stand-up", "open": false},
+ "someday": {"count": 18, "late": 3, "suggestion": Card},
+ "calendar": true}
+```
+
+A client that does not know `line` keeps working: every older key of the payload is still there. A payload without `line` (an older server) is drawn from the older keys. `null`: `briefing` not made, `tomorrow` with nothing in it, `someday` with no such reminder or no tasks add-on, `suggestion` none today.
+
+**The day turns at 04:00** (`routine.DAY_START`): at one in the morning it is still the evening before, "tomorrow" is the day after the user sleeps, and `day` says which day it is.
+
+### The queue
+
+`first` are the ids of the cards (in `held` and `items`) that ask **now**, in order; `rest` those that can wait. A card asks unless its add-on made it `can_wait` or its `asks_until` passed (`Card`, `docs/writing-an-addon.md`). At most five ask at once (`QUEUE_MAX`); an approval always does. How long things ask:
+
+| | Asks for |
+|---|---|
+| Approvals (the chat's, a connected app's held call), a job's question | until answered |
+| A reminder that fired; "Done? …" | 24 h |
+| A person's message that can be answered | 24 h |
+| A security notice · any other app's notice | 12 h · 3 h |
+| A call's suggestion | 12 h |
+| Open loops | only while one is due or looks done |
+| The weekly review, savings, the model budget, watch offers, people proposals | never: they wait |
+
+Nothing expires for good: what stopped asking is in `rest`, under "can wait". A task Dana closed herself is not a question: it is an entry of `earlier` with "Not done".
+
+### Earlier
+
+What happened since the day began, oldest first: Dana's own actions and those a connected app asked for (`core/action_log.py`; a coding agent's questions and unanswered ones are left out), what her watches did, finished reminders, calls, events that ended. `Entry`: `{at, time, title, kind, by: "dana"|"you", note?, ref?, undo?: {id, label}, act?: {id, action, label}}`. `undo` goes to `POST /api/undo/{undo.id}`, `act` to `POST /api/now/act` `{id, action}`. `kind`: `action`, `failed` (say so, in the error colour), `watch`, `done`, `call`, `event`, or an add-on's own. Never on it: raw places the phone reported (they are noisy), when the user slept.
+
+### Ahead
+
+`Point`: `{key, items, label?, time?, at?, about?}`. A timed point has a `time` and no `label`. A **moment** has a `label` ("When you leave Work", "When you get home", "In the car", "On the way home", "When you wake up") and holds everything that waits for it; its `time` is there only when Dana may say it, with `about: true` ("about 18:45"). `LineItem`: `{title, kind, ref?, note?, until?, by?, time?, when?}`; `by: "dana"` is something she will do by herself.
+
+A reminder with two moments shows at the first. A moment is placed by the user's routine even when its time is not said; past its usual time it is next ("any time now" is not said); a moment that needs going out and coming back first is "Next time you …" and comes last; what Dana does by herself at a moment that is not coming today is left out. The shopping list is on the line while the user is out: at leaving where they are, else on the way home.
+
+**Usual times** (`core/routine.py`). The raw place transitions cannot be averaged: a phone that lost its position "leaves" work at five in the morning. Each earlier day counts once, with the transition that ended its longest stay (or absence); the usual time is the median over the last 28 days of the same kind (work day or weekend), from three such days. It is *said* only when it was true within an hour on at least 60% of at least four days.
+
+### Someday
+
+Most reminders are made without a time. `someday.count` is how many have no moment (or a moment long passed); `suggestion` is one Now card a day, `someday:<task id>`, with the next natural moment for it (`addons/tasks/moments.py`): `accept` gives it that moment (with Undo, not counted as put off), `later` ("Not today") leaves it for a week, `drop` deletes it (Undo). Only while at most two cards ask, between 09:00 and 22:00; once one is answered, none until tomorrow. One that is months old or was put off five times asks "Still want it?". The user's own "Someday" list is never offered.
+
+## From an add-on
+
+- `@addon.day_items`: what comes (a time, or a moment's slot); `@addon.day_past`: what happened since `ctx.since`; `Card(can_wait=…, asks_until=…)`: how long a card asks. `docs/addon-reference.md`.
+
+## On screen
+
+The same parts, names and order on every surface; the tokens and components are `docs/design.md`'s.
+
+1. **Header**: "Today", the date of `day`, the server's `lede`.
+2. **Earlier**: one folded row on the line, its summary; opened, the entries with their note and Undo / "Not done".
+3. **Now**: the one raised block on the line, at the current time. In it, in this order: the briefing row; what is `happening`; the live activities (what waits for the user first, two at most, then "N more going on", which never hides one that waits); the queue: approvals whole, the first other card open with its buttons, the rest of `first` one line each, opening in place; **"N can wait"**, opening `rest` and the payload's `quiet`; the jobs Dana is on (not one whose card asks above); the home controls as one compact row. What asks is never pushed down by what only runs. Nothing asks: one plain sentence, "Nothing needs you right now."
+4. **Ahead**: the points on the line. A timed one: its time. A moment: its label, "about 18:45" when said, its items under it. What Dana will do says so ("Dana"). `anytime` comes first as "Today, no set time".
+5. **Tomorrow**: folded with `first`, open when `open`. 
+6. **Someday**: the suggestion as a card, then "N reminders without a time", opening Reminders.
+
+Not on it: Dana's own setup (Settings says it, with its count) and the hidden cards (Settings → Hidden cards; `GET /api/now/hidden`).
+
+**Tapping** an item opens its `ref`: `task` its reminder, `event` the calendar day (or nothing), `call` the call, `watch` the watch, `shopping` the list, `transaction` its context chat, `action` the action log. Back from it returns to the Day.
+
+**The places** are three, on the phone and the web: **Day · Messages · Library**. Messages is the notifications and chats, first "Waiting for you" (people's messages of the last 24 hours, as its badge counts), then "Worth knowing", then everything else; its badge is `notifications.people` (people waiting for an answer, not notifications). Library lists every other screen by name, nothing removed, with Settings last. A docked field, "Ask Dana" with a microphone, is above the navigation on every place: a tap types, the microphone talks.
+
+| Surface | What it shows of the day |
+|---|---|
+| Phone, web | All of it. Wide: the places, the day, then the conversation (or the item opened) |
+| Power-button sheet | The Now block (what asks first, what is live) above the talk field, as one short block |
+| Incoming call | Who, and what is open with them |
+| Watch | The current point first, then what is ahead; approvals only with their "no", as before |
+| Car | `queue.first` that can be answered, then ahead; no animation |
+| TV, wall tablet | The day (now, ahead, tomorrow) at one side, the home controls at the other; nothing private read out |
+| Desktop bar (Omarchy) | `queue.first` as its count, then ahead |

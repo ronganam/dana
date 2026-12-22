@@ -67,6 +67,8 @@ def show(name: str, path: Path, out: TextIO) -> None:
     print(f"--- Now cards: {json.dumps(state['cards'], ensure_ascii=False) if state['cards'] else '(none)'}", file=out)
     print(f"--- day items: {json.dumps(state['day_items'], ensure_ascii=False) if state['day_items'] else '(none)'}",
           file=out)
+    print(f"--- earlier today: {json.dumps(state['day_past'], ensure_ascii=False) if state['day_past'] else '(none)'}",
+          file=out)
 
 
 def dev(path: Path, out: TextIO, *, once: bool = False) -> int:

@@ -25,7 +25,6 @@ import io.github.ronganam.dana.protocol.WearSession
 import io.github.ronganam.dana.protocol.WearTaskItem
 import io.github.ronganam.dana.protocol.WearThreadMessage
 import io.github.ronganam.dana.protocol.WearToolCall
-import android.content.Context
 import android.util.Log
 import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.ChatApi
@@ -34,6 +33,7 @@ import io.github.ronganam.dana.data.network.RunEvent
 import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.ChatMessage
 import io.github.ronganam.dana.data.chat.ToolStep
+import io.github.ronganam.dana.data.chat.isInternalStep
 import io.github.ronganam.dana.data.chat.toolStepWords
 import io.github.ronganam.dana.data.models.SelectionOption
 import io.github.ronganam.dana.data.models.SelectionRequest
@@ -47,10 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.*
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.toByteString
-import java.util.concurrent.TimeUnit
 
 class WearMessageListenerService : WearableListenerService() {
 
@@ -196,7 +193,7 @@ class WearMessageListenerService : WearableListenerService() {
             when (event.type) {
                 "transcription" -> transcription = event.text
                 // Capped so a long run cannot overflow the 4 KB message limit.
-                "tool_start" -> if (toolNames.size < MAX_WEAR_TOOL_CALLS) {
+                "tool_start" -> if (toolNames.size < MAX_WEAR_TOOL_CALLS && !isInternalStep(event.name)) {
                     toolNames += WearToolCall(toolName = event.name, label = toolStepWords(event.name, ToolStep.State.Running))
                     toolIds += event.id
                 }
@@ -413,7 +410,7 @@ class WearMessageListenerService : WearableListenerService() {
         selection: WearSelection? = null,
         extension: WearExtension? = null,
     ): WearReply {
-        val slim = messages.mapTo(ArrayList(messages.size)) { m ->
+        val slim = messages.filterNot { isInternalStep(it.toolCall?.toolName.orEmpty()) }.mapTo(ArrayList(messages.size)) { m ->
             WearThreadMessage(
                 id = m.id,
                 isUser = m.isUser,

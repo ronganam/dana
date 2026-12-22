@@ -51,8 +51,30 @@ class CallsController(private val ctx: ControllerContext) {
     private val _calls = MutableStateFlow<List<PhoneCall>>(emptyList())
     val calls: StateFlow<List<PhoneCall>> = _calls.asStateFlow()
 
-    private val _isLoadingCalls = MutableStateFlow(false)
-    val isLoadingCalls: StateFlow<Boolean> = _isLoadingCalls.asStateFlow()
+    private val _listState = MutableStateFlow(ListState.LOADING)
+    /** Whether the list has answered yet: "Nothing recorded yet" is only true once it has. */
+    val listState: StateFlow<ListState> = _listState.asStateFlow()
+
+    enum class ListState { LOADING, LOADED, FAILED }
+
+    /** An open call's transcript: null while it loads; [CallTranscript.text] null when there is none. */
+    data class CallTranscript(val callId: String, val text: String?, val failed: Boolean = false)
+
+    private val _transcript = MutableStateFlow<CallTranscript?>(null)
+    val transcript: StateFlow<CallTranscript?> = _transcript.asStateFlow()
+
+    /** The list comes without transcripts: the open call asks for its own. The one on screen stays while a fresh one comes. */
+    fun loadTranscript(callId: String) {
+        if (_transcript.value?.callId != callId) _transcript.value = null
+        transcriptJob?.cancel()
+        transcriptJob = ctx.scope.launch {
+            val detail = ctx.load("CallTranscript") { ctx.api.calls.detail(callId) }
+            if (detail != null) _transcript.value = CallTranscript(callId, detail.call.transcript?.takeIf { it.isNotBlank() })
+            else if (_transcript.value == null) _transcript.value = CallTranscript(callId, null, failed = true)
+        }
+    }
+
+    private var transcriptJob: kotlinx.coroutines.Job? = null
 
     private val _isScanningRecordings = MutableStateFlow(false)
     val isScanningRecordings: StateFlow<Boolean> = _isScanningRecordings.asStateFlow()
@@ -140,12 +162,12 @@ class CallsController(private val ctx: ControllerContext) {
 
     fun fetchCalls() {
         ctx.scope.launch {
-            _isLoadingCalls.value = true
-            try {
-                ctx.load("Calls") { ctx.api.calls.calls() }?.let { _calls.value = it }
-            } finally {
-                _isLoadingCalls.value = false
-            }
+            if (_listState.value == ListState.FAILED) _listState.value = ListState.LOADING
+            val calls = ctx.load("Calls") { ctx.api.calls.calls() }
+            if (calls != null) {
+                _calls.value = calls
+                _listState.value = ListState.LOADED
+            } else if (_listState.value != ListState.LOADED) _listState.value = ListState.FAILED
         }
     }
 

@@ -14,13 +14,13 @@ data class ScreenRef(val kind: String, val id: String, val title: String = "")
  */
 data class ShellSnapshot(
     val place: Place,
-    /** The picked Now row: its id (`sug:12`, `task:…`), title and `ref`. */
+    /** The Day's open card: its id (`sug:12`, `task:…`), title and `ref`. */
     val nowItem: NowPick? = null,
     /** The reminder open in the editor. */
     val reminder: Pair<String, String>? = null,
     /** The open notification app: package, app name, newest waiting notification id. */
     val notifApp: NotifPick? = null,
-    val more: MoreItem? = null,
+    val library: LibraryItem? = null,
     /** The call open in Calls (id, title). */
     val call: Pair<String, String>? = null,
     /** The person open in People (id, name). */
@@ -40,7 +40,7 @@ object ScreenContext {
     /** Kinds the server accepts in `screen`. */
     val KINDS = setOf("suggestion", "call", "task", "person", "notification", "review", "transaction", "saving")
 
-    /** A Now card → kind + id; approvals (their thread) and checks have none. */
+    /** A card → kind + id; approvals (their thread) and checks have none. */
     fun fromNowItem(itemId: String, refType: String?, refId: String?): Pair<String, String>? {
         val (prefix, rest) = itemId.substringBefore(':', "") to itemId.substringAfter(':', "")
         val byPrefix = when (prefix) {
@@ -59,19 +59,18 @@ object ScreenContext {
     fun forShell(s: ShellSnapshot): ScreenRef? = if (s.fullPage != null) {
         if (s.fullPage == FullPage.REVIEW) s.reviewId?.let { ScreenRef("review", it, "Weekly review") } else null
     } else when (s.place) {
-        Place.NOW -> s.nowItem?.let { n ->
+        Place.DAY -> s.nowItem?.let { n ->
             fromNowItem(n.id, n.refType, n.refId)?.let { (k, id) -> ScreenRef(k, id, n.title) }
         }
-        Place.REMINDERS -> s.reminder?.let { (id, title) -> ScreenRef("task", id, title) }
         // An app page has no kind of its own: its newest waiting notification stands for it.
-        Place.INBOX -> s.notifApp?.let { a -> a.newestId?.let { ScreenRef("notification", it, a.appName) } }
-        Place.WATCHING -> null
-        Place.MORE -> when (s.more) {
+        Place.MESSAGES -> s.notifApp?.let { a -> a.newestId?.let { ScreenRef("notification", it, a.appName) } }
+        Place.LIBRARY -> when (s.library) {
+            LibraryItem.REMINDERS -> s.reminder?.let { (id, title) -> ScreenRef("task", id, title) }
             // Dana reads the shopping list with her own tool; it adds no context.
-            MoreItem.SHOPPING -> null
-            MoreItem.MONEY, MoreItem.PROJECTS -> s.placeRef
-            MoreItem.CALLS -> s.call?.let { (id, title) -> ScreenRef("call", id, title) }
-            MoreItem.PEOPLE -> s.person?.let { (id, name) -> ScreenRef("person", id, name) }
+            LibraryItem.SHOPPING -> null
+            LibraryItem.MONEY, LibraryItem.PROJECTS -> s.placeRef
+            LibraryItem.CALLS -> s.call?.let { (id, title) -> ScreenRef("call", id, title) }
+            LibraryItem.PEOPLE -> s.person?.let { (id, name) -> ScreenRef("person", id, name) }
             else -> null
         }
     }

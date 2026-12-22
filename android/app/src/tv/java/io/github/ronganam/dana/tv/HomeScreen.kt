@@ -77,12 +77,15 @@ private val CONTROL_H = 100.dp
 /** A camera's snapshot, 16:9. */
 private val CAMERA_W = 178.dp
 private val CAMERA_H = 100.dp
+/** The day beside the rows, the safe margin included. */
+private val DAY_W = 318.dp
 private val ROW_PAD = PaddingValues(horizontal = TvSafe.x, vertical = 6.dp)
 
 /**
  * Dana TV's home: the clock and the two header actions, then rows that scroll
  * with focus (categories go down, items go across): Apps, Home (this TV's
- * dashboard, then its Home Assistant controls) and Cameras.
+ * dashboard, then its Home Assistant controls) and Cameras; the day at the
+ * other side ([TvDayColumn]).
  */
 @Composable
 fun HomeScreen(
@@ -109,57 +112,59 @@ fun HomeScreen(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            // Scrolls when focus moves to a row below the screen (more rows than fit at 540 dp).
-            .verticalScroll(rememberScrollState()).padding(top = TvSafe.y, bottom = TvSafe.y)
-    ) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = TvSafe.y)) {
         Header(onAskDana = onAskDana, onSettings = onSettings)
         Spacer(Modifier.height(18.dp))
+        Row(Modifier.weight(1f)) {
+            // The home at one side; scrolls when focus moves to a row below the screen (more rows than fit at 540 dp).
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = TvSafe.y)) {
+                TvSection("Apps", Modifier.padding(horizontal = TvSafe.x))
+                LazyRow(state = appsRow, contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
+                    itemsIndexed(favorites, key = { _, a -> a.pkg }) { i, app ->
+                        AppTile(app, if (i == 0) firstApp else null) { TvApps.launch(model.context, app.pkg) }
+                    }
+                    item(key = "_all") {
+                        FocusTile(Modifier.size(TILE_W, TILE_H), focusRequester = if (favorites.isEmpty()) firstApp else null, onClick = onAllApps) { focused ->
+                            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Rounded.Apps, null, Modifier.size(26.dp),
+                                    tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                Text("All apps", style = TvType.name, color = MaterialTheme.colorScheme.onSurface)
+                                Text("${apps.size} installed", style = TvType.small, color = circuitColors.inkSoft)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
 
-        TvSection("Apps", Modifier.padding(horizontal = TvSafe.x))
-        LazyRow(state = appsRow, contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
-            itemsIndexed(favorites, key = { _, a -> a.pkg }) { i, app ->
-                AppTile(app, if (i == 0) firstApp else null) { TvApps.launch(model.context, app.pkg) }
-            }
-            item(key = "_all") {
-                FocusTile(Modifier.size(TILE_W, TILE_H), focusRequester = if (favorites.isEmpty()) firstApp else null, onClick = onAllApps) { focused ->
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Apps, null, Modifier.size(26.dp),
-                            tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        Text("All apps", style = TvType.name, color = MaterialTheme.colorScheme.onSurface)
-                        Text("${apps.size} installed", style = TvType.small, color = circuitColors.inkSoft)
+                TvSection("Home", Modifier.padding(horizontal = TvSafe.x), trailing = model.haError, warn = model.haError != null)
+                LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
+                    item(key = "_dashboard") { DashboardTile(onDashboard) }
+                    items(settings.entities, key = { it }) { id ->
+                        val entity = model.entities[id]
+                        ControlTile(id, entity) {
+                            if (entity?.domain == "climate") climateFor = id else model.runPrimary(id)
+                        }
+                    }
+                    if (settings.entities.isEmpty()) item(key = "_add_controls") {
+                        HintTile("Add controls", "Lights, AC, blinds…", Icons.Rounded.Add, onSettings)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+
+                TvSection("Cameras", Modifier.padding(horizontal = TvSafe.x), trailing = pipHint(settings))
+                val showing by CameraPip.showing.collectAsState()
+                LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
+                    items(settings.cameras, key = { it.id }) { cam ->
+                        CameraTile(model, cam, live = showing == cam.id) { CameraPip.toggle(model.context, cam.id) }
+                    }
+                    if (settings.cameras.isEmpty()) item(key = "_add_cameras") {
+                        HintTile("Add cameras", "From your Frigate", Icons.Rounded.Videocam, onSettings)
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        TvSection("Home", Modifier.padding(horizontal = TvSafe.x), trailing = model.haError, warn = model.haError != null)
-        LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
-            item(key = "_dashboard") { DashboardTile(onDashboard) }
-            items(settings.entities, key = { it }) { id ->
-                val entity = model.entities[id]
-                ControlTile(id, entity) {
-                    if (entity?.domain == "climate") climateFor = id else model.runPrimary(id)
-                }
-            }
-            if (settings.entities.isEmpty()) item(key = "_add_controls") {
-                HintTile("Add controls", "Lights, AC, blinds…", Icons.Rounded.Add, onSettings)
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        TvSection("Cameras", Modifier.padding(horizontal = TvSafe.x), trailing = pipHint(settings))
-        val showing by CameraPip.showing.collectAsState()
-        LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
-            items(settings.cameras, key = { it.id }) { cam ->
-                CameraTile(model, cam, live = showing == cam.id) { CameraPip.toggle(model.context, cam.id) }
-            }
-            if (settings.cameras.isEmpty()) item(key = "_add_cameras") {
-                HintTile("Add cameras", "From your Frigate", Icons.Rounded.Videocam, onSettings)
-            }
+            // The day at the other (once it is known).
+            model.day?.let { TvDayColumn(it, Modifier.width(DAY_W).padding(start = 20.dp, end = TvSafe.x)) }
         }
     }
 

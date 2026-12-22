@@ -1,12 +1,14 @@
 /* The web app — navigation (static/app.js says how the app's scripts fit together).
  *
- * The phone's places (docs/design.md; server/docs/web-design.md, "Navigation"), drawn from app-places.js: the
- * rail from 840 px (Ask Dana, the primary places, More; Settings at its foot) and the bottom bar below it (the
- * primary places and More). More lists the rest and Settings as grouped rows: a flyout beside the rail, its own
- * screen (#more) on a phone; Edit there pins, unpins and orders the primary places (kept per browser and user
- * with Dana.store). Settings is a hub: the admin screens are reached from it and show Settings as current.
- * From 1200 px the shared conversation is a pane at the end (body.chat-pane-on), hidden or shown again from its
- * header or any place's conversation button; below that the button opens Chat (#chat).
+ * The phone's places (docs/design.md; server/docs/web-design.md, "Navigation"), drawn from app-places.js: Day ·
+ * Messages · Library, in the rail from 840 px (Settings also at its foot) and in the bottom bar below it. The Library
+ * lists every other screen by name, Settings last: a flyout beside the rail, its own screen (#more) on a phone; Edit
+ * there pins, unpins and orders the places in the bar (kept per browser and user with Dana.store). Settings is a hub:
+ * the admin screens are reached from it and show Settings as current.
+ * The docked field (#ask-dock, "Ask Dana" and a microphone) is the way in to the conversation, at the foot of every
+ * place: a tap opens it with the cursor in its field, the microphone starts listening. From 1200 px the shared
+ * conversation is a pane at the end (body.chat-pane-on); hidden from its header, the dock is back and opens it
+ * again. Below that the dock opens Chat (#chat).
  * Then switchTab (which screen shows, each core screen's load, the addon pages' mount / unmount through
  * app-panels.js) and the hooks the self-contained core screens call: window.danaSwitchTab (a core screen or an
  * addon page by id), window.danaBack (the screen before) and window.danaOpenSession. Addon pages reach the same
@@ -14,7 +16,7 @@
  */
 
 // ══════════════════════════════════════════════════════════════════════
-// NAVIGATION CONTROLLER (Rail + Bottom bar + More + the conversation pane)
+// NAVIGATION CONTROLLER (Rail + Bottom bar + Library + the dock and the conversation pane)
 // ══════════════════════════════════════════════════════════════════════
 
 // The shell's own screens (core/addons/hooks.py, CORE_SCREENS: no addon page may take one of these ids);
@@ -37,8 +39,8 @@ const MOMENT_SCREENS = ["briefing", "review"];
 let previousTab = null;
 const visitedScreens = new Set();   // screens opened once: their rows rise in only the first time
 
-// The lead place (Now, the screen the app opens on) and the core group (Settings, at the rail's foot).
-const NAV_LEAD = [{ id: "now", label: "Now", icon: "sunrise", order: -2 }];
+// The lead place (Day, the screen the app opens on) and the core group (Settings, at the rail's foot).
+const NAV_LEAD = [{ id: "now", label: "Day", icon: "calendar-days", order: -2 }];
 const NAV_CORE = [{ id: "settings", label: "Settings", icon: "settings" }];
 // A badge another place's badge stands in for: Settings shows Needs attention's count.
 const BADGE_ALIAS = { settings: "attention" };
@@ -49,15 +51,15 @@ const nav = {
     places: navPlaces(NAV_LEAD, [], NAV_CORE),
     primary: [],                      // the primary ids
     layout: { primary: [], rest: [], core: [] },
-    more: [],                         // the ids More lists
+    more: [],                         // the ids the Library lists
     owners: { ...SCREEN_OWNERS },     // screen → the place it shows as current
     current: "now",                   // the place shown as current
     order: [],                        // every id in navigation order (the direction a screen slides in)
-    sheet: null,                      // the open More flyout: {editing, opener}
-    editing: false,                   // the More screen in Edit
+    sheet: null,                      // the open Library flyout: {editing, opener}
+    editing: false,                   // the Library screen in Edit
 };
 
-const navChoiceKey = () => "dana_nav_places_v2" + (nav.me && nav.me.id ? `_${nav.me.id}` : "");
+const navChoiceKey = () => "dana_nav_places_v3" + (nav.me && nav.me.id ? `_${nav.me.id}` : "");
 const savedNavChoice = () => parseChoice(window.Dana.store.get(navChoiceKey()));
 function saveNavChoice(ids) {
     if (ids) window.Dana.store.set(navChoiceKey(), JSON.stringify(ids));
@@ -116,7 +118,7 @@ function moreButton(cls, mode) {
         b.setAttribute("aria-controls", "nav-more");
         b.setAttribute("aria-expanded", String(Boolean(nav.sheet)));
     }
-    b.innerHTML = `<i data-lucide="layout-grid" aria-hidden="true"></i><span class="nav-label">More</span>`
+    b.innerHTML = `<i data-lucide="library" aria-hidden="true"></i><span class="nav-label">Library</span>`
         + `<span class="nav-badge hidden" data-more-badge></span>`;
     b.addEventListener("click", () => (mode === "phone" ? openScreen("more") : openNavSheet(false)));
     return b;
@@ -153,31 +155,27 @@ function highlightNav(tabId) {
         btn.classList.toggle("active", on);
         if (on) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
     });
-    // The current place is listed under More: More shows it (on the rail Settings has its own row).
+    // The current place is listed in the Library: the Library shows it (on the rail Settings has its own row).
     const phone = placeOf(id, nav.layout, nav.owners, false);
     const rail = placeOf(id, nav.layout, nav.owners, true);
     document.getElementById("bottom-more")?.classList.toggle("active", Boolean(phone && phone.more));
     document.getElementById("rail-more")?.classList.toggle("active", Boolean(rail && rail.more));
 }
 
-/** The More buttons' badges: the badges of the places under each (`panelBadges`, app-panels.js). */
+/** The Library's button on the phone's bar: a quiet dot while Settings has something to fix (its count is on its row;
+ *  the rail has Settings at its foot). What needs the user is on Day and Messages. */
 function paintMoreBadges(badges) {
-    const read = (id) => badges.get(id) || badges.get(BADGE_ALIAS[id]);
-    const lookup = { get: read };
-    for (const [id, ids] of [["bottom-more", nav.more], ["rail-more", nav.layout.rest.map(p => p.id)]]) {
-        const el = document.getElementById(id)?.querySelector("[data-more-badge]");
-        if (!el) continue;
-        const m = moreBadge(ids, lookup);
-        window.Dana.motion.number(el, m.text);
-        el.dataset.tone = m.tone;
-        el.classList.toggle("dot", m.dot);
-        el.classList.toggle("hidden", !m.text && !m.dot);
-    }
+    const el = document.getElementById("bottom-more")?.querySelector("[data-more-badge]");
+    if (!el) return;
+    const m = moreBadge(nav.layout.core.map(p => p.id), { get: (id) => badges.get(id) || badges.get(BADGE_ALIAS[id]) });
+    const on = Boolean(m.text || m.dot);
+    el.classList.toggle("dot", on);
+    el.classList.toggle("hidden", !on);
 }
 
-// ── More: its rows (the flyout and the More screen) and Edit ───────────
+// ── The Library: its rows (the flyout and its screen) and Edit ─────────
 
-/** More's rows: the places, then Settings, as tonal groups (or Edit's lists). */
+/** The Library's rows: every other place by name, Settings last, as one list (or Edit's lists). */
 function moreListHtml(editing, where) {
     const row = (p) => `<button type="button" class="dn-item nav-row" data-tab="${escapeHtml(p.id)}">`
         + `<span class="dn-item-lead"><i data-lucide="${escapeHtml(p.icon)}" aria-hidden="true"></i></span>`
@@ -185,11 +183,7 @@ function moreListHtml(editing, where) {
         + `<span class="nav-badge hidden" data-badge="${escapeHtml(p.id)}"></span>`
         + `<i data-lucide="chevron-right" class="nav-row-chev" aria-hidden="true"></i></button>`;
     if (!editing) {
-        const rest = nav.layout.rest;
-        return `<div class="nav-more-list">`
-            + (rest.length ? `<section class="dn-section" aria-label="Places"><div class="dn-group">${rest.map(row).join("")}</div></section>` : "")
-            + `<section class="dn-section" aria-label="Settings"><div class="dn-group">${nav.layout.core.map(row).join("")}</div></section>`
-            + `</div>`;
+        return `<div class="nav-more-list"><div class="dn-group">${[...nav.layout.rest, ...nav.layout.core].map(row).join("")}</div></div>`;
     }
     const primary = nav.layout.primary;
     const full = primary.length >= NAV_MAX_PRIMARY;
@@ -200,7 +194,7 @@ function moreListHtml(editing, where) {
     const act = (name, icon, label, disabled) =>
         `<button type="button" class="icon-btn" data-act="${name}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${disabled ? " disabled" : ""}>`
         + `<i data-lucide="${icon}" aria-hidden="true"></i></button>`;
-    return `<p class="nav-edit-hint">Up to ${NAV_MAX_PRIMARY} places sit in ${place}; the others are listed in More.</p>`
+    return `<p class="nav-edit-hint">Up to ${NAV_MAX_PRIMARY} places sit in ${place}; the others are listed in the Library.</p>`
         + `<div class="nav-more-list"><section class="dn-section"><h3 class="dn-section-head" id="nav-edit-primary-${where}"><span class="dn-section-title">In ${place}</span><span class="dn-section-meta">${primary.length} of ${NAV_MAX_PRIMARY}</span></h3>`
         + `<ol class="dn-group nav-edit-list" aria-labelledby="nav-edit-primary-${where}">${primary.map((p, i) => edRow(p,
             act("up", "chevron-up", `Move ${p.label} up`, i === 0)
@@ -241,7 +235,7 @@ function openNavSheet(editing) {
     first?.focus();
 }
 
-/** The flyout beside the rail: its foot level with More, moved up as far as it must to stay on screen. */
+/** The flyout beside the rail: its foot level with the Library's button, moved up as far as it must to stay on screen. */
 function placeNavPop() {
     const dlg = navSheetEl();
     const card = dlg && dlg.querySelector(".nav-sheet-card");
@@ -267,7 +261,7 @@ function renderNavSheet() {
     const s = nav.sheet;
     const body = document.getElementById("nav-more-body");
     if (!s || !body) return;
-    document.getElementById("nav-more-title").textContent = s.editing ? "Edit places" : "More";
+    document.getElementById("nav-more-title").textContent = s.editing ? "Edit places" : "Library";
     const edit = document.getElementById("nav-more-edit");
     edit.textContent = s.editing ? "Done" : "Edit";
     edit.setAttribute("aria-pressed", String(s.editing));
@@ -328,7 +322,7 @@ function navEditAction(act, id, container) {
             else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
         });
     }
-    // The More screen (a phone): the same rows, Edit in its header.
+    // The Library screen (a phone): the same rows, Edit in its header.
     const panel = document.getElementById("panel-more");
     panel?.addEventListener("click", (e) => {
         const place = e.target.closest("[data-tab]");
@@ -360,56 +354,28 @@ function applyChatPane(starting = false) {
         const list = document.getElementById("chat-messages");
         if (list) list.scrollTop = list.scrollHeight;
     }
-    document.querySelectorAll(".dn-convo-btn").forEach(b => b.setAttribute("aria-expanded", String(on)));
+    paintDock();
 }
 chatPaneWide.addEventListener?.("change", () => applyChatPane());
 
-/** Opens the conversation: shows the pane (wide) and puts the cursor in its field, or opens Chat. */
+/** The docked field shows on every screen but the conversation itself and the full-screen moments. */
+function paintDock() {
+    const on = !chatPaneOn() && activeTab !== "chat" && !MOMENT_SCREENS.includes(activeTab);
+    document.body.classList.toggle("dock-on", on);
+}
+
+/** Opens the conversation: shows the pane (wide) or Chat, with the cursor in its field. */
 function openConversation() {
     if (chatPaneWide.matches) {
         window.Dana.store.remove(CHAT_PANE_KEY);
         applyChatPane();
-        document.getElementById("chat-text-input")?.focus();
-        return;
-    }
-    openScreen("chat");
+    } else openScreen("chat");
+    document.getElementById("chat-text-input")?.focus();   // at once: a phone opens its keyboard only within the tap
 }
 function hideChatPane() {
     window.Dana.store.set(CHAT_PANE_KEY, "off");
     applyChatPane();
 }
-
-/** Every place's header carries the conversation button (docs/design.md, "Place header"); a page header
- *  (a drill-down with its back arrow) and Chat itself do not. */
-function ensureConvoButton(panel) {
-    if (!panel || panel.id === "panel-chat") return;
-    const head = panel.querySelector(".now-head-acts") || panel.querySelector(".top-bar");
-    if (!head || head.closest(".page-header") || head.matches(".page-header")) return;
-    if (head.matches(".top-bar") && head.querySelector(":scope > .dn-back:not([hidden]), :scope > button:first-child [data-lucide='arrow-left'], :scope > button:first-child svg.lucide-arrow-left")) return;
-    if (head.querySelector(".dn-convo-btn")) return;
-    let acts = head.matches(".top-bar") ? head.querySelector(":scope > .top-bar-actions") : head;
-    if (!acts) { acts = document.createElement("div"); acts.className = "top-bar-actions"; head.appendChild(acts); }
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn-tonal dn-convo-btn";
-    b.title = "Ask Dana: the conversation";
-    b.setAttribute("aria-label", "Ask Dana");
-    b.setAttribute("aria-expanded", String(chatPaneOn()));
-    b.innerHTML = `<i data-lucide="message-circle" aria-hidden="true"></i><span class="dn-convo-label">Ask Dana</span>`;
-    b.addEventListener("click", openConversation);
-    acts.appendChild(b);
-    refreshIcons();
-}
-(() => {
-    const vp = document.getElementById("main-viewport");
-    if (!vp || typeof MutationObserver !== "function") return;
-    let pending = false;
-    new MutationObserver(() => {
-        if (pending) return;
-        pending = true;
-        requestAnimationFrame(() => { pending = false; ensureConvoButton(document.getElementById(`panel-${activeTab}`)); });
-    }).observe(vp, { childList: true, subtree: true });
-})();
 
 // ── Switching screens ──────────────────────────────────────────────────
 
@@ -455,7 +421,7 @@ function switchTab(tabId, arg = null) {
         const chatMessagesEl = document.getElementById("chat-messages");
         if (chatMessagesEl) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
     }
-    ensureConvoButton(document.getElementById(`panel-${tabId}`));
+    paintDock();
     refreshIcons();
 }
 
@@ -487,9 +453,12 @@ document.addEventListener("click", (e) => {
 });
 
 document.getElementById("rail-brand")?.addEventListener("click", () => switchTab("now"));
-document.getElementById("rail-ask")?.addEventListener("click", () => {
-    if (chatPaneOn()) { hideChatPane(); return; }
-    openConversation();
+document.getElementById("ask-open")?.addEventListener("click", openConversation);
+// The microphone: the conversation opens listening (its own mic then says Stop); not while Dana answers.
+document.getElementById("ask-mic")?.addEventListener("click", () => {
+    if (assistantStreamAbort || isRecording || isCallActive) { openConversation(); return; }
+    if (chatPaneWide.matches) { window.Dana.store.remove(CHAT_PANE_KEY); applyChatPane(); } else openScreen("chat");
+    startVoiceRecording();
 });
 document.getElementById("btn-chat-pane-hide")?.addEventListener("click", hideChatPane);
 

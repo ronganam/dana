@@ -67,7 +67,7 @@ DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # Composer hooks: their functions are plain (not async): composers call them in
 # a worker thread, next to their own database reads. ``FLEX_HOOKS`` accept either
 # sync or async functions (e.g. ``briefing`` sections that fetch weather, or ``provide``).
-SYNC_HOOKS = ("now_cards", "day_items", "review", "search", "selfcheck", "context", "context_card",
+SYNC_HOOKS = ("now_cards", "day_items", "day_past", "review", "search", "selfcheck", "context", "context_card",
               "context_block", "demo")
 FLEX_HOOKS = ("briefing", "provide", "widget", "screen")
 # Hooks declared for a key (a card prefix, a section key, a check key, an item
@@ -896,6 +896,12 @@ class Addon:
     def day_items(self, func: F) -> F:
         """``def f(user, ctx: NowContext) -> list[DayItem]``: items in the Now day strip."""
         return self._hook("day_items")(func)
+
+    def day_past(self, func: F) -> F:
+        """``def f(user, ctx: NowContext) -> list[DayItem]``: what happened since ``ctx.since`` (when the
+        user's day began), for the "Earlier" part of the day line (docs/day.md): each with its ``at`` and in
+        ``fields`` ``by`` (``dana`` when Dana did it) and, when it can be taken back, ``act``."""
+        return self._hook("day_past")(func)
 
     def now_action(self, prefix: str) -> Callable[[F], F]:
         """``async def f(user, ref, action, args, now) -> dict``: acting on this

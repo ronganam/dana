@@ -30,7 +30,7 @@ class MoneyApiError(
  * The `/api/money/…` routes (server docs/money.md → API, Page API). Every
  * answer is JSON, amounts in agorot; non-2xx throws [MoneyApiError], an
  * unreachable server `IOException`. A 403 `not_connected` also forgets the
- * addon ([Me.drop]) so More hides Money.
+ * addon ([Me.drop]) so Library hides Money.
  */
 class MoneyApi(private val context: Context, private val api: () -> ApiService) {
 

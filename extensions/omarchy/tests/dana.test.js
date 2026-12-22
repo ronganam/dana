@@ -1,6 +1,6 @@
 // Run: node extensions/omarchy/tests/dana.test.js
 // Loads lib/Dana.js the way QML does (a .pragma library script) and checks it
-// against the server's shared fixtures (server/tests/fixtures/golden.sse, live_web.json), so
+// against the server's shared fixtures (server/tests/fixtures/golden.sse, live_web.json, day_web.json), so
 // a payload change that breaks the plugin fails here as it does for Android.
 const fs = require("fs")
 const path = require("path")
@@ -171,6 +171,20 @@ test("Now: items validated and bounded, approval session, secondary verbs", () =
   assert.deepStrictEqual(D.secondaryOf(now.items[1], "snooze").args, { minutes: 60 })
   assert.strictEqual(D.secondaryOf(now.items[1], "ignore"), null)
   assert.strictEqual(D.parseNow("not json"), null)
+})
+
+test("Now: the day line: what waits counts, the rest can wait, then what is ahead", () => {
+  const card = (id, kind) => ({ id, kind, title: id })
+  const line = JSON.parse(fixture("day_web.json")).line
+  const items = [card("notif:n-ha", "notification"), card("task:t-fired", "reminder"), card("notif:n-gal", "notification"), card("approval:main", "approval")]
+  const now = D.parseNow({ items, line })
+  assert.deepStrictEqual(now.items.map((i) => i.id), ["notif:n-gal", "task:t-fired", "approval:main"]) // never loses an approval
+  assert.deepStrictEqual(now.rest.map((i) => i.id), ["notif:n-ha"])
+  assert.deepStrictEqual(now.ahead[0], { when: "17:30", title: "1:1 with Noa", more: 0 })
+  assert.deepStrictEqual(now.ahead[2], { when: "When you leave Work", title: "Take the parcel from the desk", more: 2 })
+  const old = D.parseNow({ items }) // a server without the line
+  assert.strictEqual(old.items.length, 4)
+  assert.deepStrictEqual([old.rest, old.ahead], [[], []])
 })
 
 test("live: the server's live_web.json parses, bad entries out", () => {

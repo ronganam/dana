@@ -290,7 +290,7 @@ class PeopleWidget : GlanceAppWidget() {
 }
 
 // =====================================================================
-// Inbox — needs-you count + the AI overview
+// Messages — how many wait for an answer + the AI overview
 // =====================================================================
 
 class InboxWidget : GlanceAppWidget() {
@@ -298,11 +298,11 @@ class InboxWidget : GlanceAppWidget() {
         val s = WidgetSnapshot.load(context)
         Card(onClick = screen(context, "inbox")) {
             Column(GlanceModifier.fillMaxSize()) {
-                Header("Inbox", "${s.inboxActive} active")
+                Header("Messages", "${s.inboxActive} active")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("${s.inboxNeeds}", style = style(if (s.inboxNeeds > 0) W.warm else W.ink, 30, bold = true))
                     Spacer(GlanceModifier.width(6.dp))
-                    Text(if (s.inboxNeeds == 1) "needs you" else "need you", style = style(W.inkSoft, 14), modifier = GlanceModifier.padding(bottom = 5.dp))
+                    Text("waiting for you", style = style(W.inkSoft, 14), modifier = GlanceModifier.padding(bottom = 5.dp))
                 }
                 Spacer(GlanceModifier.height(4.dp))
                 if (s.inboxPoints.isEmpty()) Muted(if (s.inboxActive == 0) "All clear." else "")

@@ -103,21 +103,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val moneyController = MoneyController(ctx, appContext)
     /** The Watching place: watches, their checks and runs, a new watch. */
     val watchingController = WatchingController(ctx)
-    /** Jobs (More → Jobs, Now's "Dana is on it"; routes "jobs" / "jobs/<id>"): what Dana takes care of over days. */
+    /** Jobs (Library → Jobs, Now's "Dana is on it"; routes "jobs" / "jobs/<id>"): what Dana takes care of over days. */
     val jobsController = JobsController(ctx) { nowController.refresh() }
-    /** Open loops (More → Open loops; route "loops"). */
+    /** Open loops (Library → Open loops; route "loops"). */
     val loopsController = LoopsController(ctx)
     /** What Dana did (Settings → What Dana did; route "actions"). */
     val actionLogController = ActionLogController(ctx)
-    /** Add-ons' own screens (More → an add-on; server docs/screens.md). */
+    /** Add-ons' own screens (Library → an add-on; server docs/screens.md). */
     val addonScreensController = AddonScreensController(
         ctx, ScreenCache(File(appContext.cacheDir, "addon_screens"))
     ) { Me.cached(appContext)?.id.orEmpty() }
-    /** More → Browser (the `browser` add-on: sessions, tasks, the live view). */
+    /** Library → Browser (the `browser` add-on: sessions, tasks, the live view). */
     val browserController = BrowserController(ctx)
     /** Settings → Signals: where each signal comes from, the wake window, the phone sources. */
     val signalsController = SignalsController(ctx, appContext)
-    /** The addons the user has connected (`/api/me`), as they change: which places and More rows show. */
+    /** The addons the user has connected (`/api/me`), as they change: which rows of Library show. */
     val addons: kotlinx.coroutines.flow.StateFlow<Set<String>> = io.github.ronganam.dana.data.network.Me.addons(appContext)
     /** Navigation state of the new main screen (places, picks, thread sheet, on-screen context). */
     val shellController: ShellController = ShellController(
@@ -462,7 +462,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openCall(callId: String) {
         _focusCallId.value = callId
         callsController.fetchCalls()
-        navigateTo("calls")
+        shellController.openRoute("calls")
     }
     fun consumeFocusCall() { _focusCallId.value = null }
 

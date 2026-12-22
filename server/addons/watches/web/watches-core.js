@@ -144,7 +144,8 @@
     if (min < 24 * 60 && sameDay(d, now)) return `${Math.round(min / 60)} h ago`;
     const ys = new Date(now); ys.setDate(ys.getDate() - 1);
     if (sameDay(d, ys)) return "yesterday";
-    const days = Math.round(min / 1440);
+    // Whole days on the calendar: "yesterday" covers one, so this is two or more.
+    const days = Math.max(2, Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000));
     if (days < 7) return `${days} days ago`;
     return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
   }

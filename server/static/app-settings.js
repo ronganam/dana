@@ -1,7 +1,7 @@
 /* The web app — the Settings screen (static/app.js says how the app's scripts fit together).
  *
  * Settings is a hub (server/docs/web-design.md, "Settings"): its first screen lists the settings pages (Profile &
- * zones, Notifications, Theme & display, Model, Backups) and the admin screens (Add-ons, Devices, Connected apps,
+ * zones, Notifications, Hidden cards, Theme & display, Model, Backups) and the admin screens (Add-ons, Devices, Connected apps,
  * Household, Usage, Needs attention, What Dana did, Debug) as grouped rows. A settings page (#settings/<page>) shows its
  * cards under the page header with the back arrow to the hub, each card as sections (a title, then one group:
  * zones.css, "Settings pages"); the admin screens are screens of their own.
@@ -41,6 +41,7 @@ themeChoices?.addEventListener("click", (e) => {
 const SETTINGS_PAGES = {
     profile: { title: "Profile & zones", cards: ["profile-card", "zones-card"] },
     notifications: { title: "Notifications", cards: ["notify-card"] },
+    hidden: { title: "Hidden cards", cards: ["hidden-card"] },
     display: { title: "Theme & display", cards: ["theme-card"] },
     model: { title: "Model", cards: ["llm-card"] },
     backups: { title: "Backups", cards: ["backups-card"] },
@@ -70,6 +71,7 @@ function showSettings(page) {
     document.getElementById("settings-title").textContent = def ? def.title : "Settings";
     panel.querySelectorAll(".settings-card").forEach(c => c.classList.toggle("on-view", Boolean(def && def.cards.includes(c.id))));
     if (/^#settings/.test(location.hash)) history.replaceState(null, "", location.pathname + (def ? `#settings/${page}` : "#settings"));
+    if (page === "hidden") loadHidden();   // app-now.js
     paintSettingsHub();
     panel.querySelector(".settings-container")?.scrollTo?.(0, 0);
 }

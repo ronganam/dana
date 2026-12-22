@@ -36,14 +36,14 @@ data class AddonScreenState(
 data class ScreenConfirm(val question: String, val addon: String, val action: ScreenAction, val inputs: List<ScreenInput>, val values: Map<String, String>, val destructive: Boolean)
 
 /**
- * Add-on screens (More → an add-on's screen; server `docs/screens.md`): the
+ * Add-on screens (Library → an add-on's screen; server `docs/screens.md`): the
  * user's list (`GET /api/screens`), a stack of opened screens (a row's `open`
  * pushes one, Back pops), pressing an action — its `confirm` asked first, the
  * answer's message with Undo, then its next screen or this one drawn again.
  * Nothing here knows any add-on.
  *
  * Snappy: a screen opens at once with its last answer ([cache], for the
- * signed-in [user]) while the fresh one comes, and More's list fetches each
+ * signed-in [user]) while the fresh one comes, and Library's list fetches each
  * screen ahead, so the first look is already current.
  */
 class AddonScreensController(
@@ -53,7 +53,7 @@ class AddonScreensController(
 ) {
 
     private val _entries = MutableStateFlow<List<AddonScreenEntry>>(emptyList())
-    /** The screens in the user's navigation, in order (More lists them). */
+    /** The screens in the user's navigation, in order (Library lists them). */
     val entries: StateFlow<List<AddonScreenEntry>> = _entries.asStateFlow()
 
     private val _stack = MutableStateFlow<List<AddonScreenState>>(emptyList())
@@ -87,7 +87,7 @@ class AddonScreensController(
         }
     }
 
-    /** Open [ref] as the only screen (from More). */
+    /** Open [ref] as the only screen (from Library). */
     fun open(ref: ScreenRef) {
         _stack.value = listOf(stateFor(ref, null))
         load(ref)
@@ -237,7 +237,7 @@ class AddonScreensController(
     companion object {
         /** A kept answer younger than this is drawn as it is (usable) while the fresh one comes; older, dimmed. */
         const val KEPT_FRESH_MS = 15 * 60 * 1000L
-        /** More's list fetches a screen ahead unless its kept answer is younger than this. */
+        /** Library's list fetches a screen ahead unless its kept answer is younger than this. */
         const val AHEAD_MS = 45 * 1000L
     }
 

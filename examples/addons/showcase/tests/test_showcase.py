@@ -285,6 +285,8 @@ async def composers() -> None:
     items = hook("day_items", ROBIN).func(ROBIN, ctx)
     check("day item: today's watering at the reminder hour", [(i.title, i.at.hour) for i in items]
           == [("Water 1 plant", 9)], items)
+    past = hook("day_past", ROBIN).func(ROBIN, NowContext(now=NOW, hidden={}, since=NOW.replace(hour=4, minute=0)))
+    check("day past: what was watered since the day began", [i.title for i in past] == ["Watered Basil"], past)
     brief = hook("briefing", ROBIN, "plants").func(ROBIN, BriefingContext(now=NOW))
     check("briefing: the plants that need water, with the push count",
           brief.data == {"thirsty": ["Monstera"]} and brief.counts == {"thirsty_plants": 1}, brief)

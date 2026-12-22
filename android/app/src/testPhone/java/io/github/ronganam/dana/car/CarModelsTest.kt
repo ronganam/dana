@@ -138,6 +138,21 @@ class CarModelsTest {
     }
 
     @Test
+    fun theDayInTheCarIsWhatCanBeAnsweredThenWhatIsAhead() {
+        val fixture = javaClass.classLoader!!.getResource("day_web.json")!!.readText().trimEnd().dropLast(1)
+        val p = io.github.ronganam.dana.data.network.NowApi.parse(fixture + """,
+            "items":[{"id":"notif:n-gal","kind":"notification","title":"Are you coming?","primary":{"action":"reply","label":"Reply","client":true}},
+                     {"id":"task:t-fired","kind":"reminder","title":"Send the form","primary":{"action":"done","label":"Done"}},
+                     {"id":"notif:n-ha","kind":"notification","title":"Update ready","primary":{"action":"dismiss","label":"Clear"}}]}""")
+        // A message that takes a keyboard and what can wait stay on the phone.
+        assertEquals(1, CarNow.count(p))
+        val rows = CarNow.rows(p, max = 4)
+        assertEquals(listOf("Send the form", "1:1 with Noa", "Call the garage", "Take the parcel from the desk"), rows.map { it.title })
+        assertEquals(listOf("17:30", "18:00", "When you leave Work · about 18:30"), rows.drop(1).map { it.detail })
+        assertTrue(rows.drop(1).all { it.actions.isEmpty() })
+    }
+
+    @Test
     fun carWayOrdersEventRemindersAndWaitingLoops() {
         val now = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
         val events = listOf(

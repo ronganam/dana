@@ -86,16 +86,37 @@ data class WatchApproval(
     val asker: String = "",
 )
 
+/**
+ * One thing of the day line (server docs/day.md), in the order the watch says them: what is
+ * happening, what asks (a late reminder), what is ahead. [at] is its time in words ("17:30",
+ * "about 18:30", "" for one without); [until] the moment it stops being shown (the day's end when
+ * nothing else says).
+ */
+@Serializable
+data class WatchPoint(
+    val title: String = "",
+    val at: String = "",
+    val kind: String = "",
+    /** It waits for the owner: shown warm. */
+    val asks: Boolean = false,
+    val until: Long = 0,
+) {
+    fun shownAt(nowMs: Long): Boolean = title.isNotBlank() && (until == 0L || nowMs < until)
+}
+
 /** The live part of the snapshot; [rev] changes exactly when what the watch shows of it changes. */
 @Serializable
 data class WatchLivePart(
     val live: List<WatchLive> = emptyList(),
     val approvals: List<WatchApproval> = emptyList(),
+    /** Null until the phone has read the day. */
+    val day: List<WatchPoint>? = null,
 ) {
     val rev: String
         get() {
             val text = WearJson.encodeToString(ListSerializer(WatchLive.serializer()), live) +
-                WearJson.encodeToString(ListSerializer(WatchApproval.serializer()), approvals)
+                WearJson.encodeToString(ListSerializer(WatchApproval.serializer()), approvals) +
+                WearJson.encodeToString(ListSerializer(WatchPoint.serializer()), day.orEmpty())
             return Integer.toHexString(text.hashCode()) + ":" + text.length
         }
 
@@ -105,6 +126,8 @@ data class WatchLivePart(
         /** At most this many live activities and approvals go to the watch. */
         const val MAX_LIVE = 4
         const val MAX_APPROVALS = 3
+        /** At most this many points of the day. */
+        const val MAX_DAY = 6
 
         /** The part in [text]; empty when there is none or it doesn't read. */
         fun decode(text: String?): WatchLivePart = text?.let { serializer().decodeOrNull(it) } ?: WatchLivePart()

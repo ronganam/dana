@@ -1,13 +1,13 @@
-/* Inbox — phone notifications, managed from the web (docs/notifications.md, "Web Inbox"; ../../docs/design.md).
+/* Messages — phone notifications, managed from the web (docs/notifications.md, "Web Inbox"; ../../docs/design.md).
  *
- * The list is the default view: sections of joined rows — Needs you, Dana suggests, Everything else — then
+ * The list is the default view: sections of joined rows — Waiting for you, Worth knowing, Everything else — then
  * folded rows to what Dana suggests clearing and to Open loops. A row: the app's icon (its letter tile until
  * it loads), who it is from (dir="auto"), one supporting line, the time; one visible action (Done on what
  * needs you, Add on a suggestion, Wake / Restore in those views) and every other action in its "⋯" menu.
  * Other views (To clear, Snoozed, Dismissed, Your choices) are filter chips, a select on a phone. The Board is
  * the optional wide-screen view (board.js), reached by the List | Board switch from 840 px.
  *
- * Talks to the same endpoints as the Android Inbox:
+ * Talks to the same endpoints as the Android app:
  *   GET  /api/notifications?status=&bucket=&q=     (+ counts)
  *   POST /api/notifications/status | /snooze       (dismiss / restore / snooze, each with Undo)
  *   POST /api/notifications/{id}/act               (press a button on the phone)
@@ -18,7 +18,7 @@
  *                                                   /alert-kinds, each with an Undo)
  *   GET  /api/loops?state=open&limit=1             (the Open loops row's counts)
  *   GET  /api/phone/app-icons/{package}.png        (each app's icon, uploaded by the phone)
- * The pure part is DanaInboxCore (inbox-core.js). Mounted when opened; the needs-you count on the navigation
+ * The pure part is DanaInboxCore (inbox-core.js). Mounted when opened; the count of people waiting on the navigation
  * kept fresh in the background.
  */
 (() => {
@@ -136,9 +136,9 @@
       const ids = new Set(S.items.map((n) => n.id));
       for (const id of [...S.selected]) if (!ids.has(id)) S.selected.delete(id);
       S.loadedOnce = true;
-      setBadge(S.counts);
+      setBadge();
     } catch (e) {
-      if (!quiet) toast(`Couldn't load the Inbox: ${e.message}`);
+      if (!quiet) toast(`Couldn't load your messages: ${e.message}`);
     } finally {
       S.loading = false;
     }
@@ -181,12 +181,12 @@
     return (a && (a.rule?.action || a.rule)) || "none";
   }
 
-  function setBadge(counts) {
-    A?.badge((counts.needs_you || 0) + (counts.pending_suggestions || 0));
+  /** The place's badge: people waiting for an answer, not notifications (the day's own count, docs/day.md). */
+  async function setBadge() {
+    try { A?.badge(((await api("/api/now")).notifications || {}).people || 0); } catch (_) { /* offline */ }
   }
-  async function pollBadge() {
-    if (S.visible || document.hidden) return;
-    try { setBadge((await api("/api/notifications?status=active&bucket=needs_you&limit=1")).counts || {}); } catch (_) { /* offline */ }
+  function pollBadge() {
+    if (!S.visible && !document.hidden) setBadge();
   }
 
   // ---------- the list ----------
@@ -197,7 +197,7 @@
       const out = C().sections(S.items, S.q ? [] : S.suggestions);
       if (!S.group) return out;
       const apps = C().byApp(S.items.filter((n) => n.bucket !== "dismiss"));
-      const secs = out.sections.filter((s) => s.key === "suggest");
+      const secs = S.suggestions.length && !S.q ? [{ key: "suggest", title: "Dana suggests", items: [], suggestions: S.suggestions }] : [];
       return { sections: [...apps.map((g) => ({ key: `app:${g.pkg}`, title: g.name, items: g.items, pkg: g.pkg })), ...secs], clear: out.clear };
     }
     if (!S.items.length) return { sections: [], clear: 0 };
@@ -209,7 +209,8 @@
 
   function renderAll() {
     renderViews();
-    $.kicker.textContent = C().kicker(S.counts, S.suggestions.length);
+    const waiting = S.view === "inbox" && !S.q ? C().sections(S.items).sections.find((s) => s.key === "needs") : null;
+    $.kicker.textContent = C().kicker(S.counts, S.suggestions.length, waiting?.items.length || 0);
     renderList({ keepScroll: true });
     renderBulk();
     renderDetail();
@@ -280,7 +281,7 @@
     if (!S.loadedOnce) return `<div class="ibx-skel" aria-hidden="true"><div class="dn-shimmer"></div><div class="dn-shimmer"></div><div class="dn-shimmer"></div></div><p class="nav-sr-only" role="status">Loading</p>`;
     if (S.q) return `<p class="dn-empty">Nothing matches “${bdi(S.q)}”. Search looks at the app, the sender and the text.</p>`;
     const msg = {
-      inbox: "Nothing in your Inbox. Notifications from your phone show here.",
+      inbox: "No messages. Notifications from your phone show here.",
       dismiss: "Nothing to clear. What Dana thinks is safe to clear shows here.",
       snoozed: "Nothing snoozed. A snoozed notification waits here until its time.",
       history: "Nothing dismissed lately.",
@@ -386,12 +387,14 @@
     const { sections, clear } = screenSections();
     if (!sections.length) html += emptyHtml();
     for (const s of sections) {
-      if (s.suggestions) {
-        const shown = S.suggAll ? s.suggestions : s.suggestions.slice(0, 3);
-        const more = s.suggestions.length - shown.length;
-        const dismissAll = s.suggestions.length > 1 ? `<button type="button" class="ibx-link" data-act="sugg-dismiss-all">Dismiss all</button>` : "";
-        html += `<section class="dn-section" data-sec="suggest">${sectionHead(s.title, String(s.suggestions.length), dismissAll)}
-          <div class="dn-group">${shown.map(suggHtml).join("")}${more > 0 ? `<button type="button" class="dn-item ibx-showmore" data-act="sugg-more"><span class="dn-item-text"><span class="ibx-showmore-label">Show ${more} more</span></span></button>` : ""}</div></section>`;
+      const sugg = s.suggestions || [];
+      if (sugg.length) {
+        const shown = S.suggAll ? sugg : sugg.slice(0, 3);
+        const more = sugg.length - shown.length;
+        const dismissAll = sugg.length > 1 ? `<button type="button" class="ibx-link" data-act="sugg-dismiss-all">Dismiss the suggestions</button>` : "";
+        html += `<section class="dn-section" data-sec="${esc(s.key)}">${sectionHead(s.title, String(s.items.length + sugg.length), dismissAll)}
+          ${s.items.length ? `<div class="dn-group" role="listbox" aria-label="${esc(s.title)}" aria-multiselectable="true">${s.items.map((n) => rowHtml(n, "needs")).join("")}</div>` : ""}
+          <div class="dn-group" aria-label="Dana suggests">${shown.map(suggHtml).join("")}${more > 0 ? `<button type="button" class="dn-item ibx-showmore" data-act="sugg-more"><span class="dn-item-text"><span class="ibx-showmore-label">Show ${more} more</span></span></button>` : ""}</div></section>`;
         continue;
       }
       const sumEntry = s.pkg && !S.q ? sums?.apps?.[s.pkg] : null;
@@ -399,7 +402,7 @@
         : s.key === "dismiss" ? `<button type="button" class="ibx-link" data-act="dismiss-bucket">Dismiss all ${s.items.length}</button>` : "";
       html += `<section class="dn-section" data-sec="${esc(s.key)}">${sectionHead(s.title, String(s.items.length), groupDismiss)}
         ${sumEntry ? `<div class="ibx-appsum">${summaryPoints(sumEntry)}</div>` : ""}
-        <div class="dn-group" role="listbox" aria-label="${esc(s.title)}" aria-multiselectable="true">${s.items.map((n) => rowHtml(n, s.key)).join("")}</div></section>`;
+        <div class="dn-group" role="listbox" aria-label="${esc(s.title)}" aria-multiselectable="true">${s.items.map((n) => rowHtml(n, s.key === "know" ? "needs" : s.key)).join("")}</div></section>`;
     }
     if (S.view === "inbox" && !S.q) html += moreRows(clear);
     $.list.innerHTML = `<div class="ibx-sections">${html}</div>`;
@@ -468,7 +471,7 @@
       : S.view === "snoozed"
         ? `<button type="button" class="btn-primary" data-act="unsnooze"><i data-lucide="bell-ring"></i>Wake now</button>
            <button type="button" class="btn-tonal" data-act="dismiss"><i data-lucide="check"></i>Dismiss</button>`
-        : `<button type="button" class="btn-primary" data-act="restore"><i data-lucide="undo-2"></i>Back to the Inbox</button>`;
+        : `<button type="button" class="btn-primary" data-act="restore"><i data-lucide="undo-2"></i>Back to Messages</button>`;
     const sigs = Object.entries(sig).sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0));
 
     $.detail.innerHTML = `<article class="ibx-detail" data-id="${esc(n.id)}">
@@ -569,7 +572,7 @@
     removeLocal(ids);
     try {
       const r = await api("/api/notifications/status", { body: { ids, status } });
-      const word = status === "dismissed" ? "Dismissed" : status === "active" ? "Back in the Inbox:" : "Archived";
+      const word = status === "dismissed" ? "Dismissed" : status === "active" ? "Back in Messages:" : "Archived";
       const what = ids.length === 1 ? "1 notification" : `${ids.length} notifications`;
       const back = r && r.undo_id ? async () => { await api(`/api/undo/${encodeURIComponent(r.undo_id)}`, { method: "POST" }); load({ quiet: true }); }
         : () => setStatus(ids, prev[0] === "dismissed" ? "dismissed" : "active", { undo: false });
@@ -584,7 +587,7 @@
     removeLocal(ids);
     try {
       const r = await api("/api/notifications/snooze", { body: { ids, ...opt } });
-      toast(opt.clear ? "Back in the Inbox" : `Snoozed until ${when(r.until)}`, opt.clear ? null : () => snooze(ids, { clear: true }));
+      toast(opt.clear ? "Back in Messages" : `Snoozed until ${when(r.until)}`, opt.clear ? null : () => snooze(ids, { clear: true }));
     } catch (e) { toast(`Couldn't snooze: ${e.message}`, null, true); }
     load({ quiet: true });
   }
@@ -617,7 +620,7 @@
       active || snoozed ? { label: "Dismiss", icon: "check", hint: "e", onSelect: () => setStatus([n.id], "dismissed") } : null,
       active ? { label: "Snooze…", icon: "clock", hint: "s", onSelect: () => snoozeMenu(btn, [n.id]) } : null,
       snoozed ? { label: "Wake now", icon: "bell-ring", onSelect: () => snooze([n.id], { clear: true }) } : null,
-      S.view === "history" ? { label: "Back to the Inbox", icon: "undo-2", onSelect: () => setStatus([n.id], "active") } : null,
+      S.view === "history" ? { label: "Back to Messages", icon: "undo-2", onSelect: () => setStatus([n.id], "active") } : null,
       null,
       { label: "Ask Dana", icon: "sparkles", hint: "a", onSelect: () => askDana("notification", n.id) },
       n.on_phone ? { label: "Open on phone", icon: "smartphone", hint: "o", onSelect: () => phoneAction(n, "open") } : null,
@@ -892,7 +895,7 @@
       null,
       { label: "Refresh", icon: "refresh-cw", hint: "r", onSelect: () => { load(); loadSummaries(true); } },
       { label: "Keyboard shortcuts", icon: "keyboard", hint: "?", onSelect: help },
-    ], { label: "Inbox options" });
+    ], { label: "Message options" });
   }
 
   function onKey(e) {
@@ -1013,7 +1016,7 @@
   const TEMPLATE = `
     <header class="top-bar ibx-top">
         <div class="ibx-titles">
-            <h1 class="top-bar-title">Inbox</h1>
+            <h1 class="top-bar-title">Messages</h1>
             <span class="ibx-kicker" id="ibx-kicker"></span>
         </div>
         <div class="top-bar-actions">
@@ -1029,7 +1032,7 @@
             <div class="ibx-toolbar">
                 <div class="ibx-search">
                     <i data-lucide="search" aria-hidden="true"></i>
-                    <input type="search" id="ibx-search" placeholder="Search the Inbox" aria-label="Search the Inbox" autocomplete="off">
+                    <input type="search" id="ibx-search" placeholder="Search messages" aria-label="Search messages" autocomplete="off">
                 </div>
                 <div class="ibx-views" id="ibx-views" role="tablist" aria-label="Views"></div>
                 <select class="form-control ibx-view-select" id="ibx-view-select" aria-label="View"></select>

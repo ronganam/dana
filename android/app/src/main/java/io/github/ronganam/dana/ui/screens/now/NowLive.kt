@@ -35,7 +35,7 @@ data class NowLiveRow(
     val line: String,
     val glyph: LiveGlyph,
     val trailing: LiveTrailing,
-    /** Waiting for the owner (tone `warn`): it goes to "Needs you". */
+    /** Waiting for the owner: it goes first, and is never folded away. */
     val waiting: Boolean,
     /** Its `server` buttons (Approve / Deny), at most two. */
     val actions: List<LiveAction>,
@@ -50,13 +50,27 @@ object NowLive {
 
     private const val WAITING_PREFIX = "Needs you · "
 
+    /** "Needs you · Fix the build", and the grouped sessions' "6 running · 1 needs you". */
+    private val ASKS = Regex("""\bneeds? you\b""", RegexOption.IGNORE_CASE)
+
     /** The rows: running activities only (ended ones and their finals stay on the shade), waiting first, else server order. */
     fun rows(activities: List<LiveActivity>): List<NowLiveRow> =
         activities.filter { !it.ended }.map(::row).sortedBy { !it.waiting }
 
+    /**
+     * The rows the Day shows before "N more going on" is opened, and how many
+     * are behind it: two, never fewer than wait for the owner, and never one
+     * alone behind the button (it takes the same place).
+     */
+    fun strip(rows: List<NowLiveRow>): Pair<List<NowLiveRow>, Int> {
+        val max = maxOf(2, rows.count { it.waiting })
+        return if (rows.size - max > 1) rows.take(max) to rows.size - max else rows to 0
+    }
+
     fun row(a: LiveActivity): NowLiveRow {
         val look = a.look()
-        val waiting = look.tone == "warn"
+        // Warm and asking: a train running late is warm too, but nobody waits for the owner there.
+        val waiting = look.tone == "warn" && (ASKS.containsMatchIn(look.title) || a.actions.any { it.kind == "server" })
         val title = look.title.removePrefix(WAITING_PREFIX).ifBlank { a.source.ifBlank { "Running" } }
         val line = look.text.ifBlank { look.context }
         return NowLiveRow(

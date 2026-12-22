@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.tv
 
+import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.pairing.DevicePairing
 import io.github.ronganam.dana.data.pairing.PairingClient
@@ -26,7 +27,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.wake.WakeBus
-import io.github.ronganam.dana.wake.WakePrefs
 import io.github.ronganam.dana.wake.WakeWordService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -34,12 +34,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.time.LocalTime
 
-/** Home-screen state: installed apps and the Home Assistant tiles (polled while visible). */
+/** Home-screen state: installed apps, the Home Assistant tiles and the day (polled while visible). */
 class HomeModel(val context: Context, private val scope: CoroutineScope) {
     var apps by mutableStateOf<List<TvApp>>(emptyList())
         private set
     var entities by mutableStateOf<Map<String, HaEntity>>(emptyMap())
+        private set
+    /** The owner's day; null until it was read (or on a server that refuses it): the rows then take the whole width. */
+    var day by mutableStateOf<TvDay?>(null)
         private set
     var haError by mutableStateOf<String?>(null)
         private set
@@ -56,7 +60,9 @@ class HomeModel(val context: Context, private val scope: CoroutineScope) {
     fun startPolling() {
         poller?.cancel()
         poller = scope.launch {
+            var round = 0
             while (isActive) {
+                if (round++ % DAY_EVERY == 0) launch { refreshDay() }
                 refreshEntities()
                 delay(POLL_MS)
             }
@@ -64,6 +70,15 @@ class HomeModel(val context: Context, private val scope: CoroutineScope) {
     }
 
     fun stopPolling() { poller?.cancel(); poller = null }
+
+    private suspend fun refreshDay() {
+        runCatching { TvDay.of(NowApi.parse(ServerConfig.load(context).api().now.nowText()), LocalTime.now()) }
+            .onSuccess { day = it }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                Log.w(TAG, "The day not read: ${it.message}")
+            }
+    }
 
     private suspend fun refreshEntities() {
         val ids = TvConfig.current.entities
@@ -100,6 +115,8 @@ class HomeModel(val context: Context, private val scope: CoroutineScope) {
     companion object {
         private const val TAG = "HomeModel"
         private const val POLL_MS = 5_000L
+        /** The day is read once a minute. */
+        private const val DAY_EVERY = 12
     }
 }
 

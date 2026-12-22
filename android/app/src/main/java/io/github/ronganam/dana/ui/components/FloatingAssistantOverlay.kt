@@ -101,6 +101,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import io.github.ronganam.dana.data.chat.ThreadItem
 import io.github.ronganam.dana.data.chat.ThreadModel
+import io.github.ronganam.dana.ui.components.assistant.AssistantNow
 import io.github.ronganam.dana.ui.components.answerui.AnswerUiActions
 import io.github.ronganam.dana.ui.components.answerui.AnswerUiStyle
 import io.github.ronganam.dana.ui.components.assistant.ScreenPill
@@ -170,8 +171,9 @@ fun FloatingAssistantOverlay(
     /** An answer's `open` button or list item: goes to that Dana path in the app. Null leaves them out (the kiosk). */
     onOpenPath: ((path: String) -> Unit)? = null,
     /**
-     * Show a connected app's held calls waiting for the owner (the phone's sheet; [MainViewModel.heldController]).
-     * False on the kiosk: a shared screen in the room is no place to approve another app's send.
+     * Show a connected app's held calls waiting for the owner ([MainViewModel.heldController]) and the short Now
+     * block ([AssistantNow]): the phone's sheet. False on the kiosk: a shared screen in the room is no place to
+     * approve another app's send, and it shows the day itself.
      */
     heldCalls: Boolean = false
 ) {
@@ -464,6 +466,9 @@ fun FloatingAssistantOverlay(
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     if (!hasUserTurn && messages.none { it.toolCall != null } && pendingApproval == null && held.isEmpty()) {
+                                        if (heldCalls && onWatch != null) item(key = "now") {
+                                            AssistantNow(viewModel.nowController, onOpen = { onWatch("now") })
+                                        }
                                         item(key = "empty") {
                                             val addons by viewModel.addons.collectAsState()
                                             ConversationEmpty(

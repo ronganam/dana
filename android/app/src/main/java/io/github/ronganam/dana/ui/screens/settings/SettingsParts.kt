@@ -77,7 +77,7 @@ internal fun SettingsPageFrame(title: String, onBack: (() -> Unit)?, supporting:
     }
 }
 
-/** A titled group of settings rows: the section header Now and More use, then the joined rows. */
+/** A titled group of settings rows: the section header the places use, then the joined rows. */
 @Composable
 internal fun SettingsGroup(title: String? = null, content: GroupedSectionScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
@@ -87,7 +87,7 @@ internal fun SettingsGroup(title: String? = null, content: GroupedSectionScope.(
 }
 
 /**
- * A row that opens a sub-page, like More's rows: [icon] in a tonal circle |
+ * A row that opens a sub-page, like Library's rows: [icon] in a tonal circle |
  * title and its state in one line. No chevron: the whole row is the link.
  */
 @Composable

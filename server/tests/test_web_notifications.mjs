@@ -61,8 +61,8 @@ check("notifications.js uses the notify API's routes",
       ["/api/notify", "/api/notify/prefs", "/api/notify/webpush", "/api/notify/test"].every((s) => read("static/notifications.js").includes(`"${s}"`)));
 
 const nowJs = read("static/app-now.js");
-check("the web Now has a Hidden section on its API (list, bring back, fewer like this)",
-      nowJs.includes('id="now-hidden"') && ["/api/now/hidden", "/api/now/hidden/restore", "/api/now/fewer"].every((s) => nowJs.includes(s)));
+check("Settings lists the hidden cards on their API (bring back, fewer like this), drawn by app-now.js",
+      nowJs.includes('nowEl("hidden-list")') && ["/api/now/hidden", "/api/now/hidden/restore", "/api/now/fewer"].every((s) => nowJs.includes(s)));
 
 console.log(`\n${failures.length ? `${failures.length} check(s) failed` : "All checks passed"} (${pass} passed)`);
 process.exit(failures.length ? 1 : 0);

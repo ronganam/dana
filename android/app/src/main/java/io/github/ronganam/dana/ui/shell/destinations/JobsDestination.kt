@@ -28,9 +28,9 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
- * Jobs (More → Jobs; server docs/jobs.md, "The Jobs page"): the list in the
+ * Jobs (Library → Jobs; server docs/jobs.md, "The Jobs page"): the list in the
  * list pane, a job or a new one in the stage. On the cover the list, and a
- * job over it with a back arrow; unfolded side by side. Opened from More,
+ * job over it with a back arrow; unfolded side by side. Opened from Library,
  * Now ("Dana is on it", a job's card), pushes and paths ("jobs",
  * "jobs/<id>": [io.github.ronganam.dana.ui.viewmodels.ShellController.openJob]).
  */
@@ -61,7 +61,7 @@ fun rememberJobsDestination(viewModel: MainViewModel): Destination {
     val back = { if (newJob) c.closeNew() else c.open(null) }
 
     return Destination(
-        place = Place.MORE,
+        place = Place.LIBRARY,
         picked = stacked && page,
         onBack = back,
         list = {
@@ -91,7 +91,6 @@ fun rememberJobsDestination(viewModel: MainViewModel): Destination {
                 )
             }
         },
-        title = "Jobs",
     )
 }
 

@@ -42,7 +42,7 @@ fun searchPhase(query: String, state: SearchController.State): SearchPhase {
 }
 
 /**
- * What More's search field finds (`GET /api/search`): sections of joined
+ * What Library's search field finds (`GET /api/search`): sections of joined
  * tonal rows by kind (dates in words), and at the end one row that asks Dana
  * instead. While it looks: one muted line with a small spinner. Failed: one
  * plain sentence with Try again. Nothing found: one sentence, and the "Ask

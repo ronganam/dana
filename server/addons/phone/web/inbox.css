@@ -38,14 +38,11 @@
 .ibx.kbd .ibx-row.cursor:not(.open) { box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / .45); }
 .ibx-row .dn-item-text { gap: 3px; }
 .ibx-line1 { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
-.ibx-title { text-align: start; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.ibx-title { text-align: left; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .ibx-time { flex-shrink: 0; font-size: var(--fs-label); font-weight: 500; color: var(--mute); font-variant-numeric: tabular-nums; }
-.ibx-sub { display: block; }
+.ibx-sub { display: block; text-align: left; }
 .ibx-sub > span { unicode-bidi: isolate; }
 .ibx-urgent { color: var(--warm); font-weight: 500; }
-/* A Hebrew title takes its supporting lines to the right edge of the text column (design.md §4). */
-.ibx-row .dn-item-text:has(.ibx-title:dir(rtl)) :is(.ibx-sub, .ibx-hasugg, .ibx-ev) { text-align: right; }
-.ibx-row .dn-item-text:has(.ibx-title:dir(rtl)) .ibx-line1 { flex-direction: row; }
 .ibx-hasugg { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-support); color: var(--accent); min-width: 0; }
 .ibx-hasugg svg { width: 14px; height: 14px; flex-shrink: 0; }
 .ibx-ev {

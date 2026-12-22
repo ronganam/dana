@@ -52,6 +52,7 @@ sealed class ThreadItem {
             for (row in rows) {
                 val msg = (row as? ThreadModel.Row.Message)?.msg
                 val tc = msg?.toolCall
+                if (tc != null && isInternalStep(tc.toolName)) continue
                 when {
                     // Dana's answer after the steps goes into their card.
                     tc == null && run != null && msg != null && !msg.isUser && !msg.isThinking -> flush(reply = msg)
@@ -103,6 +104,9 @@ data class ToolStep(val id: String, val label: String, val state: State, val ent
 
 /** How the server answers a call whose OK never came (session_runner drops the prompt). */
 private const val NOT_DONE = "Not done:"
+
+/** A step that is Dana's own housekeeping (loading an add-on's tools): never shown in a conversation. */
+fun isInternalStep(toolName: String): Boolean = toolName == "use_tools"
 
 /** A verb in the three forms a step needs: base ("send"), running ("Sending"), done ("Sent"). */
 private class Verb(val base: String, val ing: String, val past: String, val article: String = "the")

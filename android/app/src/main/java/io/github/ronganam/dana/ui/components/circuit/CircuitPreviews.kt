@@ -121,14 +121,9 @@ private fun StepsPreview() = PreviewFrame {
     )
 }
 
-@Preview(name = "Timeline and groups", widthDp = 390)
+@Preview(name = "Groups", widthDp = 390)
 @Composable
-private fun TimelinePreview() = PreviewFrame {
-    Column {
-        TimelineRow("09:30", LineNode(NodeShape.Circle, NodeState.Idle), "Standup", subtitle = "At the office", first = true)
-        TimelineRow("Office", LineNode(NodeShape.Circle, NodeState.Passed, icon = Icons.Outlined.Place), "Print the lease for Dad", subtitle = "When you get to the office", timeIsPlace = true)
-        TimelineRow("13:00", LineNode(NodeShape.Circle, NodeState.Idle), "Lunch with Dad", subtitle = "Café Levinsky", last = true)
-    }
+private fun GroupsPreview() = PreviewFrame {
     val c = circuitColors
     GroupedSection(title = "Needs you", meta = "2", metaColor = c.warm) {
         item(color = c.warmSurface) {
@@ -136,7 +131,6 @@ private fun TimelinePreview() = PreviewFrame {
         }
         item { GroupRow("Renew the car insurance", subtitle = "Two days late", leading = { CircuitNode(NodeShape.Circle, NodeState.Idle, size = NodeSize.Leading) }) }
     }
-    AskDanaButton(onClick = {})
 }
 
 @Preview(name = "Light theme", widthDp = 390)

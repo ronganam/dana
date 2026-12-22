@@ -36,7 +36,8 @@ the soft inks, `--font-mono` / `--font-serif` / `--font-inter` all resolve to th
 names.
 
 Radii `--r-8 / 12 / 16 / 24 / 28` (a group is 24 outside and 8 inside, `--radius-group` / `--radius-inner`; dialogs
-and the chat pane 28); touch `--tap` 44 px; layout `--rail-width` 88, `--bottomnav-height` 72, `--chat-pane-width` 400.
+and the chat pane 28); touch `--tap` 44 px; layout `--rail-width` 88, `--navbar-height` 72, `--dock-height`, `--bottomnav-height` (what a
+screen keeps free at its foot: the bar and the dock), `--chat-pane-width` 400.
 
 ## Type
 
@@ -47,7 +48,7 @@ that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
 
 | role | size / weight | token / class |
 |---|---|---|
-| place title | 32 px phone, 36 px wide, 600, −0.75 px | `--fs-place`; `.top-bar-title` in a place header, Now's lede |
+| place title | 32 px phone, 36 px wide, 600, −0.75 px | `--fs-place`; `.top-bar-title` in a place header |
 | page title | 22 / 500 | `--fs-page`; `.top-bar.page-header .top-bar-title` |
 | section title | 18 / 600, sentence case | `--fs-section`; `.dn-section-title` (and the old `.dn-eyebrow`, restyled) |
 | row title | 16 / 500 | `--fs-row`; `.dn-item-title` |
@@ -59,8 +60,7 @@ that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
 
 - **Place header** (`header.top-bar`): the title (`.top-bar-title`) with an optional supporting line under it
   (`.top-bar-title-group` / `.ibx-titles` holding `.top-bar-subtitle` / `.ibx-kicker`), the trailing actions in
-  `.top-bar-actions`. The shell adds the **Ask Dana** tonal button (`.dn-convo-btn`) to every place header below
-  1200 px (`app-nav.js`, `ensureConvoButton`); a page draws nothing for it.
+  `.top-bar-actions`. Asking Dana is the dock's ("Navigation"), never a header button.
 - **Page header** (a screen under another: Settings' pages, an admin screen, a detail): `header.top-bar.page-header`
   with a 48 px back button first (`button.dn-back`, an `arrow-left` icon, `aria-label`, `data-back="<screen>"` opens
   that screen) and the title at 22 / 500. A header whose first button holds an `arrow-left` icon gets the same look.
@@ -76,7 +76,7 @@ that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
   (40 px, 44 on touch, always a `title`, `refreshIcons` copies it to `aria-label`); `.fab-btn`; a row's one visible
   action `.dn-pill` (tonal; `.solid` filled) and its overflow `.dn-overflow` (the "⋯" that opens `Dana.menu`).
 - **Chips** (`.chip`, `.active`): filters only, 36 px, 44 px touch. A two- or three-way switch is a segmented
-  control (`.dn-seg` > `.dn-seg-btn`, `aria-pressed`), e.g. Inbox's List | Board.
+  control (`.dn-seg` > `.dn-seg-btn`, `aria-pressed`), e.g. Messages' List | Board.
 - **Inputs** (`.dn-input`, `.settings-input`, `.form-control`, selects): `--surface-high`, no outline border, an
   inset bottom line that turns accent on focus; labels `.form-label`. Every input and textarea gets `dir="auto"`
   (`dana.js` adds it to inputs it did not draw).
@@ -103,43 +103,50 @@ properties (`margin-inline-start`, `inset-inline-end`), so the shell also works 
 
 ## Navigation (`static/app-places.js`, `static/app-nav.js`)
 
-The shell draws the navigation from **places**: the lead place Now, then every addon page with a `Nav` (the main
+The shell draws the navigation from **places**: the lead place Day (id `now`), then every addon page with a `Nav` (the main
 places, in `Nav` order), and the core group (Settings). The shell names no addon page: which pages appear and in
-what order comes from `GET /api/addons`. A navigation label is the screen's title (Reminders, Watching, Inbox,
+what order comes from `GET /api/addons`. A navigation label is the screen's title (Messages, Reminders, Watching,
 Calls, Calendar…).
 
-- **Primary places**: up to four the user pins. Until they choose: Now, then the pages whose
-  `Nav(..., primary=True)` asks for it (Reminders, Watching, Inbox), filled by `Nav` order. Saved per browser in
-  `Dana.store` under `dana_nav_places_v2_<user id>` (a JSON list of ids; unknown ids skipped, new pages join the
-  rest by `Nav` order).
-- **Phone** (below 840 px): the bottom bar holds the primary places and **More**. More is a screen (`more`, a core
-  screen): the rest of the pages as a group of rows, then Settings, and Edit.
-- **Wide**: the rail (88 px) holds the brand (opens Now), **Ask Dana** (opens or shows the conversation), the
-  primary places, More when there is a rest (a flyout beside the rail with the same rows), and Settings at its foot.
-  A rail item is an icon in a 56 × 32 pill (accent container when current) over its label.
+- **Three places** (`docs/day.md`, "The places"): **Day · Messages · Library**. Until the user chooses, the bar holds
+  the Day and the pages whose `Nav(..., primary=True)` asks for it (Messages); up to four can be pinned. Saved per
+  browser in `Dana.store` under `dana_nav_places_v3_<user id>` (a JSON list of ids; unknown ids skipped; the key's
+  number goes up when the defaults change). The ids stay `now`, the page's key and `more`, so links keep working.
+- **Phone** (below 840 px): the bottom bar holds the places and **Library**, a core screen (`more`): one list of every
+  other page by name, Settings last, and Edit.
+- **Wide**: the rail (88 px) holds the brand (opens the Day), the places, Library (a flyout beside the rail with the
+  same rows), and Settings at its foot. A rail item is an icon in a 56 × 32 pill (accent container when current)
+  over its label.
+- **The dock** (`#ask-dock`, `paintDock`): "Ask Dana" and a microphone, one field at the foot of every screen but the
+  conversation and the moments: above the bottom bar on a phone, at the foot of the main pane when wide and the
+  conversation pane is hidden. It is a button shaped like the field: a tap opens the conversation with its composer
+  focused (so the on-screen keyboard meets the real field, never the dock), the microphone starts a voice message.
+  `body.dock-on` adds `--dock-height` to `--bottomnav-height`, so a screen's own padding already clears it. No
+  header has its own Ask Dana.
 - **Current place and badges**: the current place has the pill and `aria-current="page"`. A screen that is no place
   shows its owner as current (`placeOf`): an admin screen → Settings, a page without a `Nav` → its addon's first
-  page with one (the Board → Inbox). More's badge adds up the badges under it; Settings shows Needs attention's.
+  page with one (the Board → Messages). Messages' badge is `notifications.people` of `/api/now`: people waiting for an
+  answer. Library has no number: a quiet dot while Settings has something to fix, whose row says how many.
 - **Settings is a hub** (`#panel-settings`, `static/app-settings.js`): grouped rows — You (Profile & zones,
-  Notifications, Theme & display, Model), This Dana (Add-ons, Devices, Connected apps, Household, Usage, Backups, Needs attention,
+  Notifications, Hidden cards, Theme & display, Model), This Dana (Add-ons, Devices, Connected apps, Household, Usage, Backups, Needs attention,
   What Dana did, Debug, each shown to those who may), Screens and setup (the dashboard, the TV calendar, the setup
   wizard). A row opens its own page (`#settings/profile`, `#settings/notifications`, …) or screen (`#addons`,
-  `#devices`, …), each with a page header back to Settings. The admin screens are out of the rail and More.
+  `#devices`, …), each with a page header back to Settings. The admin screens are out of the rail and Library.
 - **Chat**: at 1200 px and wider the conversation is a persistent pane on the end side (`body.chat-pane-on`,
-  `#panel-chat` positioned beside the current place; its hide button and the rail's Ask Dana toggle it, kept in
-  `localStorage.dana_chat_pane`). Narrower, every place header has Ask Dana, which opens the Chat screen. `#chat`
+  `#panel-chat` positioned beside the current place; its hide button hides it and the dock brings it back, kept in
+  `localStorage.dana_chat_pane`). Narrower, the dock opens the Chat screen. `#chat`
   still routes there; `window.danaSwitchTab`, `danaBack`, `danaOpenSession` and the hash routes (`#tasks`, `#board`…)
   keep working.
-- **Edit** (More's Edit, or the flyout's): the primary places in order with up / down / remove (the last stays),
+- **Edit** (Library's Edit, or the flyout's): the primary places in order with up / down / remove (the last stays),
   the others with add (disabled at four), and "Default places". Buttons only; focus stays on the row; a status
   line announces the change.
 
-The pure part (places, defaults, a saved choice, what is under More, the current place, More's badge,
+The pure part (places, defaults, a saved choice, what is under Library, the current place, its dot,
 pin / unpin / move) is `static/app-places.js`, tested by `tests/test_web_places.mjs`.
 
 ## Shared cards (`static/app-cards-core.js`: `DanaCards`, `tests/test_web_cards.mjs`)
 
-What Now and Chat draw the same way:
+What the Day and Chat draw the same way:
 
 - **The approval card** (`approvalView` → `approvalHtml`): from the server's `card` (`core/approval_text.py`:
   `question`, `body_label`, `body`, `facts`, `yes`, `no`). The question names the target (`dir="auto"`), one line of
@@ -161,55 +168,52 @@ What Now and Chat draw the same way:
 - **Starters** (`suggestions`): three things to start an empty conversation with, from the add-ons the user has
   ("Turn off the lights" only with Home Assistant, "Remind me…" fills the composer instead of sending).
 
-## Now (`static/app-now.js`, `static/app-now-core.js`)
+## Day (`static/app-now.js`, `static/app-now-core.js`)
 
-The screen the app opens on (`/`, `/#now`), drawn only from `GET /api/now` (`docs/now.md`); every card renders from
-its fields and blocks, so an addon's own cards (any `kind`) need nothing here. The order is fixed:
+The screen the app opens on (`/`, `/#now`), drawn only from `GET /api/now` (`docs/now.md`): its `line` says the order
+(`docs/day.md`, "On screen"), its cards render from their fields and blocks, so an addon's own cards (any `kind`) need
+nothing here. `DanaNow.lineView` resolves the line to the cards; a server without a `line` gives the same screen from
+`items`, `quiet` and `day` (`olderLine`). A phone gives the Now block the whole width; wider, everything hangs on the
+line, times at its left.
 
-- **Header**: a greeting by the time of day as the place title, the date under it ("Sunday, 6 December", from the
-  payload's clock, plus "Updated 2 min ago" when a refresh failed), the `lede` as one plain line, refresh and Ask
-  Dana at the end (`DanaNow.header`). Nothing waiting: one plain sentence, "Nothing needs you right now."
-  (`DanaNow.calmLine`), no big words.
-- **Needs you**: real asks only, its count in warm. Approvals first, each the shared approval card answered in
-  place (`DanaNow.approvalOf` maps the card's yes / no to the item's secondary actions), with "Open the
-  conversation" as a text button. Then one row per card in server order: the 40 px lead (the kind's glyph on its
-  hue's tint, or a notification's app icon: `DanaNow.appIcon`), the title, one supporting line (`source` · `why`,
-  each part isolated), the primary as the pill (`choices` change its label) and the "⋯" menu (secondary actions,
-  "Reply on phone" disabled, "Show details", "Fewer like this"). The details (every block type of `docs/now.md`)
-  open in place.
-- **Dana is on it** (`docs/jobs.md`, "Now"; `DanaNow.jobsView`): with the page that opens jobs (`opens: ["job"]`)
-  and an active job, `GET /api/jobs` read with Now (after the pages load, refreshed with it): "Dana is on it" with
-  the count, one row per active job in the server's order (title, the state line as the one supporting line, the
-  server's chip at the end as `.dn-status`), at most 5, then "All jobs · N"; a tap opens the job. A job's decision
-  card in Needs you (`kind` "job") whose primary approves is the approval card (`DanaNow.jobApprovalOf`: the title
-  as the question, its `text` block as the exact words, "Open job" as a text button); its other cards are rows
-  whose client action opens the job (`clientTarget`, ref `job`).
-- **Home** (`home` of the payload; `DanaNow.homeView`): the pinned Home Assistant controls as tiles: on = the
-  accent container with a filled icon, off = the surface, a climate shows its temperature. A tap toggles
-  optimistically (`POST /api/ha/pinned/toggle`) with a snackbar receipt ("Living room light off", no Undo); a
-  failure puts the tile back with "Couldn't switch". `reachable: false` fades every tile with one line why. "Edit"
-  opens a sheet: a checklist of the controls (`GET /api/ha/states`), Save (`PUT /api/ha/pinned`) or "Use the
-  defaults" (`entity_ids: null`).
-- **Going on** (`static/app-live.js`, `static/app-live-core.js`; `docs/live.md`): one row per live activity in a
-  group: an icon tile on the tone's tint, title, text, the timer in tabular digits, the bar, the actions. Tones are
-  the `--tone-*` tokens. Only new rows rise in; a timer changes its text and nothing else moves.
-- **Today** (`DanaNow.nextRows`): today's timeline: `day.today` first (all-day items as "Today"), then the slots:
-  the time (tabular; "At home", "On waking"), a node on one line through the rows in the item's hue, the title;
-  past ones faint, the next one's node and time in the accent, "Next at 10:00" as the section's meta. An item with
-  a `<type>_id` opens the page that opens that type.
-- **Can wait** (folded behind its title), then the folded rows: **Dana needs setup · N**, **Notifications** (opens
-  the page for `notification`), **Hidden** (Bring back / Show all, both with Undo).
+- **Header**: "Today", the date of `line.day` ("Updated 2 min ago" when a refresh failed), the `lede` as one plain
+  line, refresh at the end (`DanaNow.header`).
+- **Earlier** (`#day-earlier`): one folded row with the server's summary; opened, the entries with their note and
+  Undo ("Not done" on what the user finished), `POST /api/undo/{id}`.
+- **Now**, the one raised block: the briefing row, `happening`, the live activities (`static/app-live.js`,
+  `docs/live.md`: tones are the `--tone-*` tokens, only new rows rise in; `DanaLive.strip`: two, then "N more going on"), then the queue. Approvals first and whole: the shared approval
+  card, answered in place (`approvalOf`, `jobApprovalOf`, the held calls). Then `first`: one card open
+  (`DanaNow.autoOpen`: the first that is no approval, until it is gone), the others one line each that opens in place.
+  **"N can wait"** opens `rest` and `quiet` with "Dismiss all suggestions". Then the active jobs (`docs/jobs.md`; `DanaNow.jobsView`, at most 5, then
+  "All jobs · N"; not one whose card asks). Nothing asks: "Nothing needs you right
+  now." (`calmLine`).
+- **A card** (`cardEl`): the 32 px lead (the kind's glyph on its hue's tint, or a notification's app icon), the title;
+  open: one supporting line (`source` · `why`, each part isolated), the primary as the pill, two more as text buttons
+  (`sideActs`), the rest in "⋯" (Reply on phone, Show details, Fewer like this). The details (every block type of
+  `docs/now.md`) open in place.
+- **Home** (`home` of the payload; `homeView`): the pinned controls as one compact row of tiles at the block's foot:
+  on = the accent container, a climate shows its temperature. A tap toggles optimistically
+  (`POST /api/ha/pinned/toggle`) with a snackbar receipt (no Undo); a failure puts the tile back with "Couldn't
+  switch". `reachable: false` fades every tile with one line why. "Edit": a checklist (`GET /api/ha/states`), Save
+  (`PUT /api/ha/pinned`) or "Use the defaults" (`entity_ids: null`).
+- **Ahead**: "Today, no set time" (`anytime`), then the points: a time, or a moment's label with "about 18:45" and its
+  items. An item's supporting line starts with "Dana" when she does it by herself. A tap opens its `ref`
+  (`DanaNow.refTarget`; an `event` opens the Calendar); one that nothing opens is plain text.
+- **Tomorrow**, folded with its first item unless the server says `open`; **Someday**, the day's suggestion as a card
+  and "N reminders without a time", which opens Reminders.
+- **Not here**: Dana's own setup (Settings, with its count; a dot on Library) and the hidden cards (Settings → Hidden
+  cards, `#settings/hidden`: Bring back / Show all, both with Undo).
 - **Acting**: optimistic: the row completes and collapses (`Dana.motion.complete`), the answer's `message` shows in a
   snackbar with Undo when it has an `undo_id`; an error puts the card back with the message on it. Client actions
   (`reply`, `open`, a check's fix) as in `docs/now.md`. A page says what it opens with `Dana.panel({opens: [...]})`;
   the shell finds it with `panelOpening(type)`.
 - **Demo banner** (`static/demo.js`): on the accent container, one sentence, "View it" tonal and "Remove" as text.
-- **Freshness**: refreshed on open, focus, visibility and every 60 s while shown; a refresh keeps rows as they are,
-  flashes a changed card, only new cards rise in, counts roll.
-- **Keyboard**: j / k move between cards, Enter = the primary, m = the menu, e = the details.
+- **Freshness**: refreshed on open, focus, visibility and every 60 s while shown. A part is redrawn only when it
+  changed; what the user opened stays open and the focus stays where it was (`nowFill`, `data-k`).
+- **Keyboard**: j / k move between cards, Enter = the primary (opens a folded card), m = the menu, e = the details.
 
-The pure part is `DanaNow` in `static/app-now-core.js` (`tests/test_web_now.mjs`); the Going on rows' is `DanaLive`
-(`tests/test_web_live.mjs`).
+The pure part is `DanaNow` in `static/app-now-core.js` (`tests/test_web_now.mjs`, from the shared
+`tests/fixtures/day_web.json`); the live rows' is `DanaLive` (`tests/test_web_live.mjs`).
 
 ## Moments (`static/moments.js`, `static/moments-core.js`, `static/moments.css`)
 
@@ -233,8 +237,8 @@ opens. At most one filled action each.
   charges (five before "Show N more"), the loops and notifications it doesn't list. **Can wait**: the rest, one row per
   kind that unfolds. Nothing is listed twice: an item a point is about isn't below. Done on a reminder or a loop
   finishes it and the row stays with Undo; what was finished elsewhere says "Dealt with". Wide: the day | the rest.
-  Ask Dana in the bar; "⋯": the other edition, Make it again. None yet: "Make today's briefing" (`?generate=1`). Now
-  draws a row for it under its header from the payload's `briefing` (`docs/now.md`).
+  Ask Dana in the bar; "⋯": the other edition, Make it again. None yet: "Make today's briefing" (`?generate=1`). The Day
+  draws a row for it at the top of its Now block from the payload's `briefing` (`docs/now.md`).
 - **Weekly review** (`docs/people.md`, "Weekly review"): **Needs your OK**, a question per proposal marked `ask` (a
   deletion, a saving, a target), off until its yes; **Dana will**, the rest by what happens to it, one row per verb
   ("Give 3 reminders new dates", or the thing itself when there is one) that unfolds into its items, each with its
@@ -349,19 +353,20 @@ timeline's rows, the bodies sent, a stream frame's meaning, errors in words) is 
 section, the job card and a push's path by `tests/test_web_jobs.mjs` against `tests/fixtures/jobs_web.json`. A push
 whose `open` is a Dana path (`/jobs/12`) opens it (`notifications.js`, `DanaNotifyCore.pushPath`).
 
-## Reminders, Inbox
+## Reminders, Messages
 
 Their pages belong to their add-ons and are described there: Reminders in `docs/tasks-and-triggers.md` ("Web"),
-the Inbox, its Board view and Open loops in `docs/notifications.md`. Both follow the same patterns: sections and
+Messages (the phone's notifications: Waiting for you, a person's message that needs an answer; Worth knowing, the other
+asks and what Dana suggests; Everything else), its Board view and Open loops in `docs/notifications.md`. Both follow the same patterns: sections and
 groups of joined rows, one visible action per row plus ⋯, chips that become a dropdown below 600 px, every change
 a snackbar with Undo. The Board is a desktop view (from 840 px; narrower it opens the list).
 
 ## Needs attention (`static/attention.js`, `static/attention.css`)
 
-A core screen (`attention`) under Settings (a page header back to it; also a check's Now card or `/#attention`),
+A core screen (`attention`) under Settings (a page header back to it; also `/#attention`),
 drawn from `GET /api/checks` (`docs/now.md`, "Self-check"): the failing checks in server order as rows with a
 rose dot (grey when ignored), a supporting meta line, the title, `why`, the fix as the pill and "Not today" /
-"Ignore for a week" / "Show on Now again" as a text button. Nothing failing: one sentence. The badge (on Settings)
+"Ignore for a week" / "Stop ignoring" as a text button. Nothing failing: one sentence. The badge (on Settings)
 is the count of failing checks not ignored. The pure part is `DanaAttentionCore` (`tests/test_web_attention.mjs`).
 
 ## Connected apps (`static/connector.js`, `static/connector.css`)
@@ -394,7 +399,7 @@ an active state. `prefers-reduced-motion: reduce` sets every duration to 1 ms an
 | rows arriving | `Dana.motion.arrive(el)`: rows (`.dn-row`, `.dn-group`, the shell's own) fade and rise 8 px, the first eight 30 ms apart, on a screen's first opening only |
 | press | `:active` scales to 0.97 |
 | completing | `Dana.motion.complete(row)`: `.dn-completing`, then the row fades and collapses (~400 ms) |
-| menus and the More flyout | `dn-pop`: scale from 0.92 and fade, on the default spring |
+| menus and the Library flyout | `dn-pop`: scale from 0.92 and fade, on the default spring |
 | sheets and dialogs | scrim `dn-fade`, card `dn-sheet`, reversed to leave; snackbars `dn-toast` |
 | chat | a new message rises in (`.dn-new`); the mic orb breathes only while listening |
 | numbers | `Dana.motion.number(el, text)` rolls a changed value in |

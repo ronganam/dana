@@ -31,7 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.components.arrive
-import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.shell.DaySlot
 import io.github.ronganam.dana.ui.shell.LocalDayDrop
 import io.github.ronganam.dana.ui.shell.dayDropTarget
@@ -79,10 +80,11 @@ fun ReminderBoard(viewModel: MainViewModel, onMoments: (String) -> Unit, onSugge
     val anytime = remember(zones) { anytimeMoments(zones) }
 
     Column(Modifier.fillMaxSize()) {
-        PlaceHeader(
+        PageHeader(
             "Reminders",
+            onBack = LocalPageBack.current,
             supporting = if (loading && tasks.isEmpty()) null else listSummary(sections),
-            trailing = {
+            actions = {
                 IconButton(onClick = { adding = !adding }) { Icon(Icons.Outlined.Add, contentDescription = "Add a reminder", tint = circuitColors.ink) }
                 headerExtra()
             }

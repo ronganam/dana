@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Jobs (server docs/jobs.md; More → Jobs, routes "jobs" / "jobs/<id>", Now's
+ * Jobs (server docs/jobs.md; Library → Jobs, routes "jobs" / "jobs/<id>", Now's
  * "Dana is on it"): the list (`GET /api/jobs`, also loaded with every Now
  * refresh), one job open, a new one, and what the user does on a job's page.
  * Telling Dana something or answering her starts a run in the job's session;

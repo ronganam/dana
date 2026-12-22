@@ -8,7 +8,7 @@
  * A fix (`fix` of a check) is a server action (the request above) or a client one: `connect` opens the addon's
  * connect flow on the Addons page, `screen` opens that screen, `url` opens an https link in a new tab. Each row
  * shows the check's title, why, what it concerns, since when, and whether its card is ignored; the fix is the row's
- * one pill, and "Not today" / "Ignore for a week" / "Show on Now again" sit in its "⋯". Nothing failing: one sentence. Opened with a check's key (from its Now card), that row is brought into view and marked.
+ * one pill, and "Not today" / "Ignore for a week" / "Stop ignoring" sit in its "⋯". Nothing failing: one sentence. Opened with a check's key (from its Now card), that row is brought into view and marked.
  * The navigation place `attention` carries the count of failing checks not ignored, read at start, when the
  * window gets focus, after every fix and every five minutes while the tab is visible.
  *
@@ -77,7 +77,7 @@
 
   /** What the row's "⋯" offers besides the fix: {days, label} (a reconnect: a day; an ignored card: watch it again). */
   function ignoreChoice(item) {
-    if (item.ignoredUntil) return { days: 0, label: "Show on Now again" };
+    if (item.ignoredUntil) return { days: 0, label: "Stop ignoring" };
     return item.reconnect ? { days: 1, label: "Not today" } : { days: 7, label: "Ignore for a week" };
   }
 
@@ -87,7 +87,7 @@
     const u = ui || {};
     const busy = u.busy === item.key;
     const meta = [item.reconnect ? "Reconnect" : item.server ? "This server" : item.label, item.since,
-                  item.ignoredUntil ? `card hidden until ${untilText(item.ignoredUntil)}` : ""].filter(Boolean);
+                  item.ignoredUntil ? `ignored until ${untilText(item.ignoredUntil)}` : ""].filter(Boolean);
     const fix = item.target
       ? `<button type="button" class="dn-pill" data-fix="${esc(item.key)}"${busy ? " disabled" : ""}>${busy ? "Working…" : esc(item.fix.label)}</button>` : "";
     const ign = ignoreChoice(item);

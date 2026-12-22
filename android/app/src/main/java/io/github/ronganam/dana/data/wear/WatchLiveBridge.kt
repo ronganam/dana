@@ -8,6 +8,7 @@ import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.LiveActivity
 import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NowItem
+import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.network.ServerConfig
@@ -18,6 +19,8 @@ import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.protocol.WatchLiveAction
 import io.github.ronganam.dana.protocol.WatchLivePart
+import io.github.ronganam.dana.protocol.WatchPoint
+import io.github.ronganam.dana.ui.screens.day.DayModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -25,12 +28,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.io.IOException
+import java.time.LocalDate
+import java.time.ZonedDateTime
 
 /**
  * What is live and what waits for the owner, for the watch (docs/wear.md,
  * "Live and waiting"): the running live activities (from the `live` push and
- * every answer the phone redraws its Live Updates from: [onLive]) and Now's
- * approvals, a connected app's held calls first ([refresh]), kept as one [WatchLivePart] (pref `watch_live`) and
+ * every answer the phone redraws its Live Updates from: [onLive]), Now's
+ * approvals, a connected app's held calls first, and the day's next points ([refresh]), kept as one [WatchLivePart] (pref `watch_live`) and
  * merged into every snapshot the watch gets ([withLive], `WearCards.sendSnapshot`).
  * A change of the part alone sends the snapshot again only when its rev
  * differs from the last one sent (battery). The watch's answers ([answer]) go
@@ -140,8 +145,37 @@ object WatchLiveBridge {
     }
 
     /** What waits on the watch from one Now answer: the held calls (someone waits on them) first, then Now's approvals. */
-    fun approvalsOf(p: io.github.ronganam.dana.data.models.NowPayload, nowMs: Long): List<WatchApproval> =
+    fun approvalsOf(p: NowPayload, nowMs: Long): List<WatchApproval> =
         (HeldCalls.waiting(p.held, nowMs).map(::approvalOf) + p.items.mapNotNull(::approvalOf)).take(WatchLivePart.MAX_APPROVALS)
+
+    /**
+     * The day's points for the watch: what is happening, the reminders that ask (approvals come on their own),
+     * what is ahead; one whose time passed goes by itself on the watch ([WatchPoint.until]).
+     */
+    fun dayOf(p: NowPayload, now: ZonedDateTime): List<WatchPoint> {
+        val line = DayModel.line(p, now.toLocalTime())
+        val day = line.day?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: now.toLocalDate()
+        val dayEnd = day.plusDays(1).atTime(DAY_TURNS, 0).atZone(now.zone).toInstant().toEpochMilli()
+        fun ms(hhmm: String?): Long? = DayModel.minutesOf(hhmm)?.let { min ->
+            // Before the day turns, a small hour belongs to the night after it.
+            val date = if (min < DAY_TURNS * 60) day.plusDays(1) else day
+            date.atTime(min / 60, min % 60).atZone(now.zone).toInstant().toEpochMilli()
+        }
+        val happening = line.happening.map { WatchPoint(it.title, it.until?.let { u -> "until $u" }.orEmpty(), it.kind, until = ms(it.until) ?: dayEnd) }
+        val asks = DayModel.cards(line, emptyList(), p.items, emptyList()).cards.filter { it.ref?.type == "task" }
+            .map { WatchPoint(it.title, "", "reminder", asks = true, until = dayEnd) }
+        val ahead = line.ahead.flatMap { point ->
+            // "about 18:30" is a guess: only a set time makes it pass.
+            val at = ms(point.time).takeIf { !point.about }
+            point.items.map { WatchPoint(it.title, DayModel.timeWords(point), it.kind, until = at?.let { t -> t + PASSED_MS } ?: dayEnd) }
+        }
+        return (happening + asks + ahead).take(WatchLivePart.MAX_DAY)
+    }
+
+    /** The hour the day turns (server docs/day.md). */
+    private const val DAY_TURNS = 4
+    /** A timed point stays this long after its time, until the phone says where it went. */
+    private const val PASSED_MS = 15 * 60_000L
 
     /** The sentence the watch shows when the server refused an answer. */
     fun refusal(e: Exception): String = when {
@@ -181,12 +215,12 @@ object WatchLiveBridge {
     }
 
     /**
-     * Read the live activities and Now's approvals from the server. [send]:
+     * Read the live activities and the day (its approvals, its points) from the server. [send]:
      * then send the snapshot (always when [force], as when the watch asks;
      * else only when the part changed); without it the caller sends the
-     * snapshot itself (the widget refresh).
+     * snapshot itself (the widget refresh, with the day it already [read]).
      */
-    suspend fun refresh(context: Context, send: Boolean = true, force: Boolean = false) {
+    suspend fun refresh(context: Context, send: Boolean = true, force: Boolean = false, read: NowPayload? = null) {
         if (io.github.ronganam.dana.BuildConfig.KIOSK || io.github.ronganam.dana.BuildConfig.TV) return
         val api = ServerConfig.load(context).api()
         val now = System.currentTimeMillis()
@@ -194,10 +228,9 @@ object WatchLiveBridge {
         val live = runCatching { liveFor(api.live.list(), now) }
             .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Live not read: ${it.message}") }
             .getOrElse { old.live }
-        val approvals = runCatching { approvalsOf(NowApi.parse(api.now.nowText()), now) }
-            .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Approvals not read: ${it.message}") }
-            .getOrElse { old.approvals }
-        val next = WatchLivePart(live, approvals)
+        val next = runCatching { read ?: NowApi.parse(api.now.nowText()) }
+            .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Now not read: ${it.message}") }
+            .fold({ WatchLivePart(live, approvalsOf(it, now), dayOf(it, ZonedDateTime.now())) }, { old.copy(live = live) })
         if (send) update(context, next, force) else prefs(context).edit { putString(KEY_PART, next.encode()) }
     }
 

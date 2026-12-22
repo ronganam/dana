@@ -22,7 +22,7 @@ class NowLiveTest {
       {"id":"watches:run:x:1","addon":"watches","title":"Reply to the courier","text":"Send a WhatsApp","context":"Watch · needs your OK",
        "icon":"bot","tone":"warn","open":"/chat/abc",
        "actions":[{"id":"approve","label":"Approve"},{"id":"deny","label":"Deny"}]},
-      {"id":"israel_rail:t1","addon":"israel_rail","title":"17:46 to Haifa","text":"3 min late","icon":"train-front",
+      {"id":"israel_rail:t1","addon":"israel_rail","title":"17:46 to Haifa","text":"3 min late","icon":"train-front","tone":"warn",
        "countdown":{"to":"2026-11-27T17:49:00+02:00","label":"Departs"}},
       {"id":"phone:claude:s2","addon":"phone","title":"Needs you · Fix the build","context":"Codex · dana","icon":"bot","tone":"warn"},
       {"id":"x:old","title":"Arrived","ended":true,"final":{"title":"Arrived"}},
@@ -38,6 +38,16 @@ class NowLiveTest {
         assertTrue(rows[0].waiting)
         assertTrue(rows[1].waiting)
         assertFalse(rows[2].waiting)
+    }
+
+    @Test
+    fun twoShowBeforeMoreIsOpened() {
+        assertEquals(rows.take(2) to 3, NowLive.strip(rows))
+        // One alone behind the button takes the same place: it shows.
+        assertEquals(rows.take(3) to 0, NowLive.strip(rows.take(3)))
+        // One that waits is never behind it.
+        val waiting = List(4) { rows[0] }
+        assertEquals(waiting to 2, NowLive.strip(waiting + rows.drop(3)))
     }
 
     @Test
@@ -73,5 +83,18 @@ class NowLiveTest {
         assertEquals("14 min", NowLive.elapsed(0, 14 * 60_000L))
         assertEquals("2 h", NowLive.elapsed(0, 120 * 60_000L))
         assertEquals("2 h 5 min", NowLive.elapsed(0, 125 * 60_000L))
+    }
+
+    @Test
+    fun `a live line never shows a command or a path`() {
+        assertEquals("Working", NowLive.friendlyLine("Running cd /tmp/claude-1000/work && npm test"))
+        assertEquals("Running the tests · step 2/4", NowLive.friendlyLine("Running the tests · step 2/4"))
+        assertEquals("Fix the login bug: Working", NowLive.friendlyLine("Fix the login bug: Running cd /tmp/x && make"))
+        assertEquals(
+            "עדכון האתר: Editing index.html · Fix the login bug: Working",
+            NowLive.friendlyLine("עדכון האתר: Editing index.html · Fix the login bug: Running cd /tmp/claude-1000/work && npm test -- --watch=false")
+        )
+        assertEquals("Working", NowLive.friendlyLine("/home/x/site/index.html"))
+        assertEquals("", NowLive.friendlyLine(""))
     }
 }

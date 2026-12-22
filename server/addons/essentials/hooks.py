@@ -59,16 +59,32 @@ async def clock_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     return {"weather": await briefing.weather(user)}
 
 
-@addon.widget("now", title="Now", script="widgets.js", icon="inbox", refresh=60,
-              description="What needs you: reminders that fired, approvals, suggestions")
+@addon.widget("now", title="Today", script="widgets.js", icon="inbox", refresh=60,
+              description="What asks for you now, what is ahead today and tomorrow")
 async def now_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
-    """The top of the user's Now screen: its lede, the first items and how many there are."""
+    """The user's day for a room (docs/day.md): the lede, what asks now, what is ahead and tomorrow, titles only."""
     screen = await now_screen.build(user)
-    items = screen.get("items") or []
+    line = screen.get("line") or {}
+    cards = {i.get("id"): i for i in screen.get("items") or []}
+    first = (line.get("queue") or {}).get("first")
+    items = list(cards.values()) if first is None else [cards[i] for i in first if i in cards]
     limit = NOW_ITEMS.get(ctx.size, 5)
     return {"lede": screen.get("lede"), "total": len(items),
             "items": [{"id": i.get("id"), "kind": i.get("kind"), "title": i.get("title"), "source": i.get("source"),
-                       "why": i.get("why") or "", "actions": room_actions(i)} for i in items[:limit]]}
+                       "why": i.get("why") or "", "actions": room_actions(i)} for i in items[:limit]],
+            "day": room_day(line)}
+
+
+def room_day(line: Dict[str, Any]) -> Dict[str, Any]:
+    """The line as a room screen shows it, without its notes: ``happening`` and ``anytime`` (titles), ``ahead``
+    (``{when, titles}``: a time, or a moment's name) and ``tomorrow`` (``{count, first}`` or None)."""
+    def titles(items: Any) -> List[str]:
+        return [i["title"] for i in items or [] if i.get("title")]
+    tomorrow = line.get("tomorrow")
+    return {"happening": titles(line.get("happening")), "anytime": titles(line.get("anytime")),
+            "ahead": [{"when": p.get("label") or p.get("time") or "", "titles": titles(p.get("items"))}
+                      for p in line.get("ahead") or []],
+            "tomorrow": {"count": tomorrow["count"], "first": tomorrow["first"]} if tomorrow else None}
 
 
 def room_actions(item: Dict[str, Any]) -> List[Dict[str, Any]]:

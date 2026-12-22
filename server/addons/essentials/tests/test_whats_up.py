@@ -76,9 +76,9 @@ async def main() -> None:
 
     async def with_day(user):
         screen = await real_build(user)
-        screen["day"] = {"today": [{"title": "Pay the water bill"}],
-                         "slots": [{"label": "Afternoon", "items": [{"time": "16:00", "title": "Dentist"}]},
-                                   {"label": "Evening", "items": []}]}
+        screen["line"].update(anytime=[{"title": "Pay the water bill"}], ahead=[
+            {"key": "t", "time": "16:00", "items": [{"title": "Dentist"}]},
+            {"key": "arrive:Home", "label": "When you get home", "items": [{"title": "Water the plants"}]}])
         return screen
     now.build = with_day
     run = runs.Run(ROBIN, "s_test", "message")
@@ -91,63 +91,11 @@ async def main() -> None:
         now.build = real_build
     check("whats_up: the rest of today is offered to show() as rows",
           [list(d.rows) for d in offered] == [[{"title": "Pay the water bill", "time": None, "when": "No set time"},
-                                         {"title": "Dentist", "time": "16:00", "when": "Afternoon"}]],
+                                         {"title": "Dentist", "time": "16:00", "when": None},
+                                         {"title": "Water the plants", "time": None, "when": "When you get home"}]],
           [d.rows for d in offered])
-    await same_as_before(with_day)
     prompt = agent.instructions(ROBIN)
     check("routing: \"what's going on\" goes to whats_up", "WHAT'S GOING ON" in prompt and "`whats_up`" in prompt)
-
-
-async def whats_up_before(user, screen) -> str:
-    """``whats_up``'s result as it was built before core.now.overview (commit e5d5ff29), from ``screen``."""
-    from core import briefing
-
-    def now_item(item):
-        return {k: item[k] for k in ("kind", "title", "source", "why") if item.get(k)}
-
-    def live_item(activity):
-        shown = live.to_json(activity)
-        return {k: shown[k] for k in ("source", "title", "text", "context", "chip") if shown.get(k)}
-    items = screen.get("items") or []
-    slots = [slot for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
-    day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
-                                             for i in slot["items"]]} for slot in slots]
-    all_day = [str(i.get("title")) for i in (screen.get("day") or {}).get("today") or [] if i.get("title")]
-    if all_day:
-        day.insert(0, {"when": "Today (no set time)", "items": all_day})
-    today = briefing.get_today(user)
-    out = {
-        "now": screen.get("now"),
-        "headline": screen.get("lede") or "",
-        "needs_you": [now_item(i) for i in items if i.get("kind") != "approval"],
-        "waiting_for_approval": [now_item(i) for i in items if i.get("kind") == "approval"],
-        "today": day,
-        "briefing": {"headline": today.get("headline") or "", "points": today.get("points") or []} if today else None,
-        "live": [live_item(a) for a in live.active(user)],
-        "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),
-        "dana_setup": [i.get("title") for i in screen.get("setup") or [] if i.get("title")],
-    }
-    _, jobs = await registry.answer("jobs_summary", user)
-    if jobs:
-        out["jobs"] = [{k: j.get(k) for k in ("title", "chip", "state", "ask", "due")} for j in jobs[:10]]
-    return json.dumps(out, ensure_ascii=False, default=str)
-
-
-async def same_as_before(build) -> None:
-    """Dana's own agent reads the same whats_up text as before it was built on core.now.overview."""
-    screen = await build(ROBIN)
-    real_build = now.build
-
-    async def fixed(user):
-        return screen
-    now.build = fixed
-    try:
-        got = await registry.execute(ROBIN, "whats_up", {})
-    finally:
-        now.build = real_build
-    want = await whats_up_before(ROBIN, screen)
-    check("whats_up: Dana's own agent gets exactly the text it got before (e5d5ff29)",
-          json.loads(got) == json.loads(want) and got == want and json.loads(got)["today"], (got, want))
 
 
 asyncio.run(main())

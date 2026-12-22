@@ -243,6 +243,9 @@ async def web_fixture(c: TestClient) -> None:
 
 def test_now_card() -> None:
     ctx = NowContext(now=NOW, hidden={})
+    check("now: no card unless the user asks for them there", hooks.proposal_card(EVE, ctx) == [])
+    for user in (EVE, BOB):
+        store.update(user, "people", settings={"proposals": "now"})
     cards = hooks.proposal_card(EVE, ctx)
     check("now: one card for Eve's proposal", len(cards) == 1 and cards[0].kind == "person_proposal"
           and cards[0].id == f"ppl_prop:{NOW.date().isoformat()}", [c.to_json() for c in cards])

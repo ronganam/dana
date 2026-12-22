@@ -12,7 +12,7 @@
   {
     "type": "function",
     "name": "whats_up",
-    "description": "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+    "description": "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
     "parameters": {
       "type": "object",
       "properties": {},

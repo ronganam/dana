@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,27 +22,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.ronganam.dana.ui.adaptive.asidePaneWidth
-import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
-import io.github.ronganam.dana.ui.components.circuit.HeaderSlot
-import io.github.ronganam.dana.ui.components.circuit.LocalAskSlotInset
 import io.github.ronganam.dana.ui.components.enterOnChange
 import io.github.ronganam.dana.ui.theme.Motion
 import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
- * How the shell arranges itself, from the window width (not the device):
- *  STACKED < 600dp  cover screen: one column, a pick drills down (Back returns), thread is a sheet
- *  SPLIT  600–899   unfolded portrait: list | stage, thread is a sheet
- *  FULL   ≥ 900     unfolded landscape: list | stage | thread
- * Only Reminders has the day strip on top (unfolded); the docked ask bar comes with the thread.
- *                   (a [Destination.wide] place is drawn like SPLIT, with the whole width for itself)
+ * How a place is drawn, from its own width (not the device):
+ *  STACKED  one pane: a pick drills down (Back returns). The whole cover screen, and unfolded when two panes don't fit
+ *  SPLIT    list | stage side by side
+ *  FULL     inside the conversation's pane (unfolded, tabletop): the thread is always there, no sheet
+ * For the window itself: STACKED below 600dp gets the bottom bar, wider gets the rail ([PaneFrame]).
  */
 enum class ShellLayout { STACKED, SPLIT, FULL }
 
@@ -60,19 +51,12 @@ val LocalShellLayout = compositionLocalOf { ShellLayout.STACKED }
  * What one place of the shell shows. Build it with a `rememberXDestination()`
  * function (see `destinations/`); the shell decides where the panes go.
  *
- * - [list]: the left pane (tinted when unfolded). Its own header (kicker + serif title) scrolls with it.
+ * - [list]: the first pane. Its own header (`PlaceHeader`, or `PageHeader` inside the Library) scrolls with it.
  * - [stage]: what is picked, or the place's empty state. On the cover screen it replaces the list
- *   while [picked] is true; unfolded it is always shown next to the list.
- * - [stage] == null: [list] fills the list + stage area on its own (a screen with its own panes,
- *   e.g. today's Inbox); unfolded landscape then puts [title] in the top-left cell.
+ *   while [picked] is true; unfolded it is always shown next to the list. Null: [list] has the whole place.
  * - [onBack]: what the cover screen's Back does while [backable] (usually clears the pick).
- * - [backable]: Back has something to close; by default while [picked] (a More item that takes
- *   over the place is backable from its own list, back to More).
- * - [wide]: unfolded landscape gives the content the whole width (list | stage, the thread as a
- *   sheet and the ask bar under them, as in portrait) instead of three columns: Projects, Money.
- * - [askSlot]: on the cover, Ask Dana floats in the list's top-right header slot (the list's
- *   header keeps room for it through `askSlotInset()`, or uses `PlaceHeader`).
- * - [conversation]: see the property.
+ * - [backable]: Back has something to close; by default while [picked] (a Library item that takes
+ *   over the place is backable from its own list, back to the Library).
  */
 class Destination(
     val place: Place,
@@ -80,20 +64,11 @@ class Destination(
     val onBack: () -> Unit,
     val list: @Composable () -> Unit,
     val stage: (@Composable () -> Unit)?,
-    val title: String = place.label,
-    val kicker: String? = null,
     val backable: Boolean = picked,
-    val wide: Boolean = false,
-    /** The cover floats Ask Dana in the list's top-right header slot (not on a More item's own pages). */
-    val askSlot: Boolean = true,
-    /**
-     * Unfolded, the conversation is a pane beside [list], which spans the rest ([ConversationFrame]):
-     * Now. (Folded every place is the same: Ask Dana and the conversation button in the header,
-     * the docked ask bar only with the open thread.)
-     */
-    val conversation: Boolean = false,
-    /** Unfolded, the list pane's width beside the stage (null: the side pane's): Watching's rows say what each watch does, so they get more room. */
-    val listWidth: androidx.compose.ui.unit.Dp? = null
+    /** Unfolded, the day view is a pane above the panes (Reminders: drop one on a time). */
+    val dayView: Boolean = false,
+    /** Unfolded, the list pane's width beside the stage (null: the usual one): Watching's rows say what each watch does, so they get more room. */
+    val listWidth: Dp? = null
 )
 
 /**
@@ -137,23 +112,19 @@ class ShellSlots(
     val ask: @Composable () -> Unit,
     val nav: @Composable () -> Unit,
     val strip: @Composable () -> Unit,
-    /** Ask Dana and the conversation button, for the cover's header slot. */
-    val headerAsk: @Composable () -> Unit,
+    /** The docked "Ask Dana" field ([AskDock]); it draws nothing while a keyboard or a page's own field to Dana is up. */
+    val dock: @Composable () -> Unit,
     val snackbar: SnackbarHostState,
     /** Kept free under the snackbar (a place's own bar at the bottom of its content). */
     val snackbarLift: Dp = 0.dp
 )
 
 private const val STAGE_KEY = "stage"
-/** What a header keeps free for the floating buttons: the conversation button, Ask Dana and the gap before them. */
-private val askSlotWidth: Dp = 96.dp + HeaderSlot.gap
 private const val LIST_KEY = "list"
 
 /**
- * Cover screen: content, then the places. The thread slides up over the content as a page of its
- * own: the docked ask bar comes with it and the places step aside until it closes. A place whose
- * list has no header buttons of its own ([Destination.askSlot]) gets them floated in its top-right
- * header slot.
+ * Cover screen: the content, the docked field, the places. The thread slides up over the content as
+ * a page of its own: its ask bar takes the dock's place and the places step aside until it closes.
  */
 @Composable
 internal fun StackedFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolean, onCloseThread: () -> Unit, showNav: Boolean) {
@@ -163,71 +134,15 @@ internal fun StackedFrame(dest: Destination, slots: ShellSlots, threadOpen: Bool
             val stage = dest.stage
             // The list keeps its scroll position while a pick is open. Drilling in slides from the end, Back from the start.
             val drilled = stage != null && dest.picked
-            val ask = !drilled && dest.askSlot
             Box(Modifier.fillMaxSize().enterOnChange(drilled, if (drilled) 1 else -1)) {
                 if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage() }
-                else CompositionLocalProvider(LocalAskSlotInset provides if (ask) askSlotWidth else 0.dp) {
-                    holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
-                }
+                else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
             }
-            // On the header row, its end on the content's margin.
-            if (ask) Box(Modifier.align(Alignment.TopEnd).padding(top = HeaderSlot.top, end = HeaderSlot.margin)) { slots.headerAsk() }
             io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = slots.snackbarLift))
             ThreadSheet(threadOpen, onCloseThread) { slots.thread(onCloseThread) }
         }
-        // Only the conversation docks the ask bar; the places come back when it closes.
-        if (threadOpen) slots.ask()
+        if (threadOpen) slots.ask() else slots.dock()
         if (showNav && !threadOpen) slots.nav()
-    }
-}
-
-/** Unfolded portrait: (Reminders: the day strip), list | stage. The thread is a sheet over the panes, its ask bar under it. */
-@Composable
-internal fun SplitFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolean, onCloseThread: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        slots.strip()
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            val stage = dest.stage
-            if (stage == null) {
-                dest.list()
-            } else Row(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier.width(dest.listWidth ?: sidePaneWidth()).fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow).edgeRule(end = true)
-                ) { dest.list() }
-                Box(Modifier.weight(1f).fillMaxHeight()) { stage() }
-            }
-            io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + slots.snackbarLift).widthIn(max = 520.dp))
-            ThreadSheet(threadOpen, onCloseThread) { slots.thread(onCloseThread) }
-        }
-        if (threadOpen) slots.ask()
-        slots.nav()
-    }
-}
-
-/**
- * Unfolded, a [Destination.conversation] place: its content across the
- * width, the conversation as a tinted pane at the end with the ask bar under
- * it (drawn as in landscape: always there, no sheet). No day strip.
- */
-@Composable
-internal fun ConversationFrame(dest: Destination, slots: ShellSlots) {
-    Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            // A pick (search results from the ask bar) takes the content's place.
-            val stage = dest.stage
-            if (dest.picked && stage != null) stage() else dest.list()
-            io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
-        }
-        CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) {
-            Column(
-                Modifier.width(io.github.ronganam.dana.ui.adaptive.PaneWidth.aside).fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow).edgeRule(start = true)
-            ) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { slots.thread(null) }
-                slots.ask()
-            }
-        }
     }
 }
 
@@ -246,76 +161,6 @@ private fun BoxScope.ThreadSheet(open: Boolean, onClose: () -> Unit, content: @C
     }
 }
 
-/**
- * Unfolded landscape — one rule everywhere:
- *
- *   [ list (tinted)  | day strip ··························· ]
- *   [                | stage              | thread (tinted)  ]
- *   [ places         |                    | ask bar          ]
- *
- * A destination without a stage gets its title in the top-left cell and its
- * content across list + stage (above the places row).
- */
-@Composable
-internal fun FullFrame(dest: Destination, slots: ShellSlots, titleCell: @Composable () -> Unit) {
-    val side: Dp = sidePaneWidth()
-    val aside: Dp = asidePaneWidth()
-    val tint = MaterialTheme.colorScheme.surfaceContainerLow
-    val whole = dest.stage == null
-    Box(Modifier.fillMaxSize()) {
-        Layout(
-            content = {
-                if (whole) {
-                    Box(Modifier.layoutId("title").background(tint).edgeRule(end = true, bottom = true)) { titleCell() }
-                    Box(Modifier.layoutId("whole")) { dest.list() }
-                } else {
-                    Box(Modifier.layoutId("list").background(tint).edgeRule(end = true)) { dest.list() }
-                    Box(Modifier.layoutId("stage")) { dest.stage() }
-                }
-                Box(Modifier.layoutId("nav").edgeRule(end = true)) { slots.nav() }
-                Box(Modifier.layoutId("strip").edgeRule(bottom = true)) { slots.strip() }
-                Box(Modifier.layoutId("thread").background(tint).edgeRule(start = true)) { slots.thread(null) }
-                Box(Modifier.layoutId("ask").edgeRule(start = true)) { slots.ask() }
-            }
-        ) { measurables, c ->
-            val w = c.maxWidth
-            val h = c.maxHeight
-            val sideW = side.roundToPx().coerceAtMost(w / 3)
-            val asideW = aside.roundToPx().coerceAtMost(w / 3)
-            val stageW = (w - sideW - asideW).coerceAtLeast(0)
-            fun m(id: String) = measurables.firstOrNull { it.layoutId == id }
-            fun fixed(width: Int, height: Int) = Constraints.fixed(width.coerceAtLeast(0), height.coerceAtLeast(0))
-
-            val strip = m("strip")!!.measure(Constraints(minWidth = stageW + asideW, maxWidth = stageW + asideW, maxHeight = h / 3))
-            val stripH = strip.height
-            val nav = m("nav")!!.measure(Constraints(minWidth = sideW, maxWidth = sideW, maxHeight = h / 4))
-            val navH = nav.height
-            val ask = m("ask")!!.measure(Constraints(minWidth = asideW, maxWidth = asideW, maxHeight = h / 2))
-            val askH = ask.height
-            val thread = m("thread")!!.measure(fixed(asideW, h - stripH - askH))
-            val title = m("title")?.measure(fixed(sideW, stripH))
-            val wholeP = m("whole")?.measure(fixed(sideW + stageW, h - stripH - navH))
-            val list = m("list")?.measure(fixed(sideW, h - navH))
-            val stage = m("stage")?.measure(fixed(stageW, h - stripH))
-
-            layout(w, h) {
-                list?.place(0, 0)
-                title?.place(0, 0)
-                wholeP?.place(0, stripH)
-                stage?.place(sideW, stripH)
-                nav.place(0, h - navH)
-                strip.place(sideW, 0)
-                thread.place(sideW + stageW, stripH)
-                ask.place(sideW + stageW, h - askH)
-            }
-        }
-        io.github.ronganam.dana.ui.components.DanaSnackbarHost(
-            slots.snackbar,
-            Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 60.dp + slots.snackbarLift).widthIn(max = side + 200.dp)
-        )
-    }
-}
-
 /** A pane of the unfolded shell: a rounded surface on the shell's tinted canvas (docs/design.md §5). */
 @Composable
 internal fun Modifier.pane(): Modifier = clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
@@ -324,7 +169,7 @@ internal fun Modifier.pane(): Modifier = clip(androidx.compose.foundation.shape.
 /** The width a two-pane place needs before its list and its stage sit side by side. */
 private val TwoPaneMin: Dp = 680.dp
 
-/** The list pane's width beside a stage: 40% of the place's width, 320–420dp. */
+/** The list pane's width beside a stage, and the docked field's in every place: 40% of the place's width, 320–420dp. */
 private fun listPaneWidthFor(total: Dp): Dp = (total * 0.4f).coerceIn(320.dp, 420.dp)
 
 /**
@@ -332,7 +177,9 @@ private fun listPaneWidthFor(total: Dp): Dp = (total * 0.4f).coerceIn(320.dp, 42
  * tinted canvas beside the rail, and the conversation as a pane at the end
  * while it is open. A place with a stage shows list | stage when there is
  * room for both (680dp), else one pane that drills down like the cover screen
- * (Back returns). Reminders keeps its day view as a pane on top.
+ * (Back returns). The docked field sits at the foot of the list pane, at the
+ * same spot in every place; while the conversation is open its own field
+ * stands in for it. Reminders keeps its day view as a pane on top.
  */
 @Composable
 internal fun PaneFrame(dest: Destination, slots: ShellSlots, conversationOpen: Boolean, onCloseConversation: () -> Unit) {
@@ -388,27 +235,35 @@ private fun PlacePanes(dest: Destination, slots: ShellSlots, conversationOpen: B
         val two = stage != null && total >= TwoPaneMin
         CompositionLocalProvider(LocalShellLayout provides if (two) ShellLayout.SPLIT else ShellLayout.STACKED) {
             Column(Modifier.fillMaxSize()) {
-                if (dest.place == Place.REMINDERS) {
+                if (dest.dayView) {
                     Box(Modifier.fillMaxWidth().pane()) { slots.strip() }
                     Spacer(Modifier.height(8.dp))
                 }
                 val holder = rememberSaveableStateHolder()
+                val dockWidth = listPaneWidthFor(total)
+                val dock = @Composable { if (!conversationOpen) Box(Modifier.widthIn(max = dockWidth)) { slots.dock() } }
                 if (two) Row(Modifier.weight(1f).fillMaxWidth()) {
-                    Box(Modifier.width(dest.listWidth ?: listPaneWidthFor(total)).fillMaxHeight().pane()) {
-                        holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                    Column(Modifier.width(dest.listWidth ?: dockWidth).fillMaxHeight().pane()) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                        }
+                        dock()
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f).fillMaxHeight().pane()) { stage!!() }
+                    Box(Modifier.weight(1f).fillMaxHeight().pane()) { stage() }
                 } else {
                     val drilled = stage != null && dest.picked
                     BackHandler(enabled = drilled && !conversationOpen) { dest.onBack() }
-                    Box(Modifier.weight(1f).fillMaxWidth().pane().enterOnChange(drilled, if (drilled) 1 else -1)) {
-                        if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage!!() }
-                        else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                    Column(Modifier.weight(1f).fillMaxWidth().pane()) {
+                        Box(Modifier.weight(1f).fillMaxWidth().enterOnChange(drilled, if (drilled) 1 else -1)) {
+                            if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage() }
+                            else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                        }
+                        dock()
                     }
                 }
             }
         }
-        io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
+        io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 80.dp).widthIn(max = 520.dp))
     }
 }

@@ -78,7 +78,9 @@ async def _fetch(conn: Connection, entry: _Today) -> None:
     now = clock.now()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     try:
-        evs = await asyncio.to_thread(events.list_events, conn, start, start + datetime.timedelta(days=1))
+        # Yesterday to the day after tomorrow in one read: the day line needs its neighbours (docs/day.md).
+        evs = await asyncio.to_thread(events.list_events, conn, start - datetime.timedelta(days=1),
+                                      start + datetime.timedelta(days=2), 100)
         entry.date, entry.events = now.date().isoformat(), evs
         _mark(conn.user.id, True)
     except ValueError as e:  # no OAuth client / refresh token
@@ -102,8 +104,31 @@ def _refresh(conn: Connection, entry: _Today) -> Optional["asyncio.Task[None]"]:
     return entry.task
 
 
+def on_day(event: Dict[str, Any], day: datetime.date) -> bool:
+    """Whether ``event`` takes part of ``day`` (local; an end is exclusive)."""
+    tz = clock.get_timezone()
+
+    def moment(value: Any) -> datetime.datetime:
+        dt = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return (dt if dt.tzinfo is not None else dt.replace(tzinfo=tz)).astimezone(tz)
+    try:
+        start = moment(event.get("start"))
+        end = max(moment(event["end"]) if event.get("end") else start, start + datetime.timedelta(seconds=1))
+    except ValueError:
+        return False
+    midnight = datetime.datetime.combine(day, datetime.time(0, 0), tzinfo=tz)
+    return start < midnight + datetime.timedelta(days=1) and end > midnight
+
+
 async def events_today(user: User, wait: float) -> Optional[List[Dict[str, Any]]]:
-    """``user``'s events today from the cache (refreshed in the background
+    """``user``'s events today (:func:`events_near`, today's only)."""
+    near = await events_near(user, wait)
+    today = clock.now().date()
+    return None if near is None else [e for e in near if on_day(e, today)]
+
+
+async def events_near(user: User, wait: float) -> Optional[List[Dict[str, Any]]]:
+    """``user``'s events from yesterday to the day after tomorrow, from the cache (refreshed in the background
     every :data:`TTL` seconds). Waits up to ``wait`` seconds only when there is
     nothing for today yet. None: not read today (failing, or still loading),
     or ``user`` has no calendar."""
@@ -136,4 +161,5 @@ def cached_events(user: Optional[User]) -> List[Dict[str, Any]]:
     if conn is None:
         return []
     entry = _cache.get(_key(conn))
-    return list(entry.events or []) if entry is not None else []
+    today = clock.now().date()
+    return [e for e in entry.events or [] if on_day(e, today)] if entry is not None else []

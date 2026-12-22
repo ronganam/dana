@@ -420,7 +420,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 ## Hooks
 
-Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
+Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
 ### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=None, stores=None)`
 
@@ -691,6 +691,26 @@ def watering_time(user: User, ctx: NowContext) -> List[DayItem]:
     hour = int(store_settings(user).get("remind_hour") or 9)
     return [DayItem(title=f"Water {len(due)} plant{'s' if len(due) > 1 else ''}", kind="plant",
                     at=ctx.now.replace(hour=hour, minute=0, second=0, microsecond=0))]
+```
+
+### `@addon.day_past`
+
+`def f(user, ctx: NowContext) -> list[DayItem]`: what happened since `ctx.since` (when the
+user's day began), for the "Earlier" part of the day line (docs/day.md): each with its `at` and in
+`fields` `by` (`dana` when Dana did it) and, when it can be taken back, `act`.
+
+From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
+
+```python
+@addon.day_past
+def watered_today(user: User, ctx: NowContext) -> List[DayItem]:
+    """The plants the user watered since their day began, for "Earlier" on the day line."""
+    out = []
+    for p in store.plants(user):
+        at = datetime.datetime.fromisoformat(p["last_watered"]) if p["last_watered"] else None
+        if at is not None and ctx.since is not None and at >= ctx.since:
+            out.append(DayItem(title=f"Watered {p['name']}", kind="plant", at=at, fields={"by": "you"}))
+    return out
 ```
 
 ### `@addon.briefing(key, *, counts=(), default=..., rank=50)`
@@ -1161,12 +1181,17 @@ to omit the key from the payload; `extra` adds top-level keys.
 | `ref` | dict of str → any or None | `None` |
 | `blocks` | list of dict of str → any | `[]` |
 | `extra` | dict of str → any | `{}` |
+| `can_wait` | bool | `False` |
+| `asks_until` | datetime or None | `None` |
 
 ### DayItem
 
-An item of the Now day strip: at an hour today (`at`), or in the
-`home` / `wake` slot (`slot`); `fields` are extra keys of its payload
-(`{"task_id": ...}`).
+An item of the user's day (docs/day.md): at a time (`at`), or at a moment (`slot`): `home` (getting
+home), `wake`, `today` (no time), `place:<arrive|leave>:<zone>`, `car:<enter|leave>`, or `way_home`
+(leaving where they are for home; shown only while they are out). `fields` are extra keys of its payload:
+`{"task_id": ...}` (what it opens), `note` (a short line under it), and for what already happened
+(`@addon.day_past`) `by` (`dana` or `you`) and `act` (one Now action that takes it back:
+`{id, action, label}`).
 
 | Field | Type | Default |
 |---|---|---|
@@ -1187,6 +1212,7 @@ not read).
 | `now` | datetime | required |
 | `hidden` | dict of str → any | required |
 | `events` | list of dict of str → any or None | `None` |
+| `since` | datetime or None | `None` |
 
 ### BriefingContext
 

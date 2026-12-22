@@ -79,8 +79,7 @@
     <div class="app-container">
         <!-- ── Navigation (static/app-nav.js draws the places: the rail when wide, the bottom bar when narrow) ── -->
         <aside class="nav-rail" id="nav-rail">
-            <button type="button" class="nav-rail-brand" id="rail-brand" title="Dana" aria-label="Dana: open Now"><img src="/static/icons/dana-mark.svg" alt="" width="40" height="40"></button>
-            <button type="button" class="rail-ask" id="rail-ask" title="Ask Dana: the conversation" aria-label="Ask Dana"><i data-lucide="message-circle" aria-hidden="true"></i></button>
+            <button type="button" class="nav-rail-brand" id="rail-brand" title="Dana" aria-label="Dana: open your day"><img src="/static/icons/dana-mark.svg" alt="" width="40" height="40"></button>
             <nav class="nav-rail-items" id="rail-places" aria-label="Places"></nav>
             <nav class="nav-rail-secondary" id="rail-core" aria-label="Settings"></nav>
         </aside>
@@ -90,7 +89,7 @@
         <!-- ── Main Viewport ── -->
         <main class="main-viewport" id="main-viewport">
 
-            <!-- ════ NOW (static/app-now.js) — the screen the app opens on ════ -->
+            <!-- ════ DAY (static/app-now.js) — the screen the app opens on ════ -->
             <section class="screen-panel active" id="panel-now">
                 <!-- static/demo.js: the sample household's banner (admins) -->
                 <div class="demo-banner hidden" id="demo-banner" role="status" aria-live="polite"></div>
@@ -253,6 +252,7 @@
                             <div class="dn-group">
                                 <button type="button" class="dn-item" data-settings-go="profile"><span class="dn-item-lead"><i data-lucide="user-round"></i></span><span class="dn-item-text"><span class="dn-item-title">Profile &amp; zones</span><span class="dn-item-sub">Languages, currency and the places reminders know</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-settings-go="notifications"><span class="dn-item-lead"><i data-lucide="bell"></i></span><span class="dn-item-text"><span class="dn-item-title">Notifications</span><span class="dn-item-sub">Where Dana's messages reach you</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-settings-go="hidden"><span class="dn-item-lead"><i data-lucide="eye-off"></i></span><span class="dn-item-text"><span class="dn-item-title">Hidden cards</span><span class="dn-item-sub">What you hid from your day, with the way back</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-settings-go="display"><span class="dn-item-lead"><i data-lucide="palette"></i></span><span class="dn-item-text"><span class="dn-item-title">Theme &amp; display</span><span class="dn-item-sub" id="settings-theme-now">Dark, light or the system's</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-settings-go="model"><span class="dn-item-lead"><i data-lucide="sparkles"></i></span><span class="dn-item-text"><span class="dn-item-title">Model</span><span class="dn-item-sub">What Dana thinks with, and its tools</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                             </div>
@@ -332,6 +332,11 @@
                     <!-- static/backups.js: backups of the whole server (admins): server/docs/backups.md -->
                     <div class="settings-card hidden" id="backups-card">
                         <div id="backups-box" class="set-stack"></div>
+                    </div>
+                    <!-- static/app-now.js: the cards hidden from the day and the kinds turned down -->
+                    <div class="settings-card" id="hidden-card">
+                        <span class="profile-hint set-support">Cards you hid from your day and kinds you asked to see less of, each with the way back.</span>
+                        <div class="dn-group" id="hidden-list"></div>
                     </div>
                     <!-- static/app-settings.js: this browser's theme -->
                     <div class="settings-card" id="theme-card">
@@ -451,7 +456,7 @@
                 </div>
             </section>
 
-            <!-- ════ NEEDS ATTENTION (static/attention.js) — opened from Settings, the nav, a check's Now card or /#attention ════ -->
+            <!-- ════ NEEDS ATTENTION (static/attention.js) — opened from Settings, the nav or /#attention ════ -->
             <section class="screen-panel" id="panel-attention">
                 <header class="top-bar page-header">
                     <button class="icon-btn dn-back" id="att-back" data-back="settings" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
@@ -524,10 +529,10 @@
                 </div>
             </section>
 
-            <!-- ════ MORE (static/app-nav.js): the other places and Settings, on a phone ════ -->
+            <!-- ════ LIBRARY (static/app-nav.js): every other screen, Settings last, on a phone ════ -->
             <section class="screen-panel" id="panel-more">
                 <header class="top-bar">
-                    <h1 class="top-bar-title">More</h1>
+                    <h1 class="top-bar-title">Library</h1>
                     <div class="top-bar-actions">
                         <button type="button" class="btn-text" id="more-edit" aria-pressed="false">Edit</button>
                     </div>
@@ -538,15 +543,23 @@
             </section>
 
         </main>
+
+        <!-- The docked field (static/app-nav.js): the way in to the conversation, above the navigation on every place -->
+        <div class="ask-dock" id="ask-dock">
+            <div class="ask-dock-in">
+                <button type="button" class="ask-open" id="ask-open">Ask Dana</button>
+                <button type="button" class="chat-action ask-mic" id="ask-mic" title="Talk to Dana" aria-label="Talk to Dana"><i data-lucide="mic" aria-hidden="true"></i></button>
+            </div>
+        </div>
     </div>
 
-    <!-- More beside the rail: the places not in the rail, and Edit (static/app-nav.js) -->
+    <!-- The Library beside the rail: the places not in the rail, and Edit (static/app-nav.js) -->
     <div class="nav-sheet" id="nav-more" hidden>
         <div class="nav-sheet-scrim" data-close></div>
         <div class="nav-sheet-card" role="dialog" aria-modal="true" aria-labelledby="nav-more-title">
             <div class="nav-sheet-handle" aria-hidden="true"></div>
             <header class="nav-sheet-head">
-                <h2 class="nav-sheet-title" id="nav-more-title">More</h2>
+                <h2 class="nav-sheet-title" id="nav-more-title">Library</h2>
                 <button type="button" class="btn-text" id="nav-more-edit" aria-pressed="false">Edit</button>
                 <button type="button" class="icon-btn" id="nav-more-close" aria-label="Close" title="Close"><i data-lucide="x" aria-hidden="true"></i></button>
             </header>

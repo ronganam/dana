@@ -18,7 +18,6 @@ import io.github.ronganam.dana.ui.screens.watching.NewWatchPage
 import io.github.ronganam.dana.ui.screens.watching.WatchDetailPage
 import io.github.ronganam.dana.ui.screens.watching.WatchingList
 import io.github.ronganam.dana.ui.shell.Destination
-import io.github.ronganam.dana.ui.shell.HeaderAsk
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
@@ -56,7 +55,7 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
     val back = { if (newWatch != null) c.closeNew() else c.open(null) }
 
     return Destination(
-        place = Place.WATCHING,
+        place = Place.LIBRARY,
         picked = page,
         onBack = back,
         list = {
@@ -65,7 +64,6 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
                 selectedId = selected,
                 onOpen = { c.open(it) },
                 onOpenRun = openRun,
-                headerAsk = if (LocalShellLayout.current == ShellLayout.STACKED) ({ HeaderAsk(viewModel, conversation = true) }) else null,
             )
         },
         stage = {
@@ -82,8 +80,6 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
                 }
             }
         },
-        // Its header has the buttons (PlaceHeader's trailing slot).
-        askSlot = false,
         // A row carries a switch beside its line in words: unfolded landscape gives the list a little more room.
         listWidth = if (io.github.ronganam.dana.ui.adaptive.windowWidthDp() >= 1000) 400.dp else null,
     )

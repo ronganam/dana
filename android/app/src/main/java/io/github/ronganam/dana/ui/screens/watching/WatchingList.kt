@@ -26,7 +26,8 @@ import io.github.ronganam.dana.data.watches.rowWords
 import io.github.ronganam.dana.data.watches.watchSections
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
-import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.theme.Space
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -49,8 +50,6 @@ fun WatchingList(
     onOpen: (String) -> Unit,
     onOpenRun: (WatchRun) -> Unit,
     modifier: Modifier = Modifier,
-    /** Folded: the conversation button and Ask Dana, at the end of the header row. */
-    headerAsk: (@Composable () -> Unit)? = null,
 ) {
     val watches by controller.watches.collectAsState()
     val loaded by controller.loaded.collectAsState()
@@ -75,7 +74,7 @@ fun WatchingList(
             !loaded -> "Loading…"
             else -> kickerWords(watches)
         }
-        PlaceHeader("Watching", supporting = line, trailing = headerAsk)
+        PageHeader("Watching", onBack = LocalPageBack.current, supporting = line)
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.screen)) {
             if (!off) WordsPill(
                 text = words,

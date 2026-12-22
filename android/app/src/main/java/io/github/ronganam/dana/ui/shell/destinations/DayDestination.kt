@@ -11,6 +11,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.ronganam.dana.data.models.HomeControls
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowItem
+import io.github.ronganam.dana.data.models.NowRef
+import io.github.ronganam.dana.ui.screens.day.DayActions
+import io.github.ronganam.dana.ui.screens.day.DayModel
+import io.github.ronganam.dana.ui.screens.day.DayPane
+import io.github.ronganam.dana.ui.screens.day.DayState
+import io.github.ronganam.dana.ui.viewmodels.FullPage
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.push.LiveActivities
@@ -19,32 +25,22 @@ import io.github.ronganam.dana.ui.screens.now.HomeDetailSheet
 import io.github.ronganam.dana.ui.screens.now.HomeEditSheet
 import io.github.ronganam.dana.ui.screens.now.HomeHandlers
 import io.github.ronganam.dana.ui.screens.now.LiveHandlers
-import io.github.ronganam.dana.ui.screens.now.NowDay
 import io.github.ronganam.dana.ui.screens.now.NowHandlers
-import io.github.ronganam.dana.ui.screens.now.NowItemStage
-import io.github.ronganam.dana.ui.screens.now.NowListActions
-import io.github.ronganam.dana.ui.screens.now.NowListPane
-import io.github.ronganam.dana.ui.screens.now.NowListState
 import io.github.ronganam.dana.ui.screens.now.NowLive
 import io.github.ronganam.dana.ui.screens.now.NowLiveRow
 import io.github.ronganam.dana.ui.screens.now.NowLiveStage
 import io.github.ronganam.dana.ui.screens.now.NowModel
 import io.github.ronganam.dana.ui.screens.now.NowWebLink
-import io.github.ronganam.dana.ui.shell.DaySlot
 import io.github.ronganam.dana.ui.shell.Destination
-import io.github.ronganam.dana.ui.shell.HeaderAsk
-import io.github.ronganam.dana.ui.shell.LocalShellLayout
-import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.shell.rememberNow
-import io.github.ronganam.dana.ui.shell.rememberVoiceToggle
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ThreadContext
 
-/** Now's pick for the Home controls page ("All controls"). */
+/** The Day's pick for the Home controls page ("All controls"). */
 internal const val HOME_PICK = "@home"
 
-/** Now's pick for a waiting run's page. */
+/** The Day's pick for a waiting run's page. */
 private const val LIVE_PICK = "live:"
 
 /** The pinned home controls (the taps laid over them) and what their tiles do; the detail and edit sheets come with them. */
@@ -87,25 +83,20 @@ internal fun rememberHomeState(viewModel: MainViewModel): HomeState {
 }
 
 /**
- * Now: the greeting, the ask field, what needs a decision (`NowController`,
- * from `GET /api/now`, with a connected app's held calls (`HeldController`)
- * and the live activities waiting for an OK first),
- * Home, the rest of today, what is going on (the live activities) and the
- * quieter sections. A row opens its item's page: beside the list unfolded
- * (the stage appears only while something is open, so the list has the
- * whole width otherwise), drilled into on the cover. "All controls" opens
- * the Home controls page the same way. Folded, Ask Dana and the
- * conversation sit in the header; unfolded the rail has them.
- *
- * The rows swipe: towards the start = dismiss, towards the end = the card's
- * own snooze (both server actions, so both answer with Undo).
+ * The Day, the place the app opens on (server docs/day.md): the day line
+ * ([DayPane]) from `GET /api/now` (`NowController`), with a connected app's
+ * held calls (`HeldController`), the live activities and the jobs in its Now
+ * block. A card opens in place; only "All" home controls and a waiting run
+ * have a page of their own (beside the line unfolded, drilled into on the
+ * cover).
  *
  * Client actions are done here: `open` (approval → its thread, notification →
- * its app, review → the review screen, Open loops → the Loops screen, else the page), `reply` (the
- * reply box on the item's page), "Ask Dana about this" (a context chat).
+ * its app, review → the review page, Open loops → Messages, a job → its
+ * page), "Ask Dana about this" (the conversation with the item attached), and
+ * where a thing on the line lives ([openRef]).
  */
 @Composable
-fun rememberNowDestination(viewModel: MainViewModel): Destination {
+fun rememberDayDestination(viewModel: MainViewModel): Destination {
     val shell = viewModel.shellController
     val nc = viewModel.nowController
     val context = LocalContext.current
@@ -113,30 +104,31 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val payload by nc.payload.collectAsState()
     val hidden by nc.hidden.collectAsState()
     val drafts by nc.drafts.collectAsState()
+    val undoing by nc.undoing.collectAsState()
     val loading by nc.loading.collectAsState()
     val failed by nc.failed.collectAsState()
     val updatedAt by nc.updatedAt.collectAsState()
     val liveList by nc.live.collectAsState()
-    val hiddenCards by nc.hiddenCards.collectAsState()
-    val tasks by viewModel.tasksController.tasks.collectAsState()
-    val isRecording by viewModel.chatController.isRecording.collectAsState()
-    val heard by viewModel.chatController.heard.collectAsState()
-    val isCallActive by viewModel.callController.isCallActive.collectAsState()
     val now by rememberNow()
-    val briefing by viewModel.reviewController.briefing.collectAsState()
-    LaunchedEffect(Unit) { viewModel.reviewController.fetchBriefing() }
     val jobsList by viewModel.jobsController.list.collectAsState()
-    val jobs = remember(jobsList) { io.github.ronganam.dana.data.jobs.nowJobs(jobsList) }
     val held by viewModel.heldController.calls.collectAsState()
     val heldAnswers by viewModel.heldController.answers.collectAsState()
     val heldPaused by viewModel.heldController.paused.collectAsState()
     val heldRefusals by viewModel.heldController.refusals.collectAsState()
 
-    val items = remember(payload, hidden) { payload?.items.orEmpty().filter { it.id !in hidden } }
-    val quiet = remember(payload, hidden) { payload?.quiet.orEmpty().filter { it.id !in hidden } }
-    val quietTotal = (payload?.quietTotal ?: 0) - (payload?.quiet.orEmpty().size - quiet.size)
+    val line = remember(payload, now) { payload?.let { DayModel.line(it, now.toLocalTime()) } }
+    val cards = remember(line, payload, hidden, held) {
+        val p = payload
+        if (line == null || p == null) null
+        else DayModel.cards(line, held, p.items.filter { it.id !in hidden }, p.quiet.filter { it.id !in hidden })
+    }
+    // A job whose card asks in the queue is not said twice.
+    val jobs = remember(jobsList, cards) {
+        val asked = cards?.let { it.approvals + it.cards }.orEmpty().mapNotNull { i -> i.ref?.takeIf { it.type == "job" }?.id }.toSet()
+        io.github.ronganam.dana.data.jobs.nowJobs(jobsList, asked)
+    }
+    val someday = remember(line, hidden) { line?.let { DayModel.someday(it, hidden) } }
     val live = remember(liveList) { NowLive.rows(liveList) }
-    val done = remember(tasks, now.toLocalDate()) { NowDay.doneToday(tasks, now.toLocalDate()) }
     val homeState = rememberHomeState(viewModel)
     val home = homeState.home
 
@@ -155,23 +147,24 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
         onDispose { lifecycle.removeObserver(obs); nc.stopPolling() }
     }
 
-    // An opened item that left the queue (done, dismissed, a run that got its answer) closes.
-    LaunchedEffect(items, live, pick, home) {
-        val cur = pick?.id ?: return@LaunchedEffect
-        if (payload == null) return@LaunchedEffect
-        val gone = when {
-            cur == HOME_PICK -> home == null
-            cur.startsWith(LIVE_PICK) -> live.none { it.id == cur.removePrefix(LIVE_PICK) }
-            else -> items.none { it.id == cur }
+    // An open card that left the queue (done, dismissed), a page whose run got its answer: closed.
+    LaunchedEffect(cards, live, pick, home) {
+        val cur = pick?.id
+        if (cur != null && cards != null) {
+            val gone = when {
+                cur == HOME_PICK -> home == null
+                cur.startsWith(LIVE_PICK) -> live.none { it.id == cur.removePrefix(LIVE_PICK) }
+                else -> (cards.cards + cards.rest).none { it.id == cur }
+            }
+            if (gone) shell.selectNow(null)
         }
-        if (gone) shell.selectNow(null)
     }
 
     fun openClient(item: NowItem) {
         val n = item.notification
         when {
             // A job's card: its page ("Answer" puts the cursor in its box).
-            item.ref?.type == "job" -> shell.openJob(item.ref.id)
+            item.ref?.type == "job" -> shell.fromDay { shell.openJob(item.ref.id) }
             item.ref?.type == "thread" -> {
                 viewModel.showConversation(item.ref.id)
                 shell.openThread()
@@ -180,8 +173,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
                 nc.notice("Couldn't open ${n.app ?: "it"}")
             }
             item.kind == "review" -> viewModel.openReview()
-            // "All loops": the Loops screen.
-            NowModel.opensLoops(item) -> shell.openRoute("loops")
+            // "All loops": Open loops, in Messages.
+            NowModel.opensLoops(item) -> shell.fromDay(item = false) { shell.openRoute("loops") }
             // An unusual charge: "Ask Dana" about that transaction.
             item.ref?.type == "transaction" -> askAbout(viewModel, item)
             else -> shell.selectNow(item.id)
@@ -191,7 +184,7 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val handlers = remember(viewModel) {
         NowHandlers(
             perform = { item, action, isPrimary -> perform(viewModel, item, action, isPrimary, ::openClient) },
-            open = { item -> shell.selectNow(item.id) },
+            open = { item -> shell.selectNow(item.id.takeIf { it != shell.now.value?.id }) },
             ask = { item -> askAbout(viewModel, item) },
             reply = { item, text ->
                 val err = PhoneNotificationActions.reply(context, item.notification?.key, text)
@@ -199,7 +192,6 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             },
             choice = { item, key, i -> nc.pickChoice(item.id, key, i) },
             check = { item, key, i -> nc.toggleCheck(item, key, i) },
-            schedule = { item, slot -> schedule(viewModel, item, slot) },
             fewer = { item -> nc.fewer(item.kind, true) }
         )
     }
@@ -210,87 +202,78 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             review = { row -> shell.selectNow(LIVE_PICK + row.id) }
         )
     }
-
-    val talk = rememberVoiceToggle(viewModel, opensThread = true)
-    val listState = NowListState(
-        payload = payload,
-        items = items,
+    val state = DayState(
+        line = line,
+        cards = cards,
+        someday = someday,
+        lede = payload?.lede,
         live = live,
-        quiet = quiet,
-        quietTotal = quietTotal.coerceAtLeast(quiet.size),
+        jobs = jobs,
+        home = home,
         drafts = drafts,
         openId = pick?.id,
-        loading = loading,
+        undoing = undoing,
         failed = failed,
+        loading = loading,
         now = now,
         updatedAt = updatedAt,
-        done = done,
-        hidden = hiddenCards,
-        home = home,
-        briefing = briefing,
-        jobs = jobs,
-        held = held,
         heldAnswers = heldAnswers,
         heldPaused = heldPaused,
         heldRefusals = heldRefusals
     )
-    val listActions = remember(viewModel, talk) {
-        NowListActions(
-            refresh = { nc.refresh(); viewModel.dayController.refreshIfStale(); viewModel.tasksController.fetchTasks(); viewModel.reviewController.fetchBriefing() },
-            openBriefing = { shell.openFullPage(io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING) },
-            quietAct = { q -> q.primary?.let { nc.actQuiet(q, it) } },
-            openDay = { e -> e.taskId?.let { shell.openReminder(it) } },
-            openDone = { d -> shell.openReminder(d.taskId) },
+    val actions = remember(viewModel) {
+        DayActions(
+            refresh = { nc.refresh() },
+            openBriefing = { edition -> shell.openFullPage(FullPage.MORNING, edition) },
+            openRef = { title, ref -> openRef(viewModel, title, ref) },
+            undo = { e -> nc.undoEntry(e) },
+            quietAct = { q, a -> nc.actQuiet(q, a) },
             home = homeState.handlers,
             allHome = { shell.selectNow(HOME_PICK) },
-            restoreHidden = { h -> nc.restoreHidden(h) },
-            showAllOf = { f -> nc.fewer(f.kind, false) },
-            openSetup = { shell.openRoute("setup") },
-            ask = { shell.openThread(); shell.askFocus++ },
-            talk = talk,
-            openJob = { id -> shell.openJob(id) },
-            allJobs = { shell.openJob(null) },
+            openReminders = { shell.fromDay(item = false) { shell.openRoute("reminders") } },
+            openJob = { id -> shell.fromDay { shell.openJob(id) } },
+            allJobs = { shell.fromDay(item = false) { shell.openJob(null) } },
             approveHeld = { call, read -> viewModel.heldController.approve(call, read) },
             denyHeld = { call -> viewModel.heldController.deny(call) }
         )
     }
 
-    // The open item's page, if any: the stage exists only while something is open.
+    // The two pages the Day opens; a card opens in place.
     val pickId = pick?.id
     val back = { shell.selectNow(null) }
     val stage: (@Composable () -> Unit)? = when {
-        pickId == null -> null
         pickId == HOME_PICK -> {
             { HomeControlsPage(home, homeState.handlers, onBack = back) }
         }
-        pickId.startsWith(LIVE_PICK) -> live.firstOrNull { it.id == pickId.removePrefix(LIVE_PICK) }?.let { row ->
+        pickId?.startsWith(LIVE_PICK) == true -> live.firstOrNull { it.id == pickId.removePrefix(LIVE_PICK) }?.let { row ->
             { NowLiveStage(row, liveHandlers, onBack = back) }
         }
-        else -> items.firstOrNull { it.id == pickId }?.let { item ->
-            { NowItemStage(item, drafts[item.id], handlers, onBack = back) }
-        }
+        else -> null
     }
 
     return Destination(
-        place = Place.NOW,
+        place = Place.DAY,
         picked = stage != null,
         onBack = back,
-        // Folded, Ask Dana and the conversation button sit in Now's own header (they scroll with it); unfolded the rail and the pane have them.
-        list = {
-            val layout = LocalShellLayout.current
-            val folded = layout == ShellLayout.STACKED
-            NowListPane(
-                listState, handlers, liveHandlers, listActions,
-                headerAsk = if (folded) ({ HeaderAsk(viewModel, conversation = true) }) else null,
-                markOpen = layout == ShellLayout.SPLIT,
-                listening = isRecording || isCallActive,
-                heard = heard
-            )
-        },
-        stage = stage,
-        conversation = true,
-        askSlot = false
+        list = { DayPane(state, handlers, liveHandlers, actions) },
+        stage = stage
     )
+}
+
+/** Something on the day line tapped: where it lives; Back returns to the Day ([ShellController.fromDay][io.github.ronganam.dana.ui.viewmodels.ShellController.fromDay]). */
+private fun openRef(viewModel: MainViewModel, title: String, ref: NowRef) {
+    val shell = viewModel.shellController
+    when (ref.type) {
+        "task" -> shell.fromDay { shell.openReminder(ref.id) }
+        "call" -> shell.fromDay { viewModel.openCall(ref.id) }
+        "watch" -> shell.fromDay {
+            shell.openRoute("watching")
+            viewModel.watchingController.open(ref.id)
+        }
+        "shopping" -> shell.fromDay(item = false) { shell.openRoute("shopping") }
+        "transaction" -> shell.openThread(ThreadContext("transaction", ref.id, title))
+        "action" -> shell.fromDay(item = false) { shell.openRoute("actions") }
+    }
 }
 
 /** Run [action]: server actions go to the controller, client ones are done here. */
@@ -299,7 +282,7 @@ private fun perform(viewModel: MainViewModel, item: NowItem, action: NowAction, 
     // A job's card (server docs/jobs.md, "Now"): "Open job" opens it, "Answer" opens it with the cursor in its box;
     // its approve / deny go to the server like any card's.
     if (item.kind == "job" && item.ref?.type == "job" && (action.client || action.action == "answer")) {
-        shell.openJob(item.ref.id, focusAsk = action.action != "open")
+        shell.fromDay { shell.openJob(item.ref.id, focusAsk = action.action != "open") }
         return
     }
     if (!action.client) {
@@ -324,12 +307,9 @@ private fun perform(viewModel: MainViewModel, item: NowItem, action: NowAction, 
     }
 }
 
-private fun schedule(viewModel: MainViewModel, item: NowItem, slot: DaySlot) {
-    viewModel.nowController.schedule(item, NowModel.slotKey(slot))
-}
-
 /** A live row tapped: its conversation (a watch's run), a screen of the app, or the web page it names. */
-internal fun openLive(viewModel: MainViewModel, row: NowLiveRow) = openPath(viewModel, row.open)
+internal fun openLive(viewModel: MainViewModel, row: NowLiveRow) =
+    viewModel.shellController.fromDay(item = row.open.trim('/').startsWith("jobs/")) { openPath(viewModel, row.open) }
 
 /**
  * Go where a Dana path ([LiveActivities.openTarget]: a live activity's or an

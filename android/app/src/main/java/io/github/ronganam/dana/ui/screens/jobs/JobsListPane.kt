@@ -45,7 +45,7 @@ class JobsListUi(
 const val JOBS_EMPTY = "Ask Dana to take care of something that takes a few days, like getting a repair done or a refund back."
 
 /**
- * The Jobs list (More → Jobs): its page header (back to More, "4 active · 2
+ * The Jobs list (Library → Jobs): its page header (back to Library, "4 active · 2
  * need you"), the one filled "New job", the active jobs (needing you first,
  * as the server orders them) and "Closed" (title, outcome, when). Loading is
  * a thin line, a failure one sentence with Try again, an empty list the

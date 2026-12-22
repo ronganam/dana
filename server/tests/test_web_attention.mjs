@@ -8,7 +8,7 @@
  *
  * Checks: the rows (failing checks only, reconnects first, title / why / since / ignored), the badge count,
  * what each fix does on the web (server, connect, screen, https url; nothing else), the HTML (the fix
- * button, "Not today" for a reconnect, "Show on Now again" for an ignored one, user text escaped, All
+ * button, "Not today" for a reconnect, "Stop ignoring" for an ignored one, user text escaped, All
  * clear), and the Addons page: the Reconnect status with its reason, and its button (the addon's fields to
  * enter again, a screen, a sign-in link).
  *
@@ -85,8 +85,8 @@ check("html: the fix is the row's one pill; the rest is in its ⋯",
 check("html: a reconnect is dismissed for a day (Not today), another check for a week (the ⋯'s choice)",
       /data-more="reconnect:homeassistant" data-days="1" data-label="Not today"/.test(html)
       && A.renderItem({ key: "push", title: "t", why: "", label: "Push", since: "", reconnect: false, target: null }, {}).includes('data-days="7" data-label="Ignore for a week"'));
-check("html: an ignored card can be shown on Now again",
-      A.renderItem({ ...items[0], ignoredUntil: "2026-11-23T10:00:00+02:00" }, {}).includes('data-days="0" data-label="Show on Now again"')
+check("html: an ignored check can be watched again",
+      A.renderItem({ ...items[0], ignoredUntil: "2026-11-23T10:00:00+02:00" }, {}).includes('data-days="0" data-label="Stop ignoring"')
       && A.ignoreChoice({ ignoredUntil: "x" }).days === 0);
 check("html: no uppercase or monospace meta above the title (the meta is the supporting line after why)",
       html.indexOf("att-meta") > html.indexOf("att-title"));

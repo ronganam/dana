@@ -103,6 +103,7 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             val sugg = async { safe { api.calls.suggestions("pending", "all") } }
             val people = async { safe { api.people.people("pinned") } }
             val inbox = async { safe { api.notifications.list("active", limit = 1).second } }
+            val day = async { safe { io.github.ronganam.dana.data.network.NowApi.parse(api.now.nowText()) } }
             val summaries = async { safe { api.notifications.summaries() } }
             // The shopping list goes through the same cache and queue as the Shopping screen.
             val shopping = async { safe { io.github.ronganam.dana.data.shopping.ShoppingSync.get(context).refresh() } }
@@ -151,7 +152,9 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
                     )
                 })
             }
-            inbox.await()?.let { c -> o = o.copy(inboxNeeds = c.needsYou, inboxActive = c.active) }
+            val now = day.await()
+            // The same count as the app's Messages badge: the conversations waiting for an answer.
+            inbox.await()?.let { c -> o = o.copy(inboxNeeds = now?.notifications?.people ?: c.needsYou, inboxActive = c.active) }
             summaries.await()?.let { s -> o = o.copy(inboxPoints = s.overall?.points.orEmpty().take(3)) }
             shopping.await()
             o = io.github.ronganam.dana.data.shopping.ShoppingSnapshot.apply(o, io.github.ronganam.dana.data.shopping.ShoppingSync.get(context).shown())
@@ -160,8 +163,8 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             }
             o = o.copy(updatedAt = System.currentTimeMillis())
             WidgetSnapshot.save(context, o)
-            // What is live and waiting goes with it (Now's approvals read fresh).
-            safe { io.github.ronganam.dana.data.wear.WatchLiveBridge.refresh(context, send = false) }
+            // What is live and waiting goes with it, and the day's points.
+            safe { io.github.ronganam.dana.data.wear.WatchLiveBridge.refresh(context, send = false, read = now) }
             io.github.ronganam.dana.data.wear.WearCards.sendSnapshot(context, o)
         }
 

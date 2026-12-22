@@ -153,6 +153,18 @@ check("the signature changes with the rev, the start, the pick and busy actions,
       && L.signature({ ...rail, rev: 5 }, "", null) !== L.signature(rail, "", null) && L.signature(rail, "", new Set(["x"])) !== L.signature(rail, "", null)
       && L.signature({ ...rail, started_at: "2026-11-25T18:00:00+02:00" }, "", null) !== L.signature(rail, "", null));
 
+{
+  const a = (id, tone) => ({ ...rail, id, tone, title: tone === "warn" ? "Needs you · Fix the build" : "Running", choices: [], choice: null });
+  const ids = (s) => s.rows.map(x => x.id).join();
+  const four = [a("1", "neutral"), a("2", "neutral"), a("3", "warn"), a("4", "neutral")];
+  check("the strip: what waits first, two cards, the rest behind one button",
+        ids(L.strip(four, {}, false)) === "3,1" && L.strip(four, {}, false).more === 2 && ids(L.strip(four, {}, true)) === "3,1,2,4");
+  check("the strip: no button for one card, and one that waits is never behind it",
+        L.strip(four.slice(0, 3), {}, false).more === 0 && L.strip([1, 2, 3].map(n => a(n, "warn")).concat(four), {}, false).rows.length === 4);
+  check("the strip: a late train only warns, it does not wait",
+        ids(L.strip([four[0], { ...a("late", "warn"), title: "17:46 to Haifa" }, four[1], four[3]], {}, false)) === "1,late");
+}
+
 // --- The shell wiring ------------------------------------------------------------------------------
 const index = fs.readFileSync(path.join(SERVER, "static/index.html"), "utf8");
 const sw = fs.readFileSync(path.join(SERVER, "static/sw.js"), "utf8");

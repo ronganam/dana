@@ -1,15 +1,22 @@
 package io.github.ronganam.dana.ui.shell
 
-import io.github.ronganam.dana.ui.components.pulseRing
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,8 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import io.github.ronganam.dana.ui.components.circuit.AskDanaButton
-import io.github.ronganam.dana.ui.components.circuit.ConversationButton
 import io.github.ronganam.dana.ui.screens.chat.AskField
 import io.github.ronganam.dana.ui.screens.chat.ContextPill
 import io.github.ronganam.dana.ui.screens.chat.HOLD_TO_TALK_MS
@@ -61,7 +66,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val serverStatus by viewModel.serverStatus.collectAsState()
     val draft = shell.askDraft
     val c = circuitColors
-    // Now's ask field asked for the keyboard: the cursor goes here once the bar is on screen.
+    // The docked field asked for the keyboard: the cursor goes here once the bar is on screen.
     val focus = remember { FocusRequester() }
     val askFocus = shell.askFocus
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -75,6 +80,8 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                     break
                 }
             }
+            // Taken: opening the conversation again later (its mic, the rail) must not bring the keyboard.
+            shell.askFocus = 0
         }
     }
 
@@ -144,7 +151,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
 internal const val HOLD_MS = HOLD_TO_TALK_MS
 
 /**
- * Push-to-talk, the ask bar's and the header's: ends a call or a recording
+ * Push-to-talk, the ask bar's and the docked field's: ends a call or a recording
  * that is on, else asks for the microphone if needed and starts listening,
  * opening the thread sheet where the thread is a sheet.
  */
@@ -176,34 +183,57 @@ internal fun rememberVoiceToggle(viewModel: MainViewModel, opensThread: Boolean 
 }
 
 /**
- * Ask Dana from a place's header (the top-right slot on the cover, the top
- * of the rail unfolded): starts listening like the ask bar's mic, and stops
- * it while listening.
+ * The docked field (docs/design.md, "Docked field"): "Ask Dana" and a
+ * microphone at the foot of every place, the way in to the conversation. A
+ * tap opens it with the keyboard, the microphone opens it listening. It has
+ * the ask bar's shape and spot, so the bar that takes its place doesn't move.
+ * Words left unsent in the ask bar show here. It steps aside for a keyboard
+ * (the place's own field is being typed in) and for a page with its own
+ * field to Dana ([io.github.ronganam.dana.ui.viewmodels.ShellController.askHidden]).
  */
 @Composable
-fun HeaderAsk(viewModel: MainViewModel, modifier: Modifier = Modifier, conversation: Boolean = false, vertical: Boolean = false) {
-    // Unfolded, the rail has Ask Dana and the conversation; a place's header doesn't repeat them.
-    if (LocalRailShown.current) return
-    val toggle = rememberVoiceToggle(viewModel)
-    val isRecording by viewModel.chatController.isRecording.collectAsState()
-    val isCallActive by viewModel.callController.isCallActive.collectAsState()
-    val listening = isRecording || isCallActive
-    val ask = @Composable {
-        AskDanaButton(
-            onClick = toggle,
-            modifier = Modifier.pulseRing(listening, MaterialTheme.colorScheme.primary),
-            label = if (listening) "Stop listening" else "Ask Dana"
+fun AskDock(viewModel: MainViewModel, modifier: Modifier = Modifier) {
+    val shell = viewModel.shellController
+    val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    if (!shell.askHidden && !imeVisible) {
+        val isRecording by viewModel.chatController.isRecording.collectAsState()
+        val heard by viewModel.chatController.heard.collectAsState()
+        val isCallActive by viewModel.callController.isCallActive.collectAsState()
+        AskDockField(
+            draft = shell.askDraft.text,
+            listening = isRecording || isCallActive,
+            heard = heard,
+            onType = { shell.openThread(); shell.askFocus++ },
+            onMic = rememberVoiceToggle(viewModel, opensThread = true),
+            modifier = modifier
         )
-    }
-    // No place docks the ask bar, so the thread opens from here too (the rail: under the mic).
-    if (vertical) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ask()
-        if (conversation) ConversationButton(onClick = { viewModel.shellController.openThread() })
-    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (conversation) ConversationButton(onClick = { viewModel.shellController.openThread() })
-        ask()
     }
 }
 
-/** True inside the unfolded shell, where the rail carries Ask Dana and the conversation toggle. */
-val LocalRailShown = androidx.compose.runtime.compositionLocalOf { false }
+/** What [AskDock] draws. */
+@Composable
+internal fun AskDockField(draft: String, listening: Boolean, heard: String, onType: () -> Unit, onMic: () -> Unit, modifier: Modifier = Modifier) {
+    val c = circuitColors
+    val shape = RoundedCornerShape(28.dp)
+    Row(
+        modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
+            .heightIn(min = 56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(role = Role.Button, onClickLabel = "Type to Dana", onClick = onType)
+            .padding(start = 20.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val text = if (listening) heard.ifBlank { "Listening…" } else draft.trim().ifEmpty { "Ask Dana" }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+            color = when { listening && heard.isBlank() -> c.accent; listening || draft.isNotBlank() -> c.ink; else -> c.inkSoft },
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
+            Icon(
+                if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
+                contentDescription = if (listening) "Stop listening" else "Talk to Dana", tint = c.accent
+            )
+        }
+    }
+}

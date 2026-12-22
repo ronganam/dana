@@ -112,7 +112,9 @@
   /* Layout */
   --rail-width: 88px;
   --topbar-height: 88px;
-  --bottomnav-height: 72px;
+  --navbar-height: 72px;           /* the bottom bar */
+  --dock-height: 64px;             /* the docked "Ask Dana" field */
+  --bottomnav-height: 72px;        /* all that sits at a phone's foot: the bar, and the dock while it shows */
   --chat-pane-width: 400px;
 }
 
@@ -248,8 +250,8 @@ button { cursor: pointer; }
 a { color: inherit; text-decoration: none; }
 
 /* --- 3. App shell (static/app-nav.js; server/docs/web-design.md, "Navigation") ---
-   The rail at the start from 840 px (Now · Reminders · Watching · Inbox · More, Settings at its foot), the
-   bottom bar below it, More as a flyout beside the rail or its own screen on a phone, and from 1200 px the
+   The rail at the start from 840 px (Day · Messages · Library, Settings at its foot), the
+   bottom bar below it, the docked field above it, the Library as a flyout beside the rail or its own screen on a phone, and from 1200 px the
    shared conversation as a pane at the end. */
 .app-container {
   display: flex;
@@ -277,16 +279,6 @@ a { color: inherit; text-decoration: none; }
   transition: var(--t-state);
 }
 .nav-rail-brand img { display: block; width: 100%; height: 100%; border-radius: inherit; }
-/* Ask Dana: the rail's one tonal action (the phone's rail has it on top too) */
-.rail-ask {
-  width: 56px; height: 56px; flex-shrink: 0; margin-bottom: 20px; border-radius: var(--r-16);
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent-container); color: var(--on-accent-container); transition: var(--t-state);
-}
-.rail-ask:hover { background: color-mix(in srgb, var(--accent-container) 88%, var(--ink)); }
-.rail-ask svg { width: 24px; height: 24px; }
-body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-soft); }
-
 .nav-rail-items {
   display: flex;
   flex-direction: column;
@@ -337,13 +329,13 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 .rail-btn:focus-visible svg, .bottom-nav-btn:focus-visible svg { box-shadow: var(--focus-ring); }
 .rail-sep, .rail-edit { display: none; }
 
-/* Bottom bar (narrow): the four places and More */
+/* Bottom bar (narrow): the places and the Library */
 .bottom-nav {
   display: none;
   position: fixed;
   bottom: 0;
   inset-inline: 0;
-  height: calc(var(--bottomnav-height) + env(safe-area-inset-bottom, 0px));
+  height: calc(var(--navbar-height) + env(safe-area-inset-bottom, 0px));
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--surface);
   z-index: 100;
@@ -353,6 +345,21 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 }
 .bottom-nav-btn { flex: 1 1 0; min-width: 0; padding: 8px 2px 10px; justify-content: flex-start; }
 .bottom-nav-btn svg, .bottom-nav-btn > i { width: 64px; padding: 4px 20px; }
+
+/* The docked field (docs/design.md, "Docked field"; app-nav.js, body.dock-on): "Ask Dana" and the microphone at the
+   foot of every place, above the bottom bar when narrow. The screens end where it starts, so it covers nothing. */
+.ask-dock { display: none; }
+body.dock-on .ask-dock {
+  display: flex; align-items: center; justify-content: center; position: fixed; z-index: 60; inset-inline: var(--rail-width) 0; bottom: 0;
+  height: 80px; padding: 0 var(--margin) 8px; background: var(--canvas);
+}
+.ask-dock-in {
+  display: flex; align-items: center; width: 100%; max-width: 760px; min-height: 52px; padding: 4px; border-radius: var(--radius-full);
+  background: var(--surface-high); transition: var(--t-state);
+}
+.ask-dock-in:hover { background: var(--surface-highest); }
+.ask-open { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 16px; border-radius: var(--radius-full); text-align: start; font-size: 16px; color: var(--ink-soft); cursor: text; }
+.ask-open:focus-visible { box-shadow: var(--focus-ring); }
 
 /* Badges: the warm count of what needs you (quiet: a count that is not an alert) */
 .nav-badge {
@@ -367,7 +374,7 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 .bottom-nav-btn .nav-badge.dot { top: 8px; inset-inline-end: calc(50% - 24px); }
 .nav-badge.hidden { display: none; }
 
-/* More: a flyout beside the rail (.pop) or a bottom sheet; the same grouped rows as the More screen. */
+/* The Library: a flyout beside the rail (.pop); the same rows as its screen on a phone. */
 .nav-sheet { position: fixed; inset: 0; z-index: 120; }
 .nav-sheet[hidden] { display: none; }
 .nav-sheet-scrim { position: absolute; inset: 0; background: var(--scrim); animation: dn-fade var(--dur-base) var(--ease-standard); }
@@ -385,7 +392,7 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 .nav-sheet-title { flex: 1; min-width: 0; font-size: var(--fs-page); font-weight: 500; color: var(--ink); }
 .nav-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* More's rows (the flyout, the sheet and the More screen) */
+/* The Library's rows (the flyout and its screen) */
 .nav-more-list { display: flex; flex-direction: column; gap: 24px; }
 .nav-row .nav-label { flex: 1; min-width: 0; font-size: var(--fs-row); font-weight: 500; color: var(--ink); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-row .nav-badge, .dn-item .nav-badge { position: static; box-shadow: none; flex-shrink: 0; }
@@ -463,7 +470,6 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
   body.chat-pane-on #panel-chat .chat-layout.sidebar-open .chat-sidebar-backdrop {
     display: block; position: absolute; inset: 0; z-index: 15; background: var(--scrim); animation: dn-fade var(--dur-base) var(--ease-standard);
   }
-  body.chat-pane-on .dn-convo-btn { display: none; }
 }
 .chat-pane-hide, .icon-btn.chat-pane-hide { display: none; }
 
@@ -541,20 +547,13 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 }
 [dir="rtl"] .top-bar svg.lucide-arrow-left { transform: scaleX(-1); }
 
-/* The conversation button every place's header carries (app-nav.js puts it there; hidden while the pane shows) */
-.dn-convo-btn { gap: 8px; }
-/* On a phone, Ask Dana is its icon alone when the header has a labelled button of its own (the title keeps its room). */
 @media (max-width: 599px) {
-  .top-bar-actions:has(> :is(.btn-primary, .btn-tonal, .btn-secondary, .chip):not(.dn-convo-btn, .hidden, [hidden])) .dn-convo-btn {
-    width: var(--tap); min-width: var(--tap); padding: 0; justify-content: center;
-  }
-  .top-bar-actions:has(> :is(.btn-primary, .btn-tonal, .btn-secondary, .chip):not(.dn-convo-btn, .hidden, [hidden])) .dn-convo-label { display: none; }
   /* A place header with actions of its own is the large top app bar: the actions on the first line, the title
      under them on its own line (a page header stays one line). A page's view switch waits for a wider screen. */
-  .top-bar:not(.page-header, :has(> .dn-back:not([hidden])), :has(> button:first-child:not([hidden], .hidden) .lucide-arrow-left)):has(> .top-bar-actions > :not(.dn-convo-btn, .hidden, [hidden], .chat-pane-hide)) {
+  .top-bar:not(.page-header, :has(> .dn-back:not([hidden])), :has(> button:first-child:not([hidden], .hidden) .lucide-arrow-left)):has(> .top-bar-actions > :not(.hidden, [hidden], .chat-pane-hide)) {
     flex-wrap: wrap; row-gap: 4px; padding-top: 12px;
   }
-  .top-bar:not(.page-header, :has(> .dn-back:not([hidden])), :has(> button:first-child:not([hidden], .hidden) .lucide-arrow-left)):has(> .top-bar-actions > :not(.dn-convo-btn, .hidden, [hidden], .chat-pane-hide)) > :is(.top-bar-title-group, .ibx-titles, .top-bar-title) {
+  .top-bar:not(.page-header, :has(> .dn-back:not([hidden])), :has(> button:first-child:not([hidden], .hidden) .lucide-arrow-left)):has(> .top-bar-actions > :not(.hidden, [hidden], .chat-pane-hide)) > :is(.top-bar-title-group, .ibx-titles, .top-bar-title) {
     order: 2; flex: 1 0 100%;
   }
   .top-bar > .top-bar-actions { flex-shrink: 1; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
@@ -746,7 +745,7 @@ button.dn-item:hover, a.dn-item:hover, .dn-item[role="button"]:hover, .dn-item.c
 [dir="rtl"] .dn-item-trail > svg.lucide-chevron-right { transform: scaleX(-1); }
 /* A row's text column keeps the interface's left edge whatever the language: a Hebrew title reads right to left
    inside its line, but every row of a list shares one text edge (docs/design.md, section 4, rule 3). */
-:is(.dn-item-text, .now-body, .now-qtext, .lv-main) > * { text-align: left; }
+:is(.dn-item-text, .now-body, .now-qtext, .lv-main, .now-card-head, .day-item, .day-fold-text, .day-label) > * { text-align: left; }
 
 /* The one visible action of a row (a small tonal button; .solid = filled, approvals) and the row's "⋯" */
 .dn-pill {
@@ -938,14 +937,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   padding: 32px;
 }
 
-/* --- 4b. Screen: Now (static/app-now.js; server/docs/web-design.md, "Now") ---
-   One centred column in a fixed order: the place header (greeting, date, the lede as one plain line), Needs you
-   (approvals answered in place, then joined rows: a 40 px leading tile, title, one line, the pill and "⋯"),
-   Home (tiles), Going on (live activities), Next (a timeline), Can wait, then the folded rows (Dana needs setup,
-   Notifications, Hidden). Warm only for what needs you. */
+/* --- 4b. Screen: Day (static/app-now.js; server/docs/web-design.md, "Day"; docs/design.md, "The line") ---
+   One centred column: the header, then one line through the day: a time column, a node, the content. The past is
+   soft, Now is the one raised block (the briefing, what goes on, the queue, the home controls), a moment has a hollow
+   node and its label. Warm only for what needs you. */
 .now-scroll { flex: 1; overflow-y: auto; outline: none; }
 #panel-now [hidden] { display: none !important; }
-.now-inner { max-width: 760px; margin: 0 auto; padding: 20px var(--margin) 112px; display: flex; flex-direction: column; gap: 32px; }
+.now-inner { max-width: 760px; margin: 0 auto; padding: 20px var(--margin) 40px; display: flex; flex-direction: column; gap: 20px; }
 
 /* The place header */
 .now-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 8px; align-items: start; }
@@ -958,36 +956,91 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .now-stale { color: var(--warm); }
 .now-head-acts { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 4px; }
 .now-lede { grid-column: 1 / -1; font-size: var(--fs-body); line-height: 1.5; color: var(--ink-soft); max-width: 60ch; text-wrap: pretty; }
-/* Calm: one plain sentence where Needs you would be. */
-.now-calm { font-size: 18px; line-height: 1.45; color: var(--ink); padding: 20px 24px; border-radius: var(--radius-group); background: var(--surface); }
 
-.now-section-meta-btn { margin-inline-start: auto; }
-.now-cal-note { display: flex; align-items: center; gap: 8px; padding-inline: 4px; font-size: var(--fs-support); color: var(--ink-soft); }
+/* The line: every row is time · node · content, one hairline running through the nodes. */
+.day-line { --day-time: 52px; --day-gap: 12px; position: relative; display: flex; flex-direction: column; }
+.day-line::before {
+  content: ""; position: absolute; top: 24px; bottom: 24px; width: 2px; background: var(--hairline);
+  inset-inline-start: calc(var(--day-time) + var(--day-gap) + 6px);
+}
+.day-row { position: relative; display: grid; grid-template-columns: var(--day-time) 14px minmax(0, 1fr); column-gap: var(--day-gap); align-items: start; padding: 4px 0; }
+.day-time { padding-top: 10px; font-size: var(--fs-support); line-height: 22px; color: var(--ink-soft); font-variant-numeric: tabular-nums; text-align: end; }
+.day-node { position: relative; justify-self: center; width: 10px; height: 10px; margin-top: 16px; border-radius: var(--radius-full); background: var(--ink-soft); box-shadow: 0 0 0 4px var(--canvas); }
+.day-row.past .day-node { background: var(--outline); width: 8px; height: 8px; margin-top: 17px; }
+.day-row.failed .day-node { background: var(--error); }
+.day-row:is(.moment, .fold) .day-node { background: var(--canvas); box-shadow: inset 0 0 0 2px var(--outline), 0 0 0 4px var(--canvas); }
+.day-row.same .day-node { visibility: hidden; }
+.day-body { min-width: 0; }
+.day-item-row { display: flex; align-items: flex-start; gap: 4px; }
+.day-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; min-height: var(--tap); padding: 10px 12px; margin-inline-start: -4px; border-radius: var(--r-12); text-align: start; color: var(--ink); justify-content: center; }
+button.day-item { transition: var(--t-state); }
+button.day-item:hover, .day-fold:hover { background: rgb(var(--ink-rgb) / .05); }
+button.day-item:focus-visible, .day-fold:focus-visible, .now-card-head:focus-visible { box-shadow: var(--focus-ring); }
+.day-title { font-size: var(--fs-row); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.day-sub { font-size: var(--fs-support); line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; }
+.day-sub.day-failed { color: var(--error); }
+.day-row.past .day-title { color: var(--ink-soft); font-weight: 400; }
+.day-row.past.fold .day-title { font-weight: 500; }
+.day-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; padding: 11px 8px 0; font-size: var(--fs-support); font-weight: 600; line-height: 20px; color: var(--ink-soft); }
+.day-about { font-weight: 400; font-variant-numeric: tabular-nums; }
+.day-label + .day-item-row > .day-item { padding-top: 6px; min-height: 38px; }
+.day-undo { flex-shrink: 0; min-height: var(--tap); }
+.day-fold { display: flex; align-items: center; gap: 12px; width: calc(100% + 4px); min-height: var(--tap); padding: 10px 12px; margin-inline-start: -4px; border-radius: var(--r-12); text-align: start; color: var(--ink); transition: var(--t-state); }
+.day-fold-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.day-fold svg, .now-card-chev { width: 20px; height: 20px; flex-shrink: 0; color: var(--ink-soft); transition: transform var(--dur-fast) var(--ease-standard); }
+.day-fold[aria-expanded="true"] svg, .now-card-head[aria-expanded="true"] .now-card-chev { transform: rotate(180deg); }
+.day-more { flex-direction: row; align-items: center; justify-content: space-between; width: calc(100% + 4px); }
+.day-more svg { width: 20px; height: 20px; color: var(--mute); flex-shrink: 0; }
+.now-cal-note { display: flex; align-items: center; gap: 8px; padding: 12px 8px; font-size: var(--fs-support); color: var(--ink-soft); }
 .now-cal-note svg { width: 16px; height: 16px; }
+#day-someday .now-list { background: var(--surface); border-radius: var(--radius-group); margin: 4px 0; }
 
-/* Needs you: approvals first (the card answered in place), then the joined rows. */
-.now-needs { gap: 12px; }
-.now-approvals { display: flex; flex-direction: column; gap: 12px; }
-.now-card.now-approval { display: block; padding: 0; min-height: 0; outline: none; border-radius: var(--r-24); background: none; }
+/* Now: the raised block, its parts divided by a hairline (each shows only when it holds something). */
+.day-now { padding: 8px 0; }
+.day-now .day-time { color: var(--accent); font-weight: 600; padding-top: 14px; }
+.day-now .day-node { width: 14px; height: 14px; margin-top: 18px; background: var(--accent); }
+.day-now-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.day-block { min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-radius: var(--r-24); overflow: hidden; }
+.day-block > :not([hidden]) ~ :not([hidden]) { border-top: 1px solid var(--hairline); }
+.day-block .dn-item { border-radius: 0; }
+.day-block .dn-item:hover, .day-block .lv-card.can-open:hover { background: rgb(var(--ink-rgb) / .05); }
+.day-happening { padding: 6px 8px; }
+.day-happening .day-item { margin: 0; padding: 8px; }
+.now-calm { padding: 20px; font-size: 18px; line-height: 1.45; color: var(--ink); }
+.now-approvals { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.now-card.now-approval { display: block; padding: 0; outline: none; border-radius: var(--r-16); }
+.now-approval .dn-approval { border-radius: var(--r-16); }
 .now-approval:focus-visible { box-shadow: var(--focus-ring); }
 .now-approval .dn-approval-acts { align-items: center; }
 .now-approval-open { margin-inline-start: auto; color: var(--ink-soft) !important; }
 .now-approval-open:hover { color: var(--ink) !important; background: rgb(var(--ink-rgb) / .06) !important; }
 .now-approval.dn-completing { opacity: .55; }
 
-.now-list { gap: 2px; }
-.now-card {
-  position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 16px; align-items: start;
-  padding: 14px 12px 14px 16px; outline: none; min-height: 72px;
-}
-.now-card:focus-visible { box-shadow: var(--focus-ring); z-index: 1; }
+/* A card of the queue: its head (the 32 px tile, the title, the chevron) opens and folds it in place. */
+.now-list { padding: 4px 0; }
+.now-card { outline: none; }
+.now-card:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: var(--r-12); }
+.now-card h3 { margin: 0; font: inherit; }
+.now-card-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 16px; text-align: start; color: var(--ink); border-radius: var(--r-12); transition: var(--t-state); }
+button.now-card-head:hover { background: rgb(var(--ink-rgb) / .05); }
+.now-card-head .now-title { flex: 1; min-width: 0; }
+.now-card.folded .now-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-card.open .now-card-head { align-items: flex-start; padding-top: 12px; }
+.now-card.open .now-card-head .now-title { padding-top: 5px; }
+.now-card.open .now-card-chev { margin-top: 6px; }
+.now-card .now-lead { width: 32px; height: 32px; border-radius: var(--r-8); }
+.now-card .now-lead svg { width: 16px; height: 16px; }
+.now-card .now-body { padding: 0 16px 10px 60px; }
+.now-wait .day-fold { width: 100%; margin: 0; padding: 0 16px; min-height: 52px; border-radius: 0; font-size: 15px; font-weight: 500; }
+.now-wait .day-fold > span { flex: 1; }
+.now-quiet-all, .lv-more { margin: 0 8px 8px; }
 /* The 40 px leading tile: the kind's glyph on its hue's tint, or a notification's app icon. */
 .now-lead {
   width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--r-12); display: inline-flex; align-items: center; justify-content: center;
   background: rgb(var(--hue-rgb, var(--accent-rgb)) / var(--tint-a)); color: var(--hue, var(--accent)); position: relative; overflow: hidden;
 }
 .now-lead svg { width: 20px; height: 20px; }
-/* The briefing row under the header: opens the full-screen briefing (static/briefing.js, moments.css). */
+/* The briefing row, first in the block: opens the full-screen briefing (static/briefing.js, moments.css). */
 .now-brief .now-brief-row { min-height: 72px; }
 .now-brief .now-brief-lead { background: var(--accent-tint); color: var(--accent); }
 .now-lead.small { width: 32px; height: 32px; border-radius: var(--r-8); }
@@ -997,10 +1050,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .now-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .now-icon.loaded { background: transparent !important; }
 .now-icon.loaded .now-icon-letter { visibility: hidden; }
-.now-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 1px; }
+.now-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .now-title { font-size: var(--fs-row); font-weight: 500; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
 .now-meta { font-size: var(--fs-support); line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; }
-.now-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; align-self: center; }
+.now-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.now-card .now-acts { margin-top: 8px; flex-wrap: wrap; }
+.now-card .now-acts .dn-overflow { margin-inline-start: auto; }
 .now-err, .dn-approval-err { color: var(--error); font-size: var(--fs-support); margin-top: 4px; }
 .now-card.dn-completing { opacity: .55; }
 .now-card.dn-completing .now-title { text-decoration: line-through; text-decoration-color: var(--hue); }
@@ -1043,37 +1098,26 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .now-check { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; font-size: 15px; color: var(--ink); cursor: pointer; }
 .now-check input { width: 18px; height: 18px; margin-top: 2px; flex-shrink: 0; }
 
-/* Home: the pinned controls as tiles; on = the accent container, off = the surface, unreachable faded. */
-.now-home .dn-section-head { align-items: center; }
-.now-home-edit { margin-inline-start: auto; min-height: 36px; }
-.now-home-note { padding-inline: 4px; font-size: var(--fs-support); color: var(--ink-soft); }
+/* Home: the pinned controls in one compact row, the icon over its name and state; on = the accent container. */
+.now-home { padding: 8px; }
+.now-home-note { padding: 4px 8px 8px; font-size: var(--fs-support); color: var(--ink-soft); }
 .now-home-note.warm, .now-home-note.warn { color: var(--warm); }
-.now-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
-.now-tile {
-  display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 16px 12px 12px; border-radius: var(--r-24);
-  background: var(--surface); color: var(--ink); text-align: start; transition: var(--t-state); position: relative;
-}
+.now-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; }
+.now-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 4px 2px 6px; border-radius: var(--r-16); color: var(--ink); text-align: center; transition: var(--t-state); }
 button.now-tile { cursor: pointer; }
-button.now-tile:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 90%, var(--ink)); }
+button.now-tile:hover:not(:disabled) .now-tile-icon { background: color-mix(in srgb, var(--surface-highest) 88%, var(--ink)); }
 button.now-tile:focus-visible { box-shadow: var(--focus-ring); }
-.now-tile-icon {
-  width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--radius-full); display: inline-flex; align-items: center; justify-content: center;
-  background: var(--surface-highest); color: var(--ink-soft); transition: var(--t-state);
-}
+.now-tile-icon { width: 100%; max-width: 72px; height: 44px; border-radius: var(--r-16); display: inline-flex; align-items: center; justify-content: center; background: var(--surface-highest); color: var(--ink-soft); transition: var(--t-state); }
 .now-tile-icon svg { width: 20px; height: 20px; }
-.now-tile-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.now-tile-name { font-size: 15px; font-weight: 500; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.now-tile-state { font-size: 13.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.now-tile.on { background: var(--accent-container); color: var(--on-accent-container); }
-button.now-tile.on:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-container) 88%, var(--ink)); }
-.now-tile.on .now-tile-icon { background: var(--filled); color: var(--on-filled); }
-.now-tile.on .now-tile-state { color: var(--on-accent-container); opacity: .85; }
+.now-tile-text { width: 100%; min-width: 0; display: flex; flex-direction: column; }
+.now-tile-name { font-size: 13px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.now-tile-state { font-size: 12.5px; line-height: 1.35; color: var(--ink-soft); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-tile.on:not(.static) .now-tile-icon { background: var(--accent-container); color: var(--on-accent-container); }
+button.now-tile.on:hover:not(:disabled) .now-tile-icon { background: color-mix(in srgb, var(--accent-container) 88%, var(--ink)); }
+.now-tile.edit .now-tile-icon { background: transparent; }
 .now-tile.busy .now-tile-icon { transform: scale(.92); }
-.now-tile.failed .now-tile-state { color: var(--error); opacity: 1; }
+.now-tile.failed .now-tile-state { color: var(--error); }
 .now-tile.disabled, .now-tile:disabled { opacity: .5; cursor: default; }
-.now-tile.static .now-tile-icon { background: var(--surface-highest); color: var(--ink-soft); }
-.now-tile.static.on { background: var(--surface); color: var(--ink); }
-.now-tile.static.on .now-tile-state { color: var(--ink-soft); }
 .now-tile:active:not(:disabled):not(.static) { transform: scale(.97); }
 
 /* The Edit sheet's checklist */
@@ -1091,79 +1135,16 @@ button.now-tile.on:hover:not(:disabled) { background: color-mix(in srgb, var(--a
 .now-pin-sheet .now-pin-row { background: var(--canvas); }
 .now-pin-sheet .now-pin-row:hover { background: color-mix(in srgb, var(--canvas) 92%, var(--ink)); }
 
-/* Next: the day's timeline — the time | a node on one line through the rows | the title. */
-.now-timeline { list-style: none; }
-.now-tl {
-  position: relative; display: grid; grid-template-columns: 76px 16px minmax(0, 1fr); align-items: center; column-gap: 12px;
-  width: 100%; min-height: 52px; padding: 10px 16px; text-align: start; color: var(--ink); border-radius: inherit;
-}
-.now-timeline > li { position: relative; }
-/* the line joining the nodes, from row to row */
-.now-timeline > li::before {
-  content: ""; position: absolute; inset-inline-start: calc(16px + 76px + 12px + 7px); top: 0; bottom: 0; width: 2px;
-  background: var(--hairline); pointer-events: none;
-}
-.now-timeline > li:first-child::before { top: 50%; }
-.now-timeline > li:last-child::before { bottom: 50%; }
-.now-timeline > li:only-child::before { display: none; }
-button.now-tl { cursor: pointer; transition: var(--t-state); }
-button.now-tl:hover { background: color-mix(in srgb, var(--surface) 92%, var(--ink)); }
-button.now-tl:focus-visible { box-shadow: var(--focus-ring); }
-.now-tl-when { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-support); color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.now-tl-when svg { width: 15px; height: 15px; }
-.now-tl-node {
-  position: relative; z-index: 1; justify-self: center; width: 12px; height: 12px; border-radius: var(--radius-full);
-  background: var(--surface); box-shadow: inset 0 0 0 2.5px var(--hue);
-}
-.now-tl-title { min-width: 0; font-size: 15px; font-weight: 500; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.now-tl.allday .now-tl-node { background: var(--hue); box-shadow: none; }
-.now-tl.next .now-tl-when { color: var(--accent); font-weight: 600; }
-.now-tl.next .now-tl-node { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-tint); }
-.now-tl.past { color: var(--mute); }
-.now-tl.past .now-tl-title { font-weight: 400; color: var(--mute); }
-.now-tl.past .now-tl-when { color: var(--mute); }
-.now-tl.past .now-tl-node { box-shadow: inset 0 0 0 2px var(--outline); background: var(--outline); width: 8px; height: 8px; }
-
-/* Can wait: folded behind its section title; compact rows. */
-.now-quiet-head { padding-inline: 0; align-items: center; }
-.now-quiet-toggle {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px 0 4px; border-radius: var(--radius-full);
-  font-size: var(--fs-section); font-weight: 600; color: var(--ink); transition: var(--t-state);
-}
-.now-quiet-toggle:hover { background: rgb(var(--ink-rgb) / .05); }
-.now-quiet-toggle svg, .now-fold-chev { width: 18px; height: 18px; color: var(--ink-soft); transition: transform var(--dur-fast) var(--ease-standard); }
-.now-quiet.open .now-quiet-toggle svg, .now-fold.open .now-fold-chev { transform: rotate(180deg); }
-.now-quiet-head .btn-text { margin-inline-start: auto; }
-.now-qrow { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; padding: 10px 12px 10px 16px; min-height: 60px; background: var(--surface); }
+/* The quiet suggestions under "N can wait", and the hidden cards in Settings: compact rows. */
+.now-qrow { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; padding: 10px 12px 10px 16px; min-height: 56px; }
+.dn-group > .now-qrow { background: var(--surface); }
 .now-qtext { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .now-qtitle { font-size: 15px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-qsrc { color: var(--ink-soft); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-qrow.dn-completing { opacity: .5; }
 
-/* The folded rows at the end: Dana needs setup · N, Notifications, Hidden — one group, each a row that opens. */
-.now-folds { margin-top: 4px; }
-.now-fold { display: flex; flex-direction: column; background: var(--surface); }
-.now-folds > .now-fold-row, .now-fold > .now-fold-row { background: var(--surface); }
-.now-fold-row {
-  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; width: 100%;
-  min-height: 64px; padding: 10px 16px; text-align: start; color: var(--ink); border-radius: inherit; transition: var(--t-state);
-}
-.now-fold-row:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 92%, var(--ink)) !important; }
-.now-fold-row:focus-visible { box-shadow: var(--focus-ring); }
-.now-fold-row:disabled { cursor: default; }
-.now-fold-row:disabled .now-fold-chev { visibility: hidden; }
-.now-fold-row .now-lead { --hue: var(--ink-soft); }
-.now-fold-row .now-lead { background: var(--surface-high); color: var(--ink-soft); }
-.now-setup .now-fold-row .now-lead { background: var(--warm-tint); color: var(--warm); }
-.now-fold-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.now-fold-title { font-size: var(--fs-row); font-weight: 500; }
-.now-fold-n { color: var(--ink-soft); font-weight: 500; font-variant-numeric: tabular-nums; }
-.now-setup .now-fold-n { color: var(--warm); }
-.now-fold-sub { font-size: var(--fs-support); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.now-notifs.loud .now-lead { background: var(--accent-container); color: var(--on-accent-container); }
-.now-fold-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; }
-.now-fold-list .now-qrow { background: var(--surface-high); border-radius: var(--r-12); }
-.now-fold-note { padding: 8px 12px 12px; font-size: var(--fs-support); color: var(--ink-soft); }
+
+.now-fold-note { padding: 14px 16px; font-size: var(--fs-support); color: var(--ink-soft); }
 
 /* The demo banner (static/demo.js): tonal, one sentence, one tonal button and a text one. */
 .demo-banner {
@@ -1179,7 +1160,7 @@ button.now-tl:focus-visible { box-shadow: var(--focus-ring); }
 .demo-banner .btn-text { color: var(--on-accent-container); }
 .demo-banner .btn-text.danger { color: var(--error); }
 
-/* Going on: the user's live activities (static/app-live.js; docs/live.md), joined rows of one group. The icon
+/* The user's live activities (static/app-live.js; docs/live.md), rows of the Now block. The icon
    tile, the chip, the bar and the timer take the activity's tone (--lv*, from the --tone-* tokens). */
 .lv-tone-neutral { --lv: var(--tone-neutral); --lv-tint: var(--tone-neutral-tint); --lv-text: var(--tone-neutral-text); }
 .lv-tone-good { --lv: var(--tone-good); --lv-tint: var(--tone-good-tint); --lv-text: var(--tone-good-text); }
@@ -1269,17 +1250,13 @@ button.now-tl:focus-visible { box-shadow: var(--focus-ring); }
 .now-offline { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 40px; }
 
 @media (max-width: 767px) {
-  .now-inner { padding: 12px var(--margin) 48px; gap: 28px; }
-  /* The "⋯" stays at the row's end; the pill goes under the text. */
-  .now-card { column-gap: 14px; padding: 14px 6px 14px 14px; }
-  .now-card > .now-acts { display: contents; }
-  .now-card .dn-overflow { grid-column: 3; grid-row: 1; margin-top: -2px; }
-  .now-card .dn-pill { grid-column: 2; grid-row: 2; justify-self: start; margin-top: 10px; }
-  .now-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .now-tile { min-height: 68px; padding: 10px 12px 10px 10px; gap: 10px; border-radius: var(--r-24); }
-  .now-tile-icon { width: 36px; height: 36px; }
-  .now-tl { grid-template-columns: 64px 16px minmax(0, 1fr); column-gap: 10px; padding: 10px 14px; }
-  .now-timeline > li::before { inset-inline-start: calc(14px + 64px + 10px + 7px); }
+  .now-inner { padding: 12px var(--margin) 32px; gap: 16px; }
+  .day-line { --day-time: 40px; --day-gap: 10px; }
+  .day-time { font-size: 13.5px; }
+  /* The block takes the whole width, under its time and the word Now. */
+  .day-now-title { position: static; width: auto; height: auto; clip-path: none; padding: 11px 8px; margin: 0; font-size: var(--fs-row); font-weight: 600; line-height: 22px; }
+  .day-now .day-block { grid-column: 1 / -1; }
+  .now-card .now-body { padding: 0 12px 8px 16px; }
   .now-approval .dn-approval { padding: 16px; column-gap: 12px; }
   .now-approval-open { margin-inline-start: 0; flex-basis: 100%; justify-content: flex-start; padding-inline: 12px; }
   .lv-card { grid-template-columns: 40px minmax(0, 1fr) auto; column-gap: 12px; padding: 14px 14px; }
@@ -1288,9 +1265,6 @@ button.now-tl:focus-visible { box-shadow: var(--focus-ring); }
   .lv-bar, .lv-acts { grid-column: 1 / -1; }
   .ibx-toast.now-toast { bottom: calc(var(--bottomnav-height) + 16px); }
   .demo-banner { margin-top: 12px; }
-  /* The greeting keeps its line: Ask Dana is its icon here. */
-  .now-head-acts .dn-convo-btn { width: var(--tap); min-width: var(--tap); padding: 0; justify-content: center; }
-  .now-head-acts .dn-convo-label { display: none; }
 }
 
 /* --- 5. Screen 1: Chat --- */
@@ -2479,9 +2453,12 @@ body.chat-pane-on #panel-chat .aui { --aui-surface: var(--surface-high); }
 }
 
 /* --- 13. Responsive breakpoints: the rail from 840 px, the bottom bar below it --- */
+@media (min-width: 840px) { body.dock-on .main-viewport { height: calc(100vh - 80px); } }
 @media (max-width: 839px) {
   .nav-rail { display: none; }
   .bottom-nav { display: flex; }
+  body.dock-on { --bottomnav-height: calc(var(--navbar-height) + var(--dock-height)); }
+  body.dock-on .ask-dock { inset-inline: 0; height: var(--dock-height); padding: 0 var(--margin); bottom: calc(var(--navbar-height) + env(safe-area-inset-bottom, 0px)); }
   .main-viewport { height: calc(100vh - var(--bottomnav-height) - env(safe-area-inset-bottom, 0px)); }
   .two-pane-container { height: 100%; flex-direction: column; }
   .two-pane-container.has-active-detail .pane-master { display: none; }
@@ -2599,7 +2576,7 @@ body.chat-pane-on #panel-chat .aui { --aui-surface: var(--surface-high); }
 
 /* Press: a quick scale, everywhere something is tapped. */
 :is(.btn-primary, .btn-secondary, .btn-destructive-outline, .btn-ghost-danger, .chip, .icon-btn, .rail-btn, .bottom-nav-btn,
-  .nav-tile, .segmented-btn, .task-card, .dn-pill, .dn-overflow, .now-choice, .now-notifs, .now-quiet-toggle, button.now-day-item, .chat-sidebar-item, .settings-link-tile, .selection-option-row, .filter-nav-item, .ibx-link,
+  .nav-tile, .segmented-btn, .task-card, .dn-pill, .dn-overflow, .now-choice, .day-fold, .now-card-head, button.day-item, .ask-dock-in, .chat-sidebar-item, .settings-link-tile, .selection-option-row, .filter-nav-item, .ibx-link,
   .chat-bubble-act-btn, .project-tab, .knowledge-entry-card):active:not(:disabled) {
   transform: scale(0.97);
 }

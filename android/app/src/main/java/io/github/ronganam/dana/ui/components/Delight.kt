@@ -4,15 +4,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -49,64 +46,6 @@ import kotlin.math.sin
 /** Rich motion is on for this node: the phone flavour and animations not turned off. */
 private fun CompositionLocalConsumerModifierNode.mayPlay(node: Modifier.Node): Boolean =
     currentValueOf(LocalRichMotion) && !node.coroutineScope.coroutineContext.motionOff()
-
-// ---------------------------------------------------------------- once per process
-
-/**
- * One-shot moments that should play once per process for a key (the first
- * calm Now of the day), like [Arrivals] does for rows.
- */
-object Celebrations {
-    private val played = HashSet<String>()
-
-    /** True the first time [key] is claimed in this process. */
-    @Synchronized
-    fun claim(key: String): Boolean = played.add(key)
-}
-
-// ---------------------------------------------------------------- popping in
-
-/**
- * The element pops in as it first appears ([play]): from 40% scale, faded,
- * to its size on [Motion.bouncy] (a little past it, then back). For a mark
- * or node that means "this just became true" (the calm card's check).
- */
-fun Modifier.popIn(play: Boolean = true): Modifier = this then PopInElement(play)
-
-private data class PopInElement(val play: Boolean) : ModifierNodeElement<PopInNode>() {
-    override fun create() = PopInNode(play)
-    override fun update(node: PopInNode) = Unit
-    override fun InspectorInfo.inspectableProperties() { name = "popIn" }
-}
-
-private class PopInNode(private val play: Boolean) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
-    private var scale: Animatable<Float, AnimationVector1D>? = null
-
-    override fun onAttach() {
-        if (!play || !mayPlay(this)) return
-        val a = Animatable(0.4f)
-        scale = a
-        coroutineScope.launch {
-            a.animateTo(1f, Motion.bouncy())
-            scale = null
-            invalidatePlacement()
-        }
-    }
-
-    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val p = measurable.measure(constraints)
-        return layout(p.width, p.height) {
-            val a = scale
-            if (a == null) p.place(0, 0)
-            else p.placeWithLayer(0, 0) {
-                val v = a.value
-                scaleX = v
-                scaleY = v
-                alpha = ((v - 0.4f) / 0.5f).coerceIn(0f, 1f)
-            }
-        }
-    }
-}
 
 // ---------------------------------------------------------------- a count rising
 
@@ -212,8 +151,8 @@ private class GrowInNode(private val play: Boolean) : Modifier.Node(), LayoutMod
  * A one-shot burst: when the element first appears with [play], 8 tiny dots
  * in [colors] leave its edge, fly out up to [reach] and fade over
  * [Motion.CELEBRATE] ms; then nothing is drawn again. Draw-only, over the
- * element, clipped by whatever clips it. For a moment worth a smile (Now's
- * "Nothing needs you"); give it [celebrationHues], never the warm one.
+ * element, clipped by whatever clips it. For a moment worth a smile (a
+ * reminder done); give it [celebrationHues], never the warm one.
  */
 fun Modifier.celebrate(play: Boolean, colors: List<Color>, reach: Dp = 26.dp): Modifier =
     this then CelebrateElement(play, colors, reach)
@@ -277,18 +216,4 @@ private class CelebrateNode(private val play: Boolean, var colors: List<Color>, 
     }
 
     private companion object { const val DOTS = 8 }
-}
-
-// ---------------------------------------------------------------- hero surface
-
-/**
- * A hero card's static fill: [base] with a soft tonal violet wash at its top
- * that has faded into [base] by [reach] of its height (so nodes punched out
- * on [base] lower down still match). A plain linear gradient, drawn with the
- * card (nothing offscreen, nothing animated).
- */
-@Composable
-fun heroBrush(base: Color = MaterialTheme.colorScheme.surfaceContainerLow, reach: Float = 0.6f): Brush {
-    val top = lerp(base, circuitColors.accentTonal, 0.32f)
-    return Brush.verticalGradient(0f to top, reach to base, 1f to base)
 }

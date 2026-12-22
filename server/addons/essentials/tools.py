@@ -13,7 +13,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import answer_ui, briefing, clock, now, sandbox, signal_history, trust, undo, users
+from core import answer_ui, briefing, clock, day, now, sandbox, signal_history, trust, undo, users
 from core.text import carries_untrusted, untrusted
 from core.users import User
 from core.addons import Approval, Connection, Connector, isolate, quoted, registry, sharing, store
@@ -33,14 +33,9 @@ def get_current_time(conn: Connection) -> str:
 
 @addon.tool(untrusted_result=True)
 async def whats_up(conn: Connection) -> str:
-    """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
+    """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
     screen = await now.build(conn.user)
-    slots = [slot for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
-    all_day = [str(i.get("title")) for i in (screen.get("day") or {}).get("today") or [] if i.get("title")]
-    # The rest of today as rows show() can draw as a list (core/answer_ui.py).
-    rows = [{"title": t, "time": "", "when": "No set time"} for t in all_day] + [
-        {"title": str(i.get("title")), "time": str(i.get("time") or ""), "when": str(slot.get("label") or "")}
-        for slot in slots for i in slot["items"] if i.get("title")]
+    rows = day.rows(screen["line"])  # what show() can draw as a list (core/answer_ui.py)
     if rows:
         answer_ui.offer("Today", rows, fields=[answer_ui.Field("title", "What"), answer_ui.Field("time", "Time"),
                                                answer_ui.Field("when", "When")])

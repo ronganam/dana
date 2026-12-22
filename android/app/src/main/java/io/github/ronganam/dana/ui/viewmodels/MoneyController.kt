@@ -124,7 +124,7 @@ data class MoneyAccount(
 }
 
 /**
- * The Money place (More → Money; server docs/money.md). This core holds what
+ * The Money place (Library → Money; server docs/money.md). This core holds what
  * every view shares: the open view, the month, the open detail, the
  * Transactions filters, the overview / sources / categories payloads, and
  * the live loop (`GET changes` every 30 s while shown, every 5 s while a

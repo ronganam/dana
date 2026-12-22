@@ -29,8 +29,8 @@ nothing of the generic "AI UI" look.
    colour, with a retry or a manual path. Never a past-tense success verb on a failure; never only a fading toast.
 7. **Two levels.** Place → item. Details of an item (steps, transcript, its settings) open inside it or in a sheet,
    not a third page.
-8. **Same thing, same name, same look, everywhere.** Now, Needs you, Going on, Today, Reminders, Watching, Inbox,
-   More, Settings. An approval is one object on the phone, the sheet, the web, the watch and the car. A navigation
+8. **Same thing, same name, same look, everywhere.** Day, Messages, Library; Earlier, Now, Tomorrow, Someday;
+   Reminders, Watching, Settings. An approval is one object on the phone, the sheet, the web, the watch and the car. A navigation
    label is the screen's title.
 9. **Choices stay visible.** Anything the user dismissed, muted, targeted or told Dana not to flag stays listed
    somewhere with a way to change it.
@@ -98,6 +98,10 @@ Each surface has these, with these names, and screens use them instead of their 
   phone: the conversation button and Ask Dana). Scrolls with the content.
 - **Page header** — a 48dp back button (an arrow, never a text link) and the page title on one row; trailing at most
   two actions. Every drill-down page and every settings page uses it. One back affordance per page.
+- **The line** — a place's points in time order: a time column, a node, the content. The past is ink soft, Now is the
+  one raised block, a moment ("When you get home") has a hollow node and its label instead of a time.
+- **Docked field** — "Ask Dana" and a microphone, above the navigation; the only way in to the conversation from a
+  place, always at the same spot.
 - **Section** — a section title with an optional trailing meta in words ("3", "Next at 16:30", "Late" in warm),
   then one **group**.
 - **Group and rows** — the tonal container with joined rows. A row: leading 40dp slot · title (+ one supporting
@@ -141,10 +145,13 @@ Most content is Hebrew; the interface is English. The rules (W3C i18n, Compose `
 
 ## 5. Per surface
 
-- **Phone** (Compose, M3): bottom bar folded (Now · Reminders · Watching · Inbox · More). Unfolded: a rail that never
-  changes (Ask Dana filled on top, the places, the Conversation toggle pinned at the bottom; labels beside the icons
-  on a full-width pill from 800dp), the place drawn as rounded panes on a tinted canvas (list | detail when both fit),
-  the conversation a pane at the end only while open. Settings is a row in More. Details: `android/DESIGN.md`.
+- **Home is the day** (`server/docs/day.md`): one line, Earlier · Now · ahead · Tomorrow · Someday, in that order on
+  every surface.
+- **Phone** (Compose, M3): bottom bar folded (Day · Messages · Library) with the docked "Ask Dana" field above it on
+  every place. Unfolded: a rail that never changes (the three places, the Conversation toggle pinned at the bottom),
+  the place drawn as rounded panes on a tinted canvas (list | detail when both fit), the conversation a pane at the
+  end only while open (its own field then stands in for the dock). Settings is a row in Library. Details:
+  `android/DESIGN.md`.
 - **Assistant sheet and caller card**: the phone's components, thumb-zone, one primary voice control, one way to
   close (the scrim or ✕), the same cards as the thread.
 - **Web**: the phone's places and names. Rail ≥ 840px (with the conversation as a pane from 1200px), bottom bar

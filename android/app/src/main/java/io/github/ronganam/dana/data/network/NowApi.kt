@@ -183,7 +183,8 @@ internal data class NowPayloadWire(
     val day: DayWire? = null,
     val setup: LenientList<NowItemWire> = emptyList(),
     val home: HomeWire? = null,
-    val held: LenientList<io.github.ronganam.dana.data.connector.HeldItemWire> = emptyList()
+    val held: LenientList<io.github.ronganam.dana.data.connector.HeldItemWire> = emptyList(),
+    val line: TodayLineWire? = null
 ) {
     fun toModel() = NowPayload(
         now = now, lede = lede, items = items.mapNotNull { it.toModel() }, quiet = quiet.mapNotNull { it.toModel() },
@@ -192,7 +193,8 @@ internal data class NowPayloadWire(
         setup = setup.mapNotNull { it.toModel() },
         dayToday = day?.today.orEmpty().filter { it.title.isNotBlank() }.map { it.toModel() },
         home = home?.toModel(),
-        held = held.mapNotNull { it.toModel() }
+        held = held.mapNotNull { it.toModel() },
+        line = line?.toModel()
     )
 }
 

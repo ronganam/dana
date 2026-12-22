@@ -110,9 +110,9 @@ internal fun ServerPage(viewModel: MainViewModel, onBack: () -> Unit) {
     }
 }
 
-// --- Notifications & Inbox -------------------------------------------------------------------
+// --- Notifications -------------------------------------------------------------------
 
-/** Inbox capture (access, on/off, sensitive apps, the apps' rules), pop-ups and push. */
+/** Capture for Messages (access, on/off, sensitive apps, the apps' rules), pop-ups and push. */
 @Composable
 internal fun NotificationsPage(viewModel: MainViewModel, onBack: () -> Unit, onOpenApps: () -> Unit) {
     val context = LocalContext.current
@@ -124,8 +124,8 @@ internal fun NotificationsPage(viewModel: MainViewModel, onBack: () -> Unit, onO
     LaunchedEffect(Unit) { controller.refreshAccess(); controller.fetchApps() }
     OnResume { controller.refreshAccess() }
 
-    SettingsPageFrame("Notifications & Inbox", onBack) {
-        SettingsGroup("Inbox") {
+    SettingsPageFrame(io.github.ronganam.dana.ui.viewmodels.SettingsPage.NOTIFICATIONS.title, onBack) {
+        SettingsGroup("Messages") {
             item {
                 ValueRow(
                     "Notification access",
@@ -165,7 +165,7 @@ internal fun NotificationsPage(viewModel: MainViewModel, onBack: () -> Unit, onO
     }
 }
 
-/** A stored per-app rule in the same three words as the Inbox's app page ([AppRule]: Always tell me / Let Dana decide / Keep quiet). */
+/** A stored per-app rule in the same three words as Messages' app page ([AppRule]: Always tell me / Let Dana decide / Keep quiet). */
 internal fun ruleWords(rule: String?): String = io.github.ronganam.dana.ui.viewmodels.AppRule.ofAction(rule).label
 
 /** The apps of the last 30 days with their rule (tap → one app's rule) and the apps never captured. */
@@ -203,7 +203,7 @@ internal fun AppRulesPage(viewModel: MainViewModel, onBack: () -> Unit, onOpenAp
 }
 
 /**
- * One app's rule as a single choice in the Inbox's three words ([AppRule]),
+ * One app's rule as a single choice in Messages' three words ([AppRule]),
  * then Stop capturing as a separate destructive text action (with a confirm
  * step: the app stays listed under Never captured).
  */

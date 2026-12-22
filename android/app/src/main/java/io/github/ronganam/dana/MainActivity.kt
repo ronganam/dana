@@ -32,7 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Intent extra: open the Inbox tab (Dana's snooze / alert notifications). */
+/** Intent extra: open Messages (Dana's snooze / alert notifications). */
 const val EXTRA_OPEN_INBOX = "io.github.ronganam.dana.OPEN_INBOX"
 
 class MainActivity : ComponentActivity() {
@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(Unit) {
                         mainViewModel.initialize(applicationContext)
                     }
-                    // The main screen: Now / Reminders / Notifications / More + ask bar + thread.
+                    // The main screen: Day / Messages / Library, the docked Ask Dana field, the conversation.
                     io.github.ronganam.dana.ui.shell.DanaShell(mainViewModel)
                 }
             }

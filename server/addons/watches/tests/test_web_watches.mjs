@@ -120,7 +120,7 @@ check("dates: today / tomorrow / yesterday / a weekday; ago; the datetime-local 
   C.whenWords("2026-11-19 08:00", NOW) === "tomorrow 08:00" && C.whenWords("2026-11-17 21:15", NOW) === "yesterday 21:15"
   && C.whenWords("2026-11-24 20:30", NOW) === "Tue 24 Nov 20:30"
   && C.agoWords(new Date(2026, 10, 18, 9, 25), NOW) === "5 min ago" && C.agoWords(new Date(2026, 10, 18, 7, 30), NOW) === "2 h ago"
-  && C.agoWords(new Date(2026, 10, 15, 9, 0), NOW) === "3 days ago"
+  && C.agoWords(new Date(2026, 10, 15, 9, 0), NOW) === "3 days ago" && C.agoWords(new Date(2026, 10, 16, 23, 0), NOW) === "2 days ago"
   && C.toInput("2026-11-18 20:30") === "2026-11-18T20:30" && C.fromInput("2026-11-18T20:30") === "2026-11-18 20:30" && C.toInput("") === ""
   && eq(C.splitDuring("8:00-22:00"), ["08:00", "22:00"]) && eq(C.splitDuring(""), ["", ""]) && C.joinDuring("08:00", "") === "");
 

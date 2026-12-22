@@ -1,10 +1,11 @@
-/* The web app — the Now screen's pure part (static/app.js says how the app's scripts fit together;
+/* The web app — the Day screen's pure part (static/app.js says how the app's scripts fit together;
  * the DOM is static/app-now.js). Sets globalThis.DanaNow; no DOM here, tested by tests/test_web_now.mjs.
  *
- * Everything comes from one GET /api/now payload (server/docs/now.md): the header (the date, the lede or a
- * calm line), the day track and the day's items, the hue of a card by its kind, what an action sends, what a client
- * action opens, an action applied optimistically (and undone on an error), a refresh reconciled with what
- * is on screen (only new cards rise in), the notifications line and the "Updated … ago" note.
+ * Everything comes from one GET /api/now payload (server/docs/now.md; its `line` is server/docs/day.md): the
+ * header, the queue's two parts, the line's view (earlier, happening, ahead, tomorrow, someday; from the older
+ * keys when there is no `line`), what an item opens, the hue of a card by its kind, what an action sends, what a
+ * client action opens, an action applied optimistically (and undone on an error), a refresh reconciled with what
+ * is on screen (only new cards rise in) and the "Updated … ago" note.
  * A card is rendered from its fields and blocks only: no addon is named, a kind only picks a hue; the one
  * exception is a notification's app icon, served by the phone's /api/phone/app-icons (docs/notifications.md).
  */
@@ -17,7 +18,7 @@
 
   // A card's hue by its kind (web-design.md, the hues); a kind Dana does not know (an addon's own) is sky.
   const KIND_HUES = { approval: "ember", notification: "teal", suggestion: "plum", reminder: "amber",
-                      money: "sage", check: "rose", reconnect: "rose", review: "sky", job: "ember" };
+                      money: "sage", check: "rose", reconnect: "rose", review: "sky", job: "ember", someday: "amber" };
 
   /** The hue of a Now card: by kind; a call's suggestion is sage, a charge that stands out rose. */
   function hueOf(item) {
@@ -62,21 +63,6 @@
     return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   }
 
-  /** The header's line: the server's lede; without one a calm line ("Nothing needs you right now." only
-   *  when nothing waits, else one from the time of day). */
-  function ledeLine(payload) {
-    const lede = payload && typeof payload.lede === "string" ? payload.lede.trim() : "";
-    if (lede) return lede;
-    const items = needsItems(payload);
-    if (!items.length) return "Nothing needs you right now.";
-    const p = parts(payload && payload.now);
-    const h = p ? p.h : 12;
-    if (h < 5) return "Still up.";
-    if (h < 12) return "Good morning.";
-    if (h < 18) return "Good afternoon.";
-    return "Good evening.";
-  }
-
   const toMinutes = (t) => {
     const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || ""));
     return m ? +m[1] * 60 + +m[2] : null;
@@ -94,56 +80,19 @@
   const isHour = (slot) => /^\d{1,2}$/.test(String(slot && slot.key));
   const hourLabel = (key) => `${String(key).padStart(2, "0")}:00`;
 
-  /** The day's items: {show, calendarNote, cells}. Cells, in order: the hour slots with items, then "At home" /
-   *  "On waking" when they hold something (empty slots are left out: the track shows the free hours). Each item
-   *  gets its hue, its `ref`, `past` (its time has gone by on the user's clock) and `next` (the first one still
-   *  to come). Nothing in any slot: hidden (`show` false); the calendar note still shows when the calendar
-   *  couldn't be read. */
-  function dayCells(day, minutes) {
-    const slots = (day && Array.isArray(day.slots)) ? day.slots : [];
-    const calendarNote = Boolean(day && day.calendar === false);
-    const cells = [];
-    for (const s of slots) {
-      const items = s && Array.isArray(s.items) ? s.items : [];
-      if (!items.length) continue;
-      cells.push({
-        key: String(s.key), type: isHour(s) ? "hour" : String(s.key), label: s.label || hourLabel(s.key),
-        items: items.map(it => {
-          const t = toMinutes(it && it.time);
-          return { ...it, hue: dayHue(it), ref: dayRef(it), past: t !== null && minutes !== null && t < minutes, next: false };
-        }),
-      });
-    }
-    if (!cells.length) return { show: false, calendarNote, cells: [] };
-    // The next item: the first timed one still to come, else the first one of all.
-    const all = cells.flatMap(c => c.items);
-    const next = all.find(it => it.time && !it.past) || all.find(it => !it.past);
-    if (next) next.next = true;
-    return { show: true, calendarNote, cells };
-  }
+  const CALM = "Nothing needs you right now.";
 
-  /** The place title: a greeting from the user's clock ("Good evening"; "Still up" in the small hours). */
-  function greeting(iso) {
-    const p = parts(iso);
-    const h = p ? p.h : 12;
-    if (h < 5) return "Still up";
-    if (h < 12) return "Good morning";
-    if (h < 18) return "Good afternoon";
-    return "Good evening";
-  }
-
-  /** The header: {title, date, lede}. The lede is the server's line ("Noa at 19:30, rain after nine."), shown
-   *  as one plain sentence under the date; "" when it wrote none. */
+  /** The header: {title, date, lede}: "Today", the date of the line's `day` (the day turns at 04:00) and the
+   *  server's line as one plain sentence; "" when it wrote none, or only what the Now block says. */
   function header(payload) {
     const d = payload || {};
-    return { title: greeting(d.now), date: dateLine(d.now), lede: typeof d.lede === "string" ? d.lede.trim() : "" };
+    const day = d.line && typeof d.line.day === "string" ? `${d.line.day}T12:00` : d.now;
+    const lede = typeof d.lede === "string" ? d.lede.trim() : "";
+    return { title: "Today", date: dateLine(day), lede: lede === CALM ? "" : lede };
   }
 
-  /** The calm sentence when nothing needs the user (no needs-you card on screen): one plain line, else "". */
-  function calmLine(payload, shownItems) {
-    const items = shownItems || (payload && payload.items) || [];
-    return items.length ? "" : "Nothing needs you right now.";
-  }
+  /** The calm sentence when nothing asks now (`first`: the cards on screen that ask), else "". */
+  const calmLine = (first) => ((first || []).length ? "" : CALM);
 
   /** The cards of Now's queue: a connected app's calls waiting for the user (`held`: approval cards of their
    *  own key, server/docs/now.md "Held calls") first, then `items`. */
@@ -214,12 +163,14 @@
   }
 
   /** "Dana is on it" (server/docs/jobs.md, "Now"), from GET /api/jobs: {show, count, rows: [{id, title, state,
-   *  chip: {label, tone} | null, open}], more: "All jobs · N" | ""}; at most `max` rows (5), in the server's order.
+   *  chip: {label, tone} | null, open}], more: "All jobs · N" | ""}; at most `max` rows (5), in the server's order,
+   *  without the ones that ask in the queue (`asked`: their ids).
    *  Shown only with an active job. */
-  function jobsView(payload, max = 5) {
-    const jobs = (payload && Array.isArray(payload.jobs) ? payload.jobs : []).filter(j => j && j.id !== undefined && j.id !== null);
+  function jobsView(payload, asked = [], max = 5) {
+    const all = (payload && Array.isArray(payload.jobs) ? payload.jobs : []).filter(j => j && j.id !== undefined && j.id !== null);
+    const jobs = all.filter(j => !asked.includes(String(j.id)));
     const counts = (payload && payload.counts) || {};
-    const count = Number.isFinite(counts.active) ? counts.active : jobs.length;
+    const count = Number.isFinite(counts.active) ? counts.active - (all.length - jobs.length) : jobs.length;
     const rows = jobs.slice(0, max).map(j => ({
       id: String(j.id),
       title: String(j.title || ""),
@@ -262,6 +213,112 @@
     if (next) next.next = true;
     return { show: rows.length > 0, calendarNote, rows };
   }
+
+  // ── The line (docs/day.md): one view of the payload's `line`, or of its older keys ──
+
+  /** The cards in two parts: {first, rest}: what asks now in the server's order, and what can wait. A card the line
+   *  names in neither part (it came while the line was made) asks, and an approval always does. */
+  function queueOf(payload) {
+    const cards = needsItems(payload).filter(c => c && c.id);
+    const q = payload && payload.line && payload.line.queue;
+    if (!q) return { first: cards, rest: [] };
+    const byId = new Map(cards.map(c => [c.id, c]));
+    const pick = (ids) => (Array.isArray(ids) ? ids : []).map(id => byId.get(id)).filter(Boolean);
+    const waiting = pick(q.rest);
+    const rest = waiting.filter(c => !isApproval(c));
+    const named = new Set([...pick(q.first), ...waiting].map(c => c.id));
+    return { first: [...pick(q.first), ...waiting.filter(isApproval), ...cards.filter(c => !named.has(c.id))], rest };
+  }
+
+  /** A card that waits for the user's yes or no (a chat's, a connected app's, a job's): always shown whole. */
+  const isApproval = (item) => Boolean(item) && (item.kind === "approval" || approvalOf(item) !== null);
+
+  /** What an item of the line says and opens: {title, sub, when, ref, dana, failed}. `sub`: "Dana" when she does it by
+   *  herself, then its note, then "until 17:30". */
+  function lineItem(it) {
+    const i = it || {};
+    const dana = i.by === "dana";
+    const note = i.note ? String(i.note) : "";
+    const sub = [dana && !/^Dana\b/.test(note) ? "Dana" : "", note, i.until ? `until ${i.until}` : ""].filter(Boolean).join(" · ");
+    return { title: String(i.title || ""), sub, when: String(i.time || i.when || ""), dana, failed: i.kind === "failed",
+             ref: i.ref && i.ref.type ? { type: String(i.ref.type), id: String(i.ref.id ?? "") } : null };
+  }
+
+  const lineItems = (list) => (Array.isArray(list) ? list : []).filter(i => i && i.title).map(lineItem);
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  /** Everything on the line but the cards: {earlier: {summary, entries} | null, happening, anytime, ahead: [{key, time,
+   *  label, about, items}], tomorrow: {date, count, first, open, items} | null, someday: {text, suggestion} | null,
+   *  calendarNote}. A payload without `line` (an older server) is read from its `day`: what is over is earlier, the
+   *  rest ahead. */
+  function lineView(payload, minutes) {
+    const d = payload || {};
+    const l = d.line;
+    if (!l || typeof l !== "object") return olderLine(d, minutes);
+    const e = l.earlier || {};
+    const entries = (Array.isArray(e.entries) ? e.entries : []).filter(x => x && x.title).map(x => ({
+      ...lineItem(x),
+      undo: x.undo && x.undo.id ? { id: String(x.undo.id), label: String(x.undo.label || "Undo") } : null,
+      act: x.act && x.act.id && x.act.action ? { id: String(x.act.id), action: String(x.act.action), label: String(x.act.label || "Undo") } : null,
+    }));
+    const t = l.tomorrow;
+    const s = l.someday;
+    const count = s ? Number(s.count) || 0 : 0;
+    return {
+      earlier: entries.length ? { summary: String(e.summary || plural(entries.length, "thing", "things")), entries } : null,
+      happening: lineItems(l.happening),
+      anytime: lineItems(l.anytime),
+      ahead: (Array.isArray(l.ahead) ? l.ahead : []).map(p => ({
+        key: String((p && p.key) || ""), label: String((p && p.label) || ""),
+        time: p && p.time && !p.label ? String(p.time) : "", about: p && p.label && p.time ? `${p.about ? "about " : ""}${p.time}` : "",
+        items: lineItems(p && p.items),
+      })).filter(p => p.items.length),
+      tomorrow: t && Array.isArray(t.items) && t.items.length
+        ? { date: dateLine(`${t.date}T12:00`), count: Number(t.count) || t.items.length, first: String(t.first || ""), open: t.open === true, items: lineItems(t.items) } : null,
+      someday: count > 0 || (s && s.suggestion)
+        ? { text: count > 0 ? `${plural(count, "reminder", "reminders")} without a time` : "", suggestion: (s && s.suggestion) || null } : null,
+      calendarNote: l.calendar === false,
+    };
+  }
+
+  function olderLine(d, minutes) {
+    const next = nextRows(d.day, minutes);
+    const item = (r) => ({ title: r.title, sub: "", when: r.moment === "time" ? r.when : "", ref: r.ref, dana: false, failed: false });
+    const past = next.rows.filter(r => r.past);
+    const ahead = [];
+    for (const r of next.rows.filter(x => !x.past && !x.allDay)) {
+      const timed = r.moment === "time";
+      const key = timed ? `t:${r.when}` : r.moment;
+      const at = ahead.find(p => p.key === key);
+      if (at) at.items.push(item(r));
+      else ahead.push({ key, label: timed ? "" : { home: "When you get home", wake: "When you wake up" }[r.moment] || r.when, time: timed ? r.when : "", about: "", items: [item(r)] });
+    }
+    return {
+      earlier: past.length ? { summary: plural(past.length, "thing", "things"), entries: past.map(r => ({ ...item(r), undo: null, act: null })) } : null,
+      happening: [], anytime: next.rows.filter(r => r.allDay).map(item), ahead, tomorrow: null, someday: null, calendarNote: next.calendarNote,
+    };
+  }
+
+  /** What a tap on an item opens, by its `ref`: {type: "screen", id} (an action: What Dana did), {type: "context", kind,
+   *  id} (a charge or a saving: its chat), {type: "page", id, arg} (the page that opens such things), or null. */
+  function refTarget(ref, opens) {
+    if (!ref || !ref.type) return null;
+    if (ref.type === "action") return { type: "screen", id: "actions" };
+    if (ref.type === "review") return { type: "screen", id: "review" };
+    if (CONTEXT_REFS.includes(ref.type)) return ref.id ? { type: "context", kind: ref.type, id: ref.id } : null;
+    const page = typeof opens === "function" ? opens(ref.type) : null;
+    return page ? { type: "page", id: page, arg: ref.id || null } : null;
+  }
+
+  /** "3 can wait" for the fold: the cards of `rest` and the quiet suggestions (`quietTotal`: all of them, of which the
+   *  payload carries the first), or "" with none. */
+  function waitLine(rest, quietShown, quietTotal) {
+    const n = (rest || []).length + Math.max((quietShown || []).length, Number(quietTotal) || 0);
+    return n ? `${n} can wait` : "";
+  }
+
+  /** The card kept open among the ones that ask: the one open before while it is still there, else the first. */
+  const autoOpen = (before, cards) => (cards.some(c => c.id === before) ? before : cards.length ? cards[0].id : null);
 
   // ── Home: the user's pinned Home Assistant controls (docs/access.md, "Pinned home controls") ──
 
@@ -440,6 +497,12 @@
   /** Whether the web can do `action` at all (a reply through the phone's shade it cannot). */
   const canDo = (action) => Boolean(action) && !(action.client && action.action === "reply");
 
+  /** The buttons of an open card besides its primary: the indexes of the first two others the web can do (the rest are
+   *  in its menu). */
+  function sideActs(item) {
+    return (item && Array.isArray(item.secondary) ? item.secondary : []).map((a, i) => (canDo(a) ? i : -1)).filter(i => i >= 0).slice(0, 2);
+  }
+
   /** Acting optimistically: the list without the card `id`, and what restores it on an error. */
   function removeItem(items, id) {
     const list = items || [];
@@ -472,16 +535,6 @@
       changed: items.filter(i => before.has(i.id) && before.get(i.id) !== signature(i)).map(i => i.id),
       removed: [...before.keys()].filter(id => !now.has(id) && !wait.has(id)),
     };
-  }
-
-  /** "17 notifications · 1 needs you · 11 noise" (zero parts left out), or "" when there are none. */
-  function notificationsLine(n) {
-    const total = n && Number(n.total) > 0 ? Number(n.total) : 0;
-    if (!total) return "";
-    const out = [`${total} notification${total === 1 ? "" : "s"}`];
-    if (Number(n.needs_you) > 0) out.push(`${n.needs_you} need${Number(n.needs_you) === 1 ? "s" : ""} you`);
-    if (Number(n.noise) > 0) out.push(`${n.noise} noise`);
-    return out.join(" · ");
   }
 
   /** "Updated just now" / "Updated 2 min ago" / "Updated 3 h ago" since `lastOk` (ms). */
@@ -536,9 +589,10 @@
   const isRtl = (s) => /[֐-׿؀-ۿיִ-﷿ﹰ-﻿]/.test(String(s || ""));
 
   globalThis.DanaNow = {
-    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, ledeLine, dayRef, dayCells, greeting, header, calmLine,
-    needsItems, heldRequest, heldOutcome, approvalOf, jobApprovalOf, jobsView, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
-    chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo,
-    removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
+    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, dayRef, header, calmLine,
+    needsItems, queueOf, isApproval, lineView, refTarget, waitLine, autoOpen, heldRequest, heldOutcome, approvalOf, jobApprovalOf, jobsView, nextRows,
+    tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
+    chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo, sideActs,
+    removeItem, restoreItem, reconcile, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
   };
 })();

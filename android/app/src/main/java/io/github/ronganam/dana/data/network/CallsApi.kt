@@ -204,8 +204,9 @@ class CallsApi(private val http: ApiClient) {
         return runCatching { http.decode(CallUploadResult.serializer(), r.body) }.getOrDefault(CallUploadResult())
     }
 
+    /** The recorded calls without their transcripts ([detail] has one call's). */
     suspend fun calls(): List<PhoneCall> =
-        http.decode(LenientListSerializer(PhoneCall.serializer()), http.text(http.request("/api/calls"), "Failed to fetch calls", "[]"), "[]")
+        http.decode(LenientListSerializer(PhoneCall.serializer()), http.text(http.request("/api/calls?transcripts=0"), "Failed to fetch calls", "[]"), "[]")
 
     suspend fun detail(callId: String): CallDetail {
         val text = http.text(http.request("/api/calls/${enc(callId)}"), "Failed to fetch call", "{}")

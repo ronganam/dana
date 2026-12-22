@@ -1,5 +1,5 @@
 /**
- * The web Now screen's pure part (static/app-now-core.js, DanaNow): hues by kind (unknown kinds sky), the date line and the lede's fallback, the day's items (past / next, refs, hidden when empty, the calendar note), the header (greeting, date, lede) and the calm line, Next's timeline rows (today first, past / next), approvals answered in place (a connected app's held call too, from the server's now_web.json), the Home tiles (state words, disabled when unreachable, the optimistic toggle and its receipt, the Edit checklist), the primary's label and body with choices / checks, what client actions open, acting optimistically and restoring, reconciling a refresh (only new cards are added), the notifications line, "Updated … ago", keyboard steps, a notification's app icon (src, letter fallback, other kinds keep the dot).
+ * The web Day screen's pure part (static/app-now-core.js, DanaNow): the header, the line from the server's own fixture (tests/fixtures/day_web.json, tests/test_day.py: earlier with Undo / Not done, happening, ahead, tomorrow, the reminders without a time), the queue's two parts, what a tap opens, a payload without `line`, hues by kind, approvals answered in place (a connected app's held call too, from the server's now_web.json), the Home tiles (state words, disabled when unreachable, the optimistic toggle and its receipt, the Edit checklist), the primary's label and body with choices / checks, what client actions open, acting optimistically and restoring, reconciling a refresh (only new cards are added), "Updated … ago", keyboard steps, a notification's app icon.
  *
  * Run: bin/test test_web_now
  */
@@ -26,7 +26,7 @@ vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(SERVER, "static/app-cards-core.js"), "utf8"), sb);
 vm.runInContext(fs.readFileSync(path.join(SERVER, "static/app-now-core.js"), "utf8"), sb);
 const N = sb.DanaNow;
-check("app-now-core.js sets globalThis.DanaNow", Boolean(N && N.dayCells && N.reconcile));
+check("app-now-core.js sets globalThis.DanaNow", Boolean(N && N.lineView && N.reconcile));
 
 // --- Hues -----------------------------------------------------------------------------------------
 const hue = (kind, ref) => N.hueOf({ kind, ref });
@@ -44,16 +44,10 @@ check("day items: reminders amber, events and anything else sky",
 check("the date line in sentence case from the server's own clock", N.dateLine("2026-11-22T14:58:55+02:00") === "Sunday, 22 November", N.dateLine("2026-11-22T14:58:55+02:00"));
 check("the date line ignores the browser's zone (late at night, a +14 offset)", N.dateLine("2026-01-01T23:59:00+14:00") === "Thursday, 1 January");
 check("an unreadable time gives no date line", N.dateLine("soon") === "" && N.dateLine(null) === "");
-check("the lede is the server's when it has one", N.ledeLine({ lede: "Noa at 19:30.", items: [] }) === "Noa at 19:30.");
-check("no lede and nothing waiting: \"Nothing needs you right now.\"",
-      N.ledeLine({ lede: null, items: [], now: "2026-11-22T09:00:00+02:00" }) === "Nothing needs you right now.");
-check("no lede but cards waiting: a line from the time of day, never \"Nothing needs you\"",
-      N.ledeLine({ lede: null, items: [{ id: "x" }], now: "2026-11-22T09:00:00+02:00" }) === "Good morning."
-      && N.ledeLine({ lede: "  ", items: [{ id: "x" }], now: "2026-11-22T20:00:00+02:00" }) === "Good evening.");
 check("the clock runs on from the payload's now", N.minutesNow("2026-11-22T14:58:00+02:00", 1000, 1000 + 5 * 60000) === 15 * 60 + 3
       && N.clock(15 * 60 + 3) === "15:03");
 
-// --- Day strip ------------------------------------------------------------------------------------
+// --- An older server's slots ------------------------------------------------------------------------------------
 const slot = (key, items = []) => ({ key, label: /^\d+$/.test(key) ? `${key.padStart(2, "0")}:00` : key, items });
 const DAY = { calendar: true, slots: [
     slot("15", [{ title: "Call the plumber", kind: "reminder", task_id: "t9", time: "15:10" }]),
@@ -63,28 +57,47 @@ const DAY = { calendar: true, slots: [
     slot("home", [{ title: "Take out the trash", kind: "reminder", task_id: "t2" }]),
     slot("wake"),
 ] };
-const day = N.dayCells(DAY, 15 * 60 + 20);
-check("cells: the hours with items and At home; empty hours and an empty On waking left out",
-      eq(day.cells.map(c => c.type), ["hour", "hour", "home"]), plain(day.cells.map(c => c.type)));
-check("an item whose time has gone by on the user's clock is past", day.cells[0].items[0].past === true);
-check("the next one is the first timed item still to come", day.cells[1].items[0].next === true
-      && day.cells.flatMap(c => c.items).filter(i => i.next).length === 1);
-check("refs come from <type>_id fields; none without one",
-      eq(day.cells[1].items[0].ref, { type: "event", id: "e1" }) && day.cells[1].items[1].ref === null
-      && eq(day.cells[2].items[0].ref, { type: "task", id: "t2" }));
-check("items carry their hue", day.cells[0].items[0].hue === "amber" && day.cells[1].items[0].hue === "sky");
 // --- Header, calm -----------------------------------------------------------------------------------
-check("the greeting follows the user's clock",
-      N.greeting("2026-11-22T09:00:00+02:00") === "Good morning" && N.greeting("2026-11-22T14:00:00+02:00") === "Good afternoon"
-      && N.greeting("2026-11-22T20:00:00+02:00") === "Good evening" && N.greeting("2026-11-22T02:00:00+02:00") === "Still up");
-check("the header: greeting, date and the server's lede (\"\" without one)",
-      eq(N.header({ now: "2026-11-22T20:00:00+02:00", lede: " Noa at 19:30. " }), { title: "Good evening", date: "Sunday, 22 November", lede: "Noa at 19:30." })
-      && N.header({ now: "2026-11-22T20:00:00+02:00", lede: null }).lede === "");
-check("the calm line only when nothing needs you",
-      N.calmLine({ items: [] }) === "Nothing needs you right now." && N.calmLine({ items: [{ id: "a" }] }) === ""
-      && N.calmLine({ items: [{ id: "a" }] }, []) === "Nothing needs you right now.");
+check("the header: Today, the date of the line's day (it turns at 04:00), the server's lede",
+      eq(N.header({ now: "2026-11-23T01:20:00+02:00", line: { day: "2026-11-22" }, lede: " Noa at 19:30. " }), { title: "Today", date: "Sunday, 22 November", lede: "Noa at 19:30." })
+      && N.header({ now: "2026-11-22T20:00:00+02:00", lede: null }).date === "Sunday, 22 November");
+check("the header leaves out a lede that only says what the Now block says", N.header({ lede: "Nothing needs you right now." }).lede === "");
+check("the calm line only when nothing asks", N.calmLine([]) === "Nothing needs you right now." && N.calmLine([{ id: "a" }]) === "");
 
-// --- Next: the timeline ------------------------------------------------------------------------------
+// --- The line (the server's fixture) -------------------------------------------------------------------
+const LINE = JSON.parse(fs.readFileSync(path.join(here, "fixtures/day_web.json"), "utf8")).line;
+const v = N.lineView({ line: LINE }, 0);
+check("earlier: the server's summary and every entry; Dana's says so; a task she closed offers Not done",
+      v.earlier.summary === LINE.earlier.summary && v.earlier.entries.length === LINE.earlier.entries.length
+      && eq(v.earlier.entries[4].act, { id: "taskauto:t-dana", action: "undo", label: "Not done" }) && v.earlier.entries[4].sub === "Dana marked it done: bank transaction" && v.earlier.entries[1].sub.startsWith("Dana · ")
+      && v.earlier.entries[0].when === "10:00" && v.earlier.entries[0].undo === null, plain(v.earlier));
+check("an action's Undo, and one that failed",
+      (() => { const e = N.lineView({ line: { earlier: { entries: [{ title: "Light off", kind: "action", undo: { id: "u1", label: "Undo" } }, { title: "Send", kind: "failed" }] } } }).earlier.entries;
+               return eq(e[0].undo, { id: "u1", label: "Undo" }) && !e[0].failed && e[1].failed; })());
+check("happening: until when", eq(v.happening.map(i => [i.title, i.sub]), [["Planning", "until 17:30"]]));
+check("ahead: a time, or a moment's label with its usual time; what Dana does says so",
+      eq(v.ahead.map(p => [p.time, p.label, p.about]), [["17:30", "", ""], ["18:00", "", ""], ["", "When you leave Work", "about 18:30"], ["", "When you get in the car", ""]])
+      && v.ahead[2].items[1].sub === "Dana" && v.ahead[0].items[0].sub === "Room 4 · until 18:00", plain(v.ahead));
+check("today without a time, tomorrow folded with its first, the reminders without a time",
+      v.anytime.length === 2 && v.tomorrow.date === "Wednesday, 16 December" && v.tomorrow.first === "09:30 Stand-up" && !v.tomorrow.open
+      && v.tomorrow.items[2].when === "09:30" && eq(v.someday, { text: "2 reminders without a time", suggestion: null }));
+check("an empty line shows none of its parts", (() => { const e = N.lineView({ line: { earlier: { entries: [] }, ahead: [], anytime: [], tomorrow: null, someday: null, calendar: false } });
+      return !e.earlier && !e.tomorrow && !e.someday && !e.ahead.length && e.calendarNote; })());
+
+const card = (id, extra = {}) => ({ id, kind: "reminder", title: id, ...extra });
+const queue = N.queueOf({ held: [card("held:1", { kind: "approval" })], items: [card("a"), card("b"), card("c"), card("ask", { kind: "approval" })],
+                          line: { queue: { first: ["b", "gone"], rest: ["a", "ask"] } } });
+check("the queue in the server's order; an approval and a card the line does not name always ask",
+      eq(queue.first.map(c => c.id), ["b", "ask", "held:1", "c"]) && eq(queue.rest.map(c => c.id), ["a"]), plain(queue));
+check("without `line` every card asks", N.queueOf({ items: [card("a")] }).first.length === 1 && N.queueOf({ items: [card("a")] }).rest.length === 0);
+check("N can wait: the cards that wait and all the quiet suggestions", N.waitLine([1], [1, 2], 9) === "10 can wait" && N.waitLine([], [], 0) === "");
+check("the open card stays the open one while it is there", N.autoOpen("b", [card("new"), card("b")]) === "b" && N.autoOpen("gone", [card("new")]) === "new" && N.autoOpen("x", []) === null);
+const opener = (t) => ({ task: "p1", event: "p2" })[t] || null;
+check("a tap: the page that opens the ref, the action log, a charge's chat, else nothing",
+      eq(N.refTarget({ type: "task", id: "t1" }, opener), { type: "page", id: "p1", arg: "t1" }) && N.refTarget({ type: "action", id: "9" }, opener).id === "actions"
+      && N.refTarget({ type: "transaction", id: "5" }, opener).type === "context" && N.refTarget({ type: "shopping", id: "x" }, opener) === null && N.refTarget(null, opener) === null);
+
+// --- An older server's day ------------------------------------------------------------------------------
 const NEXT = { ...DAY, today: [{ title: "יום הולדת לגל", kind: "event", all_day: true, event_id: "e7" }, { title: "Pay the bill", kind: "reminder", task_id: "t5" }] };
 const next = N.nextRows(NEXT, 15 * 60 + 20);
 check("Next: today's untimed items first as \"Today\", then by time, then At home",
@@ -99,6 +112,10 @@ check("Next: an hour slot item without its own time is past only once its hour i
       && N.nextRows({ slots: [slot("15", [{ title: "x" }])] }, 16 * 60).rows[0].past === true);
 check("Next: nothing today hides it; the calendar note still says so",
       N.nextRows({ slots: [], today: [], calendar: false }, 900).show === false && N.nextRows({ calendar: false }, 900).calendarNote === true);
+
+const older = N.lineView({ day: NEXT }, 15 * 60 + 20);
+check("a payload without `line`: what is over is earlier, the rest ahead by time and moment",
+      older.earlier.entries.length === 1 && older.anytime.length === 2 && eq(older.ahead.map(p => p.time || p.label), ["19:30", "19:45", "When you get home"]), plain(older));
 
 // --- Approvals answered in place ------------------------------------------------------------------
 const APPROVAL = {
@@ -172,11 +189,6 @@ const choices = N.pinChoices([{ entity_id: "switch.kettle", name: "Kettle", doma
 check("the Edit checklist: the pinned first (checked) in their order, then the rest by domain and name",
       eq(choices.map(c => [c.entity_id, c.checked]), [["light.living_room", true], ["cover.gate", true], ["fan.office", false], ["switch.kettle", false]]),
       plain(choices.map(c => c.entity_id)));
-const empty = N.dayCells({ calendar: true, slots: [slot("15"), slot("home"), slot("wake")] }, 900);
-check("nothing in any slot: the strip hides", empty.show === false && empty.cells.length === 0 && empty.calendarNote === false);
-check("the calendar couldn't be read: the note shows even with an empty day", N.dayCells({ calendar: false, slots: [] }, 900).calendarNote === true);
-check("no day at all is an empty strip", N.dayCells(undefined, null).show === false);
-
 // --- Actions --------------------------------------------------------------------------------------
 const SUG = {
     id: "sug:cs1", kind: "suggestion", title: "Bring the ladder", ref: { type: "call", id: "c1" },
@@ -247,10 +259,6 @@ check("the same payload twice: nothing added or changed (no arrival again)",
       (() => { const r = N.reconcile([A, B], [A, B], []); return !r.added.length && !r.changed.length && !r.removed.length; })());
 
 // --- The rest -----------------------------------------------------------------------------------------
-check("the notifications line", N.notificationsLine({ total: 17, needs_you: 1, noise: 11 }) === "17 notifications · 1 needs you · 11 noise"
-      && N.notificationsLine({ total: 1, needs_you: 0, noise: 0 }) === "1 notification"
-      && N.notificationsLine({ total: 3, needs_you: 2, noise: 0 }) === "3 notifications · 2 need you");
-check("no notifications: no line", N.notificationsLine({ total: 0 }) === "" && N.notificationsLine(undefined) === "");
 check("Updated … ago", N.updatedAgo(0, 20000) === "Updated just now" && N.updatedAgo(0, 125000) === "Updated 2 min ago"
       && N.updatedAgo(0, 3 * 3600000 + 5) === "Updated 3 h ago");
 check("keyboard steps stay inside the list", N.step(-1, 1, 3) === 0 && N.step(-1, -1, 3) === 2 && N.step(2, 1, 3) === 2
