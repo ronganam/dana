@@ -102,6 +102,7 @@ Each feature is an addon you turn on per user. Before you turn one on, this says
 | Jobs | Dana takes care of things that take days, until they are done | the Watches addon | — | Any |
 | How you write | Writes messages that sound like you, learned only from the places you turn on | — | the WhatsApp addon; the Gmail addon; the Telegram account addon | Any |
 | Matters | Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up | — | the Gmail addon; the WhatsApp addon; the Phone addon; the Google Calendar addon; the Money addon; the How you write addon | Any |
+| Leave on time | Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes | the Google Calendar addon | the Phone addon; a Google Maps key (a server setting) | Any |
 | Browser | Dana uses a web browser for you, and you can watch it, take over and hand back | the browser worker | `BROWSER_WORKER_URL` | Any |
 <!-- addons-table:end -->
 

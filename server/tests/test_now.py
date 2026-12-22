@@ -53,6 +53,7 @@ OWNER = users.first_admin()
 ensure_default_groups_for_everyone()
 from core.addons import store  # noqa: E402
 from addons.shopping import lists as shopping_lists  # noqa: E402
+store.connect(OWNER, "travel")
 store.connect(OWNER, "money")  # every check applies to them (no bank added: the money check is ok)
 from addons.phone import api as phone_api
 from addons.phone.notifications import api as notifications_api

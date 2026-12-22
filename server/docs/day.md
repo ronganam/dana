@@ -45,7 +45,7 @@ What happened since the day began, oldest first: Dana's own actions and those a 
 
 ### Ahead
 
-`Point`: `{key, items, label?, time?, at?, about?}`. A timed point has a `time` and no `label`. A **moment** has a `label` ("When you leave Work", "When you get home", "In the car", "On the way home", "When you wake up") and holds everything that waits for it; its `time` is there only when Dana may say it, with `about: true` ("about 18:45"). `LineItem`: `{title, kind, ref?, note?, until?, by?, time?, when?}`; `by: "dana"` is something she will do by herself.
+`Point`: `{key, items, label?, time?, at?, about?}`. A timed point has a `time` and no `label`. A **moment** has a `label` ("When you leave Work", "When you get home", "In the car", "On the way home", "When you wake up") and holds everything that waits for it; its `time` is there only when Dana may say it, with `about: true` ("about 18:45"). `LineItem`: `{title, kind, ref?, note?, until?, by?, time?, when?}`; `by: "dana"` is something she will do by herself, or, when its `ref` is an event, worked out for the user ("Leave for Dentist": `travel.md`).
 
 A reminder with two moments shows at the first. A moment is placed by the user's routine even when its time is not said; past its usual time it is next ("any time now" is not said); a moment that needs going out and coming back first is "Next time you …" and comes last; what Dana does by herself at a moment that is not coming today is left out. The shopping list is on the line while the user is out: at leaving where they are, else on the way home.
 

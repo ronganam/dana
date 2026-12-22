@@ -6,6 +6,7 @@ addons/calendar/api.py). Blocking (Google's client): call from a thread.
 
 import datetime
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
@@ -14,12 +15,23 @@ from addons.calendar import client
 
 logger = logging.getLogger(__name__)
 
+# A link that joins a meeting from anywhere.
+MEETING_LINK = re.compile(r"(?:zoom\.us|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com|whereby\.com|"
+                          r"meet\.jit\.si|gotomeeting\.com|goto\.com)/", re.I)
+
+
+def _online(ev: Dict[str, Any]) -> bool:
+    entries = (ev.get("conferenceData") or {}).get("entryPoints") or []
+    return bool(ev.get("hangoutLink") or any(p.get("entryPointType") == "video" for p in entries)
+                or MEETING_LINK.search(f"{ev.get('location') or ''} {ev.get('description') or ''}"))
+
 
 def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetime.datetime,
                 limit: int = 50, details: bool = False) -> List[Dict[str, Any]]:
     """Events from the connection's selected calendars as plain dicts (blocking — call via asyncio.to_thread).
 
-    Each: id, title, start / end (ISO; a date for all-day), all_day, location, attendees (names or emails), calendar_id;
+    Each: id, title, start / end (ISO; a date for all-day), all_day, location, attendees (names or emails), calendar_id,
+    free (it does not block the time), online (it has a link to join it from anywhere);
     with ``details`` also its description (Google's text, may hold HTML; "" when none).
     Cancelled events and ones the user declined are left out.
 
@@ -47,7 +59,7 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
                 "start": start.get("dateTime") or start.get("date"), "end": end.get("dateTime") or end.get("date"),
                 "all_day": "dateTime" not in start, "location": ev.get("location") or "",
                 "attendees": [a.get("displayName") or a.get("email", "") for a in ev.get("attendees", []) if not a.get("self")],
-                "calendar_id": cid,
+                "calendar_id": cid, "free": ev.get("transparency") == "transparent", "online": _online(ev),
             }
             if details:
                 item["description"] = ev.get("description") or ""
