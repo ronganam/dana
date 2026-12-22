@@ -99,6 +99,7 @@ Values an addon needs once for the whole server (a webhook's signing key, a serv
 | whatsapp | `webhook_secret` (WAHA's webhook key) | `WAHA_WEBHOOK_SECRET` |
 | phone | `typesafe_api_key` | `TYPESAFE_API_KEY` |
 | phone | `fcm_service_account` / `fcm_project_id` | `FCM_SERVICE_ACCOUNT_JSON` / `FCM_PROJECT_ID` |
+| travel | `google_key` | `GOOGLE_ROUTES_KEY` |
 | ops | `prometheus_url` / `alertmanager_url` (base addresses; unset, the ops addon offers no `query_prometheus` / `list_alerts`) | `PROMETHEUS_URL` / `ALERTMANAGER_URL` |
 
 The Google OAuth client stays in env (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`): it belongs to no single addon.
@@ -146,6 +147,7 @@ The Google OAuth client stays in env (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET
 | `NOTIFICATION_ESCALATE` / `NOTIFICATION_ESCALATIONS_PER_HOUR` | re-announce urgent notifications on the phone (default on, 6/h) |
 | `NOTIFICATION_ALERT_STYLE` | `screen` (default: full-screen alert on the phone, push event `alert`) or `notify` (a `⚡ Dana:` notification) |
 | `FCM_SERVICE_ACCOUNT_JSON` / `FCM_PROJECT_ID` | optional: override the phone addon's server settings `fcm_service_account` / `fcm_project_id` (Addons page → Phone → Server settings): direct push through Firebase, only for phones running an app you built with your own Firebase project (`addons/phone/push.py`), server-wide (each event still reaches only its user's devices): service-account key allowed only to send FCM messages. Unset = FCM registrations are refused; prebuilt apps push through UnifiedPush (the ntfy app), which needs no setting |
+| `GOOGLE_ROUTES_KEY` | optional: overrides the travel addon's server setting `google_key` (Addons page → Leave on time → Server settings): a Google Maps key allowed to use the Routes API, for travel times with traffic. The addresses of users' events and where they leave from are sent to Google (`docs/travel.md`) |
 | `NOTIFICATION_SUMMARY_MIN_ITEMS` / `NOTIFICATION_SUMMARY_MINUTES` / `NOTIFICATION_SUMMARY_OPEN_MINUTES` / `NOTIFICATION_SUMMARY_BRIEFING_MINUTES` | Inbox AI summaries: min notifications per app (2); an app's summary is rewritten (only when new notifications came) at most every 30 min, every 10 while the user has the Inbox open, the briefing at most every 60 (`docs/notifications.md`) |
 | `NOTIFICATION_ALERT_STOP_AFTER` / `NOTIFICATION_URGENT_APPS` | alerts: ignored alerts of one kind (app + category), none seen, after which Dana stops alerting for it (5; reversible in Your choices); comma-separated packages worth waking the user for at night (default an on-call pager) |
 | `NOTIFICATION_QUIET_CONVERSATION_MIN` | notifications in 30 days before a never-opened conversation is offered to keep quiet (40) |

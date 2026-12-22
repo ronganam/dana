@@ -379,7 +379,10 @@ def overview(shown: Dict[str, Any]) -> List[Dict[str, Any]]:
     """A line's rest of the day for a model (``now.overview``): ``{when, items}``, tomorrow last."""
     def words(i: Dict[str, Any], timed: bool = False) -> str:
         out = f"{i['time']} {i['title']}" if timed and i.get("time") else str(i["title"])
-        return out + (" (Dana does this by herself)" if i.get("by") == "dana" else "")
+        if i.get("by") != "dana":
+            return out
+        # About an event of the user's, it is what she worked out for them ("Leave for Dentist"), not something she does.
+        return out + (" (Dana worked this out)" if (i.get("ref") or {}).get("type") == "event" else " (Dana does this by herself)")
     out = [{"when": when, "items": [words(i) for i in items]}
            for when, items in (("Now", shown["happening"]), ("Today (no set time)", shown["anytime"])) if items]
     for p in shown["ahead"]:

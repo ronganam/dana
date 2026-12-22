@@ -104,6 +104,7 @@ The kinds Dana's own add-ons declare, and where each starts:
 | `phone.call_suggestions` | now | The call just ended and is still in mind; the phone opens its review | Worth nothing 6 hours after the call (`until`); every suggestion was answered |
 | `money.low_balance` | now | Money can still be moved, and a payment that bounces costs | The start of that day; the forecast no longer goes below the line |
 | `money.unusual` | now | An unknown or a double charge is easiest to stop on the day | None; the user answered it, or something explains it |
+| `travel.leave` | now | Missed the same day: said about 15 minutes before leaving | The leaving time (the start, when it is late already); the event moved or is gone, or they left (`docs/travel.md`) |
 | `money.salary` | moment | Worth asking about, not worth stopping for | None; it arrived |
 | `money.renewal` | moment | Two weeks ahead: there is time to compare prices | The start of that day; it moved |
 | `money.card_bill` | moment | Days ahead, and nothing to do at once | The start of that day; it is no longer bigger than usual |
