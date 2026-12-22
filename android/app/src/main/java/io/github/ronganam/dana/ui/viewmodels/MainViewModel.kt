@@ -340,6 +340,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         shoppingController.accountChanged()
         moneyController.forget()
         loopsController.forget()
+        nowController.replies.forget()
         projectsController.forget()
         addonScreensController.forget()
         syncToWear()

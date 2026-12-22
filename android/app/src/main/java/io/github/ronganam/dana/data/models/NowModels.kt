@@ -120,7 +120,26 @@ sealed class NowBlock {
 
     /** The checked values go as a list in `args[key]` with the primary. */
     data class Checks(override val label: String?, val key: String, val options: List<Option>) : NowBlock() {
-        data class Option(val label: String, val value: kotlinx.serialization.json.JsonElement, val checked: Boolean)
+        /** [draft]: the answer Dana prepared for it (an open loop), drawn under it. */
+        data class Option(val label: String, val value: kotlinx.serialization.json.JsonElement, val checked: Boolean, val draft: Draft? = null)
+    }
+
+    /**
+     * An answer Dana prepared to a message that waits on the user: [options] are
+     * one text or two to choose from ("Yes" / "No"), the user edits it and sends
+     * it to [to] in [app] (`send_draft`), or asks for another (`redraft`).
+     * [missing]: what the text needs that Dana doesn't know ("the address").
+     */
+    data class Draft(
+        override val label: String?,
+        val loopId: String,
+        val to: String,
+        val app: String,
+        val options: List<Option>,
+        val missing: List<String>,
+        val madeAt: String?
+    ) : NowBlock() {
+        data class Option(val label: String, val text: String)
     }
 
     data class Unknown(val type: String, override val label: String?) : NowBlock()
@@ -169,6 +188,18 @@ data class DaySlotInfo(val key: String, val label: String, val items: List<DaySl
 
 /** One thing on the day: [allDay] for an all-day event in `day.today`. */
 data class DaySlotItem(val title: String, val kind: String, val time: String?, val taskId: String?, val eventId: String?, val allDay: Boolean = false)
+
+/** What the server made of `send_draft` / `redraft` (a refusal for another reason is an `ApiException`). */
+sealed interface DraftAnswer {
+    /** Sent: the usual answer of an act. */
+    data class Sent(val result: ActResult) : DraftAnswer
+    /** Another text was written. */
+    data class Written(val block: NowBlock.Draft) : DraftAnswer
+    /** 409 `answered`: the user already answered, elsewhere. Nothing was sent. */
+    data class Answered(val sentence: String) : DraftAnswer
+    /** 409 `moved_on`: they wrote more since; [block] is a new text for it. Nothing was sent. */
+    data class MovedOn(val sentence: String, val block: NowBlock.Draft?) : DraftAnswer
+}
 
 /** `POST /api/now/act` (and the clearing endpoints): what to show and how to undo it. */
 data class ActResult(

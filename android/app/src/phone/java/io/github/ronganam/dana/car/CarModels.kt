@@ -6,6 +6,7 @@ import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.CalendarEvent
 import io.github.ronganam.dana.data.models.HomeControls
+import io.github.ronganam.dana.ui.screens.now.DRAFT_ACTIONS
 import io.github.ronganam.dana.ui.screens.now.HomeModel
 import io.github.ronganam.dana.data.models.LiveActivity
 import io.github.ronganam.dana.data.models.NowAction
@@ -137,7 +138,7 @@ object CarNow {
     }
 
     /** Actions that need a picker or a keyboard. */
-    private val CAR_SKIPS = setOf("schedule", "reply", "edit", "open")
+    private val CAR_SKIPS = setOf("schedule", "reply", "edit", "open") + DRAFT_ACTIONS
 }
 
 // --- Approvals ---------------------------------------------------------------------------------

@@ -119,25 +119,28 @@ fun LineContent(
     past: Boolean = false,
     titleColor: Color = Color.Unspecified,
     supportingLines: Int = 2,
+    titleLines: Int = 2,
+    onClickLabel: String = "Open",
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val c = circuitColors
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Open", onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ContentTitle(
             title,
             Modifier.weight(1f).padding(vertical = ROW_PAD),
-            supporting = supporting?.let(::isolatedParts),
+            // One part alone keeps its own direction: a Hebrew sentence with an hour in it reads in order.
+            supporting = supporting?.let { if (" · " in it) isolatedParts(it) else it },
             titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
             supportingStyle = MaterialTheme.typography.bodyMedium,
             titleColor = if (titleColor != Color.Unspecified) titleColor else if (past) c.inkSoft else c.ink,
             supportingColor = c.inkSoft,
-            titleLines = 2,
+            titleLines = titleLines,
             supportingLines = supportingLines
         )
         if (trailing != null) Box(Modifier.padding(start = 8.dp)) { trailing() }

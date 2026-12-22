@@ -189,7 +189,7 @@ private fun Day(b: MorningBriefing, plan: DayPlan, evening: Boolean, h: MorningH
 
 @Composable
 private fun ShowMore(count: Int, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(start = 46.dp, top = 4.dp, bottom = 4.dp)) { TextAction("Show $count more", circuitColors.accent, onClick) }
+    Box(Modifier.fillMaxWidth().padding(start = 46.dp, top = 4.dp, bottom = 4.dp)) { TextAction("Show $count more", circuitColors.accent, onClick = onClick) }
 }
 
 /** What else waits on you: the first few, the rest on demand, Messages last with what it is about. */
@@ -328,9 +328,9 @@ private fun NoBriefing(
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text("Putting your day together…", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft, modifier = Modifier.padding(start = 12.dp))
                     }
-                    failed -> FilledAction("Try again", onRetry)
+                    failed -> FilledAction("Try again", onClick = onRetry)
                     evening -> TonalAction("This morning's briefing", onMorning)
-                    else -> FilledAction("Make today's briefing", onMake)
+                    else -> FilledAction("Make today's briefing", onClick = onMake)
                 }
             }
         }

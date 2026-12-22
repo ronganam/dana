@@ -29,8 +29,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.NowAction
+import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.ui.components.ContentTitle
@@ -57,6 +63,7 @@ import io.github.ronganam.dana.ui.components.contentEdge
 import io.github.ronganam.dana.ui.components.isolateRtlRuns
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.screens.now.DecideBlock
+import io.github.ronganam.dana.ui.screens.now.DraftBlock
 import io.github.ronganam.dana.ui.screens.now.EvidenceBlock
 import io.github.ronganam.dana.ui.screens.now.FilledAction
 import io.github.ronganam.dana.ui.screens.now.ItemDraft
@@ -132,7 +139,8 @@ private fun ClosedLine(item: NowItem, onToggle: (() -> Unit)?) {
 
 /**
  * Everything a card says: the whole title, where it came from and why, the
- * evidence (an approval's exact words, whole), the choices, the reply box,
+ * evidence (an approval's exact words, whole), the choices, an answer Dana
+ * prepared ([DraftBlock]: the words that go out, whole), the reply box,
  * then its buttons: the one filled verb, up to two text ones, the rest under
  * ⋯ with "Fewer like this" and "Ask Dana about this".
  */
@@ -142,8 +150,11 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
     val c = circuitColors
     val approval = NowModel.isApproval(item)
     val actions = remember(item) { NowModel.rowActions(item) }
-    val shown = actions.overflow.take(2)
-    val rest = actions.overflow.drop(2)
+    // A prepared answer's Send is the card's one filled button; the card's own primary is then a text one.
+    val drafts = remember(item) { NowModel.drafts(item) }
+    val overflow = if (drafts.isEmpty()) actions.overflow else listOfNotNull(actions.primary) + actions.overflow
+    val shown = overflow.take(if (drafts.isEmpty()) 2 else 3)
+    val rest = overflow.drop(shown.size)
     val meta = remember(item) { NowModel.metaLine(item, true) }
     Row(
         Modifier.fillMaxWidth()
@@ -166,7 +177,7 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
             titleModifier = Modifier.semantics { heading() }
         )
         OverflowMenu(
-            rest.map { a -> MenuEntry(a.label) { handlers.perform(item, a, false) } } +
+            rest.map { a -> MenuEntry(a.label) { handlers.perform(item, a, a === actions.primary) } } +
                 listOfNotNull(
                     MenuEntry("Fewer like this") { handlers.fewer(item) }.takeIf { NowModel.canFewer(item) },
                     MenuEntry("Ask Dana about this") { handlers.ask(item) }
@@ -174,12 +185,22 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
             divideBefore = rest.size
         )
     }
+    // With several prepared answers one is open: the one the user opened or typed in, else the first.
+    var openDraft by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
+    val openLoop = openDraft?.takeIf { id -> drafts.any { it.loopId == id } }
+        ?: (drafts.firstOrNull { handlers.drafts.edit(it.loopId)?.texts?.isNotEmpty() == true } ?: drafts.firstOrNull())?.loopId
+    val answer: @Composable (NowBlock.Draft) -> Unit = { d ->
+        key(d.loopId) { DraftBlock(item, d, handlers.drafts, open = d.loopId == openLoop, onOpen = { openDraft = d.loopId }) }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         // Evidence that only repeats the title (a one-message chat bubble) is left out.
         NowModel.evidence(item).forEach { EvidenceBlock(it) }
         item.blocks.filter { it.isDecide() }.forEach { b ->
-            DecideBlock(b, draft, { k, i -> handlers.choice(item, k, i) }, { k, i -> handlers.check(item, k, i) })
+            DecideBlock(b, draft, { k, i -> handlers.choice(item, k, i) }, { k, i -> handlers.check(item, k, i) }) { o ->
+                NowModel.draftOf(item, o)?.let { answer(it) }
+            }
         }
+        NowModel.looseDrafts(item).forEach { answer(it) }
         // The chosen option's confirmation, so the primary says what will happen.
         NowModel.choiceBlocks(item).firstNotNullOfOrNull { b -> b.options.getOrNull(NowModel.chosenIndex(b, draft))?.message }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp))
@@ -188,14 +209,17 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
     }
     // The reply box is the reply: its button only opens the app when there is no box.
     val replies = remember(item) { PhoneNotificationActions.replyButton(item.notification?.key) != null }
-    val primary = actions.primary?.takeUnless { it.client && it.action == "reply" && replies }
+    val primary = actions.primary?.takeIf { drafts.isEmpty() }?.takeUnless { it.client && it.action == "reply" && replies }
     if (primary != null || shown.isNotEmpty()) FlowRow(
         Modifier.fillMaxWidth().padding(start = if (primary != null) 12.dp else 4.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
         primary?.let { p -> FilledAction(NowModel.primaryLabel(item, p, draft)) { handlers.perform(item, p, true) } }
-        shown.forEach { a -> TextAction(a.label, if (approval) c.warm else c.accent) { handlers.perform(item, a, false) } }
+        shown.forEach { a ->
+            val own = a === actions.primary
+            TextAction(if (own) NowModel.primaryLabel(item, a, draft) else a.label, if (approval) c.warm else c.accent) { handlers.perform(item, a, own) }
+        }
     } else Spacer(Modifier.padding(top = 12.dp))
 }
 

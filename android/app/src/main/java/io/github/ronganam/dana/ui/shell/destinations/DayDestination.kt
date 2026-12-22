@@ -20,6 +20,7 @@ import io.github.ronganam.dana.ui.viewmodels.FullPage
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.push.LiveActivities
+import io.github.ronganam.dana.ui.screens.now.DraftHandlers
 import io.github.ronganam.dana.ui.screens.now.HomeControlsPage
 import io.github.ronganam.dana.ui.screens.now.HomeDetailSheet
 import io.github.ronganam.dana.ui.screens.now.HomeEditSheet
@@ -181,6 +182,10 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         }
     }
 
+    fun keepOpen(item: NowItem) {
+        if (shell.now.value?.id != item.id) shell.selectNow(item.id)
+    }
+
     val handlers = remember(viewModel) {
         NowHandlers(
             perform = { item, action, isPrimary -> perform(viewModel, item, action, isPrimary, ::openClient) },
@@ -192,7 +197,15 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
             },
             choice = { item, key, i -> nc.pickChoice(item.id, key, i) },
             check = { item, key, i -> nc.toggleCheck(item, key, i) },
-            fewer = { item -> nc.fewer(item.kind, true) }
+            fewer = { item -> nc.fewer(item.kind, true) },
+            drafts = DraftHandlers(
+                edit = nc.replies::edit,
+                // The card being written in stays open, also when a refresh puts another one first.
+                type = { item, d, text -> keepOpen(item); nc.replies.type(d, text) },
+                choose = { item, d, i -> keepOpen(item); nc.replies.choose(d, i) },
+                send = nc.replies::send,
+                another = nc.replies::another
+            )
         )
     }
     val liveHandlers = remember(viewModel) {
@@ -227,6 +240,8 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
             openBriefing = { edition -> shell.openFullPage(FullPage.MORNING, edition) },
             openRef = { title, ref -> openRef(viewModel, title, ref) },
             undo = { e -> nc.undoEntry(e) },
+            answer = { a -> nc.answerEntry(a) },
+            openPath = { path -> shell.fromDay(item = false) { openPath(viewModel, path) } },
             quietAct = { q, a -> nc.actQuiet(q, a) },
             home = homeState.handlers,
             allHome = { shell.selectNow(HOME_PICK) },

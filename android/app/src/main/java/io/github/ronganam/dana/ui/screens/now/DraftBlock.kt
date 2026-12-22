@@ -1,0 +1,142 @@
+package io.github.ronganam.dana.ui.screens.now
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.data.models.NowBlock
+import io.github.ronganam.dana.data.models.NowItem
+import io.github.ronganam.dana.ui.components.isolate
+import io.github.ronganam.dana.ui.screens.common.isolatedParts
+import io.github.ronganam.dana.ui.theme.circuitColors
+
+/** What a prepared answer's block does (`DraftsController`); [edit] is read while composing. */
+class DraftHandlers(
+    val edit: (loopId: String) -> DraftEdit? = { null },
+    val type: (NowItem, NowBlock.Draft, String) -> Unit = { _, _, _ -> },
+    val choose: (NowItem, NowBlock.Draft, Int) -> Unit = { _, _, _ -> },
+    val send: (NowItem, NowBlock.Draft) -> Unit = { _, _ -> },
+    val another: (NowItem, NowBlock.Draft) -> Unit = { _, _ -> }
+)
+
+/**
+ * An answer Dana prepared, in the words that will go out: to whom and in
+ * which app, the switch between two answers, the whole text in a field the
+ * user edits (it grows, then scrolls), what is still missing, then Send and
+ * "Write another". [open] false (a card with several): one line that opens it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DraftBlock(item: NowItem, served: NowBlock.Draft, handlers: DraftHandlers, open: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val c = circuitColors
+    val edit = handlers.edit(served.loopId)
+    val block = DraftModel.block(served, edit)
+    // The button's own padding goes outside the text edge, so its words line up with the other lines.
+    if (!open) Box(modifier.offset(x = (-12).dp)) { TextAction(isolatedParts(DraftModel.foldedWords(block)), c.accent, onClick = onOpen) }
+    else Column(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
+        val busy = edit?.busy
+        val chosen = DraftModel.chosen(served, edit)
+        Text(
+            isolatedParts(DraftModel.toWords(block)),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = c.ink,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+        )
+        if (block.options.size > 1) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            block.options.indices.forEach { i ->
+                SegmentedButton(
+                    selected = i == chosen, onClick = { handlers.choose(item, served, i) }, enabled = busy == null,
+                    shape = SegmentedButtonDefaults.itemShape(i, block.options.size),
+                    label = {
+                        Text(
+                            DraftModel.optionWords(block, i), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)
+                        )
+                    }
+                )
+            }
+        }
+        DraftField(DraftModel.text(served, edit), block, enabled = busy == null) { handlers.type(item, served, it) }
+        DraftModel.missingWords(block)?.let {
+            Text(
+                it, style = MaterialTheme.typography.bodyMedium, color = c.ink,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            )
+        }
+        edit?.note?.let { n ->
+            Text(
+                n.text, style = MaterialTheme.typography.bodyMedium, color = if (n.failed) MaterialTheme.colorScheme.error else c.ink,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledAction(if (busy == DraftBusy.SENDING) "Sending…" else "Send", enabled = DraftModel.canSend(served, edit)) { handlers.send(item, served) }
+            TextAction(if (busy == DraftBusy.WRITING) "Writing another…" else "Write another", c.accent, enabled = busy == null) { handlers.another(item, served) }
+        }
+    }
+}
+
+/** The text that goes out: in its own direction, as tall as it is up to twelve lines, then it scrolls. */
+@Composable
+private fun DraftField(text: String, block: NowBlock.Draft, enabled: Boolean, onChange: (String) -> Unit) {
+    val c = circuitColors
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(16.dp)
+    BasicTextField(
+        value = text,
+        onValueChange = onChange,
+        enabled = enabled,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (enabled) c.ink else c.inkSoft, textDirection = TextDirection.Content),
+        cursorBrush = SolidColor(c.accent),
+        minLines = 2,
+        maxLines = 12,
+        interactionSource = source,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Your answer to ${isolate(block.to)}" },
+        decorationBox = { inner ->
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .border(1.dp, if (focused) c.accent else MaterialTheme.colorScheme.outline, shape).padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                if (text.isEmpty()) Text("Write your answer", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
+                // The field fills its box, so Hebrew starts at the right.
+                Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
+            }
+        }
+    )
+}

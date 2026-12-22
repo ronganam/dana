@@ -176,7 +176,8 @@ object PhoneEvents {
     private suspend fun dispatch(context: Context, type: String, d: JsonObject) {
         fun s(k: String) = d.text(k)?.takeIf { it.isNotBlank() }
         Log.i(TAG, "Event: $type")
-        if (type in REFRESHING) io.github.ronganam.dana.data.sync.LiveRefresh.ping(type)
+        val say = if (type == "notify") Say.from(d) else null
+        if (type in REFRESHING || say != null) io.github.ronganam.dana.data.sync.LiveRefresh.ping(type)
         when (type) {
             "alert" -> NotificationAlertReceiver.Alert.from(d)?.let { NotificationAlertReceiver.show(context, it) }
             "suggestions" -> {
@@ -191,7 +192,7 @@ object PhoneEvents {
             "notification_action" -> s("request_id")?.let { NotificationActionReceiver.handle(context, it) }
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
-            "notify" -> notify(context, s("title") ?: "Dana", s("text").orEmpty(), s("tag"), s("channel") ?: "messages")
+            "notify" -> notify(context, s("title") ?: "Dana", s("text").orEmpty(), s("tag"), s("channel") ?: "messages", say = say, open = s("open"))
             // A browser task ended (server docs/browser.md): a notification opening the Browser screen. One that asks
             // or needs the user is already alerting as its Live Update, so it only refreshes.
             "browser" -> if (s("status") == "done" || s("status") == "failed") notify(
@@ -231,31 +232,40 @@ object PhoneEvents {
         "digest" to Triple("dana_digest", R.string.channel_digest, NotificationManager.IMPORTANCE_DEFAULT),
     )
 
-    /** A plain notification from the server (voice transcripts, the digest, …). */
-    private fun notify(context: Context, title: String, text: String, tag: String?, channel: String, openScreen: String? = null) {
+    /**
+     * A plain notification from the server (voice transcripts, the digest, …). A tap opens [openScreen],
+     * or the path inside Dana [open] names, else the app as it is. Something Dana said unasked ([say])
+     * has its answers as buttons ([SayReceiver]), and a tap on it counts as opened.
+     */
+    private fun notify(
+        context: Context, title: String, text: String, tag: String?, channel: String,
+        openScreen: String? = null, say: Say? = null, open: String? = null
+    ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val (id, name, importance) = channels[channel] ?: channels.getValue("messages")
         nm.createNotificationChannel(NotificationChannel(id, context.getString(name), importance))
         // "Robin shared their shopping list with you" opens Shopping (in Library).
         val screen = openScreen ?: "shopping".takeIf { tag?.startsWith("shopping-invite-") == true }
-        val open = if (screen != null) {
-            android.content.Intent(context, io.github.ronganam.dana.MainActivity::class.java)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(io.github.ronganam.dana.EXTRA_OPEN_SCREEN, screen)
-        } else context.packageManager.getLaunchIntentForPackage(context.packageName)
+        // Several things Dana said at once ("say-…" without answers) are on the day.
+        val target = screen?.let { LiveActivities.Open.Screen(it) } ?: LiveActivities.inApp(open)
+            ?: LiveActivities.Open.Screen("now").takeIf { open != null || say != null || tag?.startsWith(Say.TAG) == true }
+        val tap = if (target != null) LiveActivities.openIntent(context, target) else context.packageManager.getLaunchIntentForPackage(context.packageName)
+        if (say != null) tap?.putExtra(EXTRA_SAY_OPENED, say.id)
         val builder = NotificationCompat.Builder(context, id)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
-        if (open != null) {
-            builder.setContentIntent(PendingIntent.getActivity(context, (tag ?: title).hashCode(), open,
+        if (tap != null) {
+            builder.setContentIntent(PendingIntent.getActivity(context, (tag ?: title).hashCode(), tap,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
+        val number = if (tag != null) 1 else (title + text).hashCode()
+        say?.answers?.forEach { a -> builder.addAction(0, a.label, SayReceiver.intent(context, say.id, a.answer, tag, number)) }
         try {
             // Same tag = replace (a redelivered transcript doesn't stack).
-            nm.notify(tag, if (tag != null) 1 else (title + text).hashCode(), builder.build())
+            nm.notify(tag, number, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "No notification permission", e)
         }

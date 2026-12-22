@@ -34,8 +34,10 @@ data class LineEarlier(val count: Int = 0, val summary: String = "", val entries
 
 /**
  * One thing that happened. [kind]: `action`, `failed`, `watch`, `done`,
- * `call`, `event` or an add-on's own; [byDana] when she did it. At most one
- * way back: [undo] (`POST /api/undo/{id}`) or [act] (`POST /api/now/act`).
+ * `call`, `event`, `noticed` or an add-on's own; [byDana] when she did it. At
+ * most one way back: [undo] (`POST /api/undo/{id}`) or [act] (`POST /api/now/act`).
+ * What Dana [noticed] opens in place: its whole [note], its [answers] (each
+ * sent like an act) and the path inside Dana it leads to ([open]).
  */
 data class PastEntry(
     val time: String,
@@ -45,12 +47,15 @@ data class PastEntry(
     val note: String?,
     val ref: NowRef?,
     val undo: Undo? = null,
-    val act: Act? = null
+    val act: Act? = null,
+    val answers: List<Act> = emptyList(),
+    val open: String? = null
 ) {
     data class Undo(val id: String, val label: String)
     data class Act(val id: String, val action: String, val label: String)
 
     val failed: Boolean get() = kind == "failed"
+    val noticed: Boolean get() = kind == "noticed"
 
     /** What its way back is known by (null: none). */
     val back: String? get() = undo?.id ?: act?.id

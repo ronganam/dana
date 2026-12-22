@@ -61,7 +61,8 @@ class NowHandlers(
     val choice: (NowItem, key: String, index: Int) -> Unit,
     val check: (NowItem, key: String, index: Int) -> Unit,
     /** "Fewer like this": one card of this kind at a time (listed in Settings → Hidden cards, with Show all). */
-    val fewer: (NowItem) -> Unit = {}
+    val fewer: (NowItem) -> Unit = {},
+    val drafts: DraftHandlers = DraftHandlers()
 )
 
 /** Whether a kind is something that waits on the owner (warm lead). */
@@ -160,18 +161,21 @@ internal fun ItemLead(item: NowItem) {
 
 /** The filled button of a region (48dp, the accent fill). */
 @Composable
-internal fun FilledAction(text: String, onClick: () -> Unit) {
+internal fun FilledAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     val c = circuitColors
     Box(
         Modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(io.github.ronganam.dana.ui.components.accentFill())
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(
+                if (enabled) Modifier.background(io.github.ronganam.dana.ui.components.accentFill())
+                else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), color = c.onAccentFilled, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), color = if (enabled) c.onAccentFilled else c.mute, maxLines = 1)
     }
 }
 
@@ -208,19 +212,19 @@ internal fun TonalAction(text: String, onClick: () -> Unit) {
 
 /** A text button (48dp touch): a page's other actions, a section's "Edit". */
 @Composable
-internal fun TextAction(text: String, color: Color, onClick: () -> Unit) {
+internal fun TextAction(text: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content),
-            color = color,
+            color = if (enabled) color else circuitColors.mute,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
