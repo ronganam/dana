@@ -61,6 +61,15 @@ async def send_alerts(user: User) -> List[str]:
     return await alerts.tick(user, clock.now())
 
 
+async def still_holds(user: User, key: str, data: Dict[str, Any]) -> bool:
+    """Whether what a default watch told of is still so (``alerts.holds``)."""
+    return await asyncio.to_thread(alerts.holds, user, key, data, clock.now().date())
+
+
+for _kind in alerts.KINDS:
+    addon.still_true(_kind)(still_holds)
+
+
 @addon.on("phone.notification.ingested")
 async def on_notifications(user: User, data: Dict[str, Any]) -> None:
     ids = [str(i) for i in (data.get("ids") or []) if i]

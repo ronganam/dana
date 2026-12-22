@@ -36,7 +36,7 @@ from core import budget, clock, events, llm, user_profile, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.phone import known, loops, popups, suggestions, tracked
+from addons.phone import known, loops, suggestions, tracked
 from addons.phone.calls.analysis import analysis_schema, normalize_analysis, pointer_rule
 from addons.phone.calls.context import feedback_prompt, gather_context, known_block
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
@@ -274,11 +274,7 @@ async def _follow_up(user: User, nid: str, decision: Dict[str, Any]) -> None:
         await escalation.escalate(user, n)
     if decision["extract"]:
         if age <= EXTRACT_MAX_AGE_HOURS * 3600:
-            made = await extract_suggestions(user, n)
-            if made and age <= popups.SUGGESTION_POPUP_MAX_AGE_HOURS * 3600:
-                who = n.get("sender") or n.get("title") or ""
-                await popups.announce_suggestions(user, "notification", n["id"],
-                                                  f"From {n.get('app_name')}" + (f" · {who}" if who and who != n.get("app_name") else ""))
+            await extract_suggestions(user, n)
         else:
             with get_db_connection() as conn:
                 conn.execute("UPDATE notifications SET action_status = 'none' WHERE id = ? AND user_id = ?",

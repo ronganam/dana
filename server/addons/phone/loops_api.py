@@ -11,6 +11,7 @@ caller, who must have ``phone`` (403 ``not_connected``); another user's loop is 
 from __future__ import annotations
 
 from aiohttp import web
+from core import pages_api
 from core.same_origin import json_body
 
 from addons.phone import loops
@@ -59,5 +60,6 @@ async def act_loop_api(request: web.Request) -> web.Response:
 
 def setup(app: web.Application) -> None:
     """Register the loops routes."""
+    app.router.add_get("/loops", pages_api.index_handler)
     app.router.add_get("/api/loops", list_loops_api)
     app.router.add_post("/api/loops/{id}/act", act_loop_api)

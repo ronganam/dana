@@ -5,7 +5,10 @@ Each action returns ``{type, status, detail, run_id, session_id}`` with status
 ``skipped``; an agent run that ended adds ``reply`` (what Dana told the user).
 
 - ``notify``: ``core.notify.send``; a reminder goes as kind ``reminder`` like
-  the tasks addon's, so phones show it full screen.
+  the tasks addon's, so phones show it full screen. A watch the user did not ask
+  for (``say_kind``: an add-on's default watch) hands its words to
+  ``core.speak`` instead (:func:`say_action`), which says them now, at a good
+  moment, or only shows them.
 - ``create_task`` / ``complete_task``: through ``registry.execute(user,
   "add_task" / "update_task")``, so the tasks addon stays its own.
 - ``tool``: run at once when it neither asks nor acts outside Dana and the
@@ -57,7 +60,7 @@ import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
-from core import action_log, approval_text, budget, clock, live, notify, runs, session_runner
+from core import action_log, approval_text, budget, clock, live, notify, runs, session_runner, speak
 from core.addons import may_see, registry
 from core.connector import apps as connector_apps, asks as connector_asks, scope as connector_scope
 from core.session import create_new_session_db, get_pending, set_session_title
@@ -130,6 +133,28 @@ async def notify_action(user: User, watch: Dict[str, Any], action: Dict[str, Any
     if any(sent.values()):
         return result("notify", DONE, ", ".join(k for k, v in sent.items() if v))
     return result("notify", FAILED, "no channel delivered it (no Telegram chat or phone)")
+
+
+def _aware(value: Any) -> Optional[dt.datetime]:
+    try:
+        at = dt.datetime.fromisoformat(str(value or ""))
+    except ValueError:
+        return None
+    return at if at.tzinfo is not None else None
+
+
+async def say_action(user: User, watch: Dict[str, Any], action: Dict[str, Any], event: S.Event) -> Dict[str, Any]:
+    """Hand what a watch with a ``say_kind`` tells to the one place that decides (docs/speak.md). The event names
+    it: ``key`` (told once), ``title``, and when it has them ``by`` and ``open``; its data goes to the kind's
+    ``@addon.still_true``. The outcome's ``said`` keeps the fire off the day's line and the briefing, where the
+    thing has its own entry."""
+    d = event.data
+    decision = await speak.say(user, speak.Say(
+        watch["say_kind"], key=str(d.get("key") or event.id), title=str(d.get("title") or watch["title"]),
+        text=fill(str(action.get("text") or "").strip(), event), why=f"The watch “{watch['title']}” noticed it",
+        by=_aware(d.get("by")), link=str(d.get("open") or ""),
+        data={k: v[:600] if isinstance(v, str) else v for k, v in d.items()}))
+    return {**result("notify", SKIPPED if decision.state == speak.DROPPED else DONE, decision.reason), "said": True}
 
 
 async def create_task(user: User, title: str) -> Optional[str]:
@@ -522,6 +547,8 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
     """Run one action of a fire; never raises."""
     kind = str(action.get("type") or "")
     try:
+        if kind == "notify" and watch.get("say_kind") and event is not None:
+            return await say_action(user, watch, action, event)
         if kind == "notify":
             return await notify_action(user, watch, action, event, trigger_id)
         if kind in ("create_task", "complete_task") and not may_see("tasks"):

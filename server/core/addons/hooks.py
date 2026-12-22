@@ -564,6 +564,9 @@ class Section:
     points the model writes. A section with either is never shown to the model
     (its words may be other people's); a line that is the ``title`` of one of
     the items its ``data`` lists is about that item.
+
+    A briefing section whose source cannot be read raises :class:`Unread`
+    (``Unread("Your calendar")``), so the briefing says so instead of nothing.
     """
     data: Any = None
     points: List[str] = field(default_factory=list)
@@ -577,6 +580,16 @@ class Section:
     def verbatim(self) -> bool:
         """Its lines are said as they are, and the model never sees the section."""
         return bool(self.first or self.last)
+
+
+class Unread(Exception):
+    """Raised by an ``@addon.briefing`` section whose source could not be read; ``what`` names it to the user
+    (``Unread("Your calendar")``): the briefing says "Your calendar could not be read", once until it is read
+    again."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(f"{what} could not be read")
+        self.what = what
 
 
 # --- What Dana says unasked ------------------------------------------------------------
@@ -597,10 +610,13 @@ class SayKind:
     ``level`` is where it starts: ``now`` (a message as it happens), ``moment`` (a message at the next good
     moment: waking, getting home, the end of a drive, noon, evening) or ``quiet`` (no message: on the day's
     line and in the next briefing). The user can change it, also to never. Every kind needs its
-    ``@addon.still_true(name)``, asked right before something that waited is said."""
+    ``@addon.still_true(name)``, asked right before something that waited is said.
+    ``own_entry``: the addon's ``@addon.day_past`` already has an entry for the same thing on the day's line
+    (with its own button), so Dana adds none there."""
     name: str
     label: str
     level: str = QUIET
+    own_entry: bool = False
 
     def __post_init__(self) -> None:
         owner = f"SayKind({self.name!r})"

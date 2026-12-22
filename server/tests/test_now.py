@@ -7,8 +7,7 @@ view, the weekly review with its proposals, quiet suggestions, notification
 counts, day slots, lede); every POST /api/now/act action and its undo (accept
 with a chosen trigger / home / a slot, dismiss, quiet dismiss-all, notification
 snooze / dismiss / schedule, reminder done / snooze / schedule / dismiss, card
-snoozes for checks and the review, review skip / apply, errors); no suggestion
-pop-up for notification suggestions but still for fresh calls; the
+snoozes for checks and the review, review skip / apply, errors); the
 Notifications overview (rule mapping, noise, sorting, summaries) and rule
 suggestions accept / decline; clearing by app / the noise with undo; checks
 (ok, quiet, ignored, the Now card); search across kinds (Hebrew + English); a connected app's held call under
@@ -59,7 +58,7 @@ from addons.phone import api as phone_api
 from addons.phone.notifications import api as notifications_api
 from core.auth import setup_auth
 from core import actions_api, checks, clock, now as now_mod, now_api, undo
-from addons.phone import popups, push as phone_push, suggestions as phone_suggestions
+from addons.phone import push as phone_push, suggestions as phone_suggestions
 from addons.phone.notifications import rules as notification_rules, shade as notification_shade
 from addons.phone.notifications import summary as notification_summary
 from addons.people import store as people_store
@@ -1012,21 +1011,6 @@ async def main():
         check("unknown kind → 400", code == 400)
         code, res = await act(f"task:{t}", "fly", status=400)
         check("unknown action → 400", code == 400)
-
-        # --- pop-up switch -----------------------------------------------------------------------
-        before = len(pushes("suggestions"))
-        sent = await popups.announce_suggestions(OWNER, "notification", IDS["n_slack"], "From Slack")
-        check("pop-up: off for notification suggestions by default",
-              sent is False and len(pushes("suggestions")) == before)
-        sent = await popups.announce_suggestions(OWNER, "call", IDS["call"], "From the call with אמא")
-        check("pop-up: still on for a fresh call", sent is True and len(pushes("suggestions")) == before + 1
-              and pushes("suggestions")[-1]["data"]["source_type"] == "call")
-        popups.SUGGESTION_POPUP_NOTIFICATIONS = True
-        try:
-            sent = await popups.announce_suggestions(OWNER, "notification", IDS["n_slack"], "From Slack")
-        finally:
-            popups.SUGGESTION_POPUP_NOTIFICATIONS = False
-        check("pop-up: SUGGESTION_POPUP_NOTIFICATIONS=1 turns it back on", sent is True)
 
         # --- Notifications overview ------------------------------------------------------------------
         with get_db_connection() as conn:

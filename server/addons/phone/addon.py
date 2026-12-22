@@ -1,6 +1,6 @@
 """The ``phone`` addon (Phone)."""
 
-from core.addons import Addon, Field, Fix, PromptPart, LlmJob, Page, Nav, Need, Touches
+from core.addons import Addon, Field, Fix, PromptPart, LlmJob, Page, Nav, Need, SayKind, Touches
 from addons.phone.event_types import PHONE_EVENTS
 
 CALLS_GUIDE = (
@@ -39,6 +39,8 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
                               "Push notifications from Dana on your phone"),
                     reconnect_fix=Fix.screen("devices", "Open Devices"),
                     events=PHONE_EVENTS,
+                    says=(SayKind("loop_due", "An answer or promise is due", level="now"),
+                          SayKind("call_suggestions", "Suggestions from a call that ended", level="now")),
                     prompt_parts=(
                         PromptPart("tools", "call/voice memo history", rank=60),
                         PromptPart("read_examples", "searching calls", rank=20),

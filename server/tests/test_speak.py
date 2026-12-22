@@ -511,12 +511,13 @@ async def test_surfaces() -> None:
           and "Dana told" not in weekly_review.review_prompt(weekly_review.candidates(ROBIN), None, DAY, ROBIN))
     page = await screens.render(ROBIN, "essentials", "noticed", {})
     text = json.dumps(page, ensure_ascii=False)
-    form = next(s for s in page["sections"] if s.get("title") == "How Dana tells you")
+    probes = {k.label for k in probe.says}
+    inputs = [i for s in page["sections"] if s.get("form") for i in s["form"]["inputs"] if i["label"] in probes]
     check("the page: waiting, told, quiet, each with why; a choice for each kind; the number",
-          [s.get("title") for s in page["sections"]] == ["Waiting", "Told you", "Shown quietly", "How Dana tells you", "How often"]
-          and "Waits for a good moment" in text and [i["value"] for i in form["form"]["inputs"]] == ["moment", "now", "quiet"], page)
+          [s.get("title") for s in page["sections"] if s.get("title")] == ["Waiting", "Told you", "Shown quietly", "How Dana tells you", "How often"]
+          and "Waits for a good moment" in text and [i["value"] for i in inputs] == ["moment", "now", "quiet"], page)
     with users.acting_as(ROBIN):
-        await screens.act(ROBIN, addon="essentials", action="say_levels", args={i["name"]: "never" for i in form["form"]["inputs"][:1]})
+        await screens.act(ROBIN, addon="essentials", action="say_levels", args={i["name"]: "never" for i in inputs[:1]})
     check("chosen on the page: never", level(ROBIN, "probe.late") == "never" and (await say(ROBIN, key="z")).state == "dropped")
     check("and it lists what was left out", any(s.get("title") == "Left out" for s in (await screens.render(ROBIN, "essentials", "noticed", {}))["sections"]))
     check("one thing's own screen", (await screens.render(ROBIN, "essentials", "noticed_one", {"id": said.id}))["title"] == "A door is open")

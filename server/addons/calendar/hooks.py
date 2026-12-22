@@ -14,7 +14,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from core import clock
-from core.addons import BriefingContext, Check, Field, Section, WidgetContext, helpers, store
+from core.addons import BriefingContext, Check, Field, Section, Unread, WidgetContext, helpers, store
 from core.db import get_db_connection
 from core.users import User
 from addons.calendar import config, event_types, events as calendar_events, today as calendar_today
@@ -71,7 +71,7 @@ def briefing_events(user: User, ctx: BriefingContext) -> Optional[Section]:
         evs = calendar_events.list_events(conn, start, start + datetime.timedelta(days=1))
     except Exception as e:
         logger.info(f"Briefing: calendar unavailable ({e})")
-        return None
+        raise Unread("Your calendar") from e
     out = []
     for e in evs:
         if e["all_day"] and str(e["start"])[:10] != start.date().isoformat():

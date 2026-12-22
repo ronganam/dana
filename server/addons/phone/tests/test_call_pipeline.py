@@ -441,8 +441,8 @@ async def main():
         fresh = clock.now().replace(tzinfo=None).isoformat(timespec="seconds")
         old_ts = (clock.now() - datetime.timedelta(days=2)).replace(tzinfo=None).isoformat(timespec="seconds")
         check("pop-up only for calls that just happened",
-              call_processing.recent_call({"call_timestamp": fresh}) and not call_processing.recent_call({"call_timestamp": old_ts})
-              and not call_processing.recent_call({}))
+              call_processing.recent_call({"call_timestamp": fresh}, 6) and not call_processing.recent_call({"call_timestamp": old_ts}, 6)
+              and not call_processing.recent_call({}, 6))
         check("timeout errors are named", call_transcription.err_text(httpx.ReadTimeout("")) == "ReadTimeout")
     finally:
         events.untap(on_event)

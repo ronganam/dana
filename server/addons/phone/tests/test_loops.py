@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+from types import SimpleNamespace
 from typing import Any, Dict, List
 from unittest.mock import patch
 
@@ -21,7 +22,7 @@ testenv.isolate("loops_test")
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from core import clock, db, events, now as now_mod, undo, users  # noqa: E402
+from core import clock, db, events, notify as core_notify, now as now_mod, signal_history, speak, speak_store, undo, users, wake  # noqa: E402
 from core.addons import BriefingContext, NowContext, registry, store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
@@ -375,6 +376,67 @@ async def test_tick() -> None:
     check("nid is Bob's", nid and not loops.get_loop(ANN, loop["id"]))
 
 
+async def test_due_is_said() -> None:
+    """A loop's deadline goes through the one place that decides (core/speak.py)."""
+    sent: List[Dict[str, Any]] = []
+
+    async def fake_send(user, message):
+        sent.append({"user": user.id, "kind": message.kind, **message.data})
+        return {"push": True}
+
+    day = clock.now().replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(days=3)
+    sleeping: List[bool] = [False]
+
+    async def presence(user, now=None):
+        return SimpleNamespace(known=True, asleep=sleeping[0])
+
+    def loop(title: str, deadline: str) -> str:
+        return loops.open_loop(ANN, direction="waiting_on_me", source="call", source_id="c", source_key=f"due:{title}",
+                               who=loops.Party("Gal Example", "gal example"), title=title, deadline=deadline,
+                               opened_at=day - datetime.timedelta(hours=5), now=day - datetime.timedelta(hours=5))
+
+    async def tick(hhmm: str) -> None:
+        t = day + datetime.timedelta(hours=int(hhmm[:2]), minutes=int(hhmm[3:]))
+        with patch.object(clock, "now", lambda: t):
+            await loops.tick(ANN, now=t)
+            await speak.tick(ANN)
+
+    def state(loop_id: str) -> tuple:
+        r = next((r for r in speak_store.listed(ANN, states=speak_store.STATES) if r["data"]["id"] == loop_id), None)
+        return (r["state"], r["moment"]) if r else ()
+
+    date = day.date().isoformat()
+    night = loop("Send Gal the key", f"{date}T01:00")
+    first = loop("Send Gal the plan", date)
+    with patch.object(core_notify, "send", fake_send), patch.object(wake, "presence", presence):
+        sleeping[0] = True
+        await tick("01:05")
+        sleeping[0] = False
+        await tick("09:05")
+        check("due: said as it is due, opening the loops; one due in the night is only shown",
+              state(first) == ("said", "now") and state(night)[0] == "quiet"
+              and [(s["user"], s["title"], s["open"]) for s in sent] == [(ANN.id, "Send Gal the plan", "/loops")], sent)
+        driving, answered = loop("Send Gal the photos", f"{date}T10:00"), loop("Send Gal the list", f"{date}T10:00")
+        signal_history.remember(ANN, "car", "enter", day + datetime.timedelta(hours=9, minutes=50), source="test")
+        await tick("10:01")
+        held = state(driving), state(answered)
+        loops.act(ANN, answered, "done", now=day + datetime.timedelta(hours=10, minutes=20))
+        signal_history.remember(ANN, "car", "leave", day + datetime.timedelta(hours=10, minutes=30), source="test")
+        await tick("10:31")
+        check("due while driving: said when the drive ends, not when it was answered meanwhile",
+              held == (("held", "drive"),) * 2 and state(driving)[0] == "said" and state(answered)[0] == "dropped"
+              and [s["title"] for s in sent[1:]] == ["Send Gal the photos"], (held, sent))
+        with get_db_connection() as conn:
+            conn.execute("INSERT INTO say_settings (user_id, per_day) VALUES (?, 2)", (ANN.id,))
+            conn.commit()
+        third = loop("Send Gal the bill", date)
+        await tick("11:00")
+        check("due with the day's messages used up: only shown", state(third)[0] == "quiet" and len(sent) == 2, state(third))
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM phone_loops WHERE user_id = ? AND source_key LIKE 'due:%'", (ANN.id,))
+        conn.commit()
+
+
 async def test_suggestion_expiry() -> None:
     with get_db_connection() as conn:
         conn.execute("INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status, created_at) "
@@ -489,6 +551,7 @@ async def main() -> None:
                 await test_actions_api(client)
             await test_now_briefing_review()
             await test_tick()
+            await test_due_is_said()
             await test_suggestion_expiry()
             test_call_event()
             await test_one_source_and_same_text()
