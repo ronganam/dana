@@ -492,10 +492,12 @@ async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = Fal
 
 
 async def notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages",
-                 wait_while_asleep: bool = False) -> bool:
-    """A plain notification on ``user``'s phone (posted by the app)."""
+                 wait_while_asleep: bool = False, open: Optional[str] = None,
+                 say: Optional[Dict[str, Any]] = None) -> bool:
+    """A plain notification on ``user``'s phone (posted by the app). ``open``: the path inside Dana it opens;
+    ``say``: ``{id, answers: [{answer, label}]}``, the answers of something Dana says unasked (core/speak.py)."""
     return await send(user, "notify", {"title": title[:200], "text": text[:4000], "tag": tag[:120] or None,
-                                       "channel": channel}, wait_while_asleep=wait_while_asleep)
+                                       "channel": channel, "open": open, "say": say}, wait_while_asleep=wait_while_asleep)
 
 
 def _hold(user: User, type_: str, data: Dict[str, Any]) -> None:

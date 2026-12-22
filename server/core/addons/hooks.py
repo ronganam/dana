@@ -555,13 +555,58 @@ class Section:
     not, ``headline`` is added to the plain headline, ``counts`` go to the
     phone push (only the keys the decorator declares). Weekly review:
     ``items`` are things to decide (each with ``ref``, ``type``, ``title``,
-    ``why``, ``facts``), acted on by the addon's ``@addon.review_action(type)``.
+    ``why``, ``facts``), acted on by the addon's ``@addon.review_action(type)``;
+    ``points`` are plain lines added after the model's summary, word for word.
+
+    ``first`` / ``last``: briefing lines said word for word before / after the
+    points the model writes. A section with either is never shown to the model
+    (its words may be other people's); a line that is the ``title`` of one of
+    the items its ``data`` lists is about that item.
     """
     data: Any = None
     points: List[str] = field(default_factory=list)
     headline: str = ""
     counts: Dict[str, int] = field(default_factory=dict)
     items: List[Dict[str, Any]] = field(default_factory=list)
+    first: List[str] = field(default_factory=list)
+    last: List[str] = field(default_factory=list)
+
+    @property
+    def verbatim(self) -> bool:
+        """Its lines are said as they are, and the model never sees the section."""
+        return bool(self.first or self.last)
+
+
+# --- What Dana says unasked ------------------------------------------------------------
+
+NOW, MOMENT, QUIET, NEVER = "now", "moment", "quiet", "never"
+# The levels a kind can start at; the user may also choose NEVER.
+SAY_LEVELS = (NOW, MOMENT, QUIET)
+SAY_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+MAX_SAY_LABEL = 40
+
+
+@dataclass(frozen=True)
+class SayKind:
+    """A kind of thing an addon says to the user unasked (``Addon(says=)``), through ``core.speak.say`` as
+    ``<addon>.<name>`` (docs/speak.md).
+
+    ``label`` names it on the page where the user chooses what Dana may say ("A refund or delivery is late").
+    ``level`` is where it starts: ``now`` (a message as it happens), ``moment`` (a message at the next good
+    moment: waking, getting home, the end of a drive, noon, evening) or ``quiet`` (no message: on the day's
+    line and in the next briefing). The user can change it, also to never. Every kind needs its
+    ``@addon.still_true(name)``, asked right before something that waited is said."""
+    name: str
+    label: str
+    level: str = QUIET
+
+    def __post_init__(self) -> None:
+        owner = f"SayKind({self.name!r})"
+        if not isinstance(self.name, str) or not SAY_NAME.match(self.name):
+            raise ValueError(f"{owner}: the name is lower-case letters, digits and _, starting with a letter")
+        _line(owner, "label", self.label, MAX_SAY_LABEL)
+        if self.level not in SAY_LEVELS:
+            raise ValueError(f"{owner}: level {self.level!r} is not one of {', '.join(SAY_LEVELS)}")
 
 
 # --- Search ---------------------------------------------------------------------------

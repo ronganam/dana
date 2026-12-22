@@ -497,7 +497,7 @@ async def main():
         check("api: the phone's unlock signal → accepted",
               (await r.json()) == {"accepted": 1, "rejected": []})
         for _ in range(100):
-            if pushes("briefing") and (briefing.get_today(OWNER) or {}).get("delivered_at"):
+            if pushes("briefing") and OWNER.id not in wake._pending:  # the wake is done, not only on its way
                 break
             await asyncio.sleep(0.02)
         rem = [p for p in pushes("reminder") if p["data"]["task_id"] == "t-wake"]

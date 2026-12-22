@@ -260,6 +260,10 @@
       ...lineItem(x),
       undo: x.undo && x.undo.id ? { id: String(x.undo.id), label: String(x.undo.label || "Undo") } : null,
       act: x.act && x.act.id && x.act.action ? { id: String(x.act.id), action: String(x.act.action), label: String(x.act.label || "Undo") } : null,
+      // What Dana noticed: its answers instead of the one `act` (docs/speak.md), and the path it opens.
+      answers: (Array.isArray(x.answers) ? x.answers : []).filter(a => a && a.id && a.action && a.label)
+        .map(a => ({ id: String(a.id), action: String(a.action), label: String(a.label) })),
+      open: typeof x.open === "string" && /^\/[a-z]/.test(x.open) ? x.open : "",
     }));
     const t = l.tomorrow;
     const s = l.someday;

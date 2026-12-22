@@ -30,7 +30,7 @@ from core.access import CAPABILITIES
 from core.users import User
 from core.addons import addresses, crypto
 from core.addons.hooks import (ADDON as ADDON_NEED, CONNECT, DEFAULT_WIDGET_SIZES, EVENT_NAME, WIDGET_SIZES, Channel,
-                               Connector, EventType, Fix, Handler, Hook, Job, LlmJob, Need, Page, SESSION_PREFIX, Service, SessionOwner,
+                               Connector, EventType, Fix, Handler, Hook, Job, LlmJob, Need, Page, SESSION_PREFIX, SayKind, Service, SessionOwner,
                                Touches, WebhookCheck, Worker, checks_of)
 from core.addons.schema import generate_schema
 
@@ -318,6 +318,10 @@ class Addon:
             for the event catalog (:func:`core.addons.registry.event_types`):
             each named ``<this addon>.<thing>.<what happened>``, once. Emitting
             does not need a declaration; declaring makes the event watchable.
+        says: The kinds of things it says to the user unasked
+            (:class:`~core.addons.hooks.SayKind`), through ``core.speak.say``
+            as ``<this addon>.<name>`` (an undeclared kind raises). Each needs
+            its ``@addon.still_true(name)`` (checked when loading).
         modules: More modules of its folder the loader imports after
             ``addon.py`` and ``tools.py`` (dotted, relative: ``"calls.tools"``):
             where its other tools and hooks are declared. ``hooks.py`` is
@@ -396,6 +400,7 @@ class Addon:
                  default_on: bool = False, everyone: bool = False, requires: Optional[str] = None,
                  prompt_parts: Sequence[PromptPart] = (), llm_jobs: Optional[Mapping[str, Union[str, LlmJob]]] = None,
                  web: Sequence[Page] = (), worker: Optional[Worker] = None, events: Sequence[EventType] = (),
+                 says: Sequence[SayKind] = (),
                  modules: Sequence[str] = (), order: Optional[int] = None,
                  on_connect: Optional[Callable[[User], None]] = None,
                  on_credentials_change: Optional[Callable[[User], None]] = None,
@@ -442,6 +447,11 @@ class Addon:
         for event_name in event_names:
             if not event_name.startswith(f"{name}."):
                 raise ValueError(f"{owner}: its event {event_name!r} must start with {name}.")
+        if isinstance(says, SayKind) or not all(isinstance(k, SayKind) for k in says):
+            raise TypeError(f"{owner}: says= takes a tuple of SayKind: says=(SayKind(...),)")
+        say_names = [k.name for k in says]
+        if len(set(say_names)) != len(say_names):
+            raise ValueError(f"{owner} declares a kind to say twice: {say_names}")
         if isinstance(needs, Need) or not all(isinstance(n, Need) for n in needs):
             raise TypeError(f"{owner}: needs= takes a tuple of Need: needs=(Need(\"addon\", \"tasks\", \"why\"),)")
         seen = [(n.kind, n.what) for n in needs]
@@ -488,6 +498,7 @@ class Addon:
         self.web: Tuple[Page, ...] = tuple(web)
         self.worker = worker
         self.events: Tuple[EventType, ...] = tuple(events)
+        self.says: Tuple[SayKind, ...] = tuple(says)
         self.modules: Tuple[str, ...] = tuple(modules)
         self.order = order
         self.test = test
@@ -900,8 +911,19 @@ class Addon:
     def day_past(self, func: F) -> F:
         """``def f(user, ctx: NowContext) -> list[DayItem]``: what happened since ``ctx.since`` (when the
         user's day began), for the "Earlier" part of the day line (docs/day.md): each with its ``at`` and in
-        ``fields`` ``by`` (``dana`` when Dana did it) and, when it can be taken back, ``act``."""
+        ``fields`` ``by`` (``dana`` when Dana did it) and, when it can be taken back, ``act``
+        (``{id, action, label}``, done by ``@addon.now_action``); ``answers``: several of those;
+        ``open``: the path inside Dana it opens."""
         return self._hook("day_past")(func)
+
+    def still_true(self, name: str) -> Callable[[F], F]:
+        """``async def f(user, key, data) -> bool``: whether the thing of its kind ``name``
+        (``Addon(says=)``) said with ``key`` and ``data`` still holds, asked right before something that
+        waited is told to the user (docs/speak.md). False: never said. A failure, or no answer within
+        some seconds: no message, only shown quietly."""
+        if name not in {k.name for k in self.says}:
+            raise ValueError(f"{self.name}: @addon.still_true({name!r}): says= declares no such kind")
+        return self._hook("still_true", name)
 
     def now_action(self, prefix: str) -> Callable[[F], F]:
         """``async def f(user, ref, action, args, now) -> dict``: acting on this
