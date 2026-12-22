@@ -768,7 +768,8 @@ async def main():
         await settle()
         sm = await (await client.get("/api/notifications/summaries?refresh=1")).json()
         check("summaries: a notification that left rewrites nothing", not sm["apps"]["com.slack"]["stale"]
-              and not sm["refreshing"] and len(seen["summary_prompts"]) == calls, sm["apps"]["com.slack"])
+              and not sm["refreshing"] and len(seen["summary_prompts"]) == calls,
+              (sm["refreshing"], [f for f, _ in seen["summary_prompts"][calls:]], sm["apps"]["com.slack"]))
         slack_before = sm["apps"]["com.slack"]["summary"]
         seen["summary_fail"] = True
         await client.post("/api/notifications/batch", json={"posted": [

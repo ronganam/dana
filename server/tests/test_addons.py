@@ -101,7 +101,7 @@ def test_startup_without_key():
 
 EXPECTED_ORDER = ["essentials", "tasks", "shopping", "knowledge", "about", "people", "phone", "homeassistant", "whatsapp",
                   "calendar", "contacts", "gmail", "telegram_account", "money", "cameras", "ops", "mcp", "watches", "jobs",
-                  "style", "matters", "travel", "pages", "browser"]
+                  "style", "matters", "pages", "travel", "browser"]
 
 
 def test_discovery():

@@ -18,7 +18,7 @@ def check_values(user: User, given: Mapping[str, Any], credentials: Mapping[str,
 
 
 addon = Addon(
-    store.ADDON, order=180, title="Leave on time", icon="map-pin",
+    store.ADDON, order=181, title="Leave on time", icon="map-pin",
     description="Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and "
                 "where you leave from, are sent to Google to ask how long the way takes",
     features=("Says once, about 15 minutes before, when to leave for an event with an address",

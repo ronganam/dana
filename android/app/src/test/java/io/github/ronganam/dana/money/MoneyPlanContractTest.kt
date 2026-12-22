@@ -103,7 +103,7 @@ class MoneyPlanContractTest {
     @Test
     fun parsesMoneyAlerts() {
         val alerts = MoneyAlert.parseList(MoneyDashFixture.web("alerts"))
-        assertEquals(6, alerts.size)
+        assertEquals(7, alerts.size)
         assertEquals("low_balance", alerts.first().kind)
         assertEquals("the bank balance may run low", alerts.first().label)
     }
