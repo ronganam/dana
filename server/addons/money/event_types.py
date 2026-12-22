@@ -154,7 +154,9 @@ def _recorded(event: str):
     return history
 
 
-_WORDS = {"title": "what Dana says, in a few words", "text": "the whole message"}
+_WORDS = {"title": "what Dana says, in a few words", "text": "the whole message",
+          "key": "what it is about (each is told once)", "by": "until when it helps (ISO time), or empty",
+          "open": "the page of Dana it opens"}
 
 MONEY_EVENTS = (
     EventType("money.transaction.added", "A new bank or card transaction (synced, imported, or from a payment "

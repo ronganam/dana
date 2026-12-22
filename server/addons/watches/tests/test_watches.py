@@ -32,6 +32,8 @@ Run: bin/test test_watches
 
 import asyncio
 import contextlib
+import sqlite3
+from types import SimpleNamespace
 import datetime as dt
 import json
 import os
@@ -52,7 +54,7 @@ sys.path.insert(0, str(testenv.SERVER))
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from core import approval_text, clock, db, events, llm, notify, runs, session_runner, users
+from core import approval_text, clock, db, events, llm, notify, runs, session_runner, speak_choices, speak_store, undo, users, wake
 from core.text import carries_untrusted
 
 db.migrate()
@@ -63,13 +65,13 @@ addons_bootstrap.bootstrap()
 
 from core import actions_api
 from core.addons import registry, store as addon_store
-from core.addons.hooks import EventType
+from core.addons.hooks import BriefingContext, EventType, NowContext
 from core.auth import setup_auth
 from core.db import get_db_connection
 from core.connector import apps as connector_apps, scope as connector_scope
 from addons.watches import actions, api, compiler, engine, hooks, pipeline, service, store
 from addons.watches import spec as S
-from addons.watches.migrations import m0005_drop_evidence as m0005, m0007_app_watches_before as m0007
+from addons.watches.migrations import m0005_drop_evidence as m0005, m0007_app_watches_before as m0007, m0008_say_kind as m0008
 
 failures = 0
 WEB_FIXTURE = os.path.join(testenv.FIXTURES, "watches_web.json")
@@ -665,6 +667,107 @@ async def test_actions() -> None:
           res)
     res = await actions.run_one(BOB, w, {"type": "tool", "tool": "launch_rockets"}, None, "x", fs[0]["id"], 0)
     check("a tool the user does not have fails without running", res["status"] == "failed")
+
+
+async def test_say_kind() -> None:
+    """A watch an add-on made with a ``say_kind``: told through core/speak.py until its action is changed."""
+    clear(BOB)
+    kind = "tasks.marked_done"
+    speak_choices.choose(BOB, {kind: "now"})
+    says = lambda: speak_store.listed(BOB, states=speak_store.STATES)  # noqa: E731
+    sp = watch_spec([{"id": "in", "kind": "event", "event_type": "money.transaction.added",
+                      "where": [{"field": "counterparty", "op": "contains", "value": "Corner"}]}],
+                    title="Corner shop", repeat="each", cooldown_minutes=0, on_match=[notify_action("{text}")])
+    wid = await hooks.provide_watch_create(BOB, sp, "a default watch", say_kind=kind)
+    event = dict(counterparty="Corner Shop", title="A bigger bill", text="Corner Shop: 120", key="bill:1", open="/tasks",
+                 by=(now() + dt.timedelta(days=3)).isoformat())
+    check("say_kind: stored on the add-on's watch; a kind nobody declares is refused",
+          store.get(BOB, wid)["say_kind"] == kind and await _refused(BOB, sp, "tasks.other"))
+    SENT.clear()
+    with patch.object(wake, "presence", _awake):
+        await emit(BOB, "money.transaction.added", **tx(amount=-120.0, **event))
+        await emit(BOB, "money.transaction.added", **tx(amount=-130.0, **event))
+    r = says()
+    check("say_kind: said through the one place that decides, under the event's key, once",
+          [(x["key"], x["title"], x["text"], x["link"], x["state"], bool(x["by_at"])) for x in r]
+          == [("bill:1", "A bigger bill", "Corner Shop: 120", "/tasks", "said", True)] and len(SENT) == 1
+          and SENT[0][1].data["say"]["id"] == r[0]["id"], (r, SENT))
+    f = fires(BOB, wid)
+    check("say_kind: both fires are the watch's, the second told nothing",
+          [x["actions"][0]["status"] for x in f] == ["skipped", "done"] and all(x["actions"][0]["said"] for x in f), f)
+    section = hooks.briefing_watches(BOB, BriefingContext(now=now(), edition="morning"))
+    check("say_kind: not in the day or the briefing as the watch's too",
+          hooks.fired_today(BOB, _now_context()) == [] and not (section and section.data.get("fired")), section)
+
+    async def edit(**changes: Any) -> Optional[str]:
+        row = store.get(BOB, wid)
+        await service.set_spec(BOB, row, service.validate(BOB, {**row["spec"], **changes}))
+        return store.get(BOB, wid)["say_kind"]
+
+    trigger = {**store.get(BOB, wid)["spec"]["triggers"][0], "where": [{"field": "counterparty", "op": "contains", "value": "Shop"}]}
+    check("say_kind: kept when its title or conditions change", await edit(title="Shops", triggers=[trigger]) == kind)
+    before = store.get(BOB, wid)
+    COMPILE_REPLIES[:] = ["Here:\n" + json.dumps({**before["spec"], "on_match": [notify_action("Look: {text}")]})]
+    with users.acting_as(BOB), undo.collect() as undone:
+        out = str(await registry.execute(BOB, "update_watch", {"watch_id": wid, "change": "start with Look"}))
+        own = store.get(BOB, wid)["say_kind"]
+        await undo.run(undone[-1]["id"])
+    check("say_kind: an action changed in words makes it the user's own; undone, Dana's again",
+          own is None and store.get(BOB, wid)["say_kind"] == kind, out)
+    SENT.clear()
+    with patch.object(wake, "presence", _awake):
+        await edit(on_match=[notify_action("Look: {text}")])
+        await emit(BOB, "money.transaction.added", **tx(amount=-140.0, **{**event, "key": "bill:2"}))
+    check("say_kind: from then it tells every time, as any watch", len(says()) == 1 and len(SENT) == 1
+          and "say" not in SENT[0][1].data and hooks.fired_today(BOB, _now_context()), SENT)
+    _, app = connector_apps.create(BOB, "Shop helper", ["watches"])
+    with connector_scope.acting_for(BOB, app.id):
+        row = await service.save_new(BOB, service.validate(BOB, watch_spec([{"id": "t", "kind": "time", "at": at(60)}])), "x", kind)
+    client_made = await service.save_new(BOB, service.validate(BOB, {**sp, "say_kind": kind}), "x")
+    check("say_kind: never on a connected app's watch, nor from a spec the page or the model sends",
+          row["app_id"] == app.id and row["say_kind"] is None and client_made["say_kind"] is None
+          and "say_kind" not in client_made["spec"], (row, client_made))
+    clear(BOB)
+
+
+async def _refused(user: Any, sp: Dict[str, Any], kind: str) -> bool:
+    try:
+        await hooks.provide_watch_create(user, sp, "x", say_kind=kind)
+    except service.Invalid:
+        return len(store.list_for(user)) == 1
+    return False
+
+
+async def _awake(user: Any, at_: Any = None) -> Any:
+    return SimpleNamespace(known=True, asleep=False)
+
+
+def _now_context() -> NowContext:
+    return NowContext(now=now(), hidden={}, since=now() - dt.timedelta(hours=1))
+
+
+def test_say_kind_upgrade() -> None:
+    default = {"on_match": [{"type": "notify", "text": "{text}", "urgency": "now", "autonomy": "ask_first"}]}
+    changed = {"on_match": [{"type": "notify", "text": "Money! {text}", "urgency": "now"}]}
+    more = {**default, "on_match": default["on_match"] * 2}
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE watches (id TEXT, user_id TEXT, spec TEXT, app_id TEXT)")
+    conn.execute("CREATE TABLE money_default_watches (user_id TEXT, kind TEXT, watch_id TEXT, status TEXT)")
+    for wid, user, spec, app, kind in (("a", "u1", default, None, "salary"), ("b", "u1", changed, None, "move"),
+                                       ("c", "u2", more, None, "salary"), ("d", "u2", default, "app", "move"),
+                                       ("e", "u2", default, None, None)):
+        conn.execute("INSERT INTO watches VALUES (?, ?, ?, ?)", (wid, user, json.dumps(spec), app))
+        if kind:
+            conn.execute("INSERT INTO money_default_watches VALUES (?, ?, ?, 'active')", (user, kind, wid))
+    m0008.up(conn)
+    got = dict(conn.execute("SELECT id, say_kind FROM watches").fetchall())
+    check("m0008: an existing default money watch gets its kind; a changed one, an app's and the user's own do not",
+          got == {"a": "money.salary", "b": None, "c": None, "d": None, "e": None}, got)
+    bare = sqlite3.connect(":memory:")
+    bare.execute("CREATE TABLE watches (id TEXT, user_id TEXT, spec TEXT, app_id TEXT)")
+    m0008.up(bare)
+    check("m0008: without the money add-on only the column", [r[1] for r in bare.execute("PRAGMA table_info(watches)")][-1]
+          == "say_kind")
 
 
 async def test_made_by_app() -> None:
@@ -1599,12 +1702,14 @@ def test_builder_fixes() -> None:
 async def main() -> None:
     test_builder_fixes()
     test_spec()
+    test_say_kind_upgrade()
     await test_tap_path()
     await test_each_cooldown_and_same_thing()
     await test_time()
     await test_repeat_and_migration()
     await test_compiler()
     await test_actions()
+    await test_say_kind()
     await test_made_by_app()
     await test_made_by_full_app()
     await test_app_scope()

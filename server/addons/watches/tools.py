@@ -102,7 +102,8 @@ async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
         return f"Error: could not change it: {e}"
     undo.record(f"Changed watch “{after['title']}”",
                 lambda: store.update(user, watch_id, spec=row["spec"], title=row["title"], kind=row["kind"],
-                                     request=row["request"], status=row["status"], next_time=row["next_time"]),
+                                     request=row["request"], status=row["status"], next_time=row["next_time"],
+                                     say_kind=row["say_kind"]),
                 source="update_watch")
     return "Changed: " + _understood(after)
 

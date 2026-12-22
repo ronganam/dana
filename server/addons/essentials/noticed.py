@@ -57,10 +57,14 @@ def noticed_week(user: User, ctx: BriefingContext) -> Optional[Section]:
 
 @addon.day_past
 def noticed_today(user: User, ctx: NowContext) -> List[DayItem]:
-    """What Dana told or showed since the day began. ``answers``: those a message offers; ``act``: one of them, for
-    a client that draws a single button."""
+    """What Dana told or showed since the day began, but what its add-on has an entry for itself
+    (``SayKind(own_entry=True)``). ``answers``: those a message offers; ``act``: one of them, for a client that
+    draws a single button."""
     out = []
+    kinds = speak.kinds(user)
     for r in speak_store.listed(user, states=(speak_store.SAID, speak_store.QUIET), since=ctx.since):
+        if r["kind"] in kinds and kinds[r["kind"]].own_entry:
+            continue
         takes = {a for a, _ in speak_choices.answers_of(r)}
         answers = [{"id": f"say:{r['id']}", "action": a["answer"], "label": a["label"]}
                    for a in speak.ANSWERS if a["answer"] in takes]

@@ -145,8 +145,13 @@ async def act_one(user: User, ref: str, action: str, args: Dict[str, Any], now: 
 
 @addon.job(every=minutes(5))
 async def loops_tick(user: User) -> Dict[str, int]:
-    """``user``'s loops over time (loops.tick): snoozed back, shown, the deadline nudge, expiry."""
+    """``user``'s loops over time (loops.tick): snoozed back, shown, one word at a deadline, expiry."""
     return await loops.tick(user)
+
+
+@addon.still_true("loop_due")
+async def still_due(user: User, key: str, data: Dict[str, Any]) -> bool:
+    return loops.still_open(user, str(data["id"]))
 
 
 # --- Briefing & weekly review ---------------------------------------------------------------

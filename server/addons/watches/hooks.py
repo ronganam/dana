@@ -37,10 +37,12 @@ async def hint_interest(user: User) -> int:
 
 @addon.provide("watch_create")
 async def provide_watch_create(user: User, spec: Dict[str, Any], request: str,
-                               status: str = store.ACTIVE) -> Optional[str]:
+                               status: str = store.ACTIVE, say_kind: str = "") -> Optional[str]:
     """Store a watch an add-on made from ``spec`` (validated like the page's editor; ``status`` active or
-    paused) for ``user``; returns its id. Raises ``service.Invalid`` when the spec is refused."""
-    row = await service.save_new(user, service.validate(user, spec), request)
+    paused) for ``user``; returns its id. ``say_kind``: a kind the add-on declares (``Addon(says=)``), for a watch
+    the user did not ask for: its notify goes through ``core.speak``, not straight to them (docs/watches.md).
+    Raises ``service.Invalid`` when the spec or the kind is refused."""
+    row = await service.save_new(user, service.validate(user, spec), request, say_kind)
     if status == store.PAUSED:
         row = service.set_status(user, row, store.PAUSED)
     return row["id"]
@@ -52,6 +54,11 @@ async def scan_offers(user: User) -> int:
     return 1 if offers.scan(user) else 0
 
 
+def _dana_says(fire: Dict[str, Any]) -> bool:
+    """Whether all a fire did was hand its words to ``core.speak``, which shows them itself."""
+    return bool(fire["actions"]) and all(a.get("said") for a in fire["actions"])
+
+
 @addon.briefing("watches", rank=48)
 def briefing_watches(user: User, ctx: BriefingContext) -> Optional[Section]:
     """What the user's watches did since yesterday (fires, actions waiting for them) and which end today."""
@@ -61,7 +68,7 @@ def briefing_watches(user: User, ctx: BriefingContext) -> Optional[Section]:
     ending: List[str] = []
     for w in store.list_for(user, [store.ACTIVE, store.DONE, store.EXPIRED]):
         recent = [f for f in store.fires(user, w["id"], 20)
-                  if (S.parse_local(f["at"]) or since) > since]
+                  if (S.parse_local(f["at"]) or since) > since and not _dana_says(f)]
         if recent:
             fired.append({"title": w["title"], "times": len(recent)})
         if any(a.get("status") == actions.HELD for f in recent for a in f["actions"]):
@@ -128,7 +135,7 @@ def fired_today(user: User, ctx: NowContext) -> List[DayItem]:
     since = ctx.since or ctx.now
     out = []
     for f in store.fires_since(user, since):
-        said = [a for a in f["actions"] if a.get("status") in (actions.DONE, actions.FAILED)]
+        said = [a for a in f["actions"] if a.get("status") in (actions.DONE, actions.FAILED) and not a.get("said")]
         if not said:
             continue
         note = next((str(a.get("reply") or a.get("detail") or "") for a in said if a.get("reply") or a.get("detail")), "")

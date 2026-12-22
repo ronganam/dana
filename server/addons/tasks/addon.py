@@ -1,6 +1,6 @@
 """The ``tasks`` addon (Tasks)."""
 
-from core.addons import Addon, LlmJob, Nav, Page, PromptPart, Need, Touches
+from core.addons import Addon, LlmJob, Nav, Page, PromptPart, Need, SayKind, Touches
 from addons.tasks import groups
 from addons.tasks.event_types import TASK_EVENTS
 
@@ -15,6 +15,8 @@ addon = Addon(
     features=("Tasks and lists, by chat or voice", "Reminders at a time, when you arrive somewhere or wake up"),
     examples=("Remind me tomorrow at 9 to call the bank", "What's on my list today?"), on_connect=groups.ensure_default_groups,
     events=TASK_EVENTS,
+    # Its entry on the day's line is the task's own, with "Not done" (hooks.finished_today).
+    says=(SayKind("marked_done", "Dana marked a reminder done", own_entry=True),),
     prompt_parts=(
         PromptPart("tools", "task list/todos", rank=30),
         PromptPart("undoable", "adding/completing/editing tasks", rank=10),

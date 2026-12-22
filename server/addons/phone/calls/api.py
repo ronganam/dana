@@ -15,7 +15,7 @@ from typing import Any, Dict
 
 from aiohttp import web
 
-from core import authorship, budget, paths
+from core import authorship, budget, pages_api, paths
 from core.same_origin import json_body
 from addons.knowledge import projects as knowledge_projects
 from addons.phone import suggestions as phone_suggestions
@@ -210,6 +210,7 @@ async def reanalyze_call_api(request: web.Request) -> web.Response:
 def setup(app: web.Application) -> None:
     """Register the calls routes."""
     app.router.add_post("/api/calls/upload", upload_call_api)
+    app.router.add_get("/calls", pages_api.index_handler)
     app.router.add_get("/api/calls", get_calls_api)
     app.router.add_get("/api/calls/labels", get_call_labels_api)
     app.router.add_get("/api/calls/{id}", get_call_detail_api)

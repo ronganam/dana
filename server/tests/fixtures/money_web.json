@@ -99,6 +99,12 @@
      "watch_id": null
     },
     {
+     "event": "money.price.changed",
+     "kind": "price",
+     "title": "Money: a regular charge changed its price",
+     "watch_id": null
+    },
+    {
      "event": "money.saving.suggested",
      "kind": "move",
      "title": "Money: this month's way to save",

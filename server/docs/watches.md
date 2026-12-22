@@ -79,13 +79,17 @@ The compiler prompt also says: a `semantic` question is judged from the event's 
 
 ## The briefing
 
-`@addon.briefing("watches")`: the watches that fired in the 24 h before it, the ones whose action waits for the user's OK (held), and the ones whose window ends today with a deadline action. Points lead with what waits ("Waiting for your OK: …"); nothing when none of that happened.
+`@addon.briefing("watches")`: the watches that fired in the 24 h before it, the ones whose action waits for the user's OK (held), and the ones whose window ends today with a deadline action. A fire whose words went to `core/speak.py` (below, `say_kind`) is left out here and on the day's line: what it told has its own entry there. Points lead with what waits ("Waiting for your OK: …"); nothing when none of that happened.
 
 ## Tools
 
 `create_watch(request)`, `list_watches(include_closed)`, `update_watch(watch_id, change)`, `pause_watch`, `resume_watch`, `delete_watch` — every write with Undo (`create_watch`, `update_watch`, `resume_watch` and `delete_watch` are `wary`: in a chat that read others' words, earlier turns included, they ask first); results say what was understood (each trigger in words) and what cannot be done (`unsupported`).
 
-Another add-on makes a watch from a spec it built through the provider key `watch_create` (`hooks.provide_watch_create(user, spec, request, status="active" | "paused")` → the watch id, or None when the spec is refused): validated and saved like a compiled one, so the user sees, pauses, edits and deletes it on the Watches page. The money add-on's default watches are made this way (`docs/money.md`, "Money events").
+Another add-on makes a watch from a spec it built through the provider key `watch_create` (`hooks.provide_watch_create(user, spec, request, status="active" | "paused", say_kind="")` → the watch id; a refused spec or kind raises `service.Invalid`): validated and saved like a compiled one, so the user sees, pauses, edits and deletes it on the Watches page.
+
+**`say_kind`** (`watches.say_kind`, migration `m0008_say_kind`): the kind (`<addon>.<name>`, declared in the add-on's `says=`) of a watch the user did not ask for. When it fires on an event, its `notify` action does not send: `actions.say_action` hands the words to `core/speak.py` (`docs/speak.md`), which says them now, at a good moment, or only shows them. The event gives `key` (told once; else the event's id), `title`, and when it has them `by` and `open`; its data goes to the kind's `@addon.still_true`. The fire is recorded as any other, with the decision as its detail and `said: true`. Everything else (conditions, cooldown, pause, delete, the page) is as for any watch. Only the provider sets it: a `say_kind` in a spec from the page, the API or the model is ignored, and a connected app's watch never has one. It stays while the watch's kind, events and actions do (a changed title, condition or window keeps it); a changed action or event makes the watch the user's own, and it tells them every time. Undoing that change brings it back. `m0008` gave it to the default money watches users already had, except one whose action was changed.
+
+The money add-on's default watches are made this way (`docs/money.md`, "Money events").
 
 **Connected apps** (`connector.md`): `list_watch_rules` (`list_watches`, a read), `pause_watch_rule` / `resume_watch_rule` (`pause_watch` / `resume_watch`, changes) and `add_watch_rule` (`create_watch`): both `add_watch_rule` and `resume_watch_rule` always wait for the user's approval (`Connector(ask=True)`; neither can be allowed to run without asking), since a watch acts later with nobody watching. `update_watch` and `delete_watch` are not marked.
 

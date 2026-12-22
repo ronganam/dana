@@ -1,4 +1,4 @@
-"""One record per errand (addons/tasks/matching.py, evidence.py; addons/phone/tracked.py): ``add_task`` for an errand already on the list adds its details to that task instead of a second one (two languages, ``separate=true`` adds anyway, an unusable answer never guesses); what happens is checked against the open tasks and decided in code (``decide``): surely done → Dana completes it (``done_by``, the quiet push, the "Done: …" card, "Not done" reopens it exactly), probably done → a "Done? …" card ("Not yet" keeps it and that thing never asks again), about it → linked; never the task's own origin, nor something older than the task; a needs-you notification about a task moves to ``normal`` with ``triage.task`` (a person waiting stays), a new task picks up the needs-you notifications about it, completing a task (however it is completed) dismisses them and the pending suggestions about it; the user's own WhatsApp message is batched into one check.
+"""One record per errand (addons/tasks/matching.py, evidence.py; addons/phone/tracked.py): ``add_task`` for an errand already on the list adds its details to that task instead of a second one (two languages, ``separate=true`` adds anyway, an unusable answer never guesses); what happens is checked against the open tasks and decided in code (``decide``): surely done → Dana completes it (``done_by``, told once and quietly, the "Done: …" card, "Not done" reopens it exactly), probably done → a "Done? …" card ("Not yet" keeps it and that thing never asks again), about it → linked; never the task's own origin, nor something older than the task; a needs-you notification about a task moves to ``normal`` with ``triage.task`` (a person waiting stays), a new task picks up the needs-you notifications about it, completing a task (however it is completed) dismisses them and the pending suggestions about it; the user's own WhatsApp message is batched into one check.
 
 Robin (the first admin) and Gal have tasks and phone, Maya has phone only: one user's event never
 touches another's task, and without the tasks add-on the phone path does nothing. The model is a
@@ -18,7 +18,7 @@ from unittest.mock import patch
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("task_evidence_test")
 
-from core import clock, db, events, notify as core_notify, users  # noqa: E402
+from core import clock, db, events, now as now_screen, notify as core_notify, speak_store, users  # noqa: E402
 from core.addons import NowContext, registry, store  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.phone import hooks as phone_hooks, tracked  # noqa: E402,F401
@@ -231,13 +231,16 @@ async def test_evidence() -> None:
           and row["done_by"] == "dana" and row["done_why"] == "the shop confirmed the parcel was collected", (got, row))
     check("…through the normal path: tasks.task.completed is emitted once",
           [c.args[0] for c in emitted.call_args_list] == ["tasks.task.completed"], emitted.call_args_list)
-    kinds = [m.kind for m in SENT]
-    quiet = next((m for m in SENT if m.kind == "notify"), None)
-    check("…the reminder is cleared on the phone and one quiet push says so",
-          kinds == ["reminder_clear", "notify"] and quiet.data["tag"] == f"taskdone-{tid}"
-          and quiet.data["channel"] == "digest" and quiet.data["title"] == "Done: 📦 Pick up the parcel"
-          and quiet.data["text"] == "the shop confirmed the parcel was collected · Corner Shop notification. "
-                                    "Not done? Open Dana.", [(m.kind, m.data) for m in SENT])
+    said = speak_store.listed(ROBIN, states=speak_store.STATES)
+    check("…the reminder leaves the phone at once; that Dana did it is only shown, with why",
+          [m.kind for m in SENT] == ["reminder_clear"]
+          and [(s["kind"], s["state"], s["title"], s["why"]) for s in said]
+          == [("tasks.marked_done", "quiet", "Done: 📦 Pick up the parcel",
+               "the shop confirmed the parcel was collected · Corner Shop notification")], (SENT, said))
+    earlier = [e for e in (await now_screen.build(ROBIN))["line"]["earlier"]["entries"] if e["title"].endswith("📦 Pick up the parcel")]
+    check("…once on the day's line, with Not done", [(e["kind"], (e.get("act") or {}).get("label")) for e in earlier] == [("done", "Not done")],
+          earlier)
+    check("…the next briefing may say it while it is so", await tasks_hooks.still_marked_done(ROBIN, "", said[0]["data"]))
     public = service.public_task(ROBIN, row)
     check("…the payload carries done_by / done_why (and an open task neither)",
           public["done_by"] == "dana" and public["done_why"] and "done_by" not in service.public_task(ROBIN, was))
@@ -254,6 +257,7 @@ async def test_evidence() -> None:
           res["ok"] and row["status"] == "needs_action" and row["triggers"] == trig and row["done_by"] == ""
           and row["done_why"] == "" and row["updated_at"] == was["updated_at"]
           and [r["state"] for r in evidence_rows(ROBIN, tid)] == ["undone"] and not cards_of(ROBIN), row)
+    check("…and no briefing says it was done", not await tasks_hooks.still_marked_done(ROBIN, "", said[0]["data"]))
     got = await evidence.check(ROBIN, [thing("a", "Corner Shop: ההזמנה נאספה ואושרה", ref="n-done")])
     check("…and that thing is not used for it again", got == {} and task_row(tid)["status"] == "needs_action", got)
 

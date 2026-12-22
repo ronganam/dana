@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional
 
 from aiohttp import web
 
-from core import undo, users
+from core import pages_api, undo, users
 from core.auth import request_user
 from core.users import User
 from core.addons import crypto, store as connections
@@ -812,6 +812,7 @@ async def post_import(request: web.Request) -> web.Response:
 
 def setup(app: web.Application) -> None:
     """Register the money routes."""
+    app.router.add_get("/money", pages_api.index_handler)
     app.router.add_get("/api/money/companies", get_companies)
     app.router.add_get("/api/money/sources", get_sources)
     app.router.add_post("/api/money/sources", post_source)
