@@ -259,6 +259,15 @@ the session with `me.id` in the same form (`account_key` tolerates a
 `:device` suffix and `@s.whatsapp.net`). Until an account is learned, events
 fall back to the session name.
 
+## The user's own messages
+
+`addons/whatsapp/style.py` gives How you write (docs/style.md) two sources, read only once the user turns them on:
+what they typed in their 40 most recently active chats (at most 40 messages a chat out of its latest 100, a year back;
+not forwards, not messages sent through WAHA, not a file's name; channels, status and the chat with themselves are
+skipped), and the voice notes they recorded that Dana transcribed (`messages.own_transcripts`, in memory). Nothing is
+downloaded (`history(media=False)`), four chats are read at once, each for at most 10 s and all for 100 s; a chat that
+fails is skipped. It also gives `chat_thread`: the latest messages of the one chat a name means, for a draft.
+
 ## Connected apps
 
 The approval card of a send (both doors) says exactly where it goes: a person by their name with their number (or chat id), a group as "the group ‘name’ (id)" when its name was read, what the message replies to (whose message and its id), and for a name not matched to a chat yet the fact "Chat: picked by this name when it is sent". A chat id or a message id given as `chat_id` is that chat before any saved contact is looked at (`resolve.resolve_chat_id_and_name`), so a contact whose name contains the id never reroutes it.

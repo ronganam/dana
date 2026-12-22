@@ -1560,7 +1560,7 @@ A stored live activity, as hooks get it: `id` is `<addon>:<key>`,
 
 ## Screens
 
-From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 2. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `number`, `choice`, `toggle`, `date`, `time`.
+From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 2. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `multiline`, `number`, `choice`, `toggle`, `date`, `time`.
 
 ### screens.Screen
 
@@ -1663,7 +1663,8 @@ Opens another screen of the same addon (`screen`, one it declares) with
 
 ### screens.Input
 
-A form field: `type` one of `INPUT_TYPES` (`text`, `number`,
+A form field: `type` one of `INPUT_TYPES` (`text`,
+`multiline`: a long text of up to 4,000 characters, `number`,
 `choice` with `options`, `toggle`, `date` YYYY-MM-DD, `time`
 HH:MM); `value` its current value; `name` its key in the values sent.
 

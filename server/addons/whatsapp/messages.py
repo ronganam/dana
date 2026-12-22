@@ -18,6 +18,7 @@ offer, filters the pages here."""
 
 import datetime
 import logging
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -33,18 +34,35 @@ logger = logging.getLogger(__name__)
 # The media WAHA downloads when listing messages (prefixes of the mimetype);
 # every other file keeps its name and type, without a URL.
 DOWNLOADED_MEDIA = ("audio/",)
-# Voice notes transcribed lately ((user id, message id) → transcript): reading a chat again
-# does not transcribe them again.
-_transcripts: "OrderedDict[Tuple[str, str], str]" = OrderedDict()
+# Voice notes transcribed lately ((user id, message id) → (transcript, when it was sent, Unix time)):
+# reading a chat again does not transcribe them again.
+_transcripts: "OrderedDict[Tuple[str, str], Tuple[str, float]]" = OrderedDict()
 
 
-def remember_transcript(conn: Connection, message_id: str, transcript: str) -> None:
-    """Keep a voice note's transcript (made when it arrived), so reading the chat does not transcribe it again."""
+def remember_transcript(conn: Connection, message_id: str, transcript: str, at: float = 0.0) -> None:
+    """Keep a voice note's transcript (``at``: when it was sent; 0 = just now), so reading the chat does not
+    transcribe it again."""
     if not message_id or not transcript:
         return
-    _transcripts[(conn.user.id if conn.user else "", message_id)] = transcript
+    _transcripts[(conn.user.id if conn.user else "", message_id)] = (transcript, at or time.time())
     while len(_transcripts) > 256:
         _transcripts.popitem(last=False)
+
+
+def _said(conn: Connection, message_id: str) -> str:
+    """The transcript kept of a voice note ("" when none is)."""
+    return _transcripts.get((conn.user.id if conn.user else "", message_id), ("", 0.0))[0]
+
+
+def own_transcripts(user_id: str) -> List[Tuple[str, str, float]]:
+    """(chat id, transcript, when it was sent) of the voice notes ``user_id`` recorded themselves and Dana
+    transcribed lately (memory only: since the server started)."""
+    out = []
+    for (uid, message_id), (said, at) in list(_transcripts.items()):
+        parts = message_id.split("_")  # "true_<chat>_<id>[_<participant>]"
+        if uid == user_id and len(parts) >= 3 and parts[0] == "true":
+            out.append((parts[1], said, at))
+    return out
 
 
 def message_query(limit: int) -> Dict[str, Any]:
@@ -90,7 +108,7 @@ def _ts(msg: Dict[str, Any]) -> float:
 def matches(conn: Connection, msg: Dict[str, Any], query: str) -> bool:
     """Whether ``msg``'s text, caption, file name or known voice-note transcript contains ``query`` (any case)."""
     media = msg.get("media") or {}
-    said = _transcripts.get((conn.user.id if conn.user else "", _id_of(msg)), "")
+    said = _said(conn, _id_of(msg))
     text = " ".join(str(x or "") for x in (msg.get("body"), media.get("filename"), said))
     return query.casefold() in text.casefold()
 
@@ -104,10 +122,10 @@ class History:
 
 
 async def history(conn: Connection, chat_id: str, *, limit: int, after: Optional[float] = None,
-                  before: Optional[float] = None, query: str = "") -> History:
+                  before: Optional[float] = None, query: str = "", media: bool = True) -> History:
     """Up to ``limit`` messages of ``chat_id`` (a WhatsApp id) at or after ``after`` and before
     ``before`` (Unix times), the newest of them, matching ``query`` when given (looking through at
-    most :data:`MAX_SCAN` messages). A search downloads nothing.
+    most :data:`MAX_SCAN` messages). A search downloads nothing, nor does ``media=False``.
 
     Raises:
         httpx.HTTPError: WAHA could not be read.
@@ -120,7 +138,8 @@ async def history(conn: Connection, chat_id: str, *, limit: int, after: Optional
     async with httpx.AsyncClient() as client:
         while True:
             size = PAGE if query else min(PAGE, limit - len(kept))
-            params: Dict[str, Any] = ({"limit": size, "downloadMedia": "false"} if query else message_query(size))
+            params: Dict[str, Any] = ({"limit": size, "downloadMedia": "false"} if query or not media
+                                      else message_query(size))
             params.update({"offset": offset, "sortBy": "timestamp", "sortOrder": "desc"})
             if after is not None:
                 params["filter.timestamp.gte"] = int(after)
@@ -171,17 +190,16 @@ async def _media(conn: Connection, msg: Dict[str, Any]) -> str:
     filename = str(media.get("filename") or "").strip()
     url = media.get("url")
     if mimetype.startswith("audio/") and url:
-        key = (conn.user.id if conn.user else "", str(msg.get("id") or url))
-        if key in _transcripts:
-            return f'[Voice message transcript]: "{_transcripts[key]}"'
+        mid = _id_of(msg) or str(url)
+        said = _said(conn, mid)
+        if said:
+            return f'[Voice message transcript]: "{said}"'
         try:
             audio = await waha.download_media_bytes(conn, url)
             if audio:
                 transcript = await llm.transcribe(audio, mimetype, source="whatsapp")
                 if transcript:
-                    _transcripts[key] = transcript
-                    while len(_transcripts) > 256:
-                        _transcripts.popitem(last=False)
+                    remember_transcript(conn, mid, transcript, _ts(msg))
                     return f'[Voice message transcript]: "{transcript}"'
         except llm.TranscriptionUnavailable:
             return f"[Voice message ({mimetype}); not transcribed: the server needs a transcription model]"
@@ -220,7 +238,7 @@ def _plain_media(conn: Connection, msg: Dict[str, Any], mid: str) -> str:
     mimetype = str(media.get("mimetype") or "")
     filename = str(media.get("filename") or "").strip()
     if mimetype.startswith("audio/"):
-        said = _transcripts.get((conn.user.id if conn.user else "", mid))
+        said = _said(conn, mid)
         return f'[Voice message]: "{said}"' if said else "[Voice message]"
     if not mimetype:
         return f"[File: {filename}]" if filename else "[Media]"

@@ -49,13 +49,16 @@ logger = logging.getLogger(__name__)
 # The wire schema's version: a client that knows an older one still draws what it knows.
 VERSION = 2
 TONES = ("neutral", "good", "warn", "bad", "muted")
-INPUT_TYPES = ("text", "number", "choice", "toggle", "date", "time")
+INPUT_TYPES = ("text", "multiline", "number", "choice", "toggle", "date", "time")
 SCREEN_ID = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 ACTION_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PARAM_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 MAX_TITLE, MAX_TEXT, MAX_LABEL, MAX_VALUE, MAX_PARAGRAPH = 80, 200, 40, 24, 1000
 MAX_SECTIONS, MAX_ROWS, MAX_MENU, MAX_INPUTS, MAX_OPTIONS, MAX_PARAMS = 20, 200, 4, 12, 400, 12
+MAX_MULTILINE = 4000
 MAX_ARGS_BYTES = 4096
+# What a client sends back may hold a form's long texts too (4 bytes a character at most).
+MAX_SENT_BYTES = MAX_ARGS_BYTES + 4 * MAX_MULTILINE
 MAX_INITIALS = 3
 # A refresh below this many seconds is refused (0: none).
 MIN_REFRESH = 15
@@ -131,7 +134,8 @@ class Option:
 
 @dataclass(frozen=True)
 class Input:
-    """A form field: ``type`` one of :data:`INPUT_TYPES` (``text``, ``number``,
+    """A form field: ``type`` one of :data:`INPUT_TYPES` (``text``,
+    ``multiline``: a long text of up to 4,000 characters, ``number``,
     ``choice`` with ``options``, ``toggle``, ``date`` YYYY-MM-DD, ``time``
     HH:MM); ``value`` its current value; ``name`` its key in the values sent."""
     name: str
@@ -239,15 +243,15 @@ def _params(what: str, params: Any) -> Dict[str, str]:
     return out
 
 
-def _args(what: str, args: Any) -> Dict[str, Any]:
+def _args(what: str, args: Any, limit: int = MAX_ARGS_BYTES) -> Dict[str, Any]:
     if not isinstance(args, Mapping):
         raise ScreenError(f"{what} must be a mapping")
     try:
         text = json.dumps(dict(args), ensure_ascii=False)
     except (TypeError, ValueError):
         raise ScreenError(f"{what} must be plain JSON values") from None
-    if len(text.encode()) > MAX_ARGS_BYTES:
-        raise ScreenError(f"{what} is over {MAX_ARGS_BYTES} bytes")
+    if len(text.encode()) > limit:
+        raise ScreenError(f"{what} is over {limit} bytes")
     return json.loads(text)
 
 
@@ -351,7 +355,8 @@ class _Wire:
                 except ValueError:
                     raise ScreenError(f"{what} {i.name}: value {i.value!r} is not a number") from None
         else:
-            value = _words(f"{what} {i.name} value", "" if value is None else str(value), MAX_TEXT)
+            value = _words(f"{what} {i.name} value", "" if value is None else str(value),
+                           MAX_MULTILINE if i.type == "multiline" else MAX_TEXT)
         out["value"] = value
         if i.placeholder:
             out["placeholder"] = _words(f"{what} placeholder", i.placeholder, MAX_TITLE)
@@ -573,7 +578,7 @@ async def act(user: User, addon: str, *, action: str = "", tool: str = "", args:
         NeedsConfirmation: the tool asks first and ``confirmed`` is False.
     """
     try:
-        given = _args("args", args or {})
+        given = _args("args", args or {}, MAX_SENT_BYTES)
     except ScreenError as e:
         raise Refused(str(e))
     if bool(action) == bool(tool):

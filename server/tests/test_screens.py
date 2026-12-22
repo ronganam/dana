@@ -288,6 +288,9 @@ async def test_actions() -> None:
           out["ok"] and out["message"] == "Added Peas" and undo.describe(out["undo_id"], ROBIN.id) is not None
           and out["open"] == {"screen": "bed", "params": {"id": "1"}}
           and garden.CALLS[-1] == ("add", ROBIN.id, {"name": "Peas", "kind": "raised"}), out)
+    long = "שורה\n" * 800
+    await screens.act(ROBIN, "garden", action="add", args={"name": "Notes", "note": long})
+    check("act: a form's long text arrives whole", garden.CALLS[-1][2]["note"] == long)
     out = await screens.act(ROBIN, "garden", action="done")
     check("act: a plain message is the answer", out == {"ok": True, "message": "Marked done"}, out)
     for args, words in (({}, "Give the bed a name."), ({"name": "boom"}, "boom? No.")):

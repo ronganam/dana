@@ -3,7 +3,7 @@
 
 - :mod:`.addon` — :class:`Addon` (declare an addon, ``@addon.tool``, ``@addon.job``…), :class:`Field`, :class:`PromptPart`.
 - :mod:`.hooks` — what the manifest and the hooks use: :class:`Page`, :class:`Nav`, :class:`Worker`,
-  :class:`LlmJob`, :class:`Need`, :class:`Touches`, :func:`minutes`, :class:`Card`, :class:`DayItem`, :class:`Section`, :class:`Hit`, :class:`LearnItem`,
+  :class:`LlmJob`, :class:`Need`, :class:`Touches`, :func:`minutes`, :class:`Card`, :class:`DayItem`, :class:`Section`, :class:`Hit`, :class:`LearnItem`, :class:`StyleSource`, :class:`DraftAsk`,
   :class:`Check`, :class:`Fix`, :class:`Approval`, :class:`Connector`, :class:`WidgetContext`, :class:`EventType`…
 - :mod:`.loader` — finding and importing every addon (official, site, image, installed).
 - :mod:`.scheduler` — running jobs and services.
@@ -21,8 +21,8 @@
 from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon, InvalidValue,
                                PromptPart, Tool)
 from core.addons.data import UserTable
-from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, EventType,
-                               Fix, Hit, LearnItem, LlmJob, Nav, Need, NowContext, Page, Section, SessionOwner, Touches, WidgetContext, Worker,
+from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, Draft, DraftAsk,
+                               DraftOption, EventType, Fix, Hit, LearnItem, LlmJob, Nav, Need, NowContext, Page, Section, SessionOwner, StyleItem, StyleSource, Touches, WidgetContext, Worker,
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
@@ -39,7 +39,8 @@ def framed(row, column: str, what: str, text=None) -> str:
     return for_prompt(row, column, what, text)
 
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Color", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
+           "Draft", "DraftAsk", "DraftOption",
            "Emoji", "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
-           "NowContext", "Page", "PromptPart", "Section", "SessionOwner", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
+           "NowContext", "Page", "PromptPart", "Section", "SessionOwner", "StyleItem", "StyleSource", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
            "WidgetContext", "Worker", "credential", "framed", "hmac_signature", "hours", "isolate", "may_see", "shown_to_app", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]
