@@ -68,6 +68,9 @@ MEETING_BACKOFF_SECONDS = 900
 SECTIONS = "_sections"
 # The sections whose lines are all yesterday's (only named to the model; never stored).
 UNCHANGED = "_unchanged"
+# The sections said word for word ([(key, Section)]): never shown to the model, never stored; and their keys, stored,
+# so that tomorrow's prompt does not quote them as what today's briefing said.
+VERBATIM, VERBATIM_KEYS = "_verbatim", "verbatim"
 # What each point is about ({section, id} per point, "" when unknown), stored with the data, given as `about`.
 ABOUT = "_about"
 # How long a live re-read of the sections may take before the stored ones are shown.
@@ -78,7 +81,10 @@ EDITIONS = (MORNING, EVENING)
 EVENING_FOR_HOUR = 8
 # The keys of the briefing's own metadata: an addon section under one of these is left out.
 CORE_KEYS = frozenset({"date", "weekday", "edition", "for_date", "calendar_ok", "changed", "yesterday",
-                       "section_points", "open_loops", SECTIONS, UNCHANGED, ABOUT})
+                       "section_points", "open_loops", SECTIONS, UNCHANGED, ABOUT, VERBATIM,
+                       VERBATIM_KEYS})
+# The most points a briefing has with those said word for word.
+POINTS_MAX = 10
 
 # user id → the lock that keeps one build of their briefing at a time.
 _build_locks: Dict[str, asyncio.Lock] = {}
@@ -302,6 +308,13 @@ async def open_loops(user: User) -> Optional[int]:
         return None
 
 
+def _written(b: Optional[Dict[str, Any]]) -> List[str]:
+    """The points of a stored briefing without those a section said word for word."""
+    points, about = (b or {}).get("points") or [], (b or {}).get("about") or []
+    own = set(((b or {}).get("data") or {}).get(VERBATIM_KEYS) or [])
+    return [p for i, p in enumerate(points) if not (i < len(about) and about[i].get("section") in own)]
+
+
 async def gather(user: User, edition: str = MORNING) -> Dict[str, Any]:
     """What ``user``'s briefing of today (``edition``) is made of, from their own active addons."""
     now = clock.now()
@@ -320,12 +333,13 @@ async def gather(user: User, edition: str = MORNING) -> Dict[str, Any]:
     for key, section in parts.items():
         data[key] = section.data
     data["changed"] = changed
-    data["yesterday"] = list((yesterday or {}).get("points") or [])
+    data["yesterday"] = _written(yesterday)
     data["section_points"] = {key: list(section.points) for key, section in parts.items()}
     if edition == EVENING:
         data["open_loops"] = await open_loops(user)
     data[SECTIONS] = parts
     data[UNCHANGED] = unchanged
+    data[VERBATIM] = [(key, section) for key, section in parts.items() if section.verbatim]
     return data
 
 
@@ -408,10 +422,11 @@ def plain_briefing(d: Dict[str, Any]) -> Dict[str, Any]:
     head = "Tomorrow" if d.get("edition") == EVENING else d["weekday"]
     headline = f"{head}: " + (f"{n} event{'s' if n != 1 else ''}" if n else "a clear calendar")
     headline += "".join(p.headline for p in parts)
-    return {"headline": headline, "points": pts[:6] or ["Nothing new since yesterday"]}
+    return {"headline": headline, "points": pts[:6] or [NOTHING_NEW]}
 
 
-_HIDDEN = ("calendar_ok", ABOUT, "section_points", "changed", "yesterday", SECTIONS, UNCHANGED)
+_HIDDEN = ("calendar_ok", ABOUT, "section_points", "changed", "yesterday", SECTIONS, UNCHANGED, VERBATIM,
+           VERBATIM_KEYS)
 
 
 def briefing_prompt(d: Dict[str, Any], user: Optional[User]) -> str:
@@ -421,7 +436,8 @@ def briefing_prompt(d: Dict[str, Any], user: Optional[User]) -> str:
     his = who.possessive
     language = user_locale.language_name(user_locale.languages(user)[0], native=False)
     unchanged = list(d.get(UNCHANGED) or [])
-    shown = {k: v for k, v in d.items() if k not in _HIDDEN and k not in unchanged}
+    own = {key for key, _ in d.get(VERBATIM) or []}
+    shown = {k: v for k, v in d.items() if k not in _HIDDEN and k not in unchanged and k not in own}
     # Text a connected app wrote (a task's title) follows the data, framed, naming the app; so does each line
     # that repeats it (core/authorship.py).
     lifted, apps_wrote = authorship.lift(shown)
@@ -532,11 +548,31 @@ async def compose(d: Dict[str, Any], user: User) -> Dict[str, Any]:
     return {**plain, "about": [{"section": said.get(p, ""), "id": ""} for p in plain["points"]], "model": False}
 
 
+NOTHING_NEW = "Nothing new since yesterday"
+
+
+def with_verbatim(text: Dict[str, Any], verbatim: List[Tuple[str, Section]]) -> Dict[str, Any]:
+    """The written briefing ``text`` with the lines sections say word for word around its points (each about the
+    item of the section whose title it is)."""
+    def lines(name: str) -> List[Tuple[str, Dict[str, str]]]:
+        return [(line, {"section": key, "id": next((item_id(i) for i in _items(section.data) if i.get("title") == line), "")})
+                for key, section in verbatim for line in getattr(section, name)]
+
+    first, last = lines("first"), lines("last")
+    if not first and not last:
+        return text
+    written = [p for p in zip(text["points"], text["about"]) if p[0] != NOTHING_NEW]
+    said = first + written[:max(0, POINTS_MAX - len(first) - len(last))] + last
+    return {**text, "points": [p for p, _ in said], "about": [a for _, a in said]}
+
+
 async def build_and_store(user: User, trigger: str, edition: str = MORNING) -> Dict[str, Any]:
     """Build ``user``'s briefing of today (``edition``) and store it (replacing one made earlier today)."""
     async with _build_locks.setdefault(user.id, asyncio.Lock()):
         d = await gather(user, edition)
-        text = await compose(d, user)
+        verbatim = d.pop(VERBATIM)
+        text = with_verbatim(await compose({**d, VERBATIM: verbatim}, user), verbatim)
+        d[VERBATIM_KEYS] = [key for key, _ in verbatim]
         d.pop(SECTIONS, None)
         d.pop(UNCHANGED, None)
         d["model"] = text.pop("model", False)
@@ -553,6 +589,12 @@ async def build_and_store(user: User, trigger: str, edition: str = MORNING) -> D
         logger.info(f"Briefing ({edition}) of user {user.id} for {d['date']} built ({trigger}, model={d['model']}): "
                     f"{text['headline']}")
         return get_today(user, edition) or {}
+
+
+def composing(user: User) -> bool:
+    """Whether a briefing of ``user`` is being written right now."""
+    lock = _build_locks.get(user.id)
+    return lock is not None and lock.locked()
 
 
 async def ensure_today(user: User, trigger: str, edition: str = MORNING) -> Dict[str, Any]:
@@ -579,10 +621,19 @@ def counts(user: User) -> Dict[str, int]:
     return out
 
 
+def _mark_delivered(b: Dict[str, Any], user: User, at: Optional[str]) -> None:
+    with get_db_connection() as conn:
+        conn.execute("UPDATE briefings SET delivered_at = ? WHERE user_id = ? AND date = ? AND edition = ?",
+                     (at, user.id, b["date"], b.get("edition", MORNING)))
+        conn.commit()
+
+
 async def deliver(b: Dict[str, Any], user: User) -> bool:
     """Push the briefing to ``user``'s channels (the morning's as the ``briefing`` event, the evening's as a
-    plain notification) and, with ``BRIEFING_TELEGRAM``, to them on Telegram."""
+    plain notification) and, with ``BRIEFING_TELEGRAM``, to them on Telegram. Marked delivered before it is sent
+    (what it says is then told: core/speak.py), and not delivered after all when it reached nobody."""
     edition = b.get("edition", MORNING)
+    _mark_delivered(b, user, _now_iso())
     if edition == EVENING:
         ok = await notify_mod.push_notify(user, b["headline"], "\n".join("• " + p for p in b["points"]),
                                           tag="briefing-evening")
@@ -590,12 +641,10 @@ async def deliver(b: Dict[str, Any], user: User) -> bool:
         payload = push_payload(b, await asyncio.to_thread(counts, user))
         res = await notify_mod.send(user, notify_mod.Message(kind="briefing", data=payload))
         ok = any(res.values())
-    with get_db_connection() as conn:
-        conn.execute("UPDATE briefings SET delivered_at = ? WHERE user_id = ? AND date = ? AND edition = ?",
-                     (_now_iso(), user.id, b["date"], edition))
-        conn.commit()
     if BRIEFING_TELEGRAM:
-        await notify(user, "☀️ " + b["headline"] + "\n\n" + "\n".join("• " + p for p in b["points"]))
+        ok = await notify(user, "☀️ " + b["headline"] + "\n\n" + "\n".join("• " + p for p in b["points"])) or ok
+    if not ok:
+        _mark_delivered(b, user, b.get("delivered_at"))
     return ok
 
 

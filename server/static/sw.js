@@ -11,7 +11,8 @@
  * Web push (core/webpush.py; turned on in Settings → Notifications, static/notifications.js): a push carries
  * {kind, title, body, tag, url, actions, data}, shown as a notification. A click focuses an open Dana window (it
  * gets {type: "dana-open", url, data} to open the chat) or opens `url`; Approve / Deny on an answer Dana waits for
- * post POST /api/followup/answer with the push's action token, then say how it went.
+ * post POST /api/followup/answer with the push's action token, then say how it went; the answers of something Dana
+ * said unasked (`data.say`), and opening it, post POST /api/says/{id}.
  */
 const RELEASE = "__DANA_RELEASE__";
 const CACHE_NAME = `dana-${RELEASE}`;
@@ -166,6 +167,20 @@ async function answer(data, action) {
   }
 }
 
+/** An answer to something Dana said unasked ("Useful", "Less like this": docs/speak.md). */
+async function answerSay(say, given) {
+  let text = "No connection. Open Dana to answer.";
+  try {
+    const r = await fetch(`/api/says/${encodeURIComponent(say.id)}`, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: given }),
+    });
+    const body = await r.json().catch(() => ({}));
+    text = body.message || body.error || (r.ok ? "" : "That didn't work.");
+    if (r.ok && given !== "less") return;
+  } catch (_) { /* said below */ }
+  if (text && given !== "open") await self.registration.showNotification("Dana", { body: text, tag: `say-${say.id}`, icon: "/static/icons/icon-192x192.png" });
+}
+
 async function openDana(data) {
   const url = new URL(data.url || "/", self.location.origin).href;
   const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -184,5 +199,9 @@ self.addEventListener("notificationclick", (event) => {
     event.waitUntil(answer(data, event.action));
     return;
   }
-  event.waitUntil(openDana(data));
+  if (data.say && event.action.startsWith("say:")) {
+    event.waitUntil(answerSay(data.say, event.action.slice(4)));
+    return;
+  }
+  event.waitUntil(data.say ? Promise.all([openDana(data), answerSay(data.say, "open")]) : openDana(data));
 });

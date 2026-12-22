@@ -1,0 +1,109 @@
+# What Dana says unasked
+
+Every message nobody asked for (a refund is late, a page changed, a door was left open) goes through **one place that decides**: say it now, hold it for a good moment, only show it, or leave it out. The user sees each decision with its reason on **What Dana noticed**, and chooses per kind how it is told and how many messages a day they want. No model takes part: the rules are code.
+
+| File | What |
+|---|---|
+| `core/speak.py` | `Say`, `Decision`, `say()`; the rules (`decide`, pure); the moments (`tick`, `woke`); the briefing's lines |
+| `core/speak_choices.py` | Answers, lowering a kind, the offer to raise one, the user's choices (each with Undo) |
+| `core/speak_store.py` | The rows (core migration `m0024_speak`) |
+| `core/speak_api.py` | `POST /api/says/{id}` |
+| `addons/essentials/noticed.py` | Everyone's hooks: the minute job, the wake, the end of a drive, the briefing section, the day's line, the offer card, the weekly line, the screen |
+
+Tests: `tests/test_speak.py`. What answers a question, a reminder the user set, and an approval are not said unasked and do not pass here.
+
+## From an add-on
+
+```python
+addon = Addon("money", …, says=(SayKind("late", "A refund or delivery is late", level="moment"),))
+
+d = await speak.say(user, speak.Say(
+    "money.late", key="refund:812", title="The refund from the shoe shop is late", text="Expected 3 December, 120 ₪",
+    why="Their mail said 14 days", by=None, until=None, link="/money", data={"id": 812}))
+d.state, d.reason                                       # "held", "Waits for a good moment"
+
+@addon.still_true("late")
+async def still_late(user, key: str, data: dict) -> bool:   # asked right before something that waited is said
+    return not refunds.arrived(user, data["id"])
+```
+
+- **`SayKind(name, label, level="quiet")`**: the full kind is `<addon>.<name>`; `label` (40 characters) names it on the user's page. `level` is where it starts: `now`, `moment` or `quiet`; the user may also choose `never`. A kind no add-on declares raises `ValueError`; one of an add-on that is off for the user is left out, with nothing kept.
+- **`Say`**: `key` says what it is about: the same kind and key is said once (for the 60 days a row is kept), so put in it what makes it new (`f"{plant}:{last_watered}"`). `by`: the last moment it still helps. `until`: after it, it is worth nothing. Both aware. `link`: a path inside Dana; anything with a scheme or a host raises. `data`: plain JSON for `still_true` (at most 8 kB). `message`: a ready `notify.Message`, for a kind that has a push of its own.
+- **Words** may be other people's (a shop's name). They are cleaned (one line, no control, invisible or bidi characters), cut (title 120, text 300, why 200) and shown as plain text everywhere. They are in no prompt Dana writes, tomorrow's briefing included; a chat that asks "what's going on?" reads the briefing as others' words (`whats_up` is `untrusted_result`).
+- **`@addon.still_true(name)`** is needed for every kind (the add-on does not load without it: anything may have to wait for the morning). By name, so what waits survives a restart. `False`: never said. An error, no answer in 20 seconds, or `None`: no message, only shown.
+- **`Decision(state, reason, moment, id)`**: `state` is `said`, `held`, `quiet` or `dropped`.
+
+## The rules
+
+The first that matches wins (`speak.decide`):
+
+| | When | What |
+|---|---|---|
+| 1 | The user chose never for the kind | left out |
+| 2 | The same kind and key was said, waits, was shown or answered | left out |
+| 3 | `until` passed | left out |
+| 4 | The kind is quiet, or the user wants no messages (0 a day) | shown quietly |
+| 5 | `by` passed | shown quietly |
+| 6 | Asleep | waits for the morning; shown quietly when `by` comes before it |
+| 7 | Driving | waits until the drive ends, unless `by` is within 20 minutes |
+| 8 | `by` comes before the next moment | said now; at most 3 a day, then shown quietly |
+| 9 | The kind is `now`, and the day's number is not used up | said now |
+| 10 | The kind is `moment` | waits for the next moment |
+| 11 | Otherwise | shown quietly |
+
+- **Asleep**: `wake.presence`; when nothing tells, 22:00 to 08:00 counts as asleep until a wake is confirmed.
+- **Driving**: the last car signal is "enter", under 3 hours ago.
+- **The day's number** is 3 unless the user changed it (0 to 6). The day turns at 04:00. Things told together count once; what a briefing says does not count.
+- One transaction reads the day so far, decides and writes the row; the message goes out after it. So two events at once never say a thing twice or pass the number, and a crash in between loses a message rather than repeating it. A message no channel delivered is shown quietly instead ("Dana could not reach you, so it is only shown").
+
+## The moments
+
+| Moment | When |
+|---|---|
+| The wake | What waited is said in that morning's briefing, word for word, and never pushed as well. Without a briefing for the user it is one message at the wake |
+| Getting home | 5 minutes after arriving, while still there |
+| The end of a drive | At once |
+| 12:30 and 18:30 | For whoever had none of the above (each up to 2 hours late: asleep, driving, a restart) |
+
+At a moment everything that waits is asked `still_true`, and what holds goes out as **one** message ("3 things"). When the day's number is used up it waits for one more moment, then is only shown. Each moment is used once, also across a restart (`system_marks`, `speak:<user id>:<moment>`). `speak.tick(user)` does this every minute.
+
+A **briefing** that was never delivered told nothing: what waited is then said at the first moment. The briefing's section is `noticed`: up to 6 things that waited, each its own point before those the model writes, and one last point, "Also noticed: …", with the quiet ones of the last 2 days the user has not seen (the evening edition has only that one). *Seen* means told in a delivered briefing, answered or opened.
+
+## Answers
+
+`POST /api/says/{id}` `{"answer": "useful"}` → `{"ok": true, "message": "Good to know", "undo_id": "…"}`; `{"ok": false, "error": "…"}` with 400 (not an answer), 404 (not the caller's) or 409 (it cannot be taken). Signed in like every route.
+
+| Answer | What it does |
+|---|---|
+| `useful` | Kept |
+| `knew` | Two in a row (`knew` or `less`) since the kind's level last changed lower it one level: now → at a good moment → quietly |
+| `less` | The kind is shown quietly from now on |
+| `later` | Said again at the next moment, even when the number is used up; once per thing |
+| `open` | They opened it: no opinion, no Undo |
+
+The page says why a kind was lowered. Dana never raises one herself: a quiet kind with 5 `useful` of its last 7 answers gets a Now card that asks (`say_more:<kind>`, under "can wait"). Every answer and choice has an Undo.
+
+**The push** is an ordinary `notify` event with two more keys; an app that does not know them shows the notification as it always did:
+
+```json
+{"title": "The refund from the shoe shop is late", "text": "Expected 3 December, 120 ₪", "tag": "say-5f0c…",
+ "channel": "messages", "open": "/money",
+ "say": {"id": "5f0c…", "answers": [{"answer": "useful", "label": "Useful"}, {"answer": "knew", "label": "I knew"},
+                                    {"answer": "less", "label": "Less like this"}]}}
+```
+
+`open` only when there is a link. Several things in one message carry neither: it opens the day. A browser's notification has two buttons (`say:useful`, `say:less`) and `data.say.id`; room screens and Telegram get the words only.
+
+## Where it shows
+
+- **The day's line** (`docs/day.md`): an `earlier` entry of kind `noticed` for each thing said or shown.
+- **What Dana noticed** (`/screens/essentials/noticed`, `docs/screens.md`): what waits, was told, shown quietly or left out in the last two weeks, each with why; the kinds whose level changed; how each kind is told; how many messages a day.
+- **The weekly review**: one line of its summary, "Dana told you 9 things: 6 useful, 2 you knew".
+
+## Tables
+
+- `says (id, user_id, kind, key, title, text, why, link, data, state, reason, moment, by_at, until_at, created_at, said_at, seen_at, answer, answered_at)`: `moment` is what a waiting thing waits for (`morning`, `drive`, `next`, `last`: one moment passed it over, `later`: the user asked) or when it was said (`now`, `deadline`, `wake`, `briefing`, `home`, `drive`, `midday`, `evening`); `said_at` is also when a quiet one was shown. Rows are kept 60 days.
+- `say_kinds (user_id, kind, level, why, updated_at)`: only kinds whose level was changed.
+- `say_settings (user_id, per_day)`: only a number the user chose.
+
+Nothing here is offered to connected apps.

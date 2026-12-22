@@ -141,16 +141,21 @@ def earlier(user: User, now: datetime.datetime, events: Iterable[Dict[str, Any]]
                     continue
                 fields = dict(item.fields)
                 entries.append(_entry(item.at.astimezone(now.tzinfo), item.title, item.kind, fields.get("by") or "you",
-                                      note=_words(fields.get("note"), 160), act=fields.get("act"), ref=_ref(fields)))
+                                      note=_words(fields.get("note"), 160), act=fields.get("act"),
+                                      answers=fields.get("answers"),
+                                      open=fields.get("open"), ref=_ref(fields)))
         except Exception as e:
             logger.warning(f"The day so far of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
     entries.sort(key=lambda x: x["at"])
-    dana = sum(1 for x in entries if x["by"] == "dana" and x["kind"] != "failed")
+    dana = sum(1 for x in entries if x["by"] == "dana" and x["kind"] not in ("failed", "noticed"))
+    noticed = sum(1 for x in entries if x["kind"] == "noticed")
     failed = sum(1 for x in entries if x["kind"] == "failed")
     calls = sum(1 for x in entries if x["kind"] == "call")
     done = sum(1 for x in entries if x["kind"] == "done" and x["by"] == "you")
     met = sum(1 for x in entries if x["kind"] == "event")
     words = [w for n, w in ((dana, f"Dana did {_plural(dana, 'thing', 'things')}"),
+                            (noticed, f"Dana noticed {_plural(noticed, 'thing', 'things')}" if not dana
+                             else f"noticed {noticed}"),
                             (failed, f"{failed} didn't work"),
                             (done, f"you finished {done}"),
                             (calls, _plural(calls, "call", "calls")),

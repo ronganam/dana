@@ -379,6 +379,13 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     out: Dict[str, Any] = {"kind": kind, "title": _clip(title, 120), "body": _clip(body, 400), "tag": tag[:64],
                            "url": url, "actions": [], "data": {}}
+    say = d.get("say")
+    if isinstance(say, dict) and say.get("id"):
+        # A browser shows at most two buttons: the first answer and the last (docs/speak.md).
+        offered = [a for a in say.get("answers") or [] if isinstance(a, dict) and a.get("answer") and a.get("label")]
+        out["data"] = {"say": {"id": say["id"]}}
+        out["actions"] = [{"action": f"say:{a['answer']}", "title": a["label"]}
+                          for a in (offered[:1] + offered[1:][-1:])]
     if kind == "dana_reply":
         out["data"] = {k: d[k] for k in ("session_id", "run_id", "call_id", "action_token", "kind") if d.get(k)}
         if d.get("kind") == "approval" and d.get("action_token"):

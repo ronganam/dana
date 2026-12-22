@@ -1,14 +1,15 @@
-"""The ``showcase`` background work: a daily reminder job, a service, an event handler, a notify channel and
-a webhook (a smart pot says it was watered).
+"""The ``showcase`` background work: a daily reminder job, what Dana says about a plant unasked, a service, an
+event handler, a notify channel and a webhook (a smart pot says it was watered).
 
 Jobs, handlers and channels run for (and as) one user who has the addon; the
 service runs once for the server.
 """
 
 import asyncio
+import datetime
 from typing import Any, Dict
 
-from core import clock, events, notify
+from core import clock, events, notify, speak
 from core.addons import hours, url_token
 from core.addons.webhooks import WebhookCall
 from core.users import User
@@ -25,6 +26,26 @@ async def remind(user: User) -> int:
         await notify.send(user, notify.Message(text=f"Water today: {', '.join(p['name'] for p in due)}",
                                                kind="showcase", data={"count": len(due)}))
     return len(due)
+# --- end ---
+
+
+# --- reference: says ---
+@addon.job(daily="10:00")
+async def wilting(user: User) -> None:
+    """Tell the user about a plant that waited a day too long: Dana picks the moment, and says each one once."""
+    now = clock.now()
+    for p in store.due(user, now - datetime.timedelta(days=1)):
+        if p["last_watered"]:
+            await speak.say(user, speak.Say(
+                "showcase.wilting", key=f"{p['id']}:{p['last_watered']}", title=f"{p['name']} is waiting for water",
+                text=f"Every {p['every_days']} days, a day late", why="You have not marked it watered",
+                link="/plants", data={"id": p["id"]}))
+
+
+@addon.still_true("wilting")
+async def still_wilting(user: User, key: str, data: Dict[str, Any]) -> bool:
+    """Asked right before something that waited is said: not once it was watered."""
+    return any(p["id"] == data["id"] for p in store.due(user, clock.now()))
 # --- end ---
 
 

@@ -74,6 +74,13 @@ check("earlier: the server's summary and every entry; Dana's says so; a task she
 check("an action's Undo, and one that failed",
       (() => { const e = N.lineView({ line: { earlier: { entries: [{ title: "Light off", kind: "action", undo: { id: "u1", label: "Undo" } }, { title: "Send", kind: "failed" }] } } }).earlier.entries;
                return eq(e[0].undo, { id: "u1", label: "Undo" }) && !e[0].failed && e[1].failed; })());
+check("what Dana noticed: its answers and the path it opens; answered or with an address outside, neither",
+      (() => { const e = N.lineView({ line: { earlier: { entries: [
+                 { title: "A refund is late", kind: "noticed", by: "dana", note: "Expected 3 December", open: "/money", act: { id: "say:s1", action: "less", label: "Less like this" },
+                   answers: [{ id: "say:s1", action: "useful", label: "Useful" }, { id: "say:s1", action: "less", label: "Less like this" }] },
+                 { title: "A page changed", kind: "noticed", by: "dana", note: "Useful", open: "https://evil.example" }] } } }).earlier.entries;
+               return eq(e[0].answers.map(a => a.action), ["useful", "less"]) && e[0].open === "/money" && e[0].sub === "Dana · Expected 3 December"
+                 && !e[1].answers.length && e[1].open === ""; })());
 check("happening: until when", eq(v.happening.map(i => [i.title, i.sub]), [["Planning", "until 17:30"]]));
 check("ahead: a time, or a moment's label with its usual time; what Dana does says so",
       eq(v.ahead.map(p => [p.time, p.label, p.about]), [["17:30", "", ""], ["18:00", "", ""], ["", "When you leave Work", "about 18:30"], ["", "When you get in the car", ""]])

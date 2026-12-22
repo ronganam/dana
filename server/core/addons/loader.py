@@ -221,6 +221,13 @@ def _check_parts(a: Addon) -> Optional[str]:
     return None
 
 
+def _check_says(a: Addon) -> Optional[str]:
+    """Why the kinds ``a`` says unasked cannot be used (one without its ``@addon.still_true``), or None."""
+    asked = {h.key for h in a.hooks if h.kind == "still_true"}
+    missing = [k.name for k in a.says if k.name not in asked]
+    return f"says= declares {', '.join(missing)} without @addon.still_true({missing[0]!r})" if missing else None
+
+
 def _import_modules(folder: AddonFolder, a: Addon) -> bool:
     """Import the rest of ``folder``'s addon (tools, hooks, declared modules, api); False when it failed."""
     names = [m for m in STANDARD_MODULES if _has(folder, m)] + list(a.modules)
@@ -342,7 +349,8 @@ def _load() -> Tuple[str, ...]:
             continue
         if not _import_modules(f, a):
             continue
-        problem = addon_registry.key_clash(a, [addon_registry.get_addon(n) for n in loaded]) or _register_purposes(a)
+        problem = (_check_says(a) or addon_registry.key_clash(a, [addon_registry.get_addon(n) for n in loaded])
+                   or _register_purposes(a))
         if problem:
             _fail(f, problem)
             continue

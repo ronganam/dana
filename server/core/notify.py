@@ -67,7 +67,8 @@ class Message:
     ``parse_mode`` "Markdown" for Telegram's legacy Markdown, values escaped
     with ``core.text.escape_markdown``); ``kind`` and ``data`` are the
     structured event a device gets (the phone's push: ``kind`` "reminder",
-    ``data`` its payload, made by :func:`reminder_data`); ``replace``: ``data`` is the whole state of its
+    ``data`` its payload, made by :func:`reminder_data`; what Dana says unasked carries ``say: {id, answers}``,
+    the answers it offers: core/speak.py); ``replace``: ``data`` is the whole state of its
     ``kind``, so a device catching up needs only the newest (the phone's push
     drops the user's earlier events of the kind). A channel skips a message
     without what it needs."""
@@ -258,7 +259,7 @@ def _glance(user: User, message: Message) -> None:
     shown = webpush.render(message.kind, message.data)
     if shown is None:
         return
-    data = {k: v for k, v in shown["data"].items() if k != "action_token"}
+    data = {k: v for k, v in shown["data"].items() if k not in ("action_token", "say")}
     dashboard_events.publish(user, "glance", {"kind": message.kind, "title": shown["title"], "body": shown["body"],
                                               "tag": shown["tag"], "data": data,
                                               "at": datetime.datetime.now(datetime.timezone.utc)

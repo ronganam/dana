@@ -34,7 +34,8 @@ from aiohttp.web_urldispatcher import AbstractResource, DynamicResource, PlainRe
 from core import (actions_api, addons_api, app_updates, assistant_api, backups, backups_api, briefing, briefing_api,
                   dashboard_api, debug_api, demo_api, devices_api, events, followup_api, household_api, live, live_api,
                   llm_api, now_api, notify_api, pages_api, profile_api, screens_api,
-                  sessions_api, setup_api, sharing_api, signals_api, usage, usage_api, users, wake, weekly_review, wizard_api,
+                  sessions_api, setup_api, speak_api, sharing_api, signals_api, usage,
+                  usage_api, users, wake, weekly_review, wizard_api,
                   zones_api)
 from core.connector import api as connector_api, held as connector_held, notices as connector_notices, \
     state as connector_state
@@ -47,7 +48,7 @@ logger = logging.getLogger(__name__)
 # routes (and its startup / cleanup hooks). The addons' come after them, then
 # the static directory.
 ROUTE_MODULES = (
-    pages_api, assistant_api, app_updates, debug_api, sessions_api, briefing_api, actions_api, now_api,
+    pages_api, assistant_api, app_updates, debug_api, sessions_api, briefing_api, actions_api, now_api, speak_api,
     usage_api, sharing_api, addons_api, profile_api, devices_api, setup_api, household_api, demo_api, zones_api, wizard_api, llm_api,
     dashboard_api,
     signals_api, backups_api, live_api, screens_api, followup_api, notify_api, webhooks, oauth, connector_api,
