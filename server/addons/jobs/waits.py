@@ -11,7 +11,7 @@ import datetime as dt
 import logging
 from typing import Any, Dict, List, Mapping, Optional
 
-from core import clock
+from core import authorship, clock, web_address
 from core.addons.hooks import isolate
 from core.users import User
 from addons.jobs import store
@@ -51,6 +51,18 @@ def parse_until(value: Any, now: dt.datetime) -> Optional[dt.datetime]:
     if when > now + dt.timedelta(days=MAX_DAYS):
         raise ValueError(f"until {value!r} is more than {MAX_DAYS} days ahead")
     return when
+
+
+def _new_address(user: User, sp: Mapping[str, Any]) -> str:
+    """The address of a page this wait would follow that the user did not write in the job's chat: it may come from a
+    message the job read, and Dana opens no page on others' word ("" when there is none)."""
+    _, service, S, _ = _watches()
+    typed = "\n".join(authorship.typed_texts())
+    for trigger, follow in service.followed(user, sp):
+        for value in S.pinned_values([{"spec": {"triggers": [trigger]}}], trigger["event_type"], follow.field) or []:
+            if not web_address.named_in(value, typed):
+                return value
+    return ""
 
 
 async def add(user: User, job: Mapping[str, Any], items: List[Any]) -> List[str]:
@@ -96,7 +108,16 @@ async def add(user: User, job: Mapping[str, Any], items: List[Any]) -> List[str]
         except service.Invalid as e:
             out.append(f"Couldn't wait for “{condition}”: {'; '.join(e.errors)[:300]}.")
             continue
-        row = await service.save_new(user, sp, f"[{job['title']}] {condition}")
+        address = _new_address(user, sp)
+        if address:
+            out.append(f"Not waiting for “{condition}”: the user has not written {address} in this chat. Ask them for "
+                       "the page's address (waiting_on \"you\"), then wait for it.")
+            continue
+        try:
+            row = await service.save_new(user, sp, f"[{job['title']}] {condition}")
+        except service.Invalid as e:
+            out.append(f"Couldn't wait for “{condition}”: {'; '.join(e.errors)[:300]}")
+            continue
         store.add_wait(user, job["id"], watch_id=row["id"], condition=condition,
                        until=store.local(until) if until else None)
         out.append(f"Waiting for “{condition}”" + (f" until {store.local(until)[:16]}" if until else

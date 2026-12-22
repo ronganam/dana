@@ -316,7 +316,8 @@ measurement (a time, a distance, in or out of the car) or the user's own
 name for a place, so the user's own watch that fires on it is not a turn
 that read others' words (docs/watches.md, "What Dana measured itself"). Core's and Dana's
 own add-ons' only: an installed add-on that sets it is not loaded
-(`core.addons.loader`).
+(`core.addons.loader`). `follow`: for an event Dana goes to look
+for herself, how a watch on it is set up (`Follow`).
 
 | Field | Type | Default |
 |---|---|---|
@@ -327,6 +328,29 @@ own add-ons' only: an installed add-on that sets it is not loaded
 | `values` | function | `None` |
 | `lookup` | function | `None` |
 | `measured` | bool | `False` |
+| `follow` | Follow or None | `None` |
+
+### Follow
+
+How a watch is set up on an event Dana finds out by going to look (a web page), not by being told:
+every trigger on the event names what to look at.
+
+`field`: the event's field that says what is looked at (the page's address). The add-on reads which values the
+active watches name from `core.events.interest`. `days`: how long such a watch lasts unless the user said.
+`check(trigger, words)`: puts the trigger right in place, or returns what is wrong with it, for the watch
+builder; `words` is what the user asked (None for a spec edited by hand); raises `NeedsUser` when they
+must say more. Pure. `start(user, trigger)`: async, asked when a watch on it starts (made, changed, turned on
+again); may change the trigger; returns one plain sentence worth telling the user, or ""; raises `ValueError` in
+plain words when it can not be followed. `looked(user, value)`: when Dana last looked at it (ISO 8601), or None;
+sync, one query.
+
+| Field | Type | Default |
+|---|---|---|
+| `field` | str | required |
+| `days` | int | required |
+| `check` | function | required |
+| `start` | function | required |
+| `looked` | function | required |
 
 ### SayKind
 
@@ -2246,7 +2270,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
  "$defs": {
   "EventType": {
    "type": "object",
-   "description": "An event an addon (``Addon(events=)``) or core (``core.events.CORE_EVENTS``) emits, for the event catalog (``core.addons.registry.event_types``): its ``name``, what it means in one sentence (``about``), its data keys with a description each (units, allowed values) in ``fields``, and ``history``: ``history(user, since)`` gives this user's past events of this type since ``since`` (aware), oldest first, with the same data as emitted (dry runs); sync, one cheap query, scoped to the user. None: no history. ``values``: ``values(user)`` gives the known real values of some fields (``{field: [\"value\", \"value (what it is)\", ...]}``, most relevant first; the text before `` (`` is the value), e.g. the user's entity ids: shown to the model that writes watches, and a field listed there is a closed set (an ``eq`` / ``in`` condition naming another value is refused); sync, cheap (no network), scoped to the user. None: none known. ``lookup``: ``lookup(user, id)`` gives the data of this user's one event with that id (the id field the event carries: a notification's, a call's, a transaction's), as emitted, or None when it is not theirs or gone (\"Watch this\" builds follow-up watches from it); sync, one query. None: events of this type cannot be looked up. ``measured``: every field is Dana's own measurement (a time, a distance, in or out of the car) or the user's own name for a place, so the user's own watch that fires on it is not a turn that read others' words (docs/watches.md, \"What Dana measured itself\"). Core's and Dana's own add-ons' only: an installed add-on that sets it is not loaded (``core.addons.loader``).",
+   "description": "An event an addon (``Addon(events=)``) or core (``core.events.CORE_EVENTS``) emits, for the event catalog (``core.addons.registry.event_types``): its ``name``, what it means in one sentence (``about``), its data keys with a description each (units, allowed values) in ``fields``, and ``history``: ``history(user, since)`` gives this user's past events of this type since ``since`` (aware), oldest first, with the same data as emitted (dry runs); sync, one cheap query, scoped to the user. None: no history. ``values``: ``values(user)`` gives the known real values of some fields (``{field: [\"value\", \"value (what it is)\", ...]}``, most relevant first; the text before `` (`` is the value), e.g. the user's entity ids: shown to the model that writes watches, and a field listed there is a closed set (an ``eq`` / ``in`` condition naming another value is refused); sync, cheap (no network), scoped to the user. None: none known. ``lookup``: ``lookup(user, id)`` gives the data of this user's one event with that id (the id field the event carries: a notification's, a call's, a transaction's), as emitted, or None when it is not theirs or gone (\"Watch this\" builds follow-up watches from it); sync, one query. None: events of this type cannot be looked up. ``measured``: every field is Dana's own measurement (a time, a distance, in or out of the car) or the user's own name for a place, so the user's own watch that fires on it is not a turn that read others' words (docs/watches.md, \"What Dana measured itself\"). Core's and Dana's own add-ons' only: an installed add-on that sets it is not loaded (``core.addons.loader``). ``follow``: for an event Dana goes to look for herself, how a watch on it is set up (:class:`Follow`).",
    "properties": {
     "name": {
      "type": "string"
@@ -2262,6 +2286,16 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     },
     "measured": {
      "type": "boolean"
+    },
+    "follow": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Follow"
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "required": [
@@ -2333,6 +2367,23 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     "kind",
     "target",
     "label"
+   ],
+   "additionalProperties": false
+  },
+  "Follow": {
+   "type": "object",
+   "description": "How a watch is set up on an event Dana finds out by going to look (a web page), not by being told: every trigger on the event names what to look at.",
+   "properties": {
+    "field": {
+     "type": "string"
+    },
+    "days": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "field",
+    "days"
    ],
    "additionalProperties": false
   },

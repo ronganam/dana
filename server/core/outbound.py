@@ -35,6 +35,10 @@ class Refused(ValueError):
     """The URL is not one this user may make the server fetch."""
 
 
+class NoSuchHost(Refused):
+    """The host's name does not resolve (a wrong address, or its name server is down)."""
+
+
 def untrusted_work() -> bool:
     """The current work may be steered by words the user did not write: work done for a connected app
     (``registry.acting_for``), or a turn of Dana's own agent that reads others' words anywhere in its
@@ -138,7 +142,7 @@ async def public_address(host: str, port: int) -> str:
     try:
         addresses = await _resolve(host, port)
     except (OSError, UnicodeError):
-        raise Refused(f"{host} could not be resolved.") from None
+        raise NoSuchHost(f"{host} could not be resolved.") from None
     if not addresses or not all(_public(ipaddress.ip_address(a.split("%")[0])) for a in addresses):
         raise Refused(f"{host} is not a public internet address.")
     return addresses[0]
