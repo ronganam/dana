@@ -71,7 +71,7 @@ def names(schemas):
 
 # --- 1. Startup with nothing to protect -------------------------------------------------
 
-DEFAULTS = ["tasks", "shopping", "knowledge", "about", "people", "phone", "watches", "jobs", "style"]
+DEFAULTS = ["tasks", "shopping", "knowledge", "about", "people", "phone", "watches", "jobs", "style", "matters"]
 
 
 def test_startup_without_key():
@@ -101,7 +101,7 @@ def test_startup_without_key():
 
 EXPECTED_ORDER = ["essentials", "tasks", "shopping", "knowledge", "about", "people", "phone", "homeassistant", "whatsapp",
                   "calendar", "contacts", "gmail", "telegram_account", "money", "cameras", "ops", "mcp", "watches", "jobs",
-                  "style", "browser"]
+                  "style", "matters", "browser"]
 
 
 def test_discovery():
@@ -111,9 +111,10 @@ def test_discovery():
     tools = all_tools()
     check("discovery: 137 tools", len(tools) == 137, str(len(tools)))
     check("discovery: tool names unique", len({t.name for t in tools}) == len(tools))
-    check("discovery: cameras (no tools) and mcp (its tools come from each user's servers at run time) have none, "
-          "every other addon has some", not get_addon("cameras").tools and not get_addon("mcp").tools
-          and all(get_addon(k).tools for k in EXPECTED_ORDER if k not in ("cameras", "mcp")))
+    without = ("cameras", "mcp", "matters")
+    check("discovery: cameras and matters (no tools) and mcp (its tools come from each user's servers at run time) have none, "
+          "every other addon has some", not any(get_addon(k).tools for k in without)
+          and all(get_addon(k).tools for k in EXPECTED_ORDER if k not in without))
     check("discovery: money tools", [t.name for t in get_addon("money").tools]
           == ["money_summary", "search_transactions", "money_overview", "recurring_charges", "money_flow",
               "money_forecast", "money_over_time", "meal_card", "investment_portfolio", "categorize_transaction",

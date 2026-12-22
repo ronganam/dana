@@ -28,7 +28,7 @@ import litellm
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from core import db, devices, users
+from core import db, devices, events, users
 from addons import bootstrap as addons_bootstrap
 from addons.tasks.groups import ensure_default_groups_for_everyone
 
@@ -330,6 +330,13 @@ async def main():
             note("k7", "Your login code is 123456", title="Bank", package="com.bank", app="Bank"),
             note("k8", "BROKEN payload", title="Odd", package="com.odd", app="Odd"),
         ]}
+        sorted_ = []
+
+        async def saw(name, user, data):
+            if name == "phone.notification.sorted":
+                sorted_.extend((user.id, i) for i in data["items"])
+
+        events.tap(saw)
         r = await client.post("/api/notifications/batch", json=batch)
         res = await r.json()
         check("batch: 200", r.status == 200, res)
@@ -351,6 +358,11 @@ async def main():
         check("triage failure → still pending, attempt counted, normal (no guess)",
               broken["triage_status"] == "pending" and broken["bucket"] == "normal"
               and json.loads(broken["triage"])["attempts"] == 1, broken)
+        events.untap(saw)
+        told = {i["id"]: (u, i["category"], i["text"], i["is_group"]) for u, i in sorted_}
+        check("sorted: other add-ons hear of each one judged, once, with its category; not of one nobody judged",
+              told.get(ids["k2"]) == (OWNER.id, "promotion", "BIG SALE 50% today only", False) and ids["k3"] in told
+              and ids["k8"] not in told and len(told) == len(sorted_), sorted_)
 
         def wolt_alerts():
             return [p for p in pushes("alert") if p["data"].get("app") == "Wolt"]

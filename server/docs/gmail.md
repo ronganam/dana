@@ -88,6 +88,8 @@ only once they turn it on: without the quoted chain, forwards, calendar answers,
 `chat_thread`: the latest conversation with the one address a name means, or the one a mail's id is in, for a draft;
 and `send_text`: an answer to one mail, to its sender only, that the user sent with a tap (docs/style.md, "Sending").
 
+`mail_text` (`@addon.provide`, for `matters.md`): one message whole, `await f(user, message_id)` → `{subject, text, from_name, from_email, thread_id, at}` (`text`: its own words, at most 8,000 characters, a quoted chain cut), None when it is gone; it raises when Gmail cannot be read. All of it is others' text.
+
 ## Per user
 
 Every request goes out with the acting user's own refresh token (`conn`); credentials are cached per connection. A message, thread or draft id of another user's account is simply not found in the caller's. The `seen` cache and every undo are keyed by user; an undo runs on the user's connection at undo time (`NotConnected` once they disconnected). A user without the addon gets no Gmail tool, a call is refused like a made-up name and never shows an Approve card.

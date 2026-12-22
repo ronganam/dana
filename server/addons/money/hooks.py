@@ -14,7 +14,7 @@
 - global search: transactions by merchant, description, note or amount (``transaction``);
 - context chats for ``transaction`` and ``saving``;
 - self-check: ``money`` (each bank/card source syncs cleanly);
-- providers: ``money_week_lines``, ``telegram_reply``;
+- providers: ``money_week_lines``, ``telegram_reply``, ``money_moves`` (evidence.py);
 - the dashboard's Money widget (``money``: the month so far, where it is
   heading, the bank balance forecast; drawn by ``web/widget.js``).
 """
@@ -30,7 +30,7 @@ from core.addons import (BriefingContext, Card, Check, ContextRequest, Fix, Hit,
                          helpers, minutes, store)
 from core.db import get_db_connection
 from core.users import User
-from addons.money import (alerts, classify, config, dashboard as money_dashboard, insights, marks, otp, periods,
+from addons.money import (alerts, classify, config, dashboard as money_dashboard, evidence, insights, marks, otp, periods,
                           providers, queries, savings, schedule, signals, store as money_store, sync)
 from addons.money.addon import addon
 
@@ -377,6 +377,11 @@ def search_money(user: User, q: str, limit: int) -> List[Hit]:
 @addon.provide("money_week_lines")
 def provide_week_lines(week: Dict[str, Any]) -> List[str]:
     return queries.week_lines(week)
+
+
+@addon.provide("money_moves")
+def provide_money_moves(user: User, amount: int, start: datetime.date, end: datetime.date) -> Dict[str, Any]:
+    return evidence.moves(user, amount, start, end)
 
 
 @addon.provide("telegram_reply")

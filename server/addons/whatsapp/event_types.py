@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Mapping
 
-from core import events
+from core import clock, events
 from core.addons import EventType
 from core.users import User
 from addons.whatsapp.client import get_message_sender_name
@@ -79,6 +79,19 @@ def reply_to(payload: Mapping[str, Any]) -> str:
     return str(quoted.get("body") or "").strip() if isinstance(quoted, Mapping) else ""
 
 
+def is_business(payload: Mapping[str, Any]) -> bool:
+    """Whether WhatsApp itself names the sender a verified business."""
+    return bool(str((payload.get("_data") or {}).get("verifiedBizName") or "").strip())
+
+
+def sent_at(payload: Mapping[str, Any]) -> str:
+    """When the message was sent (ISO, "" when WAHA does not say)."""
+    try:
+        return clock.from_timestamp(float(payload["timestamp"])).isoformat(timespec="seconds")
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
 def message_data(payload: Mapping[str, Any], names: Mapping[str, str], transcript: str = "") -> Dict[str, Any]:
     """``whatsapp.message.received``'s data of one WAHA ``message`` payload;
     ``names``: the connection's chat id → name map (``client.get_chat_id_to_name_map``);
@@ -96,6 +109,7 @@ def message_data(payload: Mapping[str, Any], names: Mapping[str, str], transcrip
     if isinstance(mid, Mapping):  # some engines nest it
         mid = mid.get("_serialized") or mid.get("id")
     return {"message_id": str(mid or ""), "chat": chat, "chat_id": jid, "sender": sender, "chat_kind": kind,
+            "business": is_business(payload) and not from_me, "at": sent_at(payload),
             "from_me": from_me, "text": str(payload.get("body") or ""), "reply_to": reply_to(payload),
             "transcript": transcript or "",
             "has_media": bool(payload.get("hasMedia")), "media_type": media_type(payload)}
@@ -121,6 +135,8 @@ WHATSAPP_EVENTS = (
                "chat_kind": "person (a private 1:1 chat) | group | channel (a WhatsApp channel the user follows) | "
                             "broadcast (status updates, broadcast lists); \"a private message\" is chat_kind eq "
                             "person",
+               "business": "true when WhatsApp names the sender a verified business",
+               "at": "when it was sent (ISO), empty when unknown",
                "from_me": "true when the user sent it (from another device); watches usually want "
                           "from_me eq false",
                "text": "its text, or a file's caption (empty for a voice note or a file without one)",

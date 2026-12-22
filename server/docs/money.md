@@ -369,6 +369,8 @@ The usual everyday rate is the mean of the last 6 whole months without the busie
 
 `explain.py`. Before a charge is flagged as unusual or new, and on a transaction's detail, Dana looks for its amount in what other add-ons hold, through the provider key `money_evidence` (`@addon.provide("money_evidence")`; every add-on of the user that answers is asked, a failing one is logged and skipped):
 
+**Asked by others** (`evidence.py`, `@addon.provide("money_moves")`, for `matters.md`): `f(user, amount, start, end)` → `{through, rows}`: the user's transactions of exactly this sum (hundredths; a foreign charge by its own currency's sum) bought between two days, each `{id, day, money_in, currency, names, settled, part}`, and `through`, the last day **every** source was read (None: nobody can tell), so "it did not come" is only said about days Dana saw.
+
 ```
 f(user, amount: float, start: datetime, end: datetime) -> [{source, title, detail, at, ref {type, id}}]
 ```
