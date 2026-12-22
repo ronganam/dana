@@ -85,7 +85,8 @@ What this does not cover: the add-on is not offered in realtime voice at all (wh
 `addons/gmail/style.py` gives How you write (docs/style.md) the mail the user sent in the last year (at most 400), read
 only once they turn it on: without the quoted chain, forwards, calendar answers, "Sent from my…", and the signature
 (what follows `--`, or the block of lines many mails end with; how they close, "Thanks, Robin", stays). It also gives
-`chat_thread`: the latest conversation with the one address a name means, for a draft.
+`chat_thread`: the latest conversation with the one address a name means, or the one a mail's id is in, for a draft;
+and `send_text`: an answer to one mail, to its sender only, that the user sent with a tap (docs/style.md, "Sending").
 
 ## Per user
 

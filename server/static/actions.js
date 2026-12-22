@@ -37,7 +37,7 @@
                      mac: "on the Mac" };
   const WHY_WORDS = { chat: "Chats", watch: "Watches", job: "Scheduled work", event: "Events", live: "Live activities",
                       shortcut: "Learned phrases", agent: "Coding agents", connector: "Connected apps", jobs: "Jobs",
-                      background: "Background work" };
+                      tap: "Answers you sent", background: "Background work" };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -74,6 +74,7 @@
     agent: (label) => label || "A coding agent",
     connector: (label) => (label ? `Connected app “${label}”` : "A connected app"),
     jobs: (label) => (label ? `Job · ${label}` : "A job"),
+    tap: () => "You tapped Send",
   };
 
   /** Why Dana did it, in words. */

@@ -1,6 +1,10 @@
 """The ``phone`` addon (Phone)."""
 
-from core.addons import Addon, Field, Fix, PromptPart, LlmJob, Page, Nav, Need, Touches
+from typing import Any, Mapping, Optional
+
+from core.addons import Addon, Field, Fix, InvalidValue, PromptPart, LlmJob, Page, Nav, Need, Touches
+from core.users import User
+from addons.phone.config import PREPARE_ANSWERS
 from addons.phone.event_types import PHONE_EVENTS
 
 CALLS_GUIDE = (
@@ -13,6 +17,14 @@ CALLS_GUIDE = (
     "  4. Once you have a call ID, use get_call_transcript to read the full transcript and answer specific questions. "
 )
 
+
+def check_values(user: User, given: Mapping[str, Any], credentials: Mapping[str, Any],
+                 settings: Mapping[str, Any], by: Optional[User]) -> None:
+    """Refuse a "Prepare answers" that is not true / false."""
+    if not isinstance(settings.get(PREPARE_ANSWERS, True), bool):
+        raise InvalidValue(PREPARE_ANSWERS, "Prepare answers is on (true) or off (false).")
+
+
 addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", nav=Nav("Messages", icon="messages-square", order=30, primary=True)),
                    Page("board", panel="board.js", style="board.css"),
                    Page("loops", panel="loops.js", style="loops.css"),
@@ -23,6 +35,10 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
            Need("app", "the ntfy app on your phone (UnifiedPush)", "Direct push to the phone, through ntfy.sh or your own ntfy server; without it events wait for the app's next check", optional=True),
            Need("account", "a Firebase project of your own (its service-account key, a server setting)", "Direct push through Firebase instead, only for an app you build with your own Firebase project", optional=True),
            Need("account", "a TypeSafe key (a server setting)", "Sorts notifications in the Inbox; without it they stay unsorted", optional=True)),
+    settings=(Field(PREPARE_ANSWERS, "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
+                    required=False, default=True, label="Prepare answers",
+                    help="A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write."),),
+    validate=check_values,
     server_settings=(Field("typesafe_api_key", "TypeSafe's key: notifications in the Inbox are sorted by TypeSafe (without it, by the LLM)",
                            required=False, env="TYPESAFE_API_KEY", label="TypeSafe key", url="https://typesafe.ai",
                            help="From your TypeSafe account's API keys page"),
@@ -32,7 +48,7 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
                      Field("fcm_project_id", "The Firebase project id, when it is not the one in the service-account key",
                            required=False, env="FCM_PROJECT_ID", label="Firebase project id")),
     touches=Touches(hosts=("your phone's ntfy server (ntfy.sh by default)", "fcm.googleapis.com", "oauth2.googleapis.com", "api.typesafe.ai"), acts_outside=True,
-                    reads=("calendar", "homeassistant", "knowledge", "people", "tasks", "whatsapp")),
+                    reads=("calendar", "gmail", "homeassistant", "knowledge", "people", "tasks", "telegram_account", "whatsapp")),
     description="The Android phone: notifications Inbox, calls and suggestions, push",
                     features=("Your phone's notifications sorted in an Inbox, with summaries",
                               "Call recordings transcribed, with suggested tasks and events",

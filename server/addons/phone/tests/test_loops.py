@@ -247,6 +247,13 @@ async def test_call_loops() -> None:
 
 async def test_actions_api(client: TestClient) -> None:
     await notify(ANN, title="Dor Example", sender="Dor Example", text="Did you see the plans?", hours_ago=3)
+    with get_db_connection() as conn:  # with a prepared answer (addons/phone/drafts.py; test_drafts.py)
+        conn.execute("UPDATE phone_loops SET channel = 'whatsapp', chat_id = '972500000011@c.us', message_id = '3EB0', draft_for = '3EB0', "
+                     "draft_at = ?, draft = ? WHERE user_id = ? AND who = 'Dor Example' AND state = 'open'",
+                     (clock.now().isoformat(), json.dumps({"id": "d1", "to": "Dor Example", "missing": ["what you think of the kitchen"], "options": [
+                         {"label": "Yes", "text": "Yes, I looked at them last night. The kitchen"},
+                         {"label": "Not yet", "text": "Not yet, I'll look tonight"}]}), ANN.id))
+        conn.commit()
     r = await client.get("/api/loops", headers=auth(ANN))
     everything = await r.json()
     check("GET /api/loops: both directions by default (open)",
@@ -306,7 +313,11 @@ async def test_actions_api(client: TestClient) -> None:
     check("fixture: tests/fixtures/loops_web.json has the payloads' shape (WRITE_WEB_FIXTURE=1 rewrites it)",
           shape(on_disk["list"]["loops"][0]).keys() == shape(data["list"]["loops"][0]).keys()
           and on_disk["list"]["counts"].keys() == data["list"]["counts"].keys()
-          and set(on_disk["now_card"]) == set(data["now_card"] or {}), (on_disk.get("now_card"), data["now_card"]))
+          and set(on_disk["now_card"]) == set(data["now_card"] or {})
+          and [l["draft"] and {**l["draft"], "made_at": 0, "loop_id": 0} for l in on_disk["list"]["loops"]]
+          == [l["draft"] and {**l["draft"], "made_at": 0, "loop_id": 0} for l in data["list"]["loops"]]
+          and [set(o) for b in on_disk["now_card"]["blocks"] for o in b["options"]] == [set(o) for b in data["now_card"]["blocks"] for o in b["options"]]
+          and on_disk["now_card"]["why"] == data["now_card"]["why"], (on_disk.get("now_card"), data["now_card"]))
 
 
 async def test_now_briefing_review() -> None:

@@ -23,7 +23,10 @@ Where loops come from (no model call of their own):
 A chat keeps one open ``waiting_on_me`` loop per person: a newer question or
 a reply item updates it. The same words arriving twice within
 :data:`SAME_TEXT_MINUTES` minutes are one loop even when the two sources name
-the person differently (:func:`open_loop`). Nothing shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
+the person differently (:func:`open_loop`). A loop from a chat Dana can write in keeps
+which chat that is (``channel``, ``chat_id``, ``message_id``), where its prepared answer
+goes (addons/phone/drafts.py): once set it is never another chat, so a question from
+another chat of someone with the same name is a loop of its own. Nothing shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
 2 h after the source): most questions are answered in minutes.
 
 What closes them (the counter-events):
@@ -57,7 +60,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 from core import clock, events, undo
 from core.db import get_db_connection
 from core.users import User
-from addons.phone import parties, push
+from addons.phone import draft_block, parties, push
 from addons.phone.notifications import whatsapp as notif_whatsapp
 from addons.phone.parties import Party
 
@@ -89,6 +92,7 @@ MAX_SOURCE_AGE_HOURS = _hours("LOOPS_MAX_SOURCE_AGE_HOURS", 12)
 DETAIL_CHARS = 400
 # The same detail from two sources within this long is one waiting_on_me loop, whoever each says wrote it.
 SAME_TEXT_MINUTES = 15
+NO_CHAT: Mapping[str, str] = {"channel": "", "chat_id": "", "message_id": ""}
 
 
 # --- Times ------------------------------------------------------------------------------
@@ -137,6 +141,7 @@ def to_api(row: Mapping[str, Any]) -> Dict[str, Any]:
         "count": int(r["count"] or 1), "proposal": r["proposal"] or None, "closed_by": r["closed_by"] or None,
         "opened_at": _local(r["opened_at"]), "closed_at": _local(r["closed_at"]),
         "snoozed_until": _local(r["snoozed_until"]), "nudged": bool(r["nudged_at"]),
+        "draft": draft_block.block(r),
     }
 
 
@@ -196,16 +201,22 @@ def _fresh(when: datetime.datetime, now: datetime.datetime) -> bool:
     return now - when <= datetime.timedelta(hours=MAX_SOURCE_AGE_HOURS)
 
 
-def _open_like(conn, user: User, direction: str, sources: Sequence[str], who: Party) -> Optional[Dict[str, Any]]:
+def _other_chat(row: Mapping[str, Any], chat_id: str) -> bool:
+    """The loop ``row`` is of another chat than ``chat_id`` (both known)."""
+    return bool(chat_id and row["chat_id"] and row["chat_id"] != chat_id)
+
+
+def _open_like(conn, user: User, direction: str, sources: Sequence[str], who: Party,
+               chat_id: str = "") -> Optional[Dict[str, Any]]:
     marks = ",".join("?" * len(sources))
     rows = conn.execute(f"SELECT * FROM phone_loops WHERE user_id = ? AND direction = ? AND source IN ({marks}) "
                         "AND state IN ('open', 'snoozed') ORDER BY opened_at", (user.id, direction, *sources)).fetchall()
-    return next((dict(r) for r in rows if parties.same(dict(r), who)), None)
+    return next((dict(r) for r in rows if parties.same(dict(r), who) and not _other_chat(r, chat_id)), None)
 
 
-def _same_text(conn, user: User, detail: str, opened_at: datetime.datetime) -> Optional[Dict[str, Any]]:
+def _same_text(conn, user: User, detail: str, opened_at: datetime.datetime, chat_id: str = "") -> Optional[Dict[str, Any]]:
     """``user``'s open waiting_on_me loop opened within :data:`SAME_TEXT_MINUTES` of ``opened_at`` whose detail
-    is ``detail`` (case and spacing aside); None for an empty detail."""
+    is ``detail`` (case and spacing aside), not of another chat than ``chat_id``; None for an empty detail."""
     text = _clip(detail).casefold()
     if not text:
         return None
@@ -213,14 +224,21 @@ def _same_text(conn, user: User, detail: str, opened_at: datetime.datetime) -> O
     rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND direction = 'waiting_on_me' "
                         "AND state IN ('open', 'snoozed') AND opened_at BETWEEN ? AND ? ORDER BY opened_at",
                         (user.id, _utc(opened_at - span), _utc(opened_at + span))).fetchall()
-    return next((dict(r) for r in rows if (r["detail"] or "").casefold() == text), None)
+    return next((dict(r) for r in rows if (r["detail"] or "").casefold() == text and not _other_chat(r, chat_id)), None)
 
 
-def _fold_same_text(conn, same: Mapping[str, Any], who: Party, title: str, generic: bool, stamp: str) -> None:
+def _fold_same_text(conn, same: Mapping[str, Any], who: Party, title: str, generic: bool, stamp: str,
+                    chat: Mapping[str, str]) -> None:
     """The loop ``same`` got the same words again from another source: keep the title that says more (what is
-    owed over "Reply to …", a name over a number) and the person / number either side knows."""
+    owed over "Reply to …", a name over a number) and the person / number either side knows. The chat is taken
+    only when it is surely the same person's: two people can write the same words."""
     named = bool(who.who_key) and not same["who_key"]
     better = (same["generic"] and not generic) or (bool(same["generic"]) == generic and named)
+    if chat["chat_id"] and not same["chat_id"] and (
+            parties.same(same, who) or (same["phone"] and parties.tail(chat["chat_id"]) == same["phone"])):
+        # scoped: same came from _same_text (user_id = ?)
+        conn.execute("UPDATE phone_loops SET channel = ?, chat_id = ?, message_id = ? WHERE id = ?",
+                     (chat["channel"], chat["chat_id"], chat["message_id"], same["id"]))
     # scoped: same came from _same_text (user_id = ?)
     conn.execute("UPDATE phone_loops SET title = ?, generic = ?, who = ?, who_key = ?, phone = ?, person_id = ?, "
                  "updated_at = ? WHERE id = ?",
@@ -232,41 +250,45 @@ def _fold_same_text(conn, same: Mapping[str, Any], who: Party, title: str, gener
 def open_loop(user: User, *, direction: str, source: str, source_id: str, source_key: str, who: Party,
               title: str, opened_at: datetime.datetime, detail: str = "", deadline: Optional[str] = None,
               app: str = "", merge: Sequence[str] = (), fold: bool = False, generic: bool = False,
-              now: Optional[datetime.datetime] = None) -> Optional[str]:
+              chat: Mapping[str, str] = NO_CHAT, now: Optional[datetime.datetime] = None) -> Optional[str]:
     """Open a loop for ``user`` (or update the open one of the same party among
     the ``merge`` sources: a newer detail / deadline, and the title unless it is
     ``generic`` ("Reply to …") while the open one says what is owed; ``fold``: count it).
     A waiting_on_me loop whose detail an open one opened within :data:`SAME_TEXT_MINUTES`
     minutes already has is that loop, whatever the party (two apps naming one person
-    differently). Returns its id; None when ``source_key`` was seen before."""
+    differently). ``chat`` (:func:`draft_block.chat_of`): where an answer to it goes; a newer question that
+    came from no known chat leaves the loop without one. Returns its id; None when ``source_key`` was seen before."""
     if direction not in DIRECTIONS or source not in SOURCES or not title.strip():
         raise ValueError("bad loop")
     stamp = _utc(_now(now))
     with get_db_connection() as conn:
-        same = _open_like(conn, user, direction, merge, who) if merge and who else None
+        same = _open_like(conn, user, direction, merge, who, chat["chat_id"]) if merge and who else None
         if same:
             if generic and not same["generic"]:
                 title = same["title"]
             # scoped: same came from _open_like (user_id = ?)
             conn.execute("UPDATE phone_loops SET title = ?, generic = ?, detail = ?, deadline = COALESCE(?, deadline), "
-                         "count = count + ?, updated_at = ? WHERE id = ?",
+                         "count = count + ?, channel = ?, chat_id = COALESCE(NULLIF(?, ''), chat_id), "
+                         "sent_at = CASE WHEN message_id = ? THEN sent_at END, message_id = ?, updated_at = ? WHERE id = ?",
                          (_clip(title, 200), 1 if generic and same["generic"] else 0, _clip(detail) or same["detail"],
-                          deadline, 1 if fold else 0, stamp, same["id"]))
+                          deadline, 1 if fold else 0, chat["channel"], chat["chat_id"], chat["message_id"],
+                          chat["message_id"], stamp, same["id"]))
             conn.commit()
             return same["id"]
-        twin = _same_text(conn, user, detail, opened_at) if direction == "waiting_on_me" else None
+        twin = _same_text(conn, user, detail, opened_at, chat["chat_id"]) if direction == "waiting_on_me" else None
         if twin:
-            _fold_same_text(conn, twin, who, title, generic, stamp)
+            _fold_same_text(conn, twin, who, title, generic, stamp, chat)
             conn.commit()
             return twin["id"]
         loop_id = str(uuid.uuid4())
         cur = conn.execute(
             "INSERT OR IGNORE INTO phone_loops (id, user_id, direction, source, source_id, source_key, person_id, who, "
-            "who_key, phone, app, title, generic, detail, deadline, opened_at, show_at, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "who_key, phone, app, title, generic, detail, deadline, opened_at, show_at, created_at, updated_at, "
+            "channel, chat_id, message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (loop_id, user.id, direction, source, source_id, source_key, who.person_id, who.who, who.who_key,
              who.phone, app, _clip(title, 200), 1 if generic else 0, _clip(detail), deadline, _utc(opened_at),
-             _utc(opened_at + datetime.timedelta(hours=SHOW_AFTER_HOURS)), stamp, stamp))
+             _utc(opened_at + datetime.timedelta(hours=SHOW_AFTER_HOURS)), stamp, stamp,
+             chat["channel"], chat["chat_id"], chat["message_id"]))
         conn.commit()
     return loop_id if cur.rowcount else None
 
@@ -335,7 +357,7 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
     source = "chat" if (n.get("source") or "phone") != "phone" else "notification"
     return open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"], source_key=f"notification:{n['id']}",
                      who=who, title=f"Reply to {who.who}", detail=_new_messages(n), app=n.get("app_name") or "",
-                     opened_at=when, merge=CHAT_SOURCES, generic=True, now=now)
+                     opened_at=when, merge=CHAT_SOURCES, generic=True, chat=draft_block.chat_of(n), now=now)
 
 
 def from_reply_items(user: User, n: Mapping[str, Any], items: Iterable[Mapping[str, Any]],
@@ -353,7 +375,8 @@ def from_reply_items(user: User, n: Mapping[str, Any], items: Iterable[Mapping[s
         loop_id = open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"],
                             source_key=f"notification:{n['id']}:{i}", who=who, title=str(it.get("text") or ""),
                             detail=it.get("evidence") or _new_messages(n), deadline=it.get("due_date"),
-                            app=n.get("app_name") or "", opened_at=when, merge=CHAT_SOURCES, now=now)
+                            app=n.get("app_name") or "", opened_at=when, merge=CHAT_SOURCES,
+                            chat=draft_block.chat_of(n), now=now)
         if loop_id:
             out.append(loop_id)
     return out
@@ -443,6 +466,20 @@ def close_matching(user: User, who: Party, *, direction: str, closed_by: str, af
         if r.get("shown_at"):
             _emit(user, "phone.loop.closed", r)
     return len(closed)
+
+
+def close_one(user: User, loop_id: str, closed_by: str, now: Optional[datetime.datetime] = None) -> bool:
+    """Close ``user``'s loop ``loop_id`` as answered; False when it was closed already (nothing is announced twice)."""
+    stamp = _utc(_now(now))
+    with get_db_connection() as conn:
+        done = conn.execute("UPDATE phone_loops SET state = 'done', closed_by = ?, closed_at = ?, proposal = '', "
+                            "snoozed_until = NULL, updated_at = ? WHERE id = ? AND user_id = ? "
+                            "AND state IN ('open', 'snoozed')", (closed_by, stamp, stamp, loop_id, user.id)).rowcount
+        conn.commit()
+        row = _row(conn, user, loop_id)
+    if done and row and row["shown_at"]:
+        _emit(user, "phone.loop.closed", row)
+    return bool(done)
 
 
 def propose_matching(user: User, who: Party, reason: str, *, after: datetime.datetime,
@@ -554,6 +591,8 @@ def act(user: User, loop_id: str, action: str, args: Optional[Mapping[str, Any]]
         else:
             sets = {"state": "open", "closed_by": "", "closed_at": None, "snoozed_until": None, "proposal": ""}
             message = "Back in your loops"
+            if r["closed_by"] == "reply":  # answered already: no answer is prepared (nor the loop closed) for it again
+                sets.update(draft="", draft_for=r["message_id"])
         sets["updated_at"] = stamp
         conn.execute(f"UPDATE phone_loops SET {', '.join(f'{c} = ?' for c in sets)} WHERE id = ? AND user_id = ?",
                      (*sets.values(), loop_id, user.id))

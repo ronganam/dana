@@ -37,6 +37,7 @@ const nowState = {
     pending: new Set(),    // ids being acted on: kept off screen until the server answers
     expanded: new Set(),   // cards with their details (blocks) open
     forms: {},             // id → {choices: {key: index}, checks: {key: [index]}}
+    drafted: new Set(),    // the cards whose details opened by themselves, for a prepared answer
     errors: {},            // id → the message of a failed action, shown on the card
     iconsShown: new Set(), // app packages whose icon loaded (redrawn cards show it at once)
     iconsMissing: new Set(), // app packages with no icon on the server (not asked again until a reload)
@@ -462,7 +463,10 @@ function blockHtml(b, item, bi) {
         }
         case "checks":
             return `<fieldset class="now-block checks"><legend class="now-block-label">${escapeHtml(b.label || "Choose")}</legend><div class="now-checks">${(b.options || []).map((o, i) =>
-                `<label class="now-check"><input type="checkbox" data-check="${bi}" value="${i}"${C.isChecked(b, i, form) ? " checked" : ""}><span${nowRtl(o.label)}>${escapeHtml(o.label)}</span></label>`).join("")}</div></fieldset>`;
+                `<label class="now-check"><input type="checkbox" data-check="${bi}" value="${i}"${C.isChecked(b, i, form) ? " checked" : ""}><span${nowRtl(o.label)}>${String(o.label ?? "").split(" · ").map(p => `<bdi>${escapeHtml(p)}</bdi>`).join(" · ")}</span></label>`
+                + (o.draft ? `<div class="now-check-more">${o.detail ? `<p class="now-quote" dir="auto">${escapeHtml(o.detail)}</p>` : ""}${window.DanaDraft.html(o.draft)}</div>` : "")).join("")}</div></fieldset>`;
+        case "draft":
+            return `<div class="now-block draft">${window.DanaDraft.html(b)}</div>`;
         default:
             // A block type this screen does not know yet: its label and any text it carries.
             return b.text ? `<div class="now-block text">${label}<p class="now-text"${nowRtl(b.text)}>${escapeHtml(b.text)}</p></div>` : "";
@@ -549,6 +553,8 @@ function cardEl(item) {
     const dom = cardDomId(item.id);
     const blocks = Array.isArray(item.blocks) ? item.blocks : [];
     const open = cardOpen(item);
+    // A card with an answer to send comes with its details open, until the user folds them.
+    if (C.draftsOf(item).length && !nowState.drafted.has(item.id)) { nowState.drafted.add(item.id); nowState.expanded.add(item.id); }
     const details = nowState.expanded.has(item.id);
     const el = document.createElement("article");
     el.className = "now-card" + (open ? " open" : " folded");
@@ -595,7 +601,8 @@ function drawCards(rec, first) {
     for (const item of nowState.items) {
         let el = have.get(item.id);
         const stale = el && el.dataset.open !== undefined && el.dataset.open !== String(cardOpen(item));
-        if (!el || changed.has(item.id) || stale) {
+        if (el && (changed.has(item.id) || stale) && window.DanaDraft.typing(el, C.draftsOf(item))) el.dataset.open = "later";   // drawn by a later refresh
+        else if (!el || changed.has(item.id) || stale) {
             const old = el;
             el = cardEl(item);
             if (old) { swapCard(old, el); if (!first && changed.has(item.id)) window.Dana.motion.flash(el); }
@@ -642,8 +649,9 @@ function paintQueue() {
 /** Puts `fresh` in the place of the card `old`; the focus stays on the same control. */
 function swapCard(old, fresh) {
     const at = old.contains(document.activeElement) ? document.activeElement : null;
+    const draft = window.DanaDraft.spot(at);
     old.replaceWith(fresh);
-    if (!at) return;
+    if (!at || (draft && window.DanaDraft.focus(draft))) return;
     const sel = at.dataset.act ? `[data-act="${at.dataset.act}"]` : ["data-menu", "data-toggle", "data-details"].filter(a => at.hasAttribute(a)).map(a => `[${a}]`)[0]
         || (at.name && at.value !== undefined ? `[name="${CSS.escape(at.name)}"][value="${CSS.escape(at.value)}"]` : "");
     refreshIcons();
@@ -777,6 +785,13 @@ async function nowAct(id, which, read) {
     refreshIcons();
     if (r.status === 404 || r.status === 409) refreshNow();   // the card's object is gone or already handled
 }
+
+/** A prepared answer was sent, or its question changed (static/app-draft.js): Now is read again. */
+document.addEventListener("dana:draft", (e) => {
+    if (activeTab !== "now") return;
+    if (e.detail.message) nowToast(e.detail.message);
+    refreshNow();
+});
 
 async function nowDismissAllQuiet() {
     const rows = [...document.querySelectorAll(".now-qrow")];

@@ -13,7 +13,8 @@ source instead:
   waits until the chat has been quiet for ``WHATSAPP_SUGGEST_QUIET_SECONDS``
   (or a burst is ``WHATSAPP_SUGGEST_MAX_HOLD_SECONDS`` old);
 * :func:`flush` stores the burst as one notification row (``source='whatsapp'``,
-  package ``com.whatsapp``, so the user's WhatsApp rules apply): the new
+  package ``com.whatsapp``, so the user's WhatsApp rules apply; with the chat's id
+  and the last message's, so an open loop knows where its answer goes): the new
   messages, with the text they quote and voice notes' transcripts, then the
   chat's last messages read from WAHA as context (so a request the user
   already answered or did is not suggested again). The row is archived at once
@@ -213,10 +214,12 @@ async def flush(user: User, chat_id: str, burst: List[Mapping[str, Any]]) -> Opt
             return None
         conn.execute(
             """INSERT INTO notifications (id, user_id, device_key, package, app_name, title, text, sub_text, sender,
-                   conversation, is_group, posted_at, content_hash, status, removed_reason, removed_at, source)
-               VALUES (?, ?, NULL, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'archived', 'whatsapp', ?, ?)""",
+                   conversation, is_group, posted_at, content_hash, status, removed_reason, removed_at, source,
+                   chat_id, message_id)
+               VALUES (?, ?, NULL, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'archived', 'whatsapp', ?, ?, ?, ?)""",
             (nid, user.id, PACKAGE, APP_NAME, chat or sender, text, sender,
-             chat if group else "", 1 if group else 0, now, digest, now, SOURCE))
+             chat if group else "", 1 if group else 0, now, digest, now, SOURCE,
+             chat_id, str(last.get("message_id") or "")))
         conn.commit()
     logger.info(f"WhatsApp: {len(burst)} message(s) in one chat stored as notification {nid} for user {user.id}")
     processing.queue(user, [nid])

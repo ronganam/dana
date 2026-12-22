@@ -5,7 +5,8 @@ Covers: WhatsApp gives only what the user typed (not passed on, not sent by a pr
 per person and group, at most 40 a chat, without downloading, skipping left-out chats and their own chat,
 and keeps going when one chat fails; their own voice notes, never others'; Telegram without channels, bots
 and forwards; sent mail without the quoted chain, forwards, calendar answers and the signature; the chat a
-name means, or a sentence when none does; only the asking user's account.
+name means, or a sentence when none does; only the asking user's account; ``send_text``: to the id
+``chat_thread`` gives and nothing else, once, never to a name.
 
 Run: bin/test test_style_sources
 """
@@ -56,6 +57,15 @@ def source(user, key: str):
 async def thread(user, channel: str, to: str):
     hook = next((h for h in registry.providers("chat_thread", user) if registry.source_of(h) == channel), None)
     return await hook.func(user, to, 40) if hook else None
+
+
+async def send(user, channel: str, to_key: str, text: str) -> str:
+    """What the channel's ``send_text`` answers, or why it did not send."""
+    hook = next(h for h in registry.providers("send_text", user) if registry.source_of(h) == channel)
+    try:
+        return await hook.func(user, to_key, text, reply_to="")
+    except ValueError as e:
+        return f"refused: {e}"
 
 
 NOA, FAMILY = "972500000011@c.us", "120363000000000001@g.us"
@@ -112,6 +122,17 @@ async def test_whatsapp() -> None:
     found = await thread(ROBIN, "whatsapp", "Noa")
     check("whatsapp: the chat a name means, with both sides", found["to_key"] == NOA and found["messages"][0]["text"] == "from two years ago"
           and any(not x["from_me"] and x["text"] == "are you coming?" for x in found["messages"]), found)
+    by_id = await thread(ROBIN, "whatsapp", NOA)
+    check("whatsapp: the same chat by its id, each message with its id and time", by_id["to_key"] == NOA and by_id["messages"] == found["messages"]
+          and found["messages"][-1]["id"] == "true_x_6" and dt.datetime.fromisoformat(found["messages"][-1]["at"]).timestamp() == now - 994, by_id)
+    said = await send(ROBIN, "whatsapp", NOA, "On my way")
+    check("whatsapp: a text goes to the chat with that id", said == "true_A_MSG" and waha.sent == [{"session": "default", "chatId": NOA, "text": "On my way"}], (said, waha.sent))
+    said = await send(ROBIN, "whatsapp", "Noa", "On my way")
+    waha.down = True
+    failed_send = await send(ROBIN, "whatsapp", NOA, "On my way")
+    waha.down = False
+    check("whatsapp: never to a name, and a failure is a sentence", said.startswith("refused: That is not") and len(waha.sent) == 1
+          and failed_send == "refused: WhatsApp did not take the message. Nothing was sent.", (said, failed_send))
     try:
         await thread(ROBIN, "whatsapp", "Nobody Here")
         said = ""
@@ -147,6 +168,11 @@ async def test_telegram() -> None:
 
         async def get_messages(self, entity, limit=20, **kw):
             return list(reversed(entity.msgs))[:limit]
+
+        async def send_message(self, entity, text, **kw):
+            sent.append((entity.title, text, kw))
+            return SimpleNamespace(id=70 + len(sent))
+    sent: List[tuple] = []
     tg.make_client = lambda session, **kw: Client()
     store.connect(ROBIN, "telegram_account", credentials={"session": "S-ROBIN"})
     got = await source(ROBIN, "telegram").items(set(), 400)
@@ -155,6 +181,11 @@ async def test_telegram() -> None:
     check("telegram: a left-out chat is not read", [i.to for i in await source(ROBIN, "telegram").items({"42"}, 400)] == ["Book Club"])
     found = await thread(ROBIN, "telegram", "Noa")
     check("telegram: the chat a name means", found["to_key"] == "42" and [x["from_me"] for x in found["messages"]] == [False, True, True], found)
+    check("telegram: each message has its id and time; the chat's id means the same chat", [x["id"] for x in found["messages"]] == ["1", "2", "3"]
+          and all(dt.datetime.fromisoformat(x["at"]).tzinfo for x in found["messages"]) and (await thread(ROBIN, "telegram", "42"))["to_key"] == "42", found)
+    said = [await send(ROBIN, "telegram", key, "omw") for key in ("42", "Noa", "43")]
+    check("telegram: a text goes to the chat with that id, never to a name", said[0] == "71" and [x[:2] for x in sent] == [("Noa", "omw")]
+          and all(x.startswith("refused: ") and "Nothing was sent" in x for x in said[1:]), (said, sent))
 
 
 def mail(n: int, to: str, subject: str, body: str, frm: str = "Robin <robin@example.com>", mime: str = "text/plain", thread_id: str = "") -> Dict[str, Any]:
@@ -175,18 +206,23 @@ async def test_gmail() -> None:
     theirs = mail(0, "robin@example.com", "lunch", "Friday?", frm="Noa <noa@example.com>", thread_id="t1")
     every = {x["id"]: x for x in [*sent, theirs]}
     asked: List[str] = []
+    out: List[Dict[str, Any]] = []
 
     def call(fn):
         return SimpleNamespace(execute=fn)
 
     class Service:
         def users(self): return self
-        def messages(self): return SimpleNamespace(list=self.list, get=lambda userId, id, **kw: call(lambda: every[id]))
+        def messages(self): return SimpleNamespace(list=self.list, send=self.send, get=lambda userId, id, **kw: call(lambda: every[id]))
 
         def list(self, userId, q="", maxResults=100):
             asked.append(q)
             rows = sent if "in:sent" in q else [x for x in every.values() if q.split('"')[1].lower() in str(x["payload"]["headers"]).lower()]
             return call(lambda: {"messages": [{"id": x["id"], "threadId": x["threadId"]} for x in sorted(rows, key=lambda x: -int(x["internalDate"]))]})
+
+        def send(self, userId, body):
+            out.append(body)
+            return call(lambda: {"id": "sent1"})
 
         def threads(self): return SimpleNamespace(get=lambda userId, id, **kw: call(lambda: {"messages": [x for x in every.values() if x["threadId"] == id]}))
 
@@ -209,6 +245,15 @@ async def test_gmail() -> None:
     found = await thread(ROBIN, "gmail", "Noa")
     check("gmail: a name that means one address, with the conversation", found["to_key"] == "noa@example.com"
           and [(x["from_me"], x["text"].split("\n")[0]) for x in found["messages"]] == [(False, "Friday?"), (True, "Friday works for me.")], found)
+    question = "19a0b1c2d3e4f5a6"
+    every[question] = {**mail(7, "robin@example.com", "dinner", "Eight o'clock?", frm="Maya <maya@example.com>", thread_id="t7"), "id": question}
+    found = await thread(ROBIN, "gmail", question)
+    check("gmail: a mail's id means its conversation, and whom an answer goes to", (found["to_key"], found["name"]) == (question, "Maya <maya@example.com>")
+          and [(x["id"], x["from_me"], x["text"]) for x in found["messages"]] == [(question, False, "Eight o'clock?")], found)
+    said = [await send(ROBIN, "gmail", key, "Eight is fine") for key in (question, "maya@example.com")]
+    raw = base64.urlsafe_b64decode(out[0]["raw"]).decode() if out else ""
+    check("gmail: a text answers that mail in its conversation, to who wrote it; never a new mail to an address", said[0] == "sent1" and len(out) == 1
+          and out[0]["threadId"] == "t7" and "maya@example.com" in raw and "Eight is fine" in raw and said[1].startswith("refused: "), (said, out))
     try:
         await thread(ROBIN, "gmail", 'x" in:anywhere "')
     except ValueError:

@@ -419,6 +419,8 @@
   }
 
   const blocksOf = (item) => (item && Array.isArray(item.blocks) ? item.blocks : []);
+  /** The prepared answers on a card: its own `draft` blocks and those of its options. */
+  const draftsOf = (item) => blocksOf(item).flatMap((b) => (b.type === "draft" ? [b] : (b.options || []).map((o) => o && o.draft))).filter(Boolean);
 
   /** The primary button's label: the chosen option's `action_label` when a `choices` block offers one. */
   function primaryLabel(item, form) {
@@ -596,7 +598,7 @@
     KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, dayRef, header, calmLine,
     needsItems, queueOf, isApproval, lineView, refTarget, waitLine, autoOpen, heldRequest, heldOutcome, approvalOf, jobApprovalOf, jobsView, nextRows,
     tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
-    chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo, sideActs,
+    draftsOf, chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo, sideActs,
     removeItem, restoreItem, reconcile, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
   };
 })();

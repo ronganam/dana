@@ -548,37 +548,15 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
         text: The text message content to send.
         reply_to: Optional id of the message to reply to, as shown (`id: ...`) by read_chat_messages / get_latest_messages (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA').
     """
-    url, headers, session = waha.config(conn)
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
         return str(ve)
-
-    endpoint = waha.api_url(conn, "sendText")
-
-    payload = {
-        "session": session,
-        "chatId": resolved_id,
-        "text": text
-    }
-    if reply_to:
-        payload["reply_to"] = reply_to
-
-    logger.info(f"Sending WhatsApp message to {resolved_name} (ID: {resolved_id}) via WAHA session {session}")
-    async with httpx.AsyncClient() as client:
-        try:
-            r = await client.post(endpoint, headers=headers, json=payload, timeout=20.0)
-            if r.status_code not in (200, 201):
-                logger.error(f"Failed to send WhatsApp message to {resolved_id}: {r.status_code} - {r.text}")
-                return f"Error sending message via WAHA: {r.text}"
-
-            res_json = r.json()
-            msg_id = res_json.get("key", {}).get("id") or res_json.get("id") or "Unknown ID"
-            return f"Successfully sent WhatsApp message to **{resolved_name}** (ID: `{resolved_id}`). Message ID: {msg_id}"
-        except Exception as e:
-            logger.error(f"Exception sending WhatsApp message: {e}", exc_info=True)
-            err_msg = str(e).strip() or type(e).__name__
-            return f"Error connecting to WAHA API: {err_msg}"
+    try:
+        msg_id = await messages_fmt.send_text(conn, resolved_id, text, reply_to or "")
+    except messages_fmt.NotSent as e:
+        return f"Error {e.detail}"
+    return f"Successfully sent WhatsApp message to **{resolved_name}** (ID: `{resolved_id}`). Message ID: {msg_id or 'Unknown ID'}"
 
 
 @addon.tool()

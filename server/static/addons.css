@@ -90,6 +90,7 @@
 .itg-field .settings-input { width: 100%; }
 .itg-form .settings-input, .itg-step .settings-input { background: var(--surface-high); }
 .itg-flabel-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.itg-switch { align-items: center; cursor: pointer; }
 .itg-flabel { font-size: var(--fs-support); font-weight: 500; color: var(--ink); }
 .itg-set { font-size: 13px; color: var(--mute); }
 .itg-set.on { color: var(--done); }

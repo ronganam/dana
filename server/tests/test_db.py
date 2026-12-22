@@ -315,12 +315,12 @@ def test_convert_9_0():
         if not table.endswith(("_config", "_data")):
             check(f"9.0: {table} starts empty", not after.get(table), str(after.get(table))[:200])
         expected[table] = after.get(table, [])
-    # phone m0005 + m0007: every existing notification is the phone's (source 'phone'), with no transcript (the
-    # last two columns).
+    # phone m0005 + m0007 + m0008: every existing notification is the phone's (source 'phone'), with no transcript
+    # and no chat an answer could go to (the last four columns).
     notif_rows = after.get("notifications", [])
     check("9.0: every notification kept, its source the phone, no transcript",
-          sorted(r[:-2] for r in notif_rows) == sorted(expected.get("notifications", []))
-          and all(r[-2] == "'phone'" and r[-1] == "None" for r in notif_rows), str(notif_rows[:1]))
+          sorted(r[:-4] for r in notif_rows) == sorted(expected.get("notifications", []))
+          and all(tuple(r[-4:]) == ("'phone'", "None", "''", "''") for r in notif_rows), str(notif_rows[:1]))
     expected["notifications"] = notif_rows
     # phone m0007: a summary covers no ids until it is written again; every decline is for the whole app.
     summary_rows = after.get("notification_summaries", [])

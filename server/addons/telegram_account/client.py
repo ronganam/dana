@@ -193,6 +193,8 @@ class Message:
     when: str
     sender: str
     text: str
+    at: str = ""        # UTC ISO
+    mine: bool = False  # the account's own
 
 
 def display_name(entity: Any) -> str:
@@ -291,9 +293,10 @@ def _media(m: Any) -> str:
 
 
 def _to_message(m: Any, chat: Chat) -> Message:
-    when = ""
+    when = at = ""
     date = getattr(m, "date", None)
     if isinstance(date, datetime.datetime):
+        at = date.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
         when = clock.from_timestamp(date.timestamp()).strftime("%Y-%m-%d %H:%M")
     if getattr(m, "out", False):
         sender = "Me"
@@ -308,7 +311,7 @@ def _to_message(m: Any, chat: Chat) -> Message:
     if getattr(m, "fwd_from", None):
         media = ("[Forwarded] " + media).strip()
     body = " ".join(p for p in (media, text) if p) or "[Service message]"
-    return Message(id=int(m.id), when=when, sender=sender, text=body)
+    return Message(id=int(m.id), when=when, sender=sender, text=body, at=at, mine=bool(getattr(m, "out", False)))
 
 
 async def messages(conn: Connection, chat: Chat, *, limit: int, unread_only: bool = False,
@@ -366,13 +369,15 @@ def chunks(text: str, size: int = MAX_SEND) -> List[str]:
     return out
 
 
-async def send(conn: Connection, chat: Chat, text: str) -> List[int]:
+async def send(conn: Connection, chat: Chat, text: str, reply_to: int = 0) -> List[int]:
     """Send ``text`` to ``chat`` as the connection's account (a long text as
-    several messages). Returns the sent messages' ids."""
+    several messages, the first in reply to message ``reply_to``). Returns the
+    sent messages' ids."""
     client = await acquire(conn)
     ids: List[int] = []
     for piece in chunks(text):
-        sent = await asyncio.wait_for(client.send_message(chat.entity, piece), TIMEOUT)
+        answers = {"reply_to": reply_to} if reply_to and not ids else {}
+        sent = await asyncio.wait_for(client.send_message(chat.entity, piece, **answers), TIMEOUT)
         ids.append(int(getattr(sent, "id", 0) or 0))
     return ids
 

@@ -927,7 +927,22 @@
        "url": null
       }
      ],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
+       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "label": "Prepare answers",
+       "name": "prepare_answers",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "on",
@@ -942,10 +957,12 @@
       ],
       "reads": [
        "calendar",
+       "gmail",
        "homeassistant",
        "knowledge",
        "people",
        "tasks",
+       "telegram_account",
        "whatsapp"
       ],
       "stores_credentials": false
@@ -2833,7 +2850,22 @@
        "url": null
       }
      ],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
+       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "label": "Prepare answers",
+       "name": "prepare_answers",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -2848,10 +2880,12 @@
       ],
       "reads": [
        "calendar",
+       "gmail",
        "homeassistant",
        "knowledge",
        "people",
        "tasks",
+       "telegram_account",
        "whatsapp"
       ],
       "stores_credentials": false
@@ -4617,7 +4651,22 @@
        "url": null
       }
      ],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
+       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "label": "Prepare answers",
+       "name": "prepare_answers",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -4632,10 +4681,12 @@
       ],
       "reads": [
        "calendar",
+       "gmail",
        "homeassistant",
        "knowledge",
        "people",
        "tasks",
+       "telegram_account",
        "whatsapp"
       ],
       "stores_credentials": false
@@ -6326,7 +6377,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
+       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "label": "Prepare answers",
+       "name": "prepare_answers",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -6341,10 +6407,12 @@
       ],
       "reads": [
        "calendar",
+       "gmail",
        "homeassistant",
        "knowledge",
        "people",
        "tasks",
+       "telegram_account",
        "whatsapp"
       ],
       "stores_credentials": false
@@ -8039,7 +8107,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
+       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "label": "Prepare answers",
+       "name": "prepare_answers",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -8054,10 +8137,12 @@
       ],
       "reads": [
        "calendar",
+       "gmail",
        "homeassistant",
        "knowledge",
        "people",
        "tasks",
+       "telegram_account",
        "whatsapp"
       ],
       "stores_credentials": false
@@ -9752,7 +9837,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
+       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "label": "Prepare answers",
+       "name": "prepare_answers",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -9767,10 +9867,12 @@
       ],
       "reads": [
        "calendar",
+       "gmail",
        "homeassistant",
        "knowledge",
        "people",
        "tasks",
+       "telegram_account",
        "whatsapp"
       ],
       "stores_credentials": false

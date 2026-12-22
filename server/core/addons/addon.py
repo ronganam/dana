@@ -156,7 +156,7 @@ class Field:
     """One credential or setting of an addon.
 
     ``default`` (settings only): the value a connection gets while the user has
-    not set one. ``required`` (credentials only): connecting without it is
+    not set one (True or False: the Addons page shows a switch). ``required`` (credentials only): connecting without it is
     refused. ``type``: one of :data:`FIELD_TYPES` (what the value must look
     like and who may set it).
 

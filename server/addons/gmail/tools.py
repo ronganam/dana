@@ -357,7 +357,8 @@ async def send_email(conn: Connection, to: str, subject: str, body: str, cc: Opt
     return f"Sent the email to {_went_to(message)}. Message ID: {sent.get('id')}"
 
 
-def _reply(conn: Connection, message_id: str, body: str, reply_all: bool) -> Tuple[compose.Outgoing, Dict[str, Any]]:
+def reply(conn: Connection, message_id: str, body: str, reply_all: bool) -> Tuple[compose.Outgoing, Dict[str, Any]]:
+    """Answer the account's message ``message_id`` in its conversation (blocking): what was sent, and Gmail's answer."""
     svc = client.service(conn)
     message = compose.reply(_original(svc, message_id), client.own_address(conn, svc), body, reply_all)
     return message, svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute()
@@ -378,7 +379,7 @@ async def reply_to_email(conn: Connection, message_id: str, body: str, reply_all
         reply_all: True to also send it to everyone else the message was sent to (as Cc). Default: only
             the sender.
     """
-    message, sent = await client.run(_reply, conn, _one_id(message_id), body, compose.flag(reply_all))
+    message, sent = await client.run(reply, conn, _one_id(message_id), body, compose.flag(reply_all))
     logger.info(f"Reply sent for user {conn.user.id} to {len(message.everyone)} recipient(s)")
     return f"Sent the reply to {_went_to(message)}, in the same conversation. Message ID: {sent.get('id')}"
 

@@ -6,7 +6,7 @@ addons/calendar/api.py). Blocking (Google's client): call from a thread.
 
 import datetime
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
 from core.addons import Connection
@@ -54,6 +54,35 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
             out.append(item)
     out.sort(key=lambda e: e["start"] or "")
     return out
+
+
+def busy(conn: Connection, time_min: datetime.datetime, time_max: datetime.datetime) -> List[Tuple[datetime.datetime, datetime.datetime]]:
+    """When the selected calendars say the user is busy in [``time_min``, ``time_max``], joined, oldest first (blocking).
+    Google answers with times only (its free / busy question): no event's name is ever read here.
+
+    Raises:
+        ValueError: no OAuth client / refresh token, or a calendar could not be read (an unread one is not "free").
+    """
+    ids = client.selected_calendar_ids(conn)
+    found = client.service(conn).freebusy().query(body={
+        "timeMin": time_min.isoformat(), "timeMax": time_max.isoformat(), "items": [{"id": i} for i in ids]}).execute()
+    spans: List[Tuple[datetime.datetime, datetime.datetime]] = []
+    for cid in ids:
+        one = (found.get("calendars") or {}).get(cid)
+        if one is None or one.get("errors"):
+            raise ValueError("a calendar could not be read")
+        spans += [(_moment(b["start"]), _moment(b["end"])) for b in one.get("busy") or []]
+    out: List[Tuple[datetime.datetime, datetime.datetime]] = []
+    for start, end in sorted(spans):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
+
+
+def _moment(iso: str) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(clock.get_timezone())
 
 
 def calendars_payload(conn: Connection) -> List[Dict[str, Any]]:

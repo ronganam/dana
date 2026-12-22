@@ -88,7 +88,17 @@ Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, th
 | `text` | `label`, `text` | |
 | `week` | `label`, `cells: [{label, value, ok}]` | 7 cells, oldest first. `ok: null` = today, not known yet. |
 | `choices` | `label`, `key`, `options: [{label, value, selected, action_label?, message?}]` | Picking one changes the primary: send the chosen `value` as `args[key]` with the primary action; show `action_label` on the primary button (and `message` is what the confirmation will say). |
-| `checks` | `label`, `key`, `options: [{label, value, checked}]` | Send the checked `value`s as `args[key]` (a list) with the primary action. |
+| `checks` | `label`, `key`, `options: [{label, value, checked}]` | Send the checked `value`s as `args[key]` (a list) with the primary action. An option may carry `detail` (the message it is about) and `draft` (a `draft` block, below), drawn under it. |
+| `draft` | `loop_id`, `to`, `app`, `made_at`, `options: [{label, text}]` (one or two), `missing: [string]` | A prepared answer: "The draft block", below. |
+
+**The draft block.** An answer the user can change and send with one tap, inside a loop's option on the Open loops card and as the `draft` of a loop in `GET /api/loops`:
+
+```json
+{"type": "draft", "loop_id": "…", "to": "Noa", "app": "WhatsApp", "made_at": "2026-12-22T18:05:00+02:00",
+ "options": [{"label": "Yes", "text": "…"}, {"label": "No", "text": "…"}], "missing": ["the address"]}
+```
+
+Drawn as: the message it answers, "To Noa on WhatsApp", a text field holding the first option (editable, `dir="auto"`), a small switch between the options when there are two, "You need to add: the address" when something is missing, **Send** and "Write another". What the user typed stays while the screen refreshes, also when a newer block (`made_at`) comes. Send posts `send_draft` with the text of the field and the block's `made_at`; there is no Undo. The web draws it in `static/app-draft.js` (`tests/test_web_draft.mjs`). Where answers come from: `docs/notifications.md`, "Prepared answers".
 
 ### Kinds: what they carry and accept
 
@@ -105,7 +115,7 @@ Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, th
 | `check` | the check's fix (below, "Fixes") or else `open` (client) "Details" | `open` (client) "Details" when the primary is a fix, `ignore {days: 7}` | `week` (wake), `facts`, `text` (what it is / how to fix) |
 | `reconnect` (a connection whose credentials stopped working, `id` `check:reconnect:<addon>[:<part>]`, `source` "Reconnect · <addon>[ · <source>]", `ref {type: "check", id: <key>}`) | its fix: the addon's connect flow (`connect` client, `args.addon`) or the screen its addon names (`screen` client) | `ignore {days: 1}` "Not today" (any `ignore` / `snooze` is cut to a day) | — (`why` says what was refused) |
 | `budget` (admins, from 80 % of the monthly budget until it is spent; docs/usage.md, `ref {type: "usage", id: <YYYY-MM>}`) | `open` (client) "Details" | `dismiss` "Dismiss for this month" (hidden until the next month, with Undo; a past month 409, without `manage_server` 400) | `facts` This month (spent, budget, forecast) |
-| `loops` (the Open loops section, id `loops:open`, `ref {type: "loops", id: "open"}`, from the phone add-on's `@addon.now_cards`: docs/notifications.md, "Open loops"; extra key `counts` = `GET /api/loops`'s counts) | `done` "Mark done" (the checked loops: `args.me` / `args.them`) | `snooze` "Tomorrow" (hides the section until tomorrow 08:00, or a time / `slot`), `open` (client) "All loops" (the Loops page) | `checks` "Waiting on you" (key `me`) and/or "Waiting on them" (key `them`): up to 5 open loops each, label = what is owed · who · count of missed calls · due · age · "<why> — done?", a proposal comes `checked`. `title`: "Gal and Maya are waiting on you" (else "Waiting on Noa"), `why`: "2 waiting on you · 1 waiting on others · 1 may be done". Payload: `tests/fixtures/loops_web.json` `now_card` |
+| `loops` (the Open loops section, id `loops:open`, `ref {type: "loops", id: "open"}`, from the phone add-on's `@addon.now_cards`: docs/notifications.md, "Open loops"; extra key `counts` = `GET /api/loops`'s counts) | `done` "Mark done" (the checked loops: `args.me` / `args.them`) | `snooze` "Tomorrow" (hides the section until tomorrow 08:00, or a time / `slot`), `open` (client) "All loops" (the Loops page) | `checks` "Waiting on you" (key `me`) and/or "Waiting on them" (key `them`): up to 5 open loops each, label = what is owed · who · count of missed calls · due · age · "<why> — done?", a proposal comes `checked`. `title`: "Gal and Maya are waiting on you" (else "Waiting on Noa"), `why`: "2 waiting on you · 1 answer ready · 1 waiting on others · 1 may be done". An option with a prepared answer has `detail` and `draft`; such a card asks (`can_wait` is not set). Payload: `tests/fixtures/loops_web.json` `now_card` |
 | `review` | `apply` (with the `checks` block, key `items`) or `open` (client) when nothing is proposed | `skip` | `facts` This week, `facts` Money (with `money`, when there is something to say), `checks` Proposed (actions other than keep) |
 | `reminder` asking (id `taskdone:<task id>`, title "Done? <task title>", `why` "Looks done: <why> · <source>", `ref {type: "task", id}`, not schedulable; docs/tasks-and-triggers.md, "Noticing it is done") | `done` "Done" | `dismiss` "Not yet" | — |
 | `reminder` Dana completed (id `taskauto:<task id>`, title "Done: <task title>", `why` "<why> · <source> · Dana marked it done", `ref {type: "task", id}`, not schedulable; for 24 h) | `undo` "Not done" | `dismiss` "OK" | — |
@@ -147,7 +157,7 @@ The card is the chat approval's (docs/agent-actions.md, "The approval card"), sa
 
 Request `{id, action, args?}` → `200 {ok: true, message, undo_id?, …}`. `message` is the short confirmation to show ("Reminder set · tomorrow 09:00"). Undo with `POST /api/undo/{undo_id}` (15 min, lost on a server restart; `404` when expired / already used, `409` with `error` when the undo is refused — changed since, or the user can no longer change it (`core.undoable.UndoConflict`); `500` with `error` for any other failure).
 
-Errors: `{ok: false, error}` with `400` (bad action / args, a past hour, client-only action posted), `404` (the card's object is gone), `409` (already accepted / done / applied), `500`.
+Errors: `{ok: false, error}` with `400` (bad action / args, a past hour, client-only action posted), `404` (the card's object is gone), `409` (already accepted / done / applied), `500`. A refusal may carry a `code` and more keys (`send_draft` below).
 
 Extra result fields: `device_keys` (notification dismiss: `["key"]` to cancel in the shade; notification snooze: `[{key, until_ms}]` to snooze there — same as the older endpoints), `task_id` (a reminder was created), `until` (check ignore), `applied` / `failed` (review), `count` (quiet dismiss-all).
 
@@ -175,6 +185,8 @@ Time args, wherever `snooze` / `schedule` take them: `{minutes}`, `{until: ISO}`
 | `taskauto:` | `dismiss` | | "OK": hides the card | ✓ |
 | `loops:open` | `done` | `me`, `them` (loop ids) | Marks the checked loops done (`closed_by: you`); `count` in the result; 400 when none is checked | ✓ reopens them |
 | `loops:open` | `snooze` / `schedule` / `dismiss` | time / `slot` (default tomorrow 08:00) | Hides the section until then | ✓ |
+| `loops:open`, `loop:` | `send_draft` | `loop_id` (on `loop:<id>` the id itself), `text` (1 to 4,000 characters), `made_at` (of the block on screen; without it, a text written for an older message is not told apart once the server has a newer answer) | Sends `text` to the loop's own chat and closes the loop; `loop` in the result; any `to` or `chat_id` is ignored. 409 `{ok: false, error, code: "answered"}`: the user already answered there (the loop is closed); 409 `code: "moved_on"` with `block`: they wrote more, or a newer answer is there: show `error` and the new block, read the card again for their message; 409 without a code: it is being sent, or there is nothing to send; 503: the chat or the app did not answer, the block stays; another user's loop 404 | no |
+| `loops:open`, `loop:` | `redraft` | `loop_id` | Writes another answer: `{ok, message, block}`; 409 `answered` as above; 503 when none came out (the last one stays) | no |
 | `loop:` | `done` / `dismiss` / `snooze` / `restore` / `reopen` / `keep` | time for `snooze` | Same as `POST /api/loops/{id}/act`; `loop` in the result; another user's loop 404 | ✓ |
 | `money_save:` / `money_target:` | `dismiss` / `snooze` / `schedule` | time / `slot` | Hides the card (a target card for its month); the saving item stays as it was | ✓ |
 | `check:` | `ignore` / `dismiss` | `days` (7; 0 = stop ignoring; a reconnect at most 1) | Hides the card for that long (`ignored_until` in `/api/checks`) | ✓ |

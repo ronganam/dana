@@ -19,7 +19,8 @@
         "opened_at": "2026-12-05T07:59:02+00:00",
         "closed_at": null,
         "snoozed_until": null,
-        "nudged": false
+        "nudged": false,
+        "draft": null
       },
       {
         "id": "4526ab30-1bd7-4f02-ad82-9da05ae6cd81",
@@ -39,7 +40,8 @@
         "opened_at": "2026-12-05T07:59:02+00:00",
         "closed_at": null,
         "snoozed_until": null,
-        "nudged": false
+        "nudged": false,
+        "draft": null
       },
       {
         "id": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
@@ -59,7 +61,27 @@
         "opened_at": "2026-12-05T07:59:02+00:00",
         "closed_at": null,
         "snoozed_until": null,
-        "nudged": false
+        "nudged": false,
+        "draft": {
+          "type": "draft",
+          "loop_id": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
+          "to": "Dor Example",
+          "app": "WhatsApp",
+          "made_at": "2026-12-05T10:59:10+00:00",
+          "options": [
+            {
+              "label": "Yes",
+              "text": "Yes, I looked at them last night. The kitchen"
+            },
+            {
+              "label": "Not yet",
+              "text": "Not yet, I'll look tonight"
+            }
+          ],
+          "missing": [
+            "what you think of the kitchen"
+          ]
+        }
       }
     ],
     "counts": {
@@ -91,7 +113,8 @@
       "opened_at": "2026-12-05T07:59:02+00:00",
       "closed_at": "2026-12-05T10:59:02+00:00",
       "snoozed_until": null,
-      "nudged": false
+      "nudged": false,
+      "draft": null
     },
     "message": "Dismissed",
     "undo_id": "…"
@@ -101,7 +124,7 @@
     "kind": "loops",
     "source": "Open loops",
     "title": "Dor Example is waiting on you",
-    "why": "1 waiting on you · 2 waiting on others · 2 may be done",
+    "why": "1 waiting on you · 1 answer ready · 2 waiting on others · 2 may be done",
     "primary": {
       "action": "done",
       "label": "Mark done"
@@ -131,7 +154,28 @@
           {
             "label": "Reply to Dor Example · 3h ago",
             "value": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
-            "checked": false
+            "checked": false,
+            "detail": "Did you see the plans?",
+            "draft": {
+              "type": "draft",
+              "loop_id": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
+              "to": "Dor Example",
+              "app": "WhatsApp",
+              "made_at": "2026-12-05T10:59:10+00:00",
+              "options": [
+                {
+                  "label": "Yes",
+                  "text": "Yes, I looked at them last night. The kitchen"
+                },
+                {
+                  "label": "Not yet",
+                  "text": "Not yet, I'll look tonight"
+                }
+              ],
+              "missing": [
+                "what you think of the kitchen"
+              ]
+            }
           }
         ]
       },

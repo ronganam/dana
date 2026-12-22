@@ -1,6 +1,7 @@
 """The user's own mail for How you write (docs/style.md; docs/gmail.md): what they sent in the last year,
 without the quoted chain, forwards, calendar answers and their signature. Read only when the user turned the
-source on. And :func:`thread`, the latest conversation with an address for a draft."""
+source on. And :func:`thread`, the latest conversation with an address (or the one a mail is in) for a draft, and
+:func:`send`, the answer the user sent with a tap."""
 from __future__ import annotations
 
 import datetime
@@ -10,9 +11,10 @@ import time
 from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from core import action_log
 from core.addons import Connection, StyleItem, StyleSource, store
 from core.users import User
-from addons.gmail import client, content
+from addons.gmail import client, compose, content, seen, tools
 from addons.gmail.client import ME
 from addons.gmail.config import ADDON
 
@@ -25,6 +27,7 @@ PAUSE_SECONDS = 1.0             # between batches: Gmail counts requests per sec
 READ_SECONDS = 120.0
 CHATS = 40
 THREAD_CHARS = 1500             # of one mail in a conversation
+MESSAGE_ID = re.compile(r"[0-9a-f]{12,20}")  # Gmail's own id of a mail (its conversation's is the first one's)
 
 _FORWARD_BODY = re.compile(r"^-{3,}\s*(?:forwarded message|הודעה שהועברה)|^begin forwarded message", re.I | re.M)
 _CALENDAR = re.compile(r"\s*(?:accepted|declined|tentative|tentatively accepted|invitation|updated invitation|canceled event|"
@@ -171,9 +174,43 @@ def sources(user: User) -> List[StyleSource]:
     return [StyleSource(SOURCE, "Mail you sent", "Without quoted text, forwards and your signature.", items, chats, count)]
 
 
+def _messages(user: User, svc: Any, me: str, thread_id: str, limit: int) -> List[Dict[str, Any]]:
+    """The latest mails of a conversation, oldest first, without what they quote."""
+    whole = svc.users().threads().get(userId=ME, id=thread_id, format="full").execute()
+    out = []
+    for m in sorted(whole.get("messages") or [], key=lambda m: int(m.get("internalDate") or 0))[-min(limit, 6):]:
+        seen.remember(user, m)
+        payload = m.get("payload")
+        sender = content.addresses(content.raw_header(payload, "From"))
+        text, _ = content.cut_quoted(content.body_text(payload))
+        at = datetime.datetime.fromtimestamp(int(m.get("internalDate") or 0) / 1000, datetime.timezone.utc)
+        out.append({"id": str(m.get("id")), "at": at.isoformat(timespec="seconds"),
+                    "from_me": bool(sender) and sender[0][1].lower() == me,
+                    "sender": (sender[0][0] or sender[0][1]) if sender else "",
+                    "text": text[:THREAD_CHARS] or "[a mail without text]"})
+    return out
+
+
+def _by_id(user: User, conn: Connection, svc: Any, message_id: str, limit: int) -> Dict[str, Any]:
+    """The conversation the mail ``message_id`` is in; ``name``: whom an answer to that mail goes to."""
+    try:
+        mail = svc.users().messages().get(userId=ME, id=message_id, format="metadata",
+                                          metadataHeaders=list(content.REPLY_HEADERS)).execute()
+    except Exception as e:
+        if client.missing(e):
+            raise ValueError("That mail is no longer in your Gmail.") from e
+        raise
+    me = client.own_address(conn, svc).lower()
+    to = compose.reply(seen.reply_headers(mail), me, "", draft=True).to
+    return {"to_key": message_id, "name": content.show_all(to, limit=len(to)),
+            "messages": _messages(user, svc, me, str(mail.get("threadId") or message_id), limit)}
+
+
 def _thread(user: User, to: str, limit: int) -> Dict[str, Any]:
     conn = _conn(user)
     svc = client.service(conn)
+    if MESSAGE_ID.fullmatch(to):
+        return _by_id(user, conn, svc, to, limit)
     to = " ".join(to.split()).strip("<>")
     given = content.addresses(to)
     # A name may hold search words ("in:anywhere"): only its letters are asked for.
@@ -198,19 +235,9 @@ def _thread(user: User, to: str, limit: int) -> Dict[str, Any]:
         raise ValueError(f"Several addresses match '{to}': " + ", ".join(list(people)[:8]) if people
                          else f"No mail with '{to}'; give the address.")
     address, name = next(iter(people.items()))
-    out: Dict[str, Any] = {"to_key": address, "name": name, "messages": []}
     newest = next((m for m in listed if _with(got.get(str(m["id"])), address)), None)
-    if newest is None:
-        return out
-    whole = svc.users().threads().get(userId=ME, id=str(newest.get("threadId")), format="full").execute()
-    for m in sorted(whole.get("messages") or [], key=lambda m: int(m.get("internalDate") or 0))[-min(limit, 6):]:
-        payload = m.get("payload")
-        sender = content.addresses(content.raw_header(payload, "From"))
-        text, _ = content.cut_quoted(content.body_text(payload))
-        if text:
-            out["messages"].append({"from_me": bool(sender) and sender[0][1].lower() == me,
-                                    "sender": (sender[0][0] or sender[0][1]) if sender else "", "text": text[:THREAD_CHARS]})
-    return out
+    return {"to_key": address, "name": name,
+            "messages": _messages(user, svc, me, str(newest.get("threadId")), limit) if newest else []}
 
 
 def _with(message: Optional[Dict[str, Any]], address: str) -> bool:
@@ -219,9 +246,34 @@ def _with(message: Optional[Dict[str, Any]], address: str) -> bool:
 
 
 async def thread(user: User, to: str, limit: int) -> Dict[str, Any]:
-    """The address ``to`` (an address, or a name that means one) and the latest conversation with it.
+    """The address ``to`` (an address, or a name that means one) and the latest conversation with it; or, for
+    the id of a mail, the conversation it is in and whom an answer to it goes to.
 
     Raises:
-        ValueError: no address, or several, match (a sentence).
+        ValueError: no address, or several, match, or the mail is gone (a sentence).
     """
     return await client.run(_thread, user, to, limit)
+
+
+async def send(user: User, message_id: str, text: str, reply_to: str = "") -> str:
+    """Answer the mail ``message_id`` with ``text``, in its conversation, to its sender only (its ``Reply-To`` when it
+    has one). ``reply_to``: another mail to answer instead. The sent mail's id.
+
+    Raises:
+        ValueError: it is not a mail's id, the mail is gone, or Gmail did not take it (a sentence).
+    """
+    conn = _conn(user)
+    answered = reply_to or message_id
+    if not MESSAGE_ID.fullmatch(answered):
+        raise ValueError("That is not a mail that can be answered. Nothing was sent.")
+
+    async def call() -> str:
+        try:
+            _, sent = await client.run(tools.reply, conn, answered, text, False)
+        except compose.Refused as e:
+            raise ValueError(f"{e} Nothing was sent.") from e
+        except Exception as e:
+            raise ValueError("That mail is no longer in your Gmail. Nothing was sent." if client.missing(e) else
+                             f"Gmail did not confirm it: {client.failure(conn, e)} Look in Sent before you send it again.") from e
+        return str(sent.get("id") or "")
+    return await action_log.tapped(user, "reply_to_email", {"message_id": answered, "body": text}, call)

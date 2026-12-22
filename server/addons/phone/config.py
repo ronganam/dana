@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 ADDON = "phone"
 # The mark of a user's events fetched with a token of no device (detail: the token's id): the push self-check.
 TOKEN_FETCH = "token_fetch"
+# The setting of prepared answers (addons/phone/drafts.py); on unless it is False.
+PREPARE_ANSWERS = "prepare_answers"
 
 
 def phone_users() -> List[User]:

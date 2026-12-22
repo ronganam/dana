@@ -1,6 +1,7 @@
 """The user's own Telegram messages for How you write (docs/style.md; docs/telegram-account.md): what they
 wrote in their recent private chats and groups, never channels or bots. Read only when the user turned the
-source on. And :func:`thread`, a chat's latest messages for a draft."""
+source on. And :func:`thread`, a chat's latest messages for a draft, and :func:`send`, the text the user
+sent with a tap."""
 from __future__ import annotations
 
 import asyncio
@@ -9,6 +10,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from core import action_log
 from core.addons import Connection, StyleItem, StyleSource, store
 from core.users import User
 from addons.telegram_account import client as tg, tools
@@ -116,4 +118,27 @@ async def thread(user: User, to: str, limit: int) -> Dict[str, Any]:
         logger.info(f"Telegram chat {found.id} not read for a draft: {tg.explain(e, conn)}")
         return {"to_key": str(found.id), "name": found.name, "messages": None}
     return {"to_key": str(found.id), "name": found.name,
-            "messages": [{"from_me": m.sender == "Me", "sender": m.sender, "text": m.text} for m in rows]}
+            "messages": [{"id": str(m.id), "at": m.at, "from_me": m.mine, "sender": m.sender, "text": m.text} for m in rows]}
+
+
+async def send(user: User, chat_id: str, text: str, reply_to: str = "") -> str:
+    """Send ``text`` to exactly the chat ``chat_id`` (an id, never a name); the sent message's id.
+
+    Raises:
+        ValueError: the account has no such chat, or Telegram did not take it (a sentence).
+    """
+    conn = _conn(user)
+    try:
+        found, _ = tools.resolve_chat(await tg.dialogs(conn), f"{tools.EXACT_ID}{chat_id}")
+    except Exception as e:
+        raise ValueError(f"{tg.explain(e, conn)} Nothing was sent.") from e
+    if found is None:
+        raise ValueError("That chat is no longer among your Telegram chats. Nothing was sent.")
+
+    async def call() -> str:
+        try:
+            ids = await tg.send(conn, found, text, int(reply_to) if reply_to.isdigit() else 0)
+        except Exception as e:
+            raise ValueError(f"Telegram did not confirm it: {tg.explain(e, conn)} Look at the chat before you send it again.") from e
+        return str(ids[0]) if ids else ""
+    return await action_log.tapped(user, "send_telegram_message", {"chat": f"{tools.EXACT_ID}{chat_id}", "text": text}, call)

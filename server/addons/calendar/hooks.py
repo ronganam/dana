@@ -2,7 +2,8 @@
 
 - self-check: ``calendar``;
 - morning briefing: ``events`` (today's events);
-- providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards, weekly review);
+- providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards, weekly review),
+  ``busy_between`` (when the user is busy, never what with: prepared answers, docs/notifications.md);
 - the dashboard's Calendar widget (``calendar``: today and tomorrow, and two weeks for its grid; drawn by
   ``web/widget.js``);
 - jobs: ``starting`` (``calendar.event.starting`` before each event: event_types.py) and its daily prune.
@@ -11,7 +12,7 @@
 import asyncio
 import datetime
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
 from core.addons import BriefingContext, Check, Field, Section, WidgetContext, helpers, store
@@ -103,6 +104,16 @@ async def provide_events_between(user: User, start: datetime.datetime, end: date
     if conn is None:
         return None
     return await asyncio.to_thread(calendar_events.list_events, conn, start, end, limit)
+
+
+@addon.provide("busy_between")
+async def provide_busy_between(user: User, start: datetime.datetime,
+                               end: datetime.datetime) -> Optional[List[Tuple[datetime.datetime, datetime.datetime]]]:
+    """When ``user`` is busy between the two moments, as (start, end) pairs and nothing else."""
+    conn = store.get(user, config.ADDON)
+    if conn is None:
+        return None
+    return await asyncio.to_thread(calendar_events.busy, conn, start, end)
 
 
 @addon.widget("calendar", title="Calendar", script="widget.js", icon="calendar-days", refresh=300,

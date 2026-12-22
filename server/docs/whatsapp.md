@@ -266,7 +266,8 @@ what they typed in their 40 most recently active chats (at most 40 messages a ch
 not forwards, not messages sent through WAHA, not a file's name; channels, status and the chat with themselves are
 skipped), and the voice notes they recorded that Dana transcribed (`messages.own_transcripts`, in memory). Nothing is
 downloaded (`history(media=False)`), four chats are read at once, each for at most 10 s and all for 100 s; a chat that
-fails is skipped. It also gives `chat_thread`: the latest messages of the one chat a name means, for a draft.
+fails is skipped. It also gives `chat_thread`: the latest messages of the one chat a name or an id means, for a draft,
+and `send_text`: a text to the chat with that id, that the user sent with a tap (docs/style.md, "Sending").
 
 ## Connected apps
 
