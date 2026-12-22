@@ -308,6 +308,8 @@ def test_convert_9_0():
                   "jobs", "job_steps", "job_waits",  # jobs m0001: no jobs yet
                   "style_sources", "style_skips", "style_measures", "style_cards", "style_examples", "style_drafts",
                   "style_samples",  # style m0001: nothing learned yet
+                  "matters", "matter_sources", "matter_queue", "matter_calls", "matter_flags",
+                  "matter_ignored",  # matters m0001: nothing followed yet
                   "ha_pinned", "ha_entity_use"):  # homeassistant m0002: nothing pinned, no use counted yet
         expected[table] = []
     # core m0012: the thread archive starts empty (its FTS tables keep only their config and empty-index rows).

@@ -679,6 +679,17 @@ async def test_read() -> None:
           and not requests(), out)
 
 
+async def test_mail_text() -> None:
+    f = registry.provider("mail_text", ADMIN).func
+    got = await f(ADMIN, "r1")
+    requests()
+    check("mail_text: one mail whole, for another add-on", got is not None and got["text"].startswith("Hi Robin,\nLunch on Thursday")
+          and (got["subject"], got["from_name"], got["from_email"], got["thread_id"], got["at"][:10])
+          == ("Lunch on Thursday?", "Dana Levi", "dana@example.test", "t1", "2026-11-16"), got)
+    check("mail_text: gone is None", await f(ADMIN, "nothing") is None)
+    requests()
+
+
 async def test_thread() -> None:
     out, _ = await run_tool(ADMIN, "read_email_thread", thread_id="t1")
     hit = requests()
@@ -1176,6 +1187,7 @@ async def main() -> int:
     await test_connect()
     await test_search()
     await test_read()
+    await test_mail_text()
     await test_thread()
     await test_sizes()
     await test_send()

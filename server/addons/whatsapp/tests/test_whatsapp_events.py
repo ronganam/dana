@@ -19,7 +19,7 @@ testenv.isolate("whatsapp_events_test")
 from cryptography.fernet import Fernet
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()  # a throwaway key for the fake credentials
 
-from core import db, events, llm, users  # noqa: E402
+from core import clock, db, events, llm, users  # noqa: E402
 from core.addons import registry, store  # noqa: E402
 from core.users import User  # noqa: E402
 from addons.whatsapp import client as wa_client, event_types, events as wa_events  # noqa: E402
@@ -76,8 +76,12 @@ async def test_messages() -> None:
     check("1:1 text: one event for Ann, as Ann, with the contract's data",
           got == [("whatsapp.message.received", ANN.id, ANN.id,
                    {"message_id": f"false_{NOA}_T1", "chat": "Noa Example", "chat_id": NOA, "sender": "Noa Example",
-                    "chat_kind": "person", "from_me": False, "text": "Can we meet Sunday at 10?", "reply_to": "",
-                    "transcript": "", "has_media": False, "media_type": ""})], got)
+                    "chat_kind": "person", "business": False, "at": clock.from_timestamp(1792271419).isoformat(),
+                    "from_me": False, "text": "Can we meet Sunday at 10?", "reply_to": "", "transcript": "", "has_media": False, "media_type": ""})], got)
+
+    got = await deliver(body(A_ACCOUNT, "default", id=f"false_{DINA}_B1", **{"from": DINA}, body="Your order is ready",
+                             _data={"verifiedBizName": "Olive Shop"}))
+    check("a verified business is named as one", got and got[0][3]["business"] is True, got)
 
     got = await deliver(body(A_ACCOUNT, "default", id=f"false_{NOA}_R1", **{"from": NOA}, body="Yes, that one",
                              replyTo={"id": "x", "body": "Should I bring the blue folder?"},
@@ -183,7 +187,7 @@ def test_catalog() -> None:
     et = ann.get("whatsapp.message.received")
     check("catalog: whatsapp.message.received for a user with WhatsApp, no history (Dana keeps no messages)",
           et is not None and et.history is None and set(et.fields) == {
-              "message_id", "chat", "chat_id", "sender", "chat_kind", "from_me", "text", "reply_to", "transcript",
+              "message_id", "chat", "chat_id", "sender", "chat_kind", "business", "at", "from_me", "text", "reply_to", "transcript",
               "has_media", "media_type"}, ann.keys())
     check("catalog: the from_me field says watches usually want from_me eq false",
           et is not None and "from_me eq false" in et.fields["from_me"])
