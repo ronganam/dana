@@ -47,7 +47,7 @@ from core import clock, context_chats
 from addons.phone.calls import context as call_context, store as call_store
 from core.db import get_db_connection
 from core.addons import registry, store
-from addons.phone import notification_tools as phone_tools, popups, push as phone_push
+from addons.phone import notification_tools as phone_tools, push as phone_push
 from addons.phone.notifications import digest, escalation, ingest, processing, retention, rules, shade
 from addons.phone.notifications import judges, summary as ns, triage, values
 
@@ -462,18 +462,7 @@ async def main():
               milk_s and milk_s[0]["payload"]["triggers"] == {"time": f"{TOMORROW} 17:00"}, milk_s)
         door_s = [s for s in allsugg if s["source_id"] == ids["k3"]]
         check("suggestions: repeated item deduped against pending", len(door_s) == 0, allsugg)
-        check("pop-up: notification suggestions don't pop up by default (they wait in Now)",
-              pushes("suggestions") == [], pushes("suggestions"))
-        popups.SUGGESTION_POPUP_NOTIFICATIONS = True
-        try:
-            await popups.announce_suggestions(OWNER, "notification", ids["k1"], "From WhatsApp · Gal")
-        finally:
-            popups.SUGGESTION_POPUP_NOTIFICATIONS = False
-        pops = pushes("suggestions")
-        pop_ex = pops[0]["data"] if pops else {}
-        check("pop-up: with SUGGESTION_POPUP_NOTIFICATIONS=1 announced with its id",
-              len(pops) == 1 and pop_ex.get("ids") == [milk_s[0]["id"]]
-              and pop_ex.get("source_type") == "notification", pops)
+        check("pop-up: notification suggestions don't pop up (they wait in Now)", pushes("suggestions") == [], pushes("suggestions"))
 
         r = await client.get("/api/notifications")
         lst = await r.json()
@@ -867,7 +856,7 @@ async def main():
         evs = await r.json()
         types = [e["type"] for e in evs["events"]]
         check("push: catch-up returns queued events in order",
-              "alert" in types and "suggestions" in types and [e["seq"] for e in evs["events"]] == sorted(e["seq"] for e in evs["events"])
+              "alert" in types and [e["seq"] for e in evs["events"]] == sorted(e["seq"] for e in evs["events"])
               and evs["latest"] == evs["events"][-1]["seq"], evs)
         dev = phone_push.devices(OWNER)[0]
         check("push: fetch recorded on the device", dev["last_seq"] == evs["latest"] and dev["last_fetch_at"], dev)

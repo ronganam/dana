@@ -259,7 +259,7 @@ Tests: `test_now_hidden.py`.
 
 ### Suggestion pop-up
 
-The `suggestions` push (full-screen review on the phone) is sent for calls that just ended, and no longer for notification suggestions unless `SUGGESTION_POPUP_NOTIFICATIONS=1`. Those wait in `quiet`.
+The `suggestions` push (full-screen review on the phone) is sent for calls that just ended (`docs/calls.md`). A notification's suggestions wait in `quiet`.
 
 ## Self-check
 
@@ -316,4 +316,4 @@ Settings → Needs attention on the web (`static/attention.js`, `docs/web-design
 
 ## Configuration
 
-Constants in `core/now.py`: `LEDE_BRIEFING_HOURS` (3), `DAY_FIRST_HOUR` (6), `DAY_LAST_HOUR` (23). Environment: `NOW_MAX_NOTIFICATIONS` (3), `NOW_MAX_SUGGESTIONS` (4), `NOW_MAX_REMINDERS` (4), `NOW_MAX_DONE_CARDS` (3), `NOW_QUIET_CONFIDENCE` (0.7), `NOW_REMINDER_MAX_HOURS` (48), `NOW_CALENDAR_WAIT_SECONDS` (1.5), `SUGGESTION_POPUP_NOTIFICATIONS` (0), `CHECK_PUSH_FETCH_HOURS` (24), `CHECK_NOTIFICATION_SYNC_HOURS` (12), `CHECK_WAKE_DAYS` (3), `CHECK_CALLS_DAYS` (7).
+Constants in `core/now.py`: `LEDE_BRIEFING_HOURS` (3), `DAY_FIRST_HOUR` (6), `DAY_LAST_HOUR` (23). Environment: `NOW_MAX_NOTIFICATIONS` (3), `NOW_MAX_SUGGESTIONS` (4), `NOW_MAX_REMINDERS` (4), `NOW_MAX_DONE_CARDS` (3), `NOW_QUIET_CONFIDENCE` (0.7), `NOW_REMINDER_MAX_HOURS` (48), `NOW_CALENDAR_WAIT_SECONDS` (1.5), `CHECK_PUSH_FETCH_HOURS` (24), `CHECK_NOTIFICATION_SYNC_HOURS` (12), `CHECK_WAKE_DAYS` (3), `CHECK_CALLS_DAYS` (7).

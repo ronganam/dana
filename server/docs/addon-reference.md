@@ -332,12 +332,15 @@ A kind of thing an addon says to the user unasked (`Addon(says=)`), through `cor
 moment: waking, getting home, the end of a drive, noon, evening) or `quiet` (no message: on the day's
 line and in the next briefing). The user can change it, also to never. Every kind needs its
 `@addon.still_true(name)`, asked right before something that waited is said.
+`own_entry`: the addon's `@addon.day_past` already has an entry for the same thing on the day's line
+(with its own button), so Dana adds none there.
 
 | Field | Type | Default |
 |---|---|---|
 | `name` | str | required |
 | `label` | str | required |
 | `level` | str | `'quiet'` |
+| `own_entry` | bool | `False` |
 
 ## Functions on the manifest
 
@@ -1294,6 +1297,9 @@ phone push (only the keys the decorator declares). Weekly review:
 points the model writes. A section with either is never shown to the model
 (its words may be other people's); a line that is the `title` of one of
 the items its `data` lists is about that item.
+
+A briefing section whose source cannot be read raises `Unread`
+(`Unread("Your calendar")`), so the briefing says so instead of nothing.
 
 | Field | Type | Default |
 |---|---|---|
@@ -2477,6 +2483,9 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
       "moment",
       "quiet"
      ]
+    },
+    "own_entry": {
+     "type": "boolean"
     }
    },
    "required": [

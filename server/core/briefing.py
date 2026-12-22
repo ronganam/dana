@@ -8,7 +8,11 @@ not connected adds nothing. It leads with what changed since yesterday: a
 section's plain line that was in yesterday's briefing word for word ("3
 notifications need you" again) is left out, and a section whose lines are all
 yesterday's is passed to the model only by name, so standing lines come back
-only when their number changes (``section_points`` keeps each day's lines). The
+only when their number changes (``section_points`` keeps each day's lines). Two
+lines of its own are said word for word: "Your calendar could not be read" (a
+section that raised ``Unread``), once until it is read again, and "2 answers are
+ready" (a ``ready_answers`` provider: loops with a draft), when the number
+changed. The
 model turns that into a headline + a few points, written for them
 (``core/user_profile.for_user``); if it fails, a plain version is written from
 the same data. One row per user, local date and edition in ``briefings``;
@@ -46,10 +50,10 @@ import logging
 import os
 import re
 import time
-from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from core import authorship, budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
-from core.addons import BriefingContext, Section, marks, registry, store
+from core.addons import BriefingContext, Section, Unread, marks, registry, store
 from core.addons.addon import get_addon
 from core.db import get_db_connection
 from core.notify import notify
@@ -81,7 +85,7 @@ EDITIONS = (MORNING, EVENING)
 EVENING_FOR_HOUR = 8
 # The keys of the briefing's own metadata: an addon section under one of these is left out.
 CORE_KEYS = frozenset({"date", "weekday", "edition", "for_date", "calendar_ok", "changed", "yesterday",
-                       "section_points", "open_loops", SECTIONS, UNCHANGED, ABOUT, VERBATIM,
+                       "section_points", "open_loops", "ready_answers", "unread", SECTIONS, UNCHANGED, ABOUT, VERBATIM,
                        VERBATIM_KEYS})
 # The most points a briefing has with those said word for word.
 POINTS_MAX = 10
@@ -217,6 +221,9 @@ def collect(kind: str, user: User, now: datetime.datetime,
         try:
             with marks.watching() as read:
                 section = hook.func(user, ctx)
+        except Unread as e:
+            logger.info(f"The {kind} section of {hook.addon} for user {user.id}: {e}")
+            continue
         except Exception as e:
             logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
             continue
@@ -229,10 +236,10 @@ def collect(kind: str, user: User, now: datetime.datetime,
 
 async def collect_async(kind: str, user: User, now: datetime.datetime,
                         reserved: FrozenSet[str] = frozenset(), edition: str = MORNING,
-                        failed: Optional[Set[str]] = None) -> Dict[str, Section]:
+                        failed: Optional[Dict[str, str]] = None) -> Dict[str, Section]:
     """Async counterpart to :func:`collect`: runs both sync (in a thread) and
     async ``@addon.<kind>`` hooks for ``user`` in rank / addon order. ``failed``
-    collects the keys of the sections that raised."""
+    collects the keys of the sections that raised, each with what could not be read (``Unread``; "" for a bug)."""
     out: Dict[str, Section] = {}
     ctx = BriefingContext(now=now, edition=edition)
     hooks = sorted(registry.hooks(kind, user), key=lambda h: h.option("rank", 50))
@@ -247,9 +254,13 @@ async def collect_async(kind: str, user: User, now: datetime.datetime,
                 else:
                     section = await asyncio.to_thread(hook.func, user, ctx)
         except Exception as e:
-            logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+            what = e.what if isinstance(e, Unread) else ""
+            if what:
+                logger.info(f"The {kind} section of {hook.addon} for user {user.id}: {e}")
+            else:
+                logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
             if failed is not None:
-                failed.add(hook.key)
+                failed[hook.key] = what
             continue
         if section is None:
             continue
@@ -297,9 +308,10 @@ def since_yesterday(parts: Dict[str, Section], before: Optional[Dict[str, Any]])
     return changed, unchanged
 
 
-async def open_loops(user: User) -> Optional[int]:
-    """How many loops ``user`` has open (the ``open_loops`` provider of an addon of theirs); None without one."""
-    hook, value = await registry.answer("open_loops", user)
+async def _count(user: User, provider: str) -> Optional[int]:
+    """The number a provider of an addon of ``user``'s gives (``open_loops``: how many loops wait on them;
+    ``ready_answers``: how many have a draft ready to send); None without one."""
+    hook, value = await registry.answer(provider, user)
     if hook is None:
         return None
     try:
@@ -308,11 +320,42 @@ async def open_loops(user: User) -> Optional[int]:
         return None
 
 
+def _unread_line(what: str) -> str:
+    return str(Unread(what))
+
+
+def _ready_line(n: int) -> str:
+    return f"{n} answers are ready" if n != 1 else "1 answer is ready"
+
+
+def _before(user: User, d: Dict[str, Any]) -> Dict[str, Any]:
+    """The data of ``user``'s last briefing before ``d``'s, of either edition ({} without one)."""
+    with get_db_connection() as conn:
+        r = conn.execute("SELECT data FROM briefings WHERE user_id = ? AND (date < ? OR (date = ? AND edition = ? "
+                         "AND edition != ?)) ORDER BY date DESC, edition = ? DESC LIMIT 1",
+                         (user.id, d["date"], d["date"], MORNING, d["edition"], EVENING)).fetchone()
+    return json.loads(r["data"] or "{}") if r else {}
+
+
+def own_lines(user: User, d: Dict[str, Any]) -> List[Tuple[str, Section]]:
+    """The lines ``user``'s briefing ``d`` says of its own, as sections said word for word: what could not be read,
+    unless their last briefing could not read it either, and how many answers are ready, when that changed."""
+    last = _before(user, d)
+    out = [(key, Section(first=[_unread_line(what)])) for key, what in d["unread"].items()
+           if key not in (last.get("unread") or {})]
+    if d["ready_answers"] and d["ready_answers"] != last.get("ready_answers"):
+        out.append(("loops", Section(last=[_ready_line(d["ready_answers"])])))
+    return out
+
+
 def _written(b: Optional[Dict[str, Any]]) -> List[str]:
-    """The points of a stored briefing without those a section said word for word."""
+    """The points of a stored briefing without those said word for word."""
     points, about = (b or {}).get("points") or [], (b or {}).get("about") or []
-    own = set(((b or {}).get("data") or {}).get(VERBATIM_KEYS) or [])
-    return [p for i, p in enumerate(points) if not (i < len(about) and about[i].get("section") in own)]
+    data = (b or {}).get("data") or {}
+    own = set(data.get(VERBATIM_KEYS) or [])
+    lines = {_unread_line(w) for w in (data.get("unread") or {}).values()} | {_ready_line(data.get("ready_answers") or 0)}
+    return [p for i, p in enumerate(points)
+            if p not in lines and not (i < len(about) and about[i].get("section") in own)]
 
 
 async def gather(user: User, edition: str = MORNING) -> Dict[str, Any]:
@@ -324,7 +367,8 @@ async def gather(user: User, edition: str = MORNING) -> Dict[str, Any]:
     for hook in sorted(registry.hooks("briefing", None), key=lambda h: h.option("rank", 50)):
         if hook.key not in CORE_KEYS and hook.option("has_default", False):
             defaults[hook.key] = copy.deepcopy(hook.option("default"))
-    parts = await collect_async("briefing", user, when, CORE_KEYS, edition)
+    failed: Dict[str, str] = {}
+    parts = await collect_async("briefing", user, when, CORE_KEYS, edition, failed)
     yesterday = get_day(user, (now.date() - datetime.timedelta(days=1)).isoformat(), edition)
     changed, unchanged = since_yesterday(parts, yesterday)
     data: Dict[str, Any] = {"date": today, "edition": edition, "for_date": when.date().isoformat(),
@@ -335,8 +379,10 @@ async def gather(user: User, edition: str = MORNING) -> Dict[str, Any]:
     data["changed"] = changed
     data["yesterday"] = _written(yesterday)
     data["section_points"] = {key: list(section.points) for key, section in parts.items()}
+    data["unread"] = {key: what for key, what in failed.items() if what}
+    data["ready_answers"] = await _count(user, "ready_answers")
     if edition == EVENING:
-        data["open_loops"] = await open_loops(user)
+        data["open_loops"] = await _count(user, "open_loops")
     data[SECTIONS] = parts
     data[UNCHANGED] = unchanged
     data[VERBATIM] = [(key, section) for key, section in parts.items() if section.verbatim]
@@ -360,7 +406,7 @@ async def refreshed(user: User, b: Dict[str, Any]) -> Dict[str, Any]:
     says when, and an ``about`` whose item is dealt with since gets ``gone``. A section that fails, and a calendar that can't be read, keep what was stored; so does everything
     when the read takes longer than :data:`LIVE_SECONDS`."""
     now = clock.now()
-    failed: Set[str] = set()
+    failed: Dict[str, str] = {}
     try:
         parts = await asyncio.wait_for(
             collect_async("briefing", user, speaks_for(now, b["edition"]), CORE_KEYS, b["edition"], failed), LIVE_SECONDS)
@@ -420,12 +466,15 @@ def plain_briefing(d: Dict[str, Any]) -> Dict[str, Any]:
     evs = d.get("events") or []
     n = len(evs)
     head = "Tomorrow" if d.get("edition") == EVENING else d["weekday"]
-    headline = f"{head}: " + (f"{n} event{'s' if n != 1 else ''}" if n else "a clear calendar")
+    if n:
+        headline = f"{head}: {n} event{'s' if n != 1 else ''}"
+    else:
+        headline = head if "events" in (d.get("unread") or {}) else f"{head}: a clear calendar"
     headline += "".join(p.headline for p in parts)
     return {"headline": headline, "points": pts[:6] or [NOTHING_NEW]}
 
 
-_HIDDEN = ("calendar_ok", ABOUT, "section_points", "changed", "yesterday", SECTIONS, UNCHANGED, VERBATIM,
+_HIDDEN = ("calendar_ok", "unread", "ready_answers", ABOUT, "section_points", "changed", "yesterday", SECTIONS, UNCHANGED, VERBATIM,
            VERBATIM_KEYS)
 
 
@@ -571,7 +620,7 @@ async def build_and_store(user: User, trigger: str, edition: str = MORNING) -> D
     async with _build_locks.setdefault(user.id, asyncio.Lock()):
         d = await gather(user, edition)
         verbatim = d.pop(VERBATIM)
-        text = with_verbatim(await compose({**d, VERBATIM: verbatim}, user), verbatim)
+        text = with_verbatim(await compose({**d, VERBATIM: verbatim}, user), [*own_lines(user, d), *verbatim])
         d[VERBATIM_KEYS] = [key for key, _ in verbatim]
         d.pop(SECTIONS, None)
         d.pop(UNCHANGED, None)

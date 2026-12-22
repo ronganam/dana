@@ -215,6 +215,14 @@ def _waiting(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows if not draft_block.is_group(r["channel"], r["chat_id"])]
 
 
+def ready(user: User) -> int:
+    """How many of ``user``'s open questions have an answer ready to send."""
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND draft != ''",
+                            (user.id,)).fetchall()
+    return sum(1 for r in rows if draft_block.has_draft(r))
+
+
 def _set(user: User, loop_id: str, **values: Any) -> None:
     with get_db_connection() as conn:
         # scoped: the user's own loop

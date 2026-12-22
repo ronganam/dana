@@ -287,6 +287,11 @@ def finished_today(user: User, ctx: NowContext) -> List[DayItem]:
     return out
 
 
+@addon.still_true("marked_done")
+async def still_marked_done(user: User, key: str, data: Dict[str, Any]) -> bool:
+    return evidence.still_marked(user, str(data["task_id"]))
+
+
 # --- Now: someday (someday.py) --------------------------------------------------------
 
 @addon.provide("day_someday")

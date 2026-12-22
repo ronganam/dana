@@ -11,8 +11,9 @@ the model's answers               what happens (``task_evidence.state``)
 ================================  ===========================================
 done ≥ 0.9 and about ≥ 0.8        ``completed``: the task is marked done
                                   (``done_by`` 'dana', ``done_why``), the
-                                  reminder cleared on the phone, one quiet
-                                  push, an Undo, a "Done: …" card for 24 h
+                                  reminder cleared on the phone, an Undo, a
+                                  "Done: …" card for 24 h; Dana says so
+                                  quietly (``tasks.marked_done``)
 done ≥ 0.6                        ``proposed``: a "Done? …" card asks (one
                                   open proposal per task: a newer one
                                   replaces it)
@@ -41,7 +42,7 @@ import logging
 import uuid
 from typing import Any, Dict, List, Mapping, Optional, Sequence, TypedDict
 
-from core import cards, clock, notify, undoable, users
+from core import cards, clock, notify, speak, undoable, users
 from core.addons import helpers
 from core.db import get_db_connection
 from core.users import User
@@ -330,19 +331,23 @@ def reason(row: Mapping[str, Any]) -> str:
 
 
 async def _announce(user: User, task: Mapping[str, Any], row: Mapping[str, Any]) -> None:
-    """Dana marked ``task`` done: its reminder leaves the user's devices, an Undo is registered
-    and one quiet push says so."""
+    """Dana marked ``task`` done: its reminder leaves the user's devices at once, an Undo is registered,
+    and Dana says so as the user chose for ``tasks.marked_done`` (docs/speak.md)."""
     task_id, title = str(task["id"]), str(task.get("title") or "")
     undoable.safe_record(f"Marked “{title[:60]}” done", lambda: _undo_completed(user, task_id), "task_evidence")
-    text = f"{reason(row) or 'It looks done'}. Not done? Open Dana."
-    for message in (notify.Message(kind="reminder_clear", data={"task_id": task_id}),
-                    notify.Message(text=f"✅ Done: {title}\n{text}", kind="notify",
-                                   data={"title": f"Done: {title}"[:200], "text": text[:4000],
-                                         "tag": f"taskdone-{task_id}", "channel": "digest"})):
-        try:
-            await notify.send(user, message)
-        except Exception as e:
-            logger.warning(f"Telling user {user.id} that task {task_id} was marked done failed: {e}")
+    try:
+        await notify.send(user, notify.Message(kind="reminder_clear", data={"task_id": task_id}))
+        await speak.say(user, speak.Say("tasks.marked_done", key=str(row["id"]), title=f"Done: {title}",
+                                        text="Not done? Open Dana.", why=reason(row) or "It looks done",
+                                        link="/tasks", data={"task_id": task_id}))
+    except Exception as e:
+        logger.warning(f"Telling user {user.id} that task {task_id} was marked done failed: {e}")
+
+
+def still_marked(user: User, task_id: str) -> bool:
+    """Whether ``user``'s task is still done, by Dana."""
+    task = service.get_task(user, task_id) or {}
+    return task.get("status") == "completed" and task.get("done_by") == "dana"
 
 
 # --- The tasks add-on's own sources, batched --------------------------------------------------

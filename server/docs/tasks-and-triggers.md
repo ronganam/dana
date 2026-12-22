@@ -59,7 +59,7 @@ A task is the one record of an errand, so `add_task` never adds a second one for
 
 | The model says | Then |
 |---|---|
-| `done` ≥ 0.9 and `about` ≥ 0.8 | **Dana completes the task** through `service.complete_task` (so `tasks.task.completed` is emitted), with `done_by = 'dana'` and `done_why`; the reminder leaves the phone (`reminder_clear`), an Undo is registered, one quiet push says "Done: <title>" (`kind: notify`, tag `taskdone-<task id>`, channel `digest`), and Now shows "Done: <title>" for 24 h (docs/now.md) |
+| `done` ≥ 0.9 and `about` ≥ 0.8 | **Dana completes the task** through `service.complete_task` (so `tasks.task.completed` is emitted), with `done_by = 'dana'` and `done_why`; the reminder leaves the phone (`reminder_clear`), an Undo is registered, Dana says "Done: <title>" as the user chose for `tasks.marked_done` (`docs/speak.md`; it starts quiet: the day's line, where the entry has "Not done", and the next briefing), and Now shows "Done: <title>" for 24 h (docs/now.md) |
 | `done` ≥ 0.6 and `about` ≥ 0.6 | **proposed**: Now asks "Done? <title>" (Done / Not yet). One open proposal per task: a newer one replaces it |
 | `about` ≥ 0.75 | **linked**: the thing is about the task (a `task_links` row with role `about` when it has a ref) |
 | anything else | nothing |

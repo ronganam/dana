@@ -14,7 +14,7 @@ means) and a section listing the user's accounts (:func:`accounts_section`).
 Tools: ``tools.py``."""
 
 from core.users import User
-from core.addons import Addon, Fix, PromptPart, LlmJob, Page, Nav, Need, Touches
+from core.addons import Addon, Fix, PromptPart, LlmJob, Page, Nav, Need, SayKind, Touches
 from addons.money import after_sync, classify, dashboard, savings, signals, sources, store
 from addons.money.config import ADDON
 from addons.money.event_types import MONEY_EVENTS
@@ -90,6 +90,14 @@ addon = Addon(
     ),
     realtime=True,
     events=MONEY_EVENTS,
+    # One per kind of alerts.KINDS, under its name: what its default watch tells the user as (docs/speak.md).
+    says=(SayKind("low_balance", "The bank balance may run low", level="now"),
+          SayKind("unusual", "An unusual or a double charge", level="now"),
+          SayKind("salary", "The salary is late", level="moment"),
+          SayKind("renewal", "A yearly charge renews soon", level="moment"),
+          SayKind("card_bill", "A card bill bigger than usual", level="moment"),
+          SayKind("price", "A regular charge changed its price"),
+          SayKind("move", "This month's way to save")),
 )
 
 after_sync.on_transactions(signals.reconcile_hook)

@@ -154,14 +154,25 @@ async def act_one(user: User, ref: str, action: str, args: Dict[str, Any], now: 
 
 @addon.job(every=minutes(5))
 async def loops_tick(user: User) -> Dict[str, int]:
-    """``user``'s loops over time (loops.tick): snoozed back, shown, the deadline nudge, expiry."""
+    """``user``'s loops over time (loops.tick): snoozed back, shown, one word at a deadline, expiry."""
     return await loops.tick(user)
+
+
+@addon.still_true("loop_due")
+async def still_due(user: User, key: str, data: Dict[str, Any]) -> bool:
+    return loops.still_open(user, str(data["id"]))
 
 
 @addon.job(every=minutes(5), delay=60, timeout=900)
 async def prepare_answers(user: User) -> int:
     """``user``'s questions that just showed (or changed) get a prepared answer (addons/phone/drafts.py)."""
     return await drafts.prepare(user)
+
+
+@addon.provide("ready_answers")
+def ready_answers(user: User) -> int:
+    """How many of ``user``'s open questions have an answer ready to send (the briefing says it)."""
+    return drafts.ready(user)
 
 
 # --- Briefing & weekly review ---------------------------------------------------------------
