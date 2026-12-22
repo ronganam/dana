@@ -14,6 +14,8 @@ What hooks get besides the user: :class:`NowContext`, :class:`BriefingContext`,
 - :class:`DayItem` — an item in the Now screen's day strip (``@addon.day_items``);
 - :class:`Section` — a part of the morning briefing (``@addon.briefing``) or the weekly review (``@addon.review``);
 - :class:`Hit` — a result of the global search (``@addon.search``);
+- :class:`StyleSource` / :class:`StyleItem` — the user's own messages for "How you write" (``style_source``), and
+  :class:`DraftAsk` → :class:`Draft` of :class:`DraftOption` for text written as them (``write_as_user``);
 - :class:`Check` — a line of the self-checks (``@addon.selfcheck``), with an optional :class:`Fix`;
 - :class:`Approval` — the Approve card of a tool call (``@addon.tool(describe=)``).
 
@@ -610,6 +612,79 @@ class LearnItem:
     kind: str = "item"
     by_others: bool = True
     ready: bool = True
+
+
+# --- How the user writes (docs/style.md) -----------------------------------------------
+
+@dataclass(frozen=True)
+class StyleItem:
+    """One message the user wrote themselves, given by a :class:`StyleSource`.
+
+    ``id``: unique within the source. ``at``: when, UTC ISO 8601. ``text``: their own words only (no quote,
+    no forward, no signature). ``to`` / ``to_key``: whom it went to, a name to show and a stable key (a chat
+    id, an address), which leaving a chat out is matched by. ``register``: ``chat`` (one person), ``group``,
+    ``mail`` or ``dana`` (typed to Dana). ``answers``: what it replied to; others' words, never stored."""
+    id: str
+    at: str
+    text: str
+    to: str
+    to_key: str
+    register: str = "chat"
+    answers: str = ""
+
+
+@dataclass(frozen=True)
+class StyleSource:
+    """A place the user's own messages can be learned from, one the user turns on in "How you write"
+    (``@addon.provide("style_source")``: ``def f(user) -> list[StyleSource]``, sync or async; asked only while
+    the addon is connected, and it reads nothing by itself).
+
+    ``key``: lower-case, unique across addons. ``label`` / ``about``: its name and one line for the page.
+    ``items``: ``async (skip_chats: set[str], limit: int) -> list[StyleItem]``, newest first, bounded in time
+    (a chat that fails is skipped; raise when nothing could be read). ``chats``: ``async () -> list[(to_key,
+    name)]``, for leaving some out. ``count``: ``async () -> int``, how many messages it would read, only
+    when that is cheap to tell."""
+    key: str
+    label: str
+    about: str
+    items: Callable[..., Any]
+    chats: Optional[Callable[..., Any]] = None
+    count: Optional[Callable[..., Any]] = None
+
+
+@dataclass(frozen=True)
+class DraftAsk:
+    """What to write as the user (``registry.provider("write_as_user", user)``:
+    ``async def f(user, DraftAsk) -> Draft | None``).
+
+    ``channel``: ``whatsapp`` | ``telegram`` | ``gmail``. ``to`` / ``to_key``: whom. ``intent``: what it should
+    say or do. ``thread``: the latest messages as (who, text), oldest first ("Me": the user). ``own``: the
+    user's latest messages in this same chat, never another's (read live, not stored). ``facts``: what is known
+    and may be used. ``language``: a code (``he``); "" = the chat's own."""
+    channel: str
+    to: str
+    to_key: str
+    intent: str
+    thread: Sequence[Tuple[str, str]] = ()
+    own: Sequence[str] = ()
+    facts: Sequence[str] = ()
+    language: str = ""
+
+
+@dataclass(frozen=True)
+class DraftOption:
+    """One text the user could send, under a short ``label`` ("Yes", "No", "Reply")."""
+    label: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Draft:
+    """What was written: its ``id`` (``draft_sent`` takes it), one or two ``options`` and what the writer did
+    not know (``missing``: "what time you arrive"), never invented."""
+    id: str
+    options: Sequence[DraftOption]
+    missing: Sequence[str] = ()
 
 
 # --- Self-checks ----------------------------------------------------------------------

@@ -1,16 +1,17 @@
 """The WhatsApp addon's background work (docs/whatsapp.md):
 
 - at start: report where each connected user's inbound voice transcripts go on Telegram;
-- every ``accounts.REFRESH_SECONDS``: learn the account of a connection that has none.
+- every ``accounts.REFRESH_SECONDS``: learn the account of a connection that has none;
+- providers: ``style_source`` and ``chat_thread`` (docs/style.md).
 """
 
 import datetime
 import logging
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
-from core.addons import store
+from core.addons import StyleSource, store
 from core.users import User
-from addons.whatsapp import accounts, config
+from addons.whatsapp import accounts, config, style
 from addons.whatsapp.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -44,3 +45,16 @@ async def log_voice_chat(user: User) -> None:
 @addon.job(every=datetime.timedelta(seconds=accounts.REFRESH_SECONDS))
 async def learn_account(user: User) -> Optional[str]:
     return await accounts.refresh_user(user)
+
+
+@addon.provide("style_source", source="whatsapp")
+def style_source(user: User) -> List[StyleSource]:
+    """The user's own WhatsApp messages for How you write (docs/style.md)."""
+    return style.sources(user)
+
+
+@addon.provide("chat_thread", source="whatsapp")
+async def chat_thread(user: User, to: str, limit: int) -> Dict[str, Any]:
+    """The latest messages of the chat ``to`` names, for a draft: ``{to_key, name, messages}`` (``messages``:
+    ``{from_me, sender, text}``, oldest first; None: they could not be read). ValueError: none or several match."""
+    return await style.thread(user, to, limit)

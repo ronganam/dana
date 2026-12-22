@@ -1,16 +1,17 @@
 """The gmail addon's jobs: ``inbox`` (``gmail.email.received`` for new mail,
 about every minute: event_types.py) and its daily prune; the ``money_evidence``
 provider (an announced email naming a charge's amount: docs/money.md,
-"Explaining a charge")."""
+"Explaining a charge"), and ``style_source`` and ``chat_thread`` (docs/style.md)."""
 
 import datetime
 import json
 from typing import Any, Dict, List
 
+from core.addons import StyleSource
 from core.db import get_db_connection
 from core.text import mentions_amount
 from core.users import User
-from addons.gmail import event_types
+from addons.gmail import event_types, style
 from addons.gmail.addon import addon
 
 
@@ -48,3 +49,16 @@ def money_evidence(user: User, amount: float, start: datetime.datetime, end: dat
                     "detail": snippet or subject, "at": r["emitted_at"],
                     "ref": {"type": "email", "id": d["message_id"]}})
     return out
+
+
+@addon.provide("style_source", source="gmail")
+def style_source(user: User) -> List[StyleSource]:
+    """The mail the user sent for How you write (docs/style.md)."""
+    return style.sources(user)
+
+
+@addon.provide("chat_thread", source="gmail")
+async def chat_thread(user: User, to: str, limit: int) -> Dict[str, Any]:
+    """The latest messages of the chat ``to`` names, for a draft: ``{to_key, name, messages}`` (``messages``:
+    ``{from_me, sender, text}``, oldest first; None: they could not be read). ValueError: none or several match."""
+    return await style.thread(user, to, limit)

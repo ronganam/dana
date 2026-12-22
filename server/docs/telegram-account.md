@@ -84,6 +84,10 @@ there.
 - `send(conn, chat, text)`: the one write, a message to a chat the account sees
   (a text over 4096 characters as several messages, cut at a line break).
 
+`addons/telegram_account/style.py` gives How you write (docs/style.md) what the user wrote in their 40 most recent private
+chats and groups (at most 40 messages a chat, a year back; no channels, bots or forwards), read only once they turn it
+on; it stops when Telegram asks to wait. It also gives `chat_thread`: the latest messages of the one chat a name means.
+
 ## Tools
 
 The three readers are read-only and `untrusted_result` (the rest of the turn asks

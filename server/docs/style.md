@@ -1,0 +1,116 @@
+# How you write
+
+The `style` add-on learns how the user writes from the places they turn on, and writes messages that sound like
+them. It is on by default and learns nothing by itself: every source is off until the user turns it on. Nothing
+it writes is sent by it.
+
+Code: `addons/style/`. Tests: `bin/test test_style` (rules, learning, writing, screens) and `bin/test
+test_style_sources` (what WhatsApp, Telegram and Gmail give).
+
+| File | What |
+|---|---|
+| `words.py` | the text rules, all in code: a message's language, which messages are the user's own words, hashes, masking |
+| `measure.py` | what is counted about the messages of one kind and language |
+| `sources.py` | the sources on offer, and the add-on's own two (typed to Dana, pasted samples) |
+| `learner.py` | a learning: read, leave out, count, one model call a card, keep |
+| `compose.py` | writing as the user: one model call, then checks |
+| `prompt.py` | the line in Dana's own prompt |
+| `store.py` | the tables |
+| `tools.py`, `screens.py`, `hooks.py` | `draft_as_me`; the screens; the jobs and providers |
+
+## Sources
+
+An add-on gives sources with `@addon.provide("style_source")`: `def f(user) -> list[StyleSource]`
+(`core/addons/hooks.py`). A source has `items(skip_chats, limit)` → `StyleItem`s newest first, and may have `chats()`
+(for leaving some out) and `count()` (how many it would read, when that is cheap). It is listed only while its add-on
+is connected; one that was on and is not connected keeps its switch and what it gave, and the page says "Not
+connected".
+
+| Source | What it gives |
+|---|---|
+| `whatsapp` | what the user typed in the 40 most recently active chats, at most 40 a chat (docs/whatsapp.md) |
+| `whatsapp_voice` | voice notes the user recorded that Dana transcribed; kept in memory only, so since the server started, at most the last 256 of everyone's |
+| `telegram` | the same as WhatsApp's from their own Telegram account: people and groups, no channels or bots |
+| `gmail` | mail they sent in the last year, without the quoted chain, forwards, calendar answers and the signature |
+| `typed` | what they typed to Dana (kind `dana`): for understanding them, not for messages to people |
+| `samples` | messages or mail they pasted on the page (of chats: a message a line) |
+
+Calls are not offered: a call's transcript does not say who is speaking. The page says so.
+
+## Kinds and languages
+
+Everything is learned per **kind** (`register`: `chat` one person, `group`, `mail`, `dana`) and **language**. The
+language goes by the share of letters in each script: a message is in its non-Latin script from 35 %, so Hebrew with
+English words in it is Hebrew. Two languages of one script cannot be told apart; the first of the user's own is taken.
+
+## Learning
+
+Nightly at 04:20 when a week passed since the last, and on "Learn now" (then the monthly budget does not hold it). It
+runs in the background; the page shows what it does.
+
+1. **Read** at most 400 messages from each source that is on, at most 150 s each. One that fails keeps what was learned
+   from it before, and the page says so.
+2. **Leave out** (`words.own_words`, `learner._sort_out`): older than 12 months, left-out chats, forwards, links alone,
+   codes, long digits, program code, pasted text over 1,200 characters, long texts repeated word for word, and what
+   Dana wrote: every draft (by its hash) and every message or mail the user approved for Dana to send (from the action
+   log, as long as it is kept). Whether the user dictated an approved text is not recorded, so dictated ones are left
+   out too. A mail Dana drafted into Gmail and the user sent from there is not recognised.
+3. **Count** (`measure.py`), from 5 messages of a kind and language: usual length, messages in a row, emoji, closing
+   punctuation, greetings, sign-offs, laughter, usual short answers.
+4. **Describe**, from 25: one call (`style_learn`, balanced) sees at most 120 masked messages taken in turns from every
+   source and chat, the counts, and where the user changed Dana's drafts. It writes the **card** (at most 900
+   characters, in English, quoting the user's words as they are; for Hebrew also the grammatical gender they use of
+   themselves) and names up to 12 examples by id. Code keeps only ids it showed, and masks everything again. Below 25
+   there is no card; pasted samples are still kept as examples.
+
+**Masking** (`words.Masker`): names (from `known_names` providers: people, contacts; whom the messages went to; chat
+names), numbers, addresses, links and mail addresses become `[name]`, `[number]`, `[address]`, `[link]`, `[mail]` before
+the model sees anything. An example that still holds a long number, a code or a link is dropped. A name nobody saved is
+not known to code; the model is asked for examples that say nothing private, and the user can remove any.
+
+**A card the user edited is theirs**: a newer one waits beside it (`next_text`) and the page offers both. Turning a
+source off removes its examples and every count and card learned with it, and learns again without it; an edited card
+stays. Leaving a chat out does the same for that chat.
+
+## What is kept
+
+Counts, cards, masked examples and the user's choices; never the messages. Tables (each per user): `style_sources`,
+`style_skips`, `style_measures`, `style_cards`, `style_examples` (a removed one keeps only its hash, so it is not
+picked again), `style_samples` (as pasted), `style_drafts` (the texts of drafts and what was sent for 60 days; their
+hashes for 400, longer than a learning looks back, so Dana does not learn from itself). "Forget everything" empties
+them all.
+
+## Writing
+
+`registry.provider("write_as_user", user)` → `async def f(user, DraftAsk) -> Draft | None`. One call without tools
+(`style_draft`, balanced; the budget holds it unless the user started it) sees the card, the counts, the examples, the
+thread, and `own`: the user's latest messages **in that same chat**, never another's, given by the caller and not
+kept. The thread, the names and the facts are framed as others' text. A chat with nothing learned uses what was learned
+in groups, and the other way round. With every source off it writes plainly and short.
+
+It answers only from the thread, the facts and the request. What it does not know comes back in `missing`, never
+invented. A yes or no question gets two options, "Yes" and "No". Code then checks each text: the language, at most 2.5
+times the usual length (with a floor), no blank to fill in, no link and no number that was not given. What fails is
+asked for once more with the reasons; then the answer is None, as it is when the model fails or the budget is spent.
+
+`draft_sent` (`def f(user, draft_id, text) -> bool`) tells the add-on what the user really sent. Where it differs, the
+next learning sees both.
+
+**In chat**: `draft_as_me(to, about, channel)` finds the chat through the channel's add-on (`chat_thread`), and returns
+the text framed as made from others' words. The ordinary send tools send it, after the user's OK. Nothing here is offered
+to connected apps.
+
+`chat_thread` (`source=` the channel): `async def f(user, to, limit) -> {to_key, name, messages}`, `messages`:
+`{from_me, sender, text}` oldest first, None when they could not be read; `ValueError` with a sentence when no chat or
+several match.
+
+## In Dana's prompt
+
+One line of at most 400 characters (`prompt.py`), made by code from the counts and the user's own words with their
+meaning, worded as a description. Never a card, an example or others' text. It is cached and rebuilt after each change.
+
+## The screen
+
+"How you write" (`core/screens.py`): the sources with their switches; a source's page with its left-out chats, or the
+samples; the cards (editable); the examples (each removable, with Undo); "Try it" (paste a message, see the answer;
+nothing is sent or kept but the draft's hash and text as above); "Learn now"; "Forget everything".

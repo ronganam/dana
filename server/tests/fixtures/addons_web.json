@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.16.0",
+   "dana_version": "10.20.0",
    "entries": [
     {
      "author": "Someone",
@@ -408,7 +408,7 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
@@ -780,16 +780,16 @@
      "settings": [
       {
        "can_change": true,
-       "default": "now",
+       "default": "page",
        "description": "Where Dana's proposals to fill people in from your calls show",
-       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "help": "page (on each person's page and in the weekly review), now (also one a day on the Now screen) or off",
        "label": "Proposals from calls",
        "name": "proposals",
-       "placeholder": "now",
+       "placeholder": "page",
        "rule": null,
        "type": "text",
        "url": null,
-       "value": "now",
+       "value": "page",
        "why_not": null
       }
      ],
@@ -885,7 +885,7 @@
      ],
      "options": false,
      "pages": [
-      "Inbox",
+      "Messages",
       "Calls"
      ],
      "requires": null,
@@ -2136,6 +2136,75 @@
      "check": false,
      "connect_label": null,
      "connect_url": null,
+     "connected": true,
+     "credentials": [],
+     "description": "Writes messages that sound like you, learned only from the places you turn on",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Answer Maya that I'll be there",
+      "Write to Gal and ask whether Thursday still works"
+     ],
+     "features": [
+      "Learns how you write in each language, to people, in groups and in mail",
+      "Learns only from the places you turn on; everything is off at first",
+      "You can read, change and delete all it learned"
+     ],
+     "icon": "sparkles",
+     "name": "style",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Learning from your WhatsApp messages and writing in them"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Learning from the mail you sent and writing mail"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "telegram_account",
+       "why": "Learning from your Telegram messages and writing in them"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "on",
+     "title": "How you write",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [],
+      "reads": [
+       "whatsapp",
+       "gmail",
+       "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
      "connected": false,
      "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
@@ -2310,7 +2379,7 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
@@ -2630,16 +2699,16 @@
      "settings": [
       {
        "can_change": true,
-       "default": "now",
+       "default": "page",
        "description": "Where Dana's proposals to fill people in from your calls show",
-       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "help": "page (on each person's page and in the weekly review), now (also one a day on the Now screen) or off",
        "label": "Proposals from calls",
        "name": "proposals",
-       "placeholder": "now",
+       "placeholder": "page",
        "rule": null,
        "type": "text",
        "url": null,
-       "value": "now",
+       "value": "page",
        "why_not": null
       }
      ],
@@ -2722,7 +2791,7 @@
      ],
      "options": false,
      "pages": [
-      "Inbox",
+      "Messages",
       "Calls"
      ],
      "requires": null,
@@ -3836,6 +3905,75 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Writes messages that sound like you, learned only from the places you turn on",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Answer Maya that I'll be there",
+      "Write to Gal and ask whether Thursday still works"
+     ],
+     "features": [
+      "Learns how you write in each language, to people, in groups and in mail",
+      "Learns only from the places you turn on; everything is off at first",
+      "You can read, change and delete all it learned"
+     ],
+     "icon": "sparkles",
+     "name": "style",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Learning from your WhatsApp messages and writing in them"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Learning from the mail you sent and writing mail"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "telegram_account",
+       "why": "Learning from your Telegram messages and writing in them"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "How you write",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [],
+      "reads": [
+       "whatsapp",
+       "gmail",
+       "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -3999,7 +4137,7 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
@@ -4345,16 +4483,16 @@
      "settings": [
       {
        "can_change": true,
-       "default": "now",
+       "default": "page",
        "description": "Where Dana's proposals to fill people in from your calls show",
-       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "help": "page (on each person's page and in the weekly review), now (also one a day on the Now screen) or off",
        "label": "Proposals from calls",
        "name": "proposals",
-       "placeholder": "now",
+       "placeholder": "page",
        "rule": null,
        "type": "text",
        "url": null,
-       "value": "now",
+       "value": "page",
        "why_not": null
       }
      ],
@@ -4437,7 +4575,7 @@
      ],
      "options": false,
      "pages": [
-      "Inbox",
+      "Messages",
       "Calls"
      ],
      "requires": null,
@@ -5539,6 +5677,75 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Writes messages that sound like you, learned only from the places you turn on",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Answer Maya that I'll be there",
+      "Write to Gal and ask whether Thursday still works"
+     ],
+     "features": [
+      "Learns how you write in each language, to people, in groups and in mail",
+      "Learns only from the places you turn on; everything is off at first",
+      "You can read, change and delete all it learned"
+     ],
+     "icon": "sparkles",
+     "name": "style",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Learning from your WhatsApp messages and writing in them"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Learning from the mail you sent and writing mail"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "telegram_account",
+       "why": "Learning from your Telegram messages and writing in them"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "How you write",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [],
+      "reads": [
+       "whatsapp",
+       "gmail",
+       "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -5702,7 +5909,7 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
@@ -6022,16 +6229,16 @@
      "settings": [
       {
        "can_change": true,
-       "default": "now",
+       "default": "page",
        "description": "Where Dana's proposals to fill people in from your calls show",
-       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "help": "page (on each person's page and in the weekly review), now (also one a day on the Now screen) or off",
        "label": "Proposals from calls",
        "name": "proposals",
-       "placeholder": "now",
+       "placeholder": "page",
        "rule": null,
        "type": "text",
        "url": null,
-       "value": "now",
+       "value": "page",
        "why_not": null
       }
      ],
@@ -6114,7 +6321,7 @@
      ],
      "options": false,
      "pages": [
-      "Inbox",
+      "Messages",
       "Calls"
      ],
      "requires": null,
@@ -7178,6 +7385,75 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Writes messages that sound like you, learned only from the places you turn on",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Answer Maya that I'll be there",
+      "Write to Gal and ask whether Thursday still works"
+     ],
+     "features": [
+      "Learns how you write in each language, to people, in groups and in mail",
+      "Learns only from the places you turn on; everything is off at first",
+      "You can read, change and delete all it learned"
+     ],
+     "icon": "sparkles",
+     "name": "style",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Learning from your WhatsApp messages and writing in them"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Learning from the mail you sent and writing mail"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "telegram_account",
+       "why": "Learning from your Telegram messages and writing in them"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "How you write",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [],
+      "reads": [
+       "whatsapp",
+       "gmail",
+       "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -7346,7 +7622,7 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
@@ -7666,16 +7942,16 @@
      "settings": [
       {
        "can_change": true,
-       "default": "now",
+       "default": "page",
        "description": "Where Dana's proposals to fill people in from your calls show",
-       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "help": "page (on each person's page and in the weekly review), now (also one a day on the Now screen) or off",
        "label": "Proposals from calls",
        "name": "proposals",
-       "placeholder": "now",
+       "placeholder": "page",
        "rule": null,
        "type": "text",
        "url": null,
-       "value": "now",
+       "value": "page",
        "why_not": null
       }
      ],
@@ -7758,7 +8034,7 @@
      ],
      "options": false,
      "pages": [
-      "Inbox",
+      "Messages",
       "Calls"
      ],
      "requires": null,
@@ -8822,6 +9098,75 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Writes messages that sound like you, learned only from the places you turn on",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Answer Maya that I'll be there",
+      "Write to Gal and ask whether Thursday still works"
+     ],
+     "features": [
+      "Learns how you write in each language, to people, in groups and in mail",
+      "Learns only from the places you turn on; everything is off at first",
+      "You can read, change and delete all it learned"
+     ],
+     "icon": "sparkles",
+     "name": "style",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Learning from your WhatsApp messages and writing in them"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Learning from the mail you sent and writing mail"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "telegram_account",
+       "why": "Learning from your Telegram messages and writing in them"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "How you write",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [],
+      "reads": [
+       "whatsapp",
+       "gmail",
+       "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -8990,7 +9335,7 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
@@ -9310,16 +9655,16 @@
      "settings": [
       {
        "can_change": true,
-       "default": "now",
+       "default": "page",
        "description": "Where Dana's proposals to fill people in from your calls show",
-       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "help": "page (on each person's page and in the weekly review), now (also one a day on the Now screen) or off",
        "label": "Proposals from calls",
        "name": "proposals",
-       "placeholder": "now",
+       "placeholder": "page",
        "rule": null,
        "type": "text",
        "url": null,
-       "value": "now",
+       "value": "page",
        "why_not": null
       }
      ],
@@ -9402,7 +9747,7 @@
      ],
      "options": false,
      "pages": [
-      "Inbox",
+      "Messages",
       "Calls"
      ],
      "requires": null,
@@ -10453,6 +10798,75 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Writes messages that sound like you, learned only from the places you turn on",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Answer Maya that I'll be there",
+      "Write to Gal and ask whether Thursday still works"
+     ],
+     "features": [
+      "Learns how you write in each language, to people, in groups and in mail",
+      "Learns only from the places you turn on; everything is off at first",
+      "You can read, change and delete all it learned"
+     ],
+     "icon": "sparkles",
+     "name": "style",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Learning from your WhatsApp messages and writing in them"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Learning from the mail you sent and writing mail"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "telegram_account",
+       "why": "Learning from your Telegram messages and writing in them"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "How you write",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [],
+      "reads": [
+       "whatsapp",
+       "gmail",
+       "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -10619,7 +11033,8 @@
     "phone",
     "homeassistant",
     "watches",
-    "jobs"
+    "jobs",
+    "style"
    ],
    "capabilities": [
     "ops",
@@ -10639,7 +11054,8 @@
     "phone",
     "homeassistant",
     "watches",
-    "jobs"
+    "jobs",
+    "style"
    ],
    "languages": [
     "he",
