@@ -80,6 +80,13 @@ What this does not cover: the add-on is not offered in realtime voice at all (wh
 - **Failures**: a failed poll keeps the `historyId` (the next one catches up), never raises, and is logged once per reason ("read again" when it recovers); a refused sign-in marks the connection for reconnecting (`oauth.failed`) and polling waits until the user signs in again.
 - **Data**: `message_id, thread_id, from` ("Name <address>"), `from_name, from_email` (lowercase), `to, cc` (comma lists), `subject, snippet` (plain, short), `labels` (label ids, comma list), `amount` (the first shekel amount in subject + snippet, `addons.phone.event_types.ils_amount`, else null). No derived flags: "an email from me" is a `where` on `from_email` against the user's own address, which the watches identity supplies (`server/docs/watches.md`, "Who the user is"), like any other sender. Headers are read with `content.addresses` (names decoded after the addresses are split) and cleaned like the tools' results; the watches engine frames the text as untrusted.
 
+## The user's own mail
+
+`addons/gmail/style.py` gives How you write (docs/style.md) the mail the user sent in the last year (at most 400), read
+only once they turn it on: without the quoted chain, forwards, calendar answers, "Sent from my…", and the signature
+(what follows `--`, or the block of lines many mails end with; how they close, "Thanks, Robin", stays). It also gives
+`chat_thread`: the latest conversation with the one address a name means, for a draft.
+
 ## Per user
 
 Every request goes out with the acting user's own refresh token (`conn`); credentials are cached per connection. A message, thread or draft id of another user's account is simply not found in the caller's. The `seen` cache and every undo are keyed by user; an undo runs on the user's connection at undo time (`NotConnected` once they disconnected). A user without the addon gets no Gmail tool, a call is refused like a made-up name and never shows an Approve card.

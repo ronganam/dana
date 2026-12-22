@@ -3885,5 +3885,33 @@
         ]
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "draft_as_me",
+      "description": "Write a message the way the user writes, for them to approve: when they ask to write to or answer someone and didn't give the exact words. Reads the chat's latest messages itself. Sends nothing: after the user picks, send the text with the ordinary send tool.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "Who it is to: a contact or group name, a chat ID, or an email address."
+          },
+          "about": {
+            "type": "string",
+            "description": "What the message should say or do, with every fact the user gave (times, places, yes or no)."
+          },
+          "channel": {
+            "type": "string",
+            "description": "'whatsapp', 'telegram' or 'gmail'; empty = where that chat is."
+          }
+        },
+        "required": [
+          "to",
+          "about"
+        ]
+      }
+    }
   }
 ]

@@ -6,7 +6,7 @@
 - context chat for ``person``;
 - global search over the user's people;
 - morning briefing (birthdays, reach out) and weekly review (drifting people + ``reach_out``);
-- provider: ``person_cards_for_text`` (meeting context cards).
+- providers: ``person_cards_for_text`` (meeting context cards), ``known_names`` (names to mask: docs/style.md).
 """
 
 import datetime
@@ -231,3 +231,10 @@ def fill_from_contacts(user: User) -> int:
 @addon.provide("people_forget_contacts")
 def forget_contacts(user: User) -> None:
     people_store.unlink_contacts(user)
+
+
+@addon.provide("known_names")
+def known_names(user: User) -> List[str]:
+    """Every name the user's people go by (How you write takes them out of what it keeps)."""
+    with get_db_connection() as conn:
+        return [n for r in people_store.rows(conn, user) for n in people_store.names_of(r)]

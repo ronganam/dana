@@ -1,0 +1,119 @@
+"""The user's own Telegram messages for How you write (docs/style.md; docs/telegram-account.md): what they
+wrote in their recent private chats and groups, never channels or bots. Read only when the user turned the
+source on. And :func:`thread`, a chat's latest messages for a draft."""
+from __future__ import annotations
+
+import asyncio
+import datetime
+import logging
+import time
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from core.addons import Connection, StyleItem, StyleSource, store
+from core.users import User
+from addons.telegram_account import client as tg, tools
+from addons.telegram_account.config import ADDON
+
+logger = logging.getLogger(__name__)
+
+SOURCE = "telegram"
+CHATS = 40
+PER_CHAT = 40
+SCANNED = 100
+LOOK_BACK = datetime.timedelta(days=365)
+CHAT_SECONDS = 15.0
+ALL_SECONDS = 100.0
+AT_ONCE = 2
+TELEGRAM_ITSELF = 777000        # service messages
+
+
+def _conn(user: User) -> Connection:
+    conn = store.get(user, ADDON)
+    if conn is None:
+        raise RuntimeError("Telegram is not connected")
+    return conn
+
+
+async def _active(conn: Connection) -> List[tg.Chat]:
+    mine = [c for c in await tg.dialogs(conn) if c.type in ("private", "group") and c.id != TELEGRAM_ITSELF
+            and c.id != tg.dana_bot_id() and not getattr(c.entity, "is_self", False)]
+    return mine[:CHATS]
+
+
+async def _of_chat(client: Any, chat: tg.Chat) -> List[StyleItem]:
+    found = list(await client.get_messages(chat.entity, limit=SCANNED) or [])  # newest first
+    since = datetime.datetime.now(datetime.timezone.utc) - LOOK_BACK
+    out: List[StyleItem] = []
+    answers = ""
+    for m in reversed(found):
+        text = str(getattr(m, "message", "") or "").strip()
+        if not getattr(m, "out", False):
+            answers = text[:500]
+            continue
+        at = getattr(m, "date", None)
+        if not text or getattr(m, "fwd_from", None) or getattr(m, "via_bot_id", None) or at is None or at < since:
+            continue
+        out.append(StyleItem(f"{chat.id}-{m.id}", at.astimezone(datetime.timezone.utc).isoformat(timespec="seconds"),
+                             text, chat.name, str(chat.id), "group" if chat.type == "group" else "chat", answers))
+    return out[::-1][:PER_CHAT]
+
+
+async def _items(user: User, skip: Set[str], limit: int) -> List[StyleItem]:
+    conn = _conn(user)
+    client = await tg.acquire(conn)
+    chats = [c for c in await _active(conn) if str(c.id) not in skip]
+    stop = time.monotonic() + ALL_SECONDS
+    gate = asyncio.Semaphore(AT_ONCE)
+    wait = False                # Telegram asked to slow down: no more requests in this round
+
+    async def one(chat: tg.Chat) -> Optional[List[StyleItem]]:
+        nonlocal wait
+        async with gate:
+            left = stop - time.monotonic()
+            if wait or left <= 0:
+                return None
+            try:
+                return await asyncio.wait_for(_of_chat(client, chat), min(CHAT_SECONDS, left))
+            except Exception as e:
+                wait = wait or type(e).__name__.startswith("FloodWait")
+                logger.info(f"Telegram chat {chat.id} not read for How you write: {type(e).__name__}")
+                return None
+
+    got = await asyncio.gather(*(one(c) for c in chats))
+    if chats and all(g is None for g in got):
+        raise RuntimeError("no Telegram chat could be read")
+    by_chat = [g for g in got if g]
+    out: List[StyleItem] = []
+    for n in range(max((len(c) for c in by_chat), default=0)):
+        out += [c[n] for c in by_chat if n < len(c)]
+    return sorted(out[:limit], key=lambda i: i.at, reverse=True)
+
+
+def sources(user: User) -> List[StyleSource]:
+    async def items(skip: Set[str], limit: int) -> List[StyleItem]:
+        return await _items(user, skip, limit)
+
+    async def chats() -> List[Tuple[str, str]]:
+        return [(str(c.id), c.name) for c in await _active(_conn(user))]
+
+    return [StyleSource(SOURCE, "Telegram messages", "What you wrote in your recent chats and groups.", items, chats)]
+
+
+async def thread(user: User, to: str, limit: int) -> Dict[str, Any]:
+    """The chat ``to`` (a name, @username, phone or id) names and its latest messages.
+
+    Raises:
+        ValueError: no chat, or several, match (a sentence).
+    """
+    conn = _conn(user)
+    found, candidates = tools.resolve_chat(await tg.dialogs(conn), to)
+    if found is None:
+        raise ValueError(f"Several Telegram chats match '{to}': " + ", ".join(c.name for c in candidates) if candidates
+                         else f"No Telegram chat matches '{to}'.")
+    try:
+        rows = await tg.messages(conn, found, limit=limit)
+    except Exception as e:
+        logger.info(f"Telegram chat {found.id} not read for a draft: {tg.explain(e, conn)}")
+        return {"to_key": str(found.id), "name": found.name, "messages": None}
+    return {"to_key": str(found.id), "name": found.name,
+            "messages": [{"from_me": m.sender == "Me", "sender": m.sender, "text": m.text} for m in rows]}

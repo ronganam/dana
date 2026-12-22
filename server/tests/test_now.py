@@ -131,7 +131,9 @@ async def fake_acompletion(**kwargs):
 
 litellm.acompletion = fake_acompletion
 
-EVENT_AT = (NOW + datetime.timedelta(hours=1)).replace(minute=30, second=0, microsecond=0)
+# Later today, also when the tests run in the day's last hour (the calendar cache holds today).
+EVENT_AT = min((NOW + datetime.timedelta(hours=1)).replace(minute=30, second=0, microsecond=0),
+               NOW.replace(hour=23, minute=59, second=0, microsecond=0))
 
 
 def fake_list_events(conn, time_min, time_max, limit=50):
