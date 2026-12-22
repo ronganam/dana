@@ -1,4 +1,4 @@
-"""The showcase example addon: every capability once (tools, a dataset for answers with UI, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, Now card and action, day item, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, screens, migration), for the users who have it only.
+"""The showcase example addon: every capability once (tools, a dataset for answers with UI, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, something said unasked, Now card and action, day item, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, screens, migration), for the users who have it only.
 
 Run from server/: bin/dana addons test ../examples/addons/showcase (``tests/test_addon_kit.py``
 runs it in Dana's suite). Robin (the first admin) and Gal turn it on, Maya does not.
@@ -26,7 +26,7 @@ users.bootstrap()
 
 from litellm.types.utils import Delta, ModelResponseStream, StreamingChoices  # noqa: E402
 
-from core import weekly_review  # noqa: E402
+from core import speak_store, weekly_review  # noqa: E402
 from core.agent import AgentOrchestrator  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
@@ -254,6 +254,16 @@ async def background() -> None:
     check("channel: the reminder was delivered to the showcase channel, per user",
           plants.inbox(ROBIN) == ["Water today: Basil"] and plants.inbox(GAL) == ["Water today: Basil"]
           and plants.inbox(MAYA) == [], plants.inbox(ROBIN))
+    age(fern["id"], 9)
+    await scheduler.run_once(registry.job("showcase.wilting"))
+    said = {u.id: speak_store.listed(u) for u in (ROBIN, GAL, MAYA)}
+    row = said[ROBIN.id][0]
+    still = registry.addon_hook_keyed("still_true", "showcase", "wilting", ROBIN).func
+    late = await still(ROBIN, row["key"], row["data"])
+    age(fern["id"], 1)
+    check("says: a plant a day late is told once, at a good moment, until it is watered",
+          len(said[ROBIN.id]) == 1 and row["title"] == "Fern is waiting for water" and row["state"] == "held" and late
+          and not await still(ROBIN, row["key"], row["data"]) and not said[GAL.id] and not said[MAYA.id], said)
     check("service: registered once for the server", "showcase.tick" in [s.key for s in registry.services()]
           and showcase_hooks.TICKS["count"] == 0)
     events.emit("tasks.task.created", ROBIN, title="Water Monstera")

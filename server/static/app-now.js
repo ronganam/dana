@@ -257,7 +257,8 @@ function nowFill(el, html) {
 
 // ── The line: its points ───────────────────────────────────────────────
 
-/** An item of the line: the title and one supporting line, a button when something opens it (`data-ref`), then `trail`. */
+/** An item of the line: the title and one supporting line, a button when something opens it (`data-ref`, or
+ *  `data-path`: a path inside Dana), then `trail`. */
 function lineItemHtml(it, k, trail = "") {
     const opens = window.DanaNow.refTarget(it.ref, panelOpening);
     const text = `<span class="day-title" dir="auto">${escapeHtml(it.title)}</span>`
@@ -265,6 +266,7 @@ function lineItemHtml(it, k, trail = "") {
             : it.sub ? `<span class="day-sub">${nowSource(it.sub)}</span>` : "");
     const main = opens
         ? `<button type="button" class="day-item" data-k="${escapeHtml(k)}" data-ref-type="${escapeHtml(it.ref.type)}" data-ref-id="${escapeHtml(it.ref.id)}">${text}</button>`
+        : it.open ? `<button type="button" class="day-item" data-k="${escapeHtml(k)}" data-path="${escapeHtml(it.open)}">${text}</button>`
         : `<div class="day-item">${text}</div>`;
     return `<div class="day-item-row">${main}${trail}</div>`;
 }
@@ -285,6 +287,10 @@ function drawEarlier() {
     if (e) {
         html = dayRow("past fold", "", foldBtn("earlier", "Earlier", e.summary, open));
         if (open) html += e.entries.map((x, i) => {
+            if (x.answers.length) {
+                const buttons = x.answers.map((a, n) => `<button type="button" class="btn-text day-undo" data-k="answer:${i}:${n}" data-entry="${i}" data-answer="${n}" aria-label="${escapeHtml(`${a.label}: ${x.title}`)}">${escapeHtml(a.label)}</button>`).join("");
+                return dayRow("past", x.when, `${lineItemHtml(x, `earlier:${i}`)}<div class="day-answers">${buttons}</div>`);
+            }
             const say = x.undo ? x.undo.label : x.act ? x.act.label : "";
             const trail = say ? `<button type="button" class="btn-text day-undo" data-k="undo:${i}" data-entry="${i}" aria-label="${escapeHtml(`${say}: ${x.title}`)}">${escapeHtml(say)}</button>` : "";
             return dayRow(`past${x.failed ? " failed" : ""}`, x.when, lineItemHtml(x, `earlier:${i}`, trail));
@@ -356,14 +362,14 @@ function openRef(ref) {
     else openScreen(t.id, t.arg ?? null);
 }
 
-/** Undo or "Not done" on an entry of Earlier. */
-async function earlierUndo(entry, btn) {
+/** Undo, "Not done" or an answer (`act`) on an entry of Earlier. */
+async function earlierUndo(entry, btn, act = entry.act) {
     btn.disabled = true;
     if (entry.undo) { await nowUndo(entry.undo.id); btn.disabled = false; return; }
-    const r = await nowRequest("POST", "/api/now/act", { id: entry.act.id, action: entry.act.action });
+    const r = await nowRequest("POST", "/api/now/act", { id: act.id, action: act.action });
     btn.disabled = false;
     const ok = r.status === 200 && r.body && r.body.ok !== false;
-    nowToast((r.body && (r.body.message || r.body.error)) || (ok ? "Done" : r.status ? "Couldn't undo" : "No connection: nothing changed"), ok ? r.body.undo_id || null : null);
+    nowToast((r.body && (r.body.message || r.body.error)) || (ok ? "Done" : r.status ? "That didn't work" : "No connection: nothing changed"), ok ? r.body.undo_id || null : null);
     refreshNow();
 }
 
@@ -1038,7 +1044,17 @@ function toggleFold(name) {
         if (toggle && holder) { toggleOpen(holder.dataset.id, toggle.getAttribute("aria-expanded") !== "true"); return; }
         if (t.closest("[data-details]") && holder) { toggleCard(holder.dataset.id); return; }
         const entry = t.closest("[data-entry]");
-        if (entry) { earlierUndo(nowState.line.earlier.entries[Number(entry.dataset.entry)], entry); return; }
+        if (entry) {
+            const x = nowState.line.earlier.entries[Number(entry.dataset.entry)];
+            earlierUndo(x, entry, entry.dataset.answer ? x.answers[Number(entry.dataset.answer)] : x.act);
+            return;
+        }
+        const path = t.closest("[data-path]");
+        if (path) {
+            const to = window.DanaLive ? window.DanaLive.openTarget(path.dataset.path) : null;
+            if (to && to.type === "screen") openScreen(to.id, to.arg);
+            return;
+        }
         const ref = t.closest("[data-ref-type]");
         if (ref) openRef({ type: ref.dataset.refType, id: ref.dataset.refId });
     });

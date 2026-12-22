@@ -57,6 +57,20 @@ const fixture = JSON.parse(read("tests/fixtures/reply_push_web.json"));
 check("sw.js answers Approve / Deny with the push's token and call (fields of reply_push_web.json)",
       sw.includes("/api/followup/answer") && ["action_token", "call_id", "session_id"].every((f) => sw.includes(f)
       && f in fixture.approval) && fixture.approval.actions.includes("approve"));
+// The worker, run: a press of an answer posts it, opening the message posts "open" and opens its link.
+const posted = [], opened = [], shown = [], on = {};
+const worker = { addEventListener: (name, f) => { on[name] = f; }, location: { origin: "https://dana.example" }, skipWaiting() {},
+                 registration: { showNotification: async (title, o) => { shown.push(o.body); } },
+                 clients: { matchAll: async () => [], openWindow: async (u) => { opened.push(u); } } };
+vm.runInNewContext(sw, { self: worker, URL, console, caches: {}, fetch: async (url, o) => { posted.push([url, JSON.parse(o.body)]);
+  return { ok: true, json: async () => ({ ok: true, message: "These are shown quietly from now on" }) }; } });
+const click = async (action) => { const waits = [];
+  on.notificationclick({ action, notification: { close() {}, data: { url: "/money", say: { id: "s1" } } }, waitUntil: (p) => waits.push(p) }); await Promise.all(waits); };
+await click("say:less");
+await click("");
+check("sw.js: an answer of what Dana says unasked is posted and what it changed is said; opening it is posted too",
+      JSON.stringify(posted) === JSON.stringify([["/api/says/s1", { answer: "less" }], ["/api/says/s1", { answer: "open" }]])
+      && shown.length === 1 && opened.join() === "https://dana.example/money", { posted, shown, opened });
 check("notifications.js uses the notify API's routes",
       ["/api/notify", "/api/notify/prefs", "/api/notify/webpush", "/api/notify/test"].every((s) => read("static/notifications.js").includes(`"${s}"`)));
 

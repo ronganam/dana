@@ -332,6 +332,8 @@ async def push(user: User, message: notify.Message) -> bool: ...   # True when d
 
 Event names are `<addon>.<thing>.<what happened>`; list the ones you emit in your README. Tests wait with `await events.drain()`.
 
+To tell the user something they did not ask for, do not send it: declare the kind on the manifest (`says=(SayKind("late", "A refund or delivery is late", level="moment"),)`), say it with `await speak.say(user, speak.Say(…))` and answer `@addon.still_true("late")`. Dana picks the moment, says each thing once and lets the user choose how often (`docs/speak.md`; the example is in `docs/addon-reference.md`). `notify.send` is for what the user asked for or set.
+
 ### Composer hooks
 
 The Now screen, the briefing, the weekly review, search, self-checks and context chats are built from hooks; each is in the table of `../../docs/addons.md`, "The manifest", with its signature, and `examples/addons/hello/hooks.py` has a Now card with its action:

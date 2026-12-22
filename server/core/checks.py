@@ -237,9 +237,10 @@ _SIGNAL_WORDS = {"wake": "wake up", "car": "drive", "location": "arrive somewher
 
 
 def _uses_signals(user: User) -> bool:
-    """``user`` has something that listens to the car / place signals (reminders) or a delivery channel."""
-    return bool(registry.handlers("core.signal.location", user) or registry.handlers("core.signal.car", user)
-                or registry.channels(user))
+    """``user`` has an add-on that listens to the car / place signals (reminders; not one everybody has, which
+    does without them) or a delivery channel."""
+    listening = [*registry.handlers("core.signal.location", user), *registry.handlers("core.signal.car", user)]
+    return any(not get_addon(h.addon).everyone for h in listening) or bool(registry.channels(user))
 
 
 def _check_signals(conn, now: datetime.datetime, user: Optional[User]) -> Dict[str, Any]:

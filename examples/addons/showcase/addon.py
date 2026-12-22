@@ -7,7 +7,7 @@ Everything the addon adds is declared on this object, as a field or as an
 
 from typing import Any, Dict, List, Mapping, Optional
 
-from core.addons import (ADDRESS, Addon, Connection, Field, InvalidValue, LlmJob, Nav, Need, Page, PromptPart, Touches,
+from core.addons import (ADDRESS, Addon, Connection, Field, InvalidValue, LlmJob, Nav, Need, Page, PromptPart, SayKind, Touches,
                          Worker)
 from core.users import User
 
@@ -105,6 +105,8 @@ addon = Addon(
     llm_jobs={"showcase_poem": LlmJob("fast", "Plant poems")},
     web=(Page("plants", panel="plants.js", style="plants.css", nav=Nav("Plants", icon="sprout", order=85)),),
     worker=Worker(port=8092, url_env="SHOWCASE_WORKER_URL"),
+    # What it may tell the user unasked; they choose when, or never, on "What Dana noticed" (docs/speak.md).
+    says=(SayKind("wilting", "A plant has waited too long for water", level="moment"),),
     modules=("now", "watering", "screens"),         # more modules the loader imports (tools.py and hooks.py go without saying)
     on_connect=welcome,
     test=check_connection,

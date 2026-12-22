@@ -218,9 +218,10 @@ async def test_list_and_render() -> None:
     check("list: garden's nav screens for Robin (not the nav=False ones), with order, icon and line",
           screens.listed(ROBIN)[0] == {"addon": "garden", "id": "beds", "title": "Garden", "icon": "sprout",
                                        "text": "Your beds", "order": 20}
-          and [s["id"] for s in screens.listed(ROBIN)] == ["beds", "tools"], screens.listed(ROBIN))
-    check("list: Gal sees garden only, Maya nothing", [s["id"] for s in screens.listed(GAL)] == ["beds"]
-          and screens.listed(MAYA) == [])
+          and [s["id"] for s in screens.listed(ROBIN)] == ["beds", "noticed", "tools"], screens.listed(ROBIN))
+    check("list: Gal sees garden, Maya only what everybody has (What Dana noticed)",
+          [s["id"] for s in screens.listed(GAL)] == ["beds", "noticed"]
+          and [s["id"] for s in screens.listed(MAYA)] == ["noticed"])
     wire = await screens.render(ROBIN, "garden", "beds", {"season": "autumn", "junk key": "x", "n": 3})
     check("render: params reach the screen as text, junk keys dropped",
           garden.CALLS[-1] == ("beds", ROBIN.id, {"season": "autumn", "n": "3"}), garden.CALLS[-1])

@@ -57,6 +57,7 @@ Another module of the addon imports the manifest as `from addons.<name>.addon im
 | `web` | list of Page | `()` | Its pages in the web app, any number: a tuple of `Page` (files served from its `web/`; page ids unique across addons). |
 | `worker` | Worker or None | `None` | Its sidecar (`Worker`): a published image, or built from its `worker/`. |
 | `events` | list of EventType | `()` | The events it emits (`EventType`), for the event catalog (`event_types`): each named `<this addon>.<thing>.<what happened>`, once. Emitting does not need a declaration; declaring makes the event watchable. |
+| `says` | list of SayKind | `()` | The kinds of things it says to the user unasked (`SayKind`), through `core.speak.say` as `<this addon>.<name>` (an undeclared kind raises). Each needs its `@addon.still_true(name)` (checked when loading). |
 | `modules` | list of str | `()` | More modules of its folder the loader imports after `addon.py` and `tools.py` (dotted, relative: `"calls.tools"`): where its other tools and hooks are declared. `hooks.py` is imported without being named. |
 | `order` | int or None | `None` | Its place among the official addons (lower first; others follow by name). |
 | `on_connect` | function | `None` | Called with the user right after the addon is connected for them (e.g. `tasks` gives them the default task lists); a failure is logged and does not undo the connection. |
@@ -116,6 +117,8 @@ addon = Addon(
     llm_jobs={"showcase_poem": LlmJob("fast", "Plant poems")},
     web=(Page("plants", panel="plants.js", style="plants.css", nav=Nav("Plants", icon="sprout", order=85)),),
     worker=Worker(port=8092, url_env="SHOWCASE_WORKER_URL"),
+    # What it may tell the user unasked; they choose when, or never, on "What Dana noticed" (docs/speak.md).
+    says=(SayKind("wilting", "A plant has waited too long for water", level="moment"),),
     modules=("now", "watering", "screens"),         # more modules the loader imports (tools.py and hooks.py go without saying)
     on_connect=welcome,
     test=check_connection,
@@ -318,6 +321,23 @@ this type cannot be looked up.
 | `history` | function | `None` |
 | `values` | function | `None` |
 | `lookup` | function | `None` |
+
+### SayKind
+
+A kind of thing an addon says to the user unasked (`Addon(says=)`), through `core.speak.say` as
+`<addon>.<name>` (docs/speak.md).
+
+`label` names it on the page where the user chooses what Dana may say ("A refund or delivery is late").
+`level` is where it starts: `now` (a message as it happens), `moment` (a message at the next good
+moment: waking, getting home, the end of a drive, noon, evening) or `quiet` (no message: on the day's
+line and in the next briefing). The user can change it, also to never. Every kind needs its
+`@addon.still_true(name)`, asked right before something that waited is said.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | str | required |
+| `label` | str | required |
+| `level` | str | `'quiet'` |
 
 ## Functions on the manifest
 
@@ -697,7 +717,9 @@ def watering_time(user: User, ctx: NowContext) -> List[DayItem]:
 
 `def f(user, ctx: NowContext) -> list[DayItem]`: what happened since `ctx.since` (when the
 user's day began), for the "Earlier" part of the day line (docs/day.md): each with its `at` and in
-`fields` `by` (`dana` when Dana did it) and, when it can be taken back, `act`.
+`fields` `by` (`dana` when Dana did it) and, when it can be taken back, `act`
+(`{id, action, label}`, done by `@addon.now_action`); `answers`: several of those;
+`open`: the path inside Dana it opens.
 
 From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
 
@@ -711,6 +733,34 @@ def watered_today(user: User, ctx: NowContext) -> List[DayItem]:
         if at is not None and ctx.since is not None and at >= ctx.since:
             out.append(DayItem(title=f"Watered {p['name']}", kind="plant", at=at, fields={"by": "you"}))
     return out
+```
+
+### `@addon.still_true(name)`
+
+`async def f(user, key, data) -> bool`: whether the thing of its kind `name`
+(`Addon(says=)`) said with `key` and `data` still holds, asked right before something that
+waited is told to the user (docs/speak.md). False: never said. A failure, or no answer within
+some seconds: no message, only shown quietly.
+
+From [`examples/addons/showcase/hooks.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/hooks.py):
+
+```python
+@addon.job(daily="10:00")
+async def wilting(user: User) -> None:
+    """Tell the user about a plant that waited a day too long: Dana picks the moment, and says each one once."""
+    now = clock.now()
+    for p in store.due(user, now - datetime.timedelta(days=1)):
+        if p["last_watered"]:
+            await speak.say(user, speak.Say(
+                "showcase.wilting", key=f"{p['id']}:{p['last_watered']}", title=f"{p['name']} is waiting for water",
+                text=f"Every {p['every_days']} days, a day late", why="You have not marked it watered",
+                link="/plants", data={"id": p["id"]}))
+
+
+@addon.still_true("wilting")
+async def still_wilting(user: User, key: str, data: Dict[str, Any]) -> bool:
+    """Asked right before something that waited is said: not once it was watered."""
+    return any(p["id"] == data["id"] for p in store.due(user, clock.now()))
 ```
 
 ### `@addon.briefing(key, *, counts=(), default=..., rank=50)`
@@ -1235,7 +1285,13 @@ prompt). Briefing: `points` are the plain lines used when the model is
 not, `headline` is added to the plain headline, `counts` go to the
 phone push (only the keys the decorator declares). Weekly review:
 `items` are things to decide (each with `ref`, `type`, `title`,
-`why`, `facts`), acted on by the addon's `@addon.review_action(type)`.
+`why`, `facts`), acted on by the addon's `@addon.review_action(type)`;
+`points` are plain lines added after the model's summary, word for word.
+
+`first` / `last`: briefing lines said word for word before / after the
+points the model writes. A section with either is never shown to the model
+(its words may be other people's); a line that is the `title` of one of
+the items its `data` lists is about that item.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1244,6 +1300,8 @@ phone push (only the keys the decorator declares). Weekly review:
 | `headline` | str | `''` |
 | `counts` | dict of str → int | `{}` |
 | `items` | list of dict of str → any | `[]` |
+| `first` | list of str | `[]` |
+| `last` | list of str | `[]` |
 
 ### Hit
 
@@ -1711,6 +1769,46 @@ from the `Open` or the form that opened it; never trust them) and `now`
 | `params` | dict of str → str | required |
 | `now` | datetime | required |
 
+## Saying something unasked
+
+From `core.speak` (`from core import speak`; server/docs/speak.md): `await speak.say(user, speak.Say(...))` for a kind of the manifest's `says=`. Dana decides whether it is said now, waits for a good moment, is only shown quietly or is left out, as the user chose; the example is under `@addon.still_true`.
+
+### speak.Say
+
+One thing to tell `user` unasked. `kind`: `<addon>.<name>` of a declared
+`SayKind`. `key`: what it is about; the same kind and key is said once.
+`title` and `text`: what they read (others' words in it are shown as plain text, cleaned and cut);
+`why`: how Dana knows, for the page. `by`: the last moment it still helps; `until`: when it stops being
+worth anything (both aware). `link`: a path inside Dana it opens. `data`: what the kind's
+`@addon.still_true` needs. `message`: a ready message for a kind with a push of its own; without one it is
+a plain notification.
+
+| Field | Type | Default |
+|---|---|---|
+| `kind` | str | required |
+| `key` | str | required |
+| `title` | str | required |
+| `text` | str | `''` |
+| `why` | str | `''` |
+| `by` | datetime or None | `None` |
+| `until` | datetime or None | `None` |
+| `link` | str | `''` |
+| `data` | dict of str → any | `{}` |
+| `message` | Message or None | `None` |
+
+### speak.Decision
+
+What became of it: `state` (`said` | `held` | `quiet` | `dropped`) and `reason`, a sentence the
+page shows. `moment`: what a held thing waits for, or when it was said. `id`: its row ("" when it was
+left out as already told).
+
+| Field | Type | Default |
+|---|---|---|
+| `state` | str | required |
+| `reason` | str | required |
+| `moment` | str | `''` |
+| `id` | str | `''` |
+
 ## More examples
 
 ### Settings and credentials
@@ -2021,6 +2119,13 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     "$ref": "#/$defs/EventType"
    },
    "description": "The events it emits (:class:`~core.addons.hooks.EventType`), for the event catalog (:func:`core.addons.registry.event_types`): each named ``<this addon>.<thing>.<what happened>``, once. Emitting does not need a declaration; declaring makes the event watchable."
+  },
+  "says": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/SayKind"
+   },
+   "description": "The kinds of things it says to the user unasked (:class:`~core.addons.hooks.SayKind`), through ``core.speak.say`` as ``<this addon>.<name>`` (an undeclared kind raises). Each needs its ``@addon.still_true(name)`` (checked when loading)."
   },
   "modules": {
    "type": "array",
@@ -2347,6 +2452,32 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
    "required": [
     "slot",
     "text"
+   ],
+   "additionalProperties": false
+  },
+  "SayKind": {
+   "type": "object",
+   "description": "A kind of thing an addon says to the user unasked (``Addon(says=)``), through ``core.speak.say`` as ``<addon>.<name>`` (docs/speak.md).",
+   "properties": {
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]{0,39}$"
+    },
+    "label": {
+     "type": "string"
+    },
+    "level": {
+     "type": "string",
+     "enum": [
+      "now",
+      "moment",
+      "quiet"
+     ]
+    }
+   },
+   "required": [
+    "name",
+    "label"
    ],
    "additionalProperties": false
   },

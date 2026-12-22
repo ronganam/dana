@@ -20,7 +20,7 @@ import typing
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
-from core import live, screens
+from core import live, screens, speak
 from core.addons import hooks as hook_types
 from core.addons.addon import Addon
 from cli.kit import schema
@@ -45,6 +45,7 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("now_action", ("now_action",), ""),
     ("day_items", ("day_items",), ""),
     ("day_past", ("day_past",), ""),
+    ("still_true", ("says",), ""),
     ("briefing", ("briefing",), ""),
     ("review", (), "review_action"),
     ("review_action", ("review",), ""),
@@ -81,6 +82,8 @@ LIVE_TYPES = (live.Activity, live.Countdown, live.Progress, live.Seg, live.Point
 # What an add-on screen is made of (core/screens.py).
 SCREEN_TYPES = (screens.Screen, screens.Filters, screens.Section, screens.Row, screens.Action, screens.Open, screens.Input,
                 screens.Option, screens.Done, screens.ScreenContext)
+# What an add-on says unasked (core/speak.py).
+SAY_TYPES = (speak.Say, speak.Decision)
 # More examples: (heading, showcase keys, words before them).
 MORE = (
     ("Settings and credentials", ("manifest",), "Declared on the manifest (`settings=`, `credentials=`); a tool reads "
@@ -301,6 +304,14 @@ def render() -> str:
                f"{', '.join(f'`{t}`' for t in screens.INPUT_TYPES)}.\n")
     for cls in SCREEN_TYPES:
         out.append(f"### screens.{cls.__name__}\n")
+        out.append(md(inspect.cleandoc(cls.__doc__ or "")) + "\n")
+        out.append(fields_table(cls))
+    out.append("## Saying something unasked\n")
+    out.append("From `core.speak` (`from core import speak`; server/docs/speak.md): `await speak.say(user, speak.Say(...))` "
+               "for a kind of the manifest's `says=`. Dana decides whether it is said now, waits for a good moment, is "
+               "only shown quietly or is left out, as the user chose; the example is under `@addon.still_true`.\n")
+    for cls in SAY_TYPES:
+        out.append(f"### speak.{cls.__name__}\n")
         out.append(md(inspect.cleandoc(cls.__doc__ or "")) + "\n")
         out.append(fields_table(cls))
     out.append("## More examples\n")
