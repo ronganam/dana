@@ -2097,7 +2097,8 @@
      "features": [
       "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
       "Dana works on it, waits for people and looks again when it said it would",
-      "Asks you before it sends, pays or books anything"
+      "Asks you before it sends, pays or books anything",
+      "Offers, once a day at most, to take one of your tasks"
      ],
      "icon": "briefcase",
      "name": "jobs",
@@ -2107,6 +2108,12 @@
        "optional": false,
        "what": "watches",
        "why": "Waiting for people to answer and for things to happen"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "tasks",
+       "why": "Offering to take one of your tasks"
       }
      ],
      "options": false,
@@ -2115,7 +2122,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Once a day at most, offer to take one of the user's open tasks as a job",
+       "help": "A card that waits in Now, never a notification. Nothing starts until you say yes.",
+       "label": "Offer to take tasks",
+       "name": "offer_tasks",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "on",
@@ -2124,7 +2146,8 @@
       "acts_outside": true,
       "hosts": [],
       "reads": [
-       "watches"
+       "watches",
+       "tasks"
       ],
       "stores_credentials": false
      },
@@ -3984,7 +4007,8 @@
      "features": [
       "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
       "Dana works on it, waits for people and looks again when it said it would",
-      "Asks you before it sends, pays or books anything"
+      "Asks you before it sends, pays or books anything",
+      "Offers, once a day at most, to take one of your tasks"
      ],
      "icon": "briefcase",
      "name": "jobs",
@@ -3994,6 +4018,12 @@
        "optional": false,
        "what": "watches",
        "why": "Waiting for people to answer and for things to happen"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "tasks",
+       "why": "Offering to take one of your tasks"
       }
      ],
      "options": false,
@@ -4002,7 +4032,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Once a day at most, offer to take one of the user's open tasks as a job",
+       "help": "A card that waits in Now, never a notification. Nothing starts until you say yes.",
+       "label": "Offer to take tasks",
+       "name": "offer_tasks",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -4011,7 +4056,8 @@
       "acts_outside": true,
       "hosts": [],
       "reads": [
-       "watches"
+       "watches",
+       "tasks"
       ],
       "stores_credentials": false
      },
@@ -5863,7 +5909,8 @@
      "features": [
       "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
       "Dana works on it, waits for people and looks again when it said it would",
-      "Asks you before it sends, pays or books anything"
+      "Asks you before it sends, pays or books anything",
+      "Offers, once a day at most, to take one of your tasks"
      ],
      "icon": "briefcase",
      "name": "jobs",
@@ -5873,6 +5920,12 @@
        "optional": false,
        "what": "watches",
        "why": "Waiting for people to answer and for things to happen"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "tasks",
+       "why": "Offering to take one of your tasks"
       }
      ],
      "options": false,
@@ -5881,7 +5934,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Once a day at most, offer to take one of the user's open tasks as a job",
+       "help": "A card that waits in Now, never a notification. Nothing starts until you say yes.",
+       "label": "Offer to take tasks",
+       "name": "offer_tasks",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -5890,7 +5958,8 @@
       "acts_outside": true,
       "hosts": [],
       "reads": [
-       "watches"
+       "watches",
+       "tasks"
       ],
       "stores_credentials": false
      },
@@ -7678,7 +7747,8 @@
      "features": [
       "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
       "Dana works on it, waits for people and looks again when it said it would",
-      "Asks you before it sends, pays or books anything"
+      "Asks you before it sends, pays or books anything",
+      "Offers, once a day at most, to take one of your tasks"
      ],
      "icon": "briefcase",
      "name": "jobs",
@@ -7688,6 +7758,12 @@
        "optional": false,
        "what": "watches",
        "why": "Waiting for people to answer and for things to happen"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "tasks",
+       "why": "Offering to take one of your tasks"
       }
      ],
      "options": false,
@@ -7696,7 +7772,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Once a day at most, offer to take one of the user's open tasks as a job",
+       "help": "A card that waits in Now, never a notification. Nothing starts until you say yes.",
+       "label": "Offer to take tasks",
+       "name": "offer_tasks",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -7705,7 +7796,8 @@
       "acts_outside": true,
       "hosts": [],
       "reads": [
-       "watches"
+       "watches",
+       "tasks"
       ],
       "stores_credentials": false
      },
@@ -9498,7 +9590,8 @@
      "features": [
       "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
       "Dana works on it, waits for people and looks again when it said it would",
-      "Asks you before it sends, pays or books anything"
+      "Asks you before it sends, pays or books anything",
+      "Offers, once a day at most, to take one of your tasks"
      ],
      "icon": "briefcase",
      "name": "jobs",
@@ -9508,6 +9601,12 @@
        "optional": false,
        "what": "watches",
        "why": "Waiting for people to answer and for things to happen"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "tasks",
+       "why": "Offering to take one of your tasks"
       }
      ],
      "options": false,
@@ -9516,7 +9615,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Once a day at most, offer to take one of the user's open tasks as a job",
+       "help": "A card that waits in Now, never a notification. Nothing starts until you say yes.",
+       "label": "Offer to take tasks",
+       "name": "offer_tasks",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -9525,7 +9639,8 @@
       "acts_outside": true,
       "hosts": [],
       "reads": [
-       "watches"
+       "watches",
+       "tasks"
       ],
       "stores_credentials": false
      },
@@ -11305,7 +11420,8 @@
      "features": [
       "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
       "Dana works on it, waits for people and looks again when it said it would",
-      "Asks you before it sends, pays or books anything"
+      "Asks you before it sends, pays or books anything",
+      "Offers, once a day at most, to take one of your tasks"
      ],
      "icon": "briefcase",
      "name": "jobs",
@@ -11315,6 +11431,12 @@
        "optional": false,
        "what": "watches",
        "why": "Waiting for people to answer and for things to happen"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "tasks",
+       "why": "Offering to take one of your tasks"
       }
      ],
      "options": false,
@@ -11323,7 +11445,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": true,
+       "description": "Once a day at most, offer to take one of the user's open tasks as a job",
+       "help": "A card that waits in Now, never a notification. Nothing starts until you say yes.",
+       "label": "Offer to take tasks",
+       "name": "offer_tasks",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -11332,7 +11469,8 @@
       "acts_outside": true,
       "hosts": [],
       "reads": [
-       "watches"
+       "watches",
+       "tasks"
       ],
       "stores_credentials": false
      },

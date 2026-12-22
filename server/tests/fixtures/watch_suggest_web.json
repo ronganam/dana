@@ -52,7 +52,8 @@
           "from_event": {
             "event_type": "phone.notification.received",
             "id": "order1"
-          }
+          },
+          "words_by": "others"
         },
         "created_at": "2026-12-17T21:55:23+02:00",
         "window": {
@@ -75,7 +76,8 @@
           "suggestion": null
         },
         "job": null,
-        "app": null
+        "app": null,
+        "standing": []
       },
       "dry_run": {
         "d": {

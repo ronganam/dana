@@ -177,7 +177,7 @@ updating an addon whose touches grew asks the admin again
 One credential or setting of an addon.
 
 `default` (settings only): the value a connection gets while the user has
-not set one. `required` (credentials only): connecting without it is
+not set one (True or False: the Addons page shows a switch). `required` (credentials only): connecting without it is
 refused. `type`: one of `FIELD_TYPES` (what the value must look
 like and who may set it).
 
@@ -311,7 +311,12 @@ model that writes watches, and a field listed there is a closed set (an
 (the id field the event carries: a notification's, a call's, a
 transaction's), as emitted, or None when it is not theirs or gone ("Watch
 this" builds follow-up watches from it); sync, one query. None: events of
-this type cannot be looked up.
+this type cannot be looked up. `measured`: every field is Dana's own
+measurement (a time, a distance, in or out of the car) or the user's own
+name for a place, so the user's own watch that fires on it is not a turn
+that read others' words (docs/watches.md, "What Dana measured itself"). Core's and Dana's
+own add-ons' only: an installed add-on that sets it is not loaded
+(`core.addons.loader`).
 
 | Field | Type | Default |
 |---|---|---|
@@ -321,6 +326,7 @@ this type cannot be looked up.
 | `history` | function | `None` |
 | `values` | function | `None` |
 | `lookup` | function | `None` |
+| `measured` | bool | `False` |
 
 ### SayKind
 
@@ -445,7 +451,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=None, stores=None)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=None, stores=None, standing=False)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -517,6 +523,12 @@ Args:
         (a column neither a `UserTable` nor the add-on marks) asks first, its card showing the text;
         a write tool that does not say asks then too (`bin/dana addons check` warns). Defaults to
         `Connector(stores=)`.
+    standing: After the user approved the same call of their own watch three times in a row, Dana may
+        offer to make it without asking from then on (core/standing.py, docs/watches.md "Without
+        asking"). Only for a tool that asks (`acts_outside`) and is harmless: a bool, or a function of
+        (user, the call's arguments) saying which calls. Never for what sends to people, pays, deletes,
+        or unlocks, opens or disarms; a call that `confirm` asks about never can, whatever this says.
+        The default (False), a rule that raises, and any tool made at run time (`add_tool`): never.
 
 Re-registering a name in the same addon replaces that tool in place
 (tests swap a tool for a fake this way); a name owned by another addon
@@ -2234,7 +2246,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
  "$defs": {
   "EventType": {
    "type": "object",
-   "description": "An event an addon (``Addon(events=)``) or core (``core.events.CORE_EVENTS``) emits, for the event catalog (``core.addons.registry.event_types``): its ``name``, what it means in one sentence (``about``), its data keys with a description each (units, allowed values) in ``fields``, and ``history``: ``history(user, since)`` gives this user's past events of this type since ``since`` (aware), oldest first, with the same data as emitted (dry runs); sync, one cheap query, scoped to the user. None: no history. ``values``: ``values(user)`` gives the known real values of some fields (``{field: [\"value\", \"value (what it is)\", ...]}``, most relevant first; the text before `` (`` is the value), e.g. the user's entity ids: shown to the model that writes watches, and a field listed there is a closed set (an ``eq`` / ``in`` condition naming another value is refused); sync, cheap (no network), scoped to the user. None: none known. ``lookup``: ``lookup(user, id)`` gives the data of this user's one event with that id (the id field the event carries: a notification's, a call's, a transaction's), as emitted, or None when it is not theirs or gone (\"Watch this\" builds follow-up watches from it); sync, one query. None: events of this type cannot be looked up.",
+   "description": "An event an addon (``Addon(events=)``) or core (``core.events.CORE_EVENTS``) emits, for the event catalog (``core.addons.registry.event_types``): its ``name``, what it means in one sentence (``about``), its data keys with a description each (units, allowed values) in ``fields``, and ``history``: ``history(user, since)`` gives this user's past events of this type since ``since`` (aware), oldest first, with the same data as emitted (dry runs); sync, one cheap query, scoped to the user. None: no history. ``values``: ``values(user)`` gives the known real values of some fields (``{field: [\"value\", \"value (what it is)\", ...]}``, most relevant first; the text before `` (`` is the value), e.g. the user's entity ids: shown to the model that writes watches, and a field listed there is a closed set (an ``eq`` / ``in`` condition naming another value is refused); sync, cheap (no network), scoped to the user. None: none known. ``lookup``: ``lookup(user, id)`` gives the data of this user's one event with that id (the id field the event carries: a notification's, a call's, a transaction's), as emitted, or None when it is not theirs or gone (\"Watch this\" builds follow-up watches from it); sync, one query. None: events of this type cannot be looked up. ``measured``: every field is Dana's own measurement (a time, a distance, in or out of the car) or the user's own name for a place, so the user's own watch that fires on it is not a turn that read others' words (docs/watches.md, \"What Dana measured itself\"). Core's and Dana's own add-ons' only: an installed add-on that sets it is not loaded (``core.addons.loader``).",
    "properties": {
     "name": {
      "type": "string"
@@ -2247,6 +2259,9 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
      "additionalProperties": {
       "type": "string"
      }
+    },
+    "measured": {
+     "type": "boolean"
     }
    },
    "required": [

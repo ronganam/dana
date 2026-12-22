@@ -8,7 +8,7 @@ from core import authorship, clock, speak, undo
 from core.addons import may_see, registry
 from core.connector import apps as connector_apps, scope as connector_scope
 from core.users import User
-from addons.watches import actions, compiler, engine, noise, store, suggest
+from addons.watches import actions, compiler, engine, noise, standing, store, suggest
 from addons.watches import spec as S
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,9 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
             # the job this watch waits for (a job's wait, docs/jobs.md "Waits"), else None
             "job": job_of(user, sp),
             # the connected app it was made for ({id, name}; name "" once the app is removed), else None
-            "app": made_by(user, row)}
+            "app": made_by(user, row),
+            # the calls the user was offered to stop being asked about: [{id, words, detail, on}] (standing.py)
+            "standing": standing.payload(user, row)}
 
 
 def made_by(user: User, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -191,6 +193,7 @@ async def set_spec(user: User, row: Mapping[str, Any], sp: Dict[str, Any]) -> Di
     saw fit (``say_kind``) and does something else now is the user's own: from here it tells them every time."""
     task_id = await _with_task(user, sp, row.get("task_id"))
     sp["task_id"] = task_id
+    S.keep_words(row["spec"], sp)
     status = row["status"] if row["status"] in (store.ACTIVE, store.PAUSED) else store.ACTIVE
     noise.reset(user, row["id"])  # a changed watch is counted afresh
     out = store.update(user, row["id"], spec=sp, title=sp["title"], kind=sp["kind"], task_id=task_id,
@@ -217,6 +220,8 @@ async def change(user: User, row: Mapping[str, Any], words: str) -> Dict[str, An
                              on_deadline=bound["on_deadline"])
     else:
         compiled = await compiler.compile_request(user, words, old=old)
+    if registry.acting_for() is not None or authorship.writer("", words):  # not the user's own words
+        compiled.spec[S.WORDS_BY] = "others"
     out = await set_spec(user, row, compiled.spec)
     store.update(user, row["id"], request=f"{row['request']}\n+ {words}".strip())
     return store.get(user, row["id"]) or out

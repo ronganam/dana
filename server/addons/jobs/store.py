@@ -33,6 +33,13 @@ def local(when: dt.datetime) -> str:
     return when.astimezone(clock.get_timezone()).replace(microsecond=0).isoformat()
 
 
+def task_of(user: User, job_id: int) -> Optional[str]:
+    """The task ``user``'s job was made from (Dana's offer they said yes to, ``offers.py``), or None."""
+    with get_db_connection() as conn:
+        r = conn.execute("SELECT task_id FROM job_offers WHERE user_id = ? AND job_id = ?", (user.id, job_id)).fetchone()
+    return str(r["task_id"]) if r else None
+
+
 def session_id(job_id: int) -> str:
     return f"job-{job_id}"
 

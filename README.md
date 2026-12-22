@@ -99,7 +99,7 @@ Each feature is an addon you turn on per user. Before you turn one on, this says
 | Ops | Read-only kubectl, Prometheus and alerts, and Python run on the server (asks first; not a sandbox) | Dana running in Kubernetes, with a service account allowed to read | a Prometheus and an Alertmanager Dana's server can reach | Any |
 | MCP servers | Use the tools of any MCP server you connect | an MCP server: its streamable HTTP address, or a command an admin runs | — | Any |
 | Watches | Dana watches for what you ask and acts when it happens | — | the Tasks addon; the Phone addon; the Money addon | Any |
-| Jobs | Dana takes care of things that take days, until they are done | the Watches addon | — | Any |
+| Jobs | Dana takes care of things that take days, until they are done | the Watches addon | the Tasks addon | Any |
 | How you write | Writes messages that sound like you, learned only from the places you turn on | — | the WhatsApp addon; the Gmail addon; the Telegram account addon | Any |
 | Matters | Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up | — | the Gmail addon; the WhatsApp addon; the Phone addon; the Google Calendar addon; the Money addon; the How you write addon | Any |
 | Browser | Dana uses a web browser for you, and you can watch it, take over and hand back | the browser worker | `BROWSER_WORKER_URL` | Any |
