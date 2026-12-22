@@ -7,7 +7,8 @@
  * other views (a segmented control; a select on a phone). A row: the other person's initials (40 px), the
  * title (dir="auto"), one line (who · app · age · due · "done?"), one visible action (Done; Restore in the
  * closed views) and the "⋯" menu (Snooze until tomorrow / for a week, Dismiss, Not done yet, the person, the
- * call). Every action has an Undo (snackbar).
+ * call). Every action has an Undo (snackbar). A question with a prepared answer has it under the row, to change and
+ * send (static/app-draft.js); what is sent has no Undo.
  *
  *   GET  /api/loops?state=      (+ counts)
  *   POST /api/loops/{id}/act {action, minutes?, until?}   → {loop, message, undo_id}
@@ -33,16 +34,18 @@
       <div class="dn-item-text">
         <div class="dn-item-title lp-title" dir="auto">${esc(l.title)}</div>
         <div class="dn-item-sub lp-line" dir="auto">${esc(C().loopLine(l, Date.now()))}</div>
-        ${l.detail ? `<div class="lp-detail" dir="auto">${esc(l.detail)}</div>` : ""}
+        ${l.detail ? `<div class="lp-detail${l.draft ? " whole" : ""}" dir="auto">${esc(l.detail)}</div>` : ""}
       </div>
       <div class="dn-item-trail">
         <button type="button" class="dn-pill small" data-act="${open ? "done" : "restore"}">${open ? "Done" : "Restore"}</button>
         <button type="button" class="dn-overflow" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(l.title)}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>
       </div>
+      ${l.draft ? `<div class="lp-draft">${A.draft.html(l.draft)}</div>` : ""}
     </div>`;
   }
 
   function draw() {
+    const at = A.draft.spot(document.activeElement);
     const views = C().LOOP_VIEWS;
     const label = (v) => `${v.label}${v.count && S.counts[v.count] ? ` · ${S.counts[v.count]}` : ""}`;
     $("lp-views").innerHTML = views.map((v) => `<button type="button" class="dn-seg-btn" data-view="${v.id}" aria-pressed="${v.id === S.view}">${esc(label(v))}</button>`).join("");
@@ -56,6 +59,7 @@
           <div class="dn-group">${s.loops.map(row).join("")}</div></section>`).join("")
       : `<p class="dn-empty">${esc(empty)}</p>`;
     A.icons();
+    if (at) A.draft.focus(at);
   }
 
   async function load() {
@@ -151,6 +155,11 @@
           if (more) menu(more, l);
         });
         $("lp-refresh").addEventListener("click", load);
+        document.addEventListener("dana:draft", (e) => {
+          if (!A.visible()) return;
+          if (e.detail.message) toast(e.detail.message);
+          load();
+        });
         $("lp-back").addEventListener("click", () => A.open("inbox"));
         $("lp-toast").addEventListener("click", async (e) => {
           if (e.target.closest("#lp-close")) { $("lp-toast").classList.add("hidden"); return; }

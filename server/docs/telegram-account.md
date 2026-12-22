@@ -86,7 +86,8 @@ there.
 
 `addons/telegram_account/style.py` gives How you write (docs/style.md) what the user wrote in their 40 most recent private
 chats and groups (at most 40 messages a chat, a year back; no channels, bots or forwards), read only once they turn it
-on; it stops when Telegram asks to wait. It also gives `chat_thread`: the latest messages of the one chat a name means.
+on; it stops when Telegram asks to wait. It also gives `chat_thread`: the latest messages of the one chat a name or
+an id means, and `send_text`: a text to the chat with that id, that the user sent with a tap (docs/style.md, "Sending").
 
 ## Tools
 

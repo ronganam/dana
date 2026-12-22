@@ -246,9 +246,45 @@ def _plain_media(conn: Connection, msg: Dict[str, Any], mid: str) -> str:
     return f"[{label}: {filename}]" if filename else f"[{label}]"
 
 
+class NotSent(ValueError):
+    """WhatsApp did not take a message: the reason in plain words; ``detail`` names WAHA's own answer."""
+
+    def __init__(self, plain: str, detail: str) -> None:
+        super().__init__(plain)
+        self.detail = detail
+
+
+async def send_text(conn: Connection, chat_id: str, text: str, reply_to: str = "") -> str:
+    """Send ``text`` to the chat ``chat_id`` (a WhatsApp id) once; the sent message's id ("" when WAHA names none).
+
+    Raises:
+        NotSent: WAHA refused it, was not reached, or did not answer in time.
+    """
+    _, headers, session = waha.config(conn)
+    payload = {"session": session, "chatId": chat_id, "text": text, **({"reply_to": reply_to} if reply_to else {})}
+    logger.info(f"Sending WhatsApp message to {chat_id} via WAHA session {session}")
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.post(waha.api_url(conn, "sendText"), headers=headers, json=payload, timeout=20.0)
+    except Exception as e:
+        logger.error(f"Exception sending WhatsApp message: {e}", exc_info=True)
+        reached = not isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout))
+        raise NotSent("WhatsApp did not answer, so it may not have been sent. Look at the chat before you send it again."
+                      if reached else "WhatsApp could not be reached. Nothing was sent.",
+                      f"connecting to WAHA API: {str(e).strip() or type(e).__name__}") from e
+    if r.status_code not in (200, 201):
+        logger.error(f"Failed to send WhatsApp message to {chat_id}: {r.status_code} - {r.text}")
+        raise NotSent("WhatsApp did not take the message. Nothing was sent.", f"sending message via WAHA: {r.text}")
+    try:
+        sent = r.json()
+        return str((sent.get("key") or {}).get("id") or "") or _id_of(sent)
+    except Exception:  # it was sent; only its id is unknown
+        return ""
+
+
 async def recent(conn: Connection, chat_id: str, limit: int = 12) -> List[Dict[str, Any]]:
     """The last ``limit`` messages of the chat ``chat_id`` (a WhatsApp id), oldest first, as
-    ``{id, time, sender, from_me, text}``; nothing is downloaded or transcribed. Raises on a
+    ``{id, at, time, sender, from_me, text}`` (``at``: UTC ISO, ``time``: the user's zone); nothing is downloaded or transcribed. Raises on a
     WAHA error (the caller decides what to do without them)."""
     url, headers, session = waha.config(conn)
     async with httpx.AsyncClient() as client:
@@ -272,6 +308,7 @@ async def recent(conn: Connection, chat_id: str, limit: int = 12) -> List[Dict[s
             when = clock.from_timestamp(ts).strftime("%Y-%m-%d %H:%M") if ts else ""
         except Exception:
             when = ""
-        out.append({"id": mid, "time": when, "from_me": bool(msg.get("fromMe")),
+        at = datetime.datetime.fromtimestamp(_ts(msg), datetime.timezone.utc).isoformat(timespec="seconds") if ts else ""
+        out.append({"id": mid, "at": at, "time": when, "from_me": bool(msg.get("fromMe")),
                     "sender": waha.get_message_sender_name(msg, names) or "", "text": text})
     return out

@@ -330,5 +330,12 @@ check("secret: a secret value in a payload would still not be rendered", !C.rend
 check("secret: an unknown credential without 'secret' is treated as secret",
       C.fieldModel({ can_change: true, credentials: [] }, { name: "x", group: "credentials", value: "V", set: true }).input === "secret");
 
+// --- A setting that is on or off ---------------------------------------------------------------------------
+const phone = F.list_admin.body.addons.find((i) => i.name === "phone");
+check("an on / off setting is a switch, sent as true or false only when it changed", phone.connected
+      && /role="switch"[^>]*data-name="prepare_answers" checked/.test(C.renderDetail(phone, {}))
+      && JSON.stringify(C.buildChanges(phone, { values: { prepare_answers: "false" } })) === '{"settings":{"prepare_answers":false}}'
+      && C.buildChanges(phone, { values: { prepare_answers: "true" } }) === null);
+
 console.log(`\n${pass}/${pass + failures.length} passed`);
 if (failures.length) process.exit(1);

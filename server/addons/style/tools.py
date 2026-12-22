@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 from core.addons import Connection, DraftAsk, registry
 from core.text import untrusted
 from core.users import User
-from addons.style import compose, store, words
+from addons.style import compose
 from addons.style.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -50,13 +50,12 @@ async def find_thread(user: User, channel: str, to: str) -> Dict[str, Any]:
     raise ValueError(" ".join(said) or f"{(channel or 'No messaging add-on').capitalize()} is not connected.")
 
 
-def ask_from(user: User, found: Dict[str, Any], about: str) -> DraftAsk:
-    """The writer's request: the thread, and as ``own`` the user's words in this same chat (not Dana's drafts)."""
+def ask_from(found: Dict[str, Any], about: str) -> DraftAsk:
+    """The writer's request: the thread, and as ``own`` what the user sent in this same chat."""
     rows = found.get("messages") or []
-    drafted = store.drafted(user)
-    own = [m["text"] for m in rows if m["from_me"] and words.own_words(m["text"]) and words.digest(m["text"]) not in drafted]
+    own = [m["text"] for m in rows if m["from_me"]]
     thread = [(compose.ME if m["from_me"] else m["sender"] or found["name"], m["text"]) for m in rows[-SHOWN:]]
-    return DraftAsk(found["channel"], found["name"], found["to_key"], about, tuple(thread), tuple(own[-compose.OWN_MESSAGES:]))
+    return DraftAsk(found["channel"], found["name"], found["to_key"], about, tuple(thread), tuple(own))
 
 
 @addon.tool(untrusted_result=True)
@@ -81,7 +80,7 @@ async def draft_as_me(conn: Connection, to: str, about: str, channel: str = "") 
         found = await find_thread(conn.user, channel, to.strip())
     except ValueError as e:
         return "Error: " + untrusted("chat names", str(e))
-    draft = await compose.write(conn.user, ask_from(conn.user, found, about.strip()))
+    draft = await compose.write(conn.user, ask_from(found, about.strip()))
     if draft is None:
         return ("No draft could be written the user's way now. Write a plain short one yourself from what they told you, "
                 "and show it to them before sending.")

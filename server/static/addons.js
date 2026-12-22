@@ -285,6 +285,7 @@
     if (secret) input = "secret";
     else if (f.type === "address") input = "address";
     else if (TELEGRAM_TYPES.has(f.type)) input = "telegram";
+    else if (f.group === "settings" && typeof f.default === "boolean") input = "switch";
     else if (LIST_SETTINGS.has(f.name) || Array.isArray(f.value) || Array.isArray(f.default)) input = "list";
     const value = secret ? null : f.value;
     const example = f.placeholder || "";
@@ -310,6 +311,7 @@
     const text = String(raw ?? "").trim();
     if (!text) return null;
     if (model.input === "telegram") return /^-?\d+$/.test(text) ? Number(text) : text;
+    if (model.input === "switch") return text === "true";
     if (model.input === "list") return text.split(",").map((s) => s.trim()).filter(Boolean);
     return text;
   }
@@ -526,7 +528,7 @@
     const errLine = `<span class="itg-ferr${err ? "" : " hidden"}" data-ferr="${esc(m.name)}" role="alert">${esc(err || "")}</span>`;
     const head = `<span class="itg-flabel">${esc(m.label)}${m.required && m.editable && !item.connected ? "" : !m.required && m.editable && m.group === "credentials" ? " <em>optional</em>" : ""}</span>`;
     if (!m.editable) {
-      const shown = m.input === "secret" ? (m.set ? "Set" : "Not set") : (m.text || "Not set");
+      const shown = m.input === "secret" ? (m.set ? "Set" : "Not set") : m.input === "switch" ? (m.value ? "On" : "Off") : (m.text || "Not set");
       return `<div class="itg-field locked" data-field="${esc(m.name)}">${head}
         <div class="itg-ro"><span class="itg-ro-val${m.text || m.set ? "" : " none"}" dir="auto">${esc(shown)}</span>
           <span class="itg-lock"><i data-lucide="lock"></i>${esc(m.whyNot)}</span></div>${help}</div>`;
@@ -540,6 +542,10 @@
         ${help}<input class="settings-input" id="${id}" type="password" autocomplete="new-password" spellcheck="false" dir="ltr"
           data-addon="${esc(item.name)}" data-name="${esc(m.name)}" placeholder="${esc(ph)}">
         ${removable}${what}${errLine}</div>`;
+    }
+    if (m.input === "switch") {
+      return `<div class="itg-field" data-field="${esc(m.name)}"><label class="itg-flabel-row itg-switch" for="${id}">${head}
+        <input type="checkbox" class="nt-switch" role="switch" id="${id}" data-addon="${esc(item.name)}" data-name="${esc(m.name)}"${m.value === true ? " checked" : ""}></label>${help}${what}${errLine}</div>`;
     }
     const list = ui && ui.options && ui.options[m.name];
     const datalist = item.options && item.connected && m.group === "settings" ? ` list="${dlId(item.name, m.name)}"` : "";
@@ -1218,7 +1224,7 @@
       }
       if (t.dataset && t.dataset.name && t.dataset.addon) {
         const d = (drafts[t.dataset.addon] = drafts[t.dataset.addon] || { values: {}, remove: [] });
-        d.values[t.dataset.name] = t.value;
+        d.values[t.dataset.name] = t.type === "checkbox" ? String(t.checked) : t.value;
       }
     });
     root.addEventListener("change", (ev) => {

@@ -52,7 +52,7 @@ async def now_act_api(request: web.Request) -> web.Response:
             args = {**args, "read": True}
         result = await now.act(request_user(request), str(data.get("id") or ""), str(data.get("action") or ""), args)
     except cards.ActError as e:
-        return web.json_response({"ok": False, "error": str(e), **({"code": e.code} if e.code else {})},
+        return web.json_response({"ok": False, "error": str(e), **({"code": e.code} if e.code else {}), **e.extra},
                                  status=e.status)
     except NotConnected:
         raise  # answered by core.auth.addon_middleware

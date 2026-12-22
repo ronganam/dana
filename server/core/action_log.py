@@ -15,7 +15,8 @@ Two kinds of rows (table ``action_log``, core migration ``m0015_action_log``):
 - ``approval``: a call that waited for the user's OK, from any surface (the
   chat's card on the web, the phone or Telegram; a coding agent's permission
   request answered from the phone; a connected app's held call:
-  core/connector/held.py). :func:`approval_asked` writes it with
+  core/connector/held.py; a text the user sent with a tap on it: :func:`tapped`,
+  why ``tap``). :func:`approval_asked` writes it with
   outcome ``asked``; :func:`approval_answered` sets ``approved`` / ``denied``
   / ``no_answer``, when and where.
 
@@ -50,7 +51,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 KINDS = ("action", "approval")
-WHY_KINDS = ("chat", "watch", "job", "jobs", "event", "live", "shortcut", "agent", "connector", "background")
+WHY_KINDS = ("chat", "watch", "job", "jobs", "event", "live", "shortcut", "agent", "connector", "tap", "background")
 OUTCOMES = ("done", "failed", "asked", "approved", "denied", "no_answer")
 ANSWERS = ("approved", "denied", "no_answer")
 DEFAULT_DAYS = 180
@@ -247,6 +248,21 @@ def approval_answered(user: User, entry_id: Optional[str], outcome: str, *, resu
              user.id)).rowcount
         conn.commit()
     return bool(changed)
+
+
+async def tapped(user: User, tool: str, args: Mapping[str, Any], call: Callable[[], Awaitable[Any]]) -> Any:
+    """Run ``call``, which the user just asked for with a tap on its whole text (a prepared answer's Send): logged as
+    an approval of theirs (why ``tap``), in the words of ``tool`` with ``args``, asked before it runs, so one that never
+    came back is listed too. A failure is its result."""
+    entry = approval_asked(user, tool, args, Why("tap"))
+    try:
+        with answering():
+            value = await call()
+    except Exception as e:
+        approval_answered(user, entry, "approved", result=f"Error: {e}" if str(e) else f"Error: {type(e).__name__}")
+        raise
+    approval_answered(user, entry, "approved", result="Sent")
+    return value
 
 
 # --- Reading -----------------------------------------------------------------------------

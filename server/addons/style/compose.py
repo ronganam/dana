@@ -5,6 +5,7 @@ says what it does not know (``missing``), gives two options for a yes/no questio
 nothing sound came out, so the caller falls back to its own words."""
 from __future__ import annotations
 
+import dataclasses
 import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -183,11 +184,18 @@ def _checked(user: User, raw: Dict[str, Any], language: str, limit: int,
     return [DraftOption(LABELS["reply"], next(iter(good.values())))], faults, True
 
 
+def _own(user: User, texts: Sequence[str]) -> Tuple[str, ...]:
+    """The user's latest own words among what they sent in the chat: not a link or a code alone, nor Dana's drafts."""
+    drafted = store.drafted(user)
+    return tuple(t for t in texts if words.own_words(t) and words.digest(t) not in drafted)[-OWN_MESSAGES:]
+
+
 async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
     """A text ``user`` could send for ``ask``, in their own style as far as it is learned, or None: the month's
     budget holds it, the model fails, or nothing passed the checks."""
     if ask.channel not in CHANNELS or not ask.intent.strip() or budget.holds(PURPOSE):
         return None
+    ask = dataclasses.replace(ask, own=_own(user, ask.own))
     register, language = register_of(ask), language_of(user, ask)
     _, measured, _ = _learned(user, register, language)
     usual = measured.get("chars") or PLAIN[register]

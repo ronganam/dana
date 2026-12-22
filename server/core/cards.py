@@ -26,12 +26,14 @@ FAR = datetime.datetime(9999, 12, 31, tzinfo=datetime.timezone.utc)
 
 class ActError(Exception):
     """An action on a Now card that cannot be done: ``status`` is the HTTP answer (400, 404, 409…); ``code``, when
-    set, names the refusal for clients that act on it (``read_first``), beside the sentence."""
+    set, names the refusal for clients that act on it (``read_first``), beside the sentence; ``extra``: more keys of
+    the answer (the new block of a card that changed meanwhile)."""
 
-    def __init__(self, message: str, status: int = 400, code: str = ""):
+    def __init__(self, message: str, status: int = 400, code: str = "", **extra: Any):
         super().__init__(message)
         self.status = status
         self.code = code
+        self.extra = {k: v for k, v in extra.items() if v is not None}
 
 
 def action(name: str, label: str, args: Optional[Dict[str, Any]] = None, client: bool = False) -> Dict[str, Any]:

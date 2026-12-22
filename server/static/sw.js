@@ -47,6 +47,7 @@ const SHELL = [
   "/static/app-voice.js",
   "/static/app-settings.js",
   "/static/app-debug.js",
+  "/static/app-draft.js",
   "/static/app-now-core.js",
   "/static/app-now.js",
   "/static/app-live-core.js",

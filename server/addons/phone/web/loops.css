@@ -12,6 +12,11 @@
   font-size: var(--fs-support); color: var(--ink-soft); line-height: 1.45; margin-top: 2px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
 }
+.lp-detail.whole { display: block; white-space: pre-wrap; }
+/* A prepared answer, under the row's text and across the whole row. */
+.lp-row:has(> .lp-draft) { flex-wrap: wrap; }
+.lp-row:has(> .lp-draft) > .dn-item-text { flex: 1 1 0; }
+.lp-draft { flex: 1 0 100%; min-width: 0; padding: 4px 8px 8px 56px; }
 .lp-detail::before { content: "“"; } .lp-detail::after { content: "”"; }
 /* A Hebrew title takes its lines to the right edge of the text column (design.md §4). */
 .lp-row .dn-item-text:has(> .lp-title:dir(rtl)) > * { text-align: right; }
@@ -19,4 +24,5 @@
   .lp-views { display: none; }
   .lp-select { display: block; width: 100%; min-height: 44px; border-radius: var(--radius-full); }
   .lp-row { padding-inline: 12px 4px; gap: 12px; }
+  .lp-draft { padding-inline: 0 8px; }
 }

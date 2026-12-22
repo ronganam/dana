@@ -6,6 +6,8 @@ its actions, the briefing's and the weekly review's sections and the tick.
   block per direction (key ``me`` / ``them``; a "done?" proposal comes checked);
   ``done`` marks the checked ones done, ``snooze`` hides the card (default until
   tomorrow 08:00). ``loop:<id>`` acts on one loop like ``POST /api/loops/{id}/act``.
+  An option of a question with a prepared answer carries it (``draft``, with their message in ``detail``);
+  both cards take ``send_draft`` and ``redraft`` (addons/phone/drafts.py, written by a job of their own).
 - **Briefing** ``loops``: who is waiting on the user and what they wait for from
   others; the push gets the ``loops`` count.
 - **Weekly review** ``loops``: loops open for 3 days or more, to mark done,
@@ -19,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from core import cards, now as now_screen, undo
 from core.addons import BriefingContext, Card, NowContext, Section, helpers, minutes
 from core.users import User
-from addons.phone import loops
+from addons.phone import drafts, loops
 from addons.phone.addon import addon
 
 NOW_MAX = 5
@@ -50,7 +52,8 @@ def _option(loop: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:
     bits.append(_age(loop, now))
     if loop.get("proposal"):
         bits.append(f"{loop['proposal']} — done?")
-    return {"label": " · ".join(b for b in bits if b), "value": loop["id"], "checked": bool(loop.get("proposal"))}
+    out = {"label": " · ".join(b for b in bits if b), "value": loop["id"], "checked": bool(loop.get("proposal"))}
+    return {**out, "detail": loop["detail"], "draft": loop["draft"]} if loop["draft"] else out
 
 
 def _due(loop: Dict[str, Any], now: datetime.datetime) -> bool:
@@ -70,7 +73,9 @@ def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
         title = f"{_names(who)} {'are' if many else 'is'} waiting on you" if any(who) else "Waiting on you"
     else:
         title = f"Waiting on {_names([l['who'] for l in theirs])}"
+    ready = sum(1 for l in mine if l["draft"])
     why = [f"{c['waiting_on_me']} waiting on you" if c["waiting_on_me"] else "",
+           f"{ready} answer{'s' if ready != 1 else ''} ready" if ready else "",
            f"{c['waiting_on_them']} waiting on others" if c["waiting_on_them"] else "",
            f"{c['proposals']} may be done" if c["proposals"] else ""]
     blocks = []
@@ -84,8 +89,8 @@ def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
                 why=" · ".join(w for w in why if w) or None,
                 primary=cards.action("done", "Mark done"),
                 secondary=[cards.action("snooze", "Tomorrow"), cards.action("open", "All loops", client=True)],
-                # It asks when something is due or looks done; else it is one of those that can wait.
-                can_wait=not (c["proposals"] or any(_due(l, now) for l in mine)),
+                # It asks when something is due, looks done or has an answer to send; else it is one of those that can wait.
+                can_wait=not (c["proposals"] or ready or any(_due(l, now) for l in mine)),
                 schedulable=False, ref={"type": "loops", "id": "open"}, blocks=blocks,
                 extra={"counts": c})
 
@@ -102,6 +107,8 @@ def loops_now(user: User, ctx: NowContext) -> List[Card]:
 async def act_section(user: User, ref: str, action: str, args: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:
     if ref != "open":
         raise cards.ActError("unknown loops card", 404)
+    if action in drafts.ACTIONS:
+        return await drafts.act(user, action, args, now)
     if action == "done":
         ids = [str(i) for key in ("me", "them") for i in (args.get(key) or []) if isinstance(i, str)]
         if not ids:
@@ -134,6 +141,8 @@ async def act_section(user: User, ref: str, action: str, args: Dict[str, Any], n
 
 @addon.now_action("loop")
 async def act_one(user: User, ref: str, action: str, args: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:
+    if action in drafts.ACTIONS:
+        return await drafts.act(user, action, {**args, "loop_id": ref}, now)
     try:
         res = loops.act(user, ref, action, args, now=now)
     except LookupError as e:
@@ -147,6 +156,12 @@ async def act_one(user: User, ref: str, action: str, args: Dict[str, Any], now: 
 async def loops_tick(user: User) -> Dict[str, int]:
     """``user``'s loops over time (loops.tick): snoozed back, shown, the deadline nudge, expiry."""
     return await loops.tick(user)
+
+
+@addon.job(every=minutes(5), delay=60, timeout=900)
+async def prepare_answers(user: User) -> int:
+    """``user``'s questions that just showed (or changed) get a prepared answer (addons/phone/drafts.py)."""
+    return await drafts.prepare(user)
 
 
 # --- Briefing & weekly review ---------------------------------------------------------------

@@ -16,7 +16,7 @@
  *   });
  *
  * `api` is the same object every time: { addon, page, me, base, fetch, json, call, stream, toast, open,
- * openSession, badge, visible, piece, icons, esc, text, bdi, store, motion, menu } (each described where it is built, `makeApi`;
+ * openSession, badge, visible, piece, icons, esc, text, bdi, store, motion, menu, draft } (each described where it is built, `makeApi`;
  * `motion` is `Dana.motion`, below).
  * Nothing else of the shell is a page's business: no globals, no other page's elements.
  *
@@ -321,6 +321,10 @@
       /** The overflow menu: menu(button, [{label, onSelect, disabled, hint, danger, icon} | null]) opens the
        *  row's other actions under its "⋯" button (give the button aria-haspopup="menu" aria-expanded="false"). */
       menu,
+      /** A prepared answer to a message (static/app-draft.js): draft.html(block) draws a `draft` block, which works by
+       *  itself; the document's "dana:draft" event says when to read the page's data again. draft.spot(el) and
+       *  draft.focus(spot) keep the keyboard in it over the page's own redraw. */
+      get draft() { return root.DanaDraft; },
     };
   }
 

@@ -84,8 +84,8 @@ them all.
 
 `registry.provider("write_as_user", user)` → `async def f(user, DraftAsk) -> Draft | None`. One call without tools
 (`style_draft`, balanced; the budget holds it unless the user started it) sees the card, the counts, the examples, the
-thread, and `own`: the user's latest messages **in that same chat**, never another's, given by the caller and not
-kept. The thread, the names and the facts are framed as others' text. A chat with nothing learned uses what was learned
+thread, and `own`: the user's latest messages **in that same chat**, never another's (nor Dana's drafts they sent),
+given by the caller and not kept. The thread, the names and the facts are framed as others' text. A chat with nothing learned uses what was learned
 in groups, and the other way round. With every source off it writes plainly and short.
 
 It answers only from the thread, the facts and the request. What it does not know comes back in `missing`, never
@@ -101,8 +101,17 @@ the text framed as made from others' words. The ordinary send tools send it, aft
 to connected apps.
 
 `chat_thread` (`source=` the channel): `async def f(user, to, limit) -> {to_key, name, messages}`, `messages`:
-`{from_me, sender, text}` oldest first, None when they could not be read; `ValueError` with a sentence when no chat or
-several match.
+`{id, at, from_me, sender, text}` oldest first (`at`: ISO), None when they could not be read; `ValueError` with a
+sentence when no chat or several match. `to` is a name or a `to_key`. For mail the `to_key` of a name is its address;
+with a mail's id (a message's `id`) as `to`, it is that id, the conversation is the one it is in, and `name` is whom an
+answer goes to.
+
+**Sending.** `send_text` (`source=` the channel: `whatsapp`, `telegram`, `gmail`): `async def f(user, to_key, text, *,
+reply_to="") -> str`, the sent message's id ("" when the app names none); `ValueError` in plain words when it was not
+sent, or may not have been. `to_key` is an id, never a name: a chat's, or for mail the message that is answered (to its
+sender only). It is called only from an action the user tapped, with the text they saw, and logs in "What Dana did" as
+their own yes (`action_log.tapped`). The send tools share its code. Prepared answers use it
+(`docs/notifications.md`).
 
 ## In Dana's prompt
 

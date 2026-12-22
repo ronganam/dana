@@ -480,6 +480,7 @@ With `opens`, the Now screen opens this page for a card or a day item that refer
 | `api.stream(path, {event: fn(data, ev)})` | Server-Sent Events; returns `{close()}` |
 | `api.open(id, arg)` | a core screen (`now`, `chat`, `settings`, `addons`, `review`, `usage`), any page by its id, or a described screen (`screens/<addon>/<id>?<params>`) |
 | `api.openSession(sid)` | a chat session in Chat |
+| `api.draft.html(block)` | a prepared answer to a message (`draft` block, `docs/now.md`) with its Send; the document's `dana:draft` event says when to read the page's data again |
 | `api.piece(name, el)` | draws a core piece into an element of the page: `"today"` (the morning briefing and the weekly-review banner) |
 | `api.badge(value, tone)` | this page's navigation badge: a count (0 / null hides it) or a short text; tone `"quiet"` |
 | `api.toast(text)`, `api.visible()`, `api.icons()`, `api.esc(text)` | a short message; whether this page is on screen; draw `<i data-lucide>` icons; HTML-escape |

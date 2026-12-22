@@ -1098,6 +1098,26 @@ button.now-card-head:hover { background: rgb(var(--ink-rgb) / .05); }
 .now-checks { display: flex; flex-direction: column; gap: 2px; }
 .now-check { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; font-size: 15px; color: var(--ink); cursor: pointer; }
 .now-check input { width: 18px; height: 18px; margin-top: 2px; flex-shrink: 0; }
+/* What a question's option carries: the message, then the answer to send. */
+.now-check-more { display: flex; flex-direction: column; gap: 10px; margin-inline-start: 30px; padding-bottom: 12px; min-width: 0; }
+.now-quote { font-size: 14px; line-height: 1.5; color: var(--ink-soft); padding-inline-start: 12px; border-inline-start: 2px solid var(--hairline); white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
+
+/* A prepared answer (static/app-draft.js; docs/now.md, "The draft block"): whom it goes to, the text, Send. */
+.dn-draft { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dn-draft-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.dn-draft-to { font-size: var(--fs-support); color: var(--ink-soft); min-width: 0; overflow-wrap: anywhere; }
+.dn-draft-head .dn-seg { max-width: 100%; }
+.dn-draft-head .dn-seg-btn { flex: 0 1 auto; min-width: 0; padding: 0 14px; }
+.dn-draft-head .dn-seg-btn > span { overflow: hidden; text-overflow: ellipsis; }
+.dn-draft-head .dn-seg-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.dn-draft-head .dn-seg-btn:first-child { border-start-start-radius: var(--radius-full); border-end-start-radius: var(--radius-full); }
+.dn-draft-head .dn-seg-btn:last-child { border-start-end-radius: var(--radius-full); border-end-end-radius: var(--radius-full); }
+.dn-draft textarea.form-control { field-sizing: content; min-height: 72px; max-height: 40vh; }
+.dn-draft-missing { font-size: var(--fs-support); color: var(--warm); overflow-wrap: anywhere; }
+.dn-draft-err { font-size: var(--fs-support); color: var(--error); overflow-wrap: anywhere; }
+.dn-draft-acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.dn-draft-acts .dn-pill[disabled], .dn-draft [aria-disabled="true"] { opacity: .5; cursor: default; }
+@media (max-width: 599px) { .now-check-more { margin-inline-start: 0; } }
 
 /* Home: the pinned controls in one compact row, the icon over its name and state; on = the accent container. */
 .now-home { padding: 8px; }

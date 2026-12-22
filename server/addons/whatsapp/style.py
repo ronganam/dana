@@ -1,7 +1,8 @@
 """The user's own WhatsApp messages for How you write (docs/style.md; docs/whatsapp.md, "The user's own
 messages"): what they wrote in their most recently active chats, and the voice notes they recorded that Dana
 transcribed. Read only when the user turned the source on; every chat is bounded in time and one that fails
-is skipped. And :func:`thread`, a chat's latest messages for a draft."""
+is skipped. And :func:`thread`, a chat's latest messages for a draft, and :func:`send`, the text the user
+sent with a tap."""
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +13,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 import httpx
 
+from core import action_log
 from core.addons import Connection, StyleItem, StyleSource, store
 from core.users import User
 from addons.whatsapp import accounts, client as waha, config, messages, resolve
@@ -177,4 +179,20 @@ async def thread(user: User, to: str, limit: int) -> Dict[str, Any]:
         logger.info(f"WhatsApp chat {chat_id} not read for a draft: {type(e).__name__}")
         return {"to_key": chat_id, "name": name, "messages": None}
     return {"to_key": chat_id, "name": name,
-            "messages": [{"from_me": m["from_me"], "sender": m["sender"], "text": m["text"]} for m in rows]}
+            "messages": [{k: m[k] for k in ("id", "at", "from_me", "sender", "text")} for m in rows]}
+
+
+async def send(user: User, chat_id: str, text: str, reply_to: str = "") -> str:
+    """Send ``text`` to exactly the chat ``chat_id`` (an id, never a name); the sent message's id.
+
+    Raises:
+        ValueError: it is no chat id, or WhatsApp did not take it (a sentence).
+    """
+    conn = _conn(user)
+    if resolve.chat_of(chat_id) != chat_id:
+        raise ValueError("That is not a WhatsApp chat. Nothing was sent.")
+
+    async def call() -> str:
+        return await messages.send_text(conn, chat_id, text, reply_to)
+    return await action_log.tapped(user, "send_whatsapp_message",
+                                   {"chat_id": chat_id, "text": text, **({"reply_to": reply_to} if reply_to else {})}, call)
