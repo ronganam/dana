@@ -60,6 +60,10 @@ check("sw.js answers Approve / Deny with the push's token and call (fields of re
 check("notifications.js uses the notify API's routes",
       ["/api/notify", "/api/notify/prefs", "/api/notify/webpush", "/api/notify/test"].every((s) => read("static/notifications.js").includes(`"${s}"`)));
 
+check("a push opens a page, a thing in it or an add-on's screen with its params; nothing else is a path",
+      N.pushPath("/", { open: "/jobs/12" }) === "/jobs/12" && N.pushPath("/screens/garden/bed?id=1") === "/screens/garden/bed?id=1"
+      && ["/", "/#briefing", "https://evil.example/screens/a/b", "/screens/garden/bed?id=1#x", "/a/b/c"].every((u) => N.pushPath(u) === null));
+
 const nowJs = read("static/app-now.js");
 check("Settings lists the hidden cards on their API (bring back, fewer like this), drawn by app-now.js",
       nowJs.includes('nowEl("hidden-list")') && ["/api/now/hidden", "/api/now/hidden/restore", "/api/now/fewer"].every((s) => nowJs.includes(s)));

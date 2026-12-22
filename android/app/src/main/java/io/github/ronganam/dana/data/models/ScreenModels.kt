@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
  */
 
 /** The wire schema the app knows; a newer screen still draws what this version has. */
-const val SCREEN_SCHEMA_VERSION = 2
+const val SCREEN_SCHEMA_VERSION = 3
 
 /** A screen in the user's navigation (`GET /api/screens`): Library lists one row each. */
 @Serializable
@@ -82,7 +82,7 @@ data class ScreenRow(
 @Serializable
 data class ScreenOption(val value: String = "", val label: String = "", val hint: String = "")
 
-/** A form field; [value] is its text ("2", "false", "08:30"); [type] text / number / choice / toggle / date / time. */
+/** A form field; [value] is its text ("2", "false", "08:30"); [type] text / multiline / number / choice / toggle / date / time (`ScreenForms.TYPES`). */
 @Serializable
 data class ScreenInput(
     val name: String = "",

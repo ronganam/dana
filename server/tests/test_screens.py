@@ -83,6 +83,11 @@ for name in ("garden", "shed"):
                 Input("at", "At", type="time", value="08:30", placeholder="HH:MM"),
                 Input("name", "Name", required=True, placeholder="A bed"),
             ], submit=Action("Show", open=Open("beds"))),
+            Section("Write it down", inputs=[
+                Input("bed", "Bed", required=True, placeholder="Which bed"),
+                Input("notes", "Notes", type="multiline", value="Stake the tall ones.\\nלהשקות לפני תשע",
+                      placeholder="Anything to remember"),
+            ], submit=Action("Save", action="note")),
         ], primary=Action("Add a bed", action="add", args={"kind": "raised"}),
            filters=Filters([Input("from_bed", "From", type="choice", value="north", options=BED_CHOICES),
                             Input("to_bed", "To", type="choice", value="south", options=BED_CHOICES),
@@ -90,7 +95,7 @@ for name in ("garden", "shed"):
                                   options=[Option("now", "Now"), Option("later", "Later")])],
                            swap=("from_bed", "to_bed")))
 
-    @addon.screen("bed", title="A bed", nav=False)
+    @addon.screen("bed", title="A bed", nav=False, web=False)
     def bed(user, ctx):
         if ctx.params.get("id") != "1":
             raise screens.Refused("No such bed.", 404)
@@ -111,6 +116,11 @@ for name in ("garden", "shed"):
         return Done(f"Added {args['name']}", undo.record("Add a bed", lambda: None, source="garden"),
                     open=Open("bed", {"id": 1}))
 
+    @addon.screen_action("note")
+    async def note(user, args):
+        CALLS.append(("note", user.id, dict(args)))
+        return "Saved"
+
     @addon.screen_action("done")
     async def done(user, args):
         CALLS.append(("done", user.id, dict(args)))
@@ -118,12 +128,12 @@ for name in ("garden", "shed"):
     '''))
 (ROOT / "shed" / "addon.py").write_text("from core.addons import Addon\naddon = Addon('shed', description='Broken')\n")
 (ROOT / "shed" / "hooks.py").write_text(textwrap.dedent('''\
-    from core.screens import Action, Filters, Input, Row, Screen, Section
+    from core.screens import Action, Filters, Input, Open, Row, Screen, Section
     from addons.shed.addon import addon
 
     MODE = {"m": "two"}
 
-    @addon.screen("tools", title="Shed")
+    @addon.screen("tools", title="Shed", web=False)
     async def tools(user, ctx):
         m = MODE["m"]
         if m == "two":   # two trailing things
@@ -136,9 +146,19 @@ for name in ("garden", "shed"):
             return Screen("Shed", sections=[Section("", rows=[Row("Rake", action=Action("Go", action="nope"))])])
         if m == "swap":  # swapping a filter with one that is not there
             return Screen("Shed", filters=Filters([Input("a", "A")], swap=("a", "b")))
+        if m in ("long", "long_open", "long_filter"):
+            ask = Input("n", "Notes", type="multiline", value="x" * (4001 if m == "long" else 4000))
+            if m == "long_filter":
+                return Screen("Shed", filters=Filters([ask]))
+            return Screen("Shed", sections=[Section("", inputs=[ask], submit=Action(
+                "Go", open=Open("tools")) if m == "long_open" else Action("Go", action="go"))])
         if m == "dict":
             return {"title": "Shed"}
         return Screen("Shed")
+
+    @addon.screen_action("go")
+    async def go(user, args):
+        return "Gone"
     '''))
 os.environ["DANA_ADDON_DIRS"] = str(ROOT)
 
@@ -217,8 +237,10 @@ def test_declaring() -> None:
 async def test_list_and_render() -> None:
     check("list: garden's nav screens for Robin (not the nav=False ones), with order, icon and line",
           screens.listed(ROBIN)[0] == {"addon": "garden", "id": "beds", "title": "Garden", "icon": "sprout",
-                                       "text": "Your beds", "order": 20}
+                                       "text": "Your beds", "order": 20, "web": True}
           and [s["id"] for s in screens.listed(ROBIN)] == ["beds", "tools"], screens.listed(ROBIN))
+    check("list: a screen whose addon has its own web page for it says so (web=False)",
+          [s["web"] for s in screens.listed(ROBIN)] == [True, False])
     check("list: Gal sees garden only, Maya nothing", [s["id"] for s in screens.listed(GAL)] == ["beds"]
           and screens.listed(MAYA) == [])
     wire = await screens.render(ROBIN, "garden", "beds", {"season": "autumn", "junk key": "x", "n": 3})
@@ -245,9 +267,13 @@ async def test_list_and_render() -> None:
           and form["inputs"][0]["value"] == "autumn" and form["inputs"][1]["value"] == 2
           and form["inputs"][2]["value"] is False and form["inputs"][5]["required"] is True
           and form["submit"] == {"label": "Show", "open": {"screen": "beds", "params": {}}}, form)
+    notes = wire["sections"][3]["form"]["inputs"][1]
+    check("render: a multiline input keeps its line breaks (version 3)",
+          screens.VERSION == 3 and notes["type"] == "multiline"
+          and notes["value"] == "Stake the tall ones.\nלהשקות לפני תשע", notes)
     filters = wire["filters"]
-    check("render: the filters (version 2): their inputs typed and the pair to swap",
-          screens.VERSION == 2 and [i["name"] for i in filters["inputs"]] == ["from_bed", "to_bed", "when"]
+    check("render: the filters: their inputs typed and the pair to swap",
+          [i["name"] for i in filters["inputs"]] == ["from_bed", "to_bed", "when"]
           and filters["inputs"][2]["options"][1] == {"value": "later", "label": "Later"}
           and filters["inputs"][0]["options"][0]["hint"] == "ערוגה צפונית"
           and filters["swap"] == ["from_bed", "to_bed"], filters)
@@ -271,7 +297,8 @@ async def test_list_and_render() -> None:
 async def test_validation() -> None:
     for mode, words in (("two", "one trailing thing"), ("icon", "icons"), ("tool", "not a tool of the shed"),
                         ("action", "not a @addon.screen_action"), ("dict", "must return a Screen"),
-                        ("swap", "swap names two different filters")):
+                        ("swap", "swap names two different filters"), ("long", "keep it to 4000"),
+                        ("long_open", "not to a screen's params"), ("long_filter", "goes in a form")):
         shed.MODE["m"] = mode
         try:
             await screens.render(ROBIN, "shed", "tools", {})
@@ -297,6 +324,16 @@ async def test_actions() -> None:
         except screens.Refused as e:
             msg = str(e)
         check(f"act: refused with its words ({words})", words in msg, msg)
+    text = ("שורה\n" * 800)[:4000]   # Hebrew: twice the bytes of its characters
+    await screens.act(ROBIN, "garden", action="note", args={"bed": "Herbs", "notes": text})
+    check("act: a long text of 4,000 characters arrives whole, line breaks and all",
+          garden.CALLS[-1] == ("note", ROBIN.id, {"bed": "Herbs", "notes": text}))
+    try:
+        await screens.act(ROBIN, "garden", action="note", args={"notes": text + "x"})
+        msg = ""
+    except screens.Refused as e:
+        msg = str(e)
+    check("act: one character more is refused, never cut", "4,000" in msg and garden.CALLS[-1][2]["notes"] == text, msg)
     out = await screens.act(ROBIN, "garden", tool="garden_weed", args={"bed": "Front"})
     check("act: a tool runs as the user; its short answer is the message",
           out == {"ok": True, "message": "Weeded Front."} and garden_tools.BEDS[ROBIN.id] == ["Front"], out)

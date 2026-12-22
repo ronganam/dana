@@ -33,8 +33,8 @@ const shellSb = { console, Number, String, JSON, Map, Promise,
                   window: { Dana: { attach() {} } }, document: { addEventListener() {} } };
 vm.createContext(shellSb);
 vm.runInContext(fs.readFileSync(path.join(SERVER, "static/app-panels.js"), "utf8")
-    + "\nthis.api = { panelEntries, routeOf, routeArgOf, badgeText };", shellSb);
-const { panelEntries, routeOf, routeArgOf, badgeText } = shellSb.api;
+    + "\nthis.api = { panelEntries, screenEntries, routeOf, routeArgOf, badgeText };", shellSb);
+const { panelEntries, screenEntries, routeOf, routeArgOf, badgeText } = shellSb.api;
 
 const pagesOf = (a) => (a.state === "on" && Array.isArray(a.web) ? a.web : []);
 for (const key of ["list_member", "list_admin", "list_admin_for_member", "list_member_disabled"]) {
@@ -69,6 +69,14 @@ check("the admin's view of another user is that user's pages (what they have on)
 check("an addon disabled on the server has no page",
       F.list_member_disabled.body.addons.some(a => a.name === "shopping" && a.state === "disabled-on-server")
       && !panelEntries(F.list_member_disabled.body).some(e => e.addon === "shopping"));
+
+const described = { screens: [{ addon: "garden", id: "beds", title: "Garden", icon: "sprout", order: 40, web: true },
+                              { addon: "shopping", id: "lists", title: "Shopping", icon: "", order: 50, web: false },
+                              { addon: "tides", id: "tides", title: "Tides", icon: "", order: 60, web: true }] };
+check("the described screens are places too, except one whose add-on has its own web page for it",
+      eq(screenEntries(described).map(e => [e.id, e.addon, e.label, e.icon, e.order, e.nav, e.primary]),
+         [["screens/garden/beds", "garden", "Garden", "sprout", 40, true, false], ["screens/tides/tides", "tides", "Tides", "puzzle", 60, true, false]])
+      && eq(screenEntries(null), []), screenEntries(described));
 
 const synthetic = { addons: [
     { name: "zeta", title: "Zeta", state: "on", web: [{ id: "zeta", panel: "/addons/zeta/web/z.js", style: null, nav: { label: "Zeta", icon: "", order: 5 } }] },

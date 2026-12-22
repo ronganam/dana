@@ -154,6 +154,7 @@
     const m = /^\/([A-Za-z0-9_-]+)(?:\/([^\s]*))?$/.exec(s);
     if (m) {
       let arg = m[2] || null;
+      if (m[1] === "screens") return { type: "screen", id: "screens", arg };   // its params stay as written (addon-screen.js)
       try { if (arg) arg = decodeURIComponent(arg); } catch (e) { /* a stray "%": the text as written */ }
       return { type: "screen", id: m[1], arg };
     }

@@ -1048,16 +1048,18 @@ failure is logged. One per addon; only for users who have the addon active.
 
 Example: under `@addon.live_refresh`.
 
-### `@addon.screen(id, *, title, icon='', description='', order=100, nav=True, refresh=0)`
+### `@addon.screen(id, *, title, icon='', description='', order=100, nav=True, web=True, refresh=0)`
 
 `def f(user, ctx: screens.ScreenContext) -> screens.Screen` (or async):
-a screen of this addon that Dana's phone app draws natively
+a screen of this addon that Dana's phone app and web app draw
 (`from core import screens`; server/docs/screens.md): header, sections
 of rows, a small form, buttons calling its `@addon.screen_action` or
 its own tools. `id`: unique within the addon. `nav`: listed in the
-phone's More and the web navigation (False: opened only from another of
-its screens, `screens.Open`), with `title`, `icon` (one of
-`core.live.ICONS`), `description` (one line) and `order`.
+Library of both (False: opened only from another of its screens,
+`screens.Open`), with `title`, `icon` (one of `core.live.ICONS`),
+`description` (one line) and `order`. `web=False`: the web's
+Library leaves it out, because a page of the addon (`web=(Page(…),)`)
+already shows the same thing there; its links still open it.
 `refresh`: seconds between reloads while it is on screen (0: when
 opened and after an action). Only for users who have the addon active.
 
@@ -1065,7 +1067,7 @@ From [`examples/addons/showcase/screens.py`](https://github.com/ronganam/dana/bl
 
 ```python
 @addon.screen("plants", title="Plants", icon="sprout", description="What needs water, every plant, add one",
-              order=85)
+              order=85, web=False)
 def plants_screen(user: User, ctx: ScreenContext) -> Screen:
     """The user's plants: those that need water (a tool button each), all of them, and a form to add one."""
     plants, due = store.plants(user), store.due(user, ctx.now)
@@ -1560,7 +1562,7 @@ A stored live activity, as hooks get it: `id` is `<addon>:<key>`,
 
 ## Screens
 
-From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 2. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `number`, `choice`, `toggle`, `date`, `time`.
+From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app and web app draw it (the Library lists it); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 3. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `multiline`, `number`, `choice`, `toggle`, `date`, `time`.
 
 ### screens.Screen
 
@@ -1663,9 +1665,11 @@ Opens another screen of the same addon (`screen`, one it declares) with
 
 ### screens.Input
 
-A form field: `type` one of `INPUT_TYPES` (`text`, `number`,
-`choice` with `options`, `toggle`, `date` YYYY-MM-DD, `time`
-HH:MM); `value` its current value; `name` its key in the values sent.
+A form field: `type` one of `INPUT_TYPES` (`text`: one line;
+`multiline`: up to 4,000 characters, line breaks kept, only in a form
+whose submit is an `action` or a `tool`; `number`, `choice` with
+`options`, `toggle`, `date` YYYY-MM-DD, `time` HH:MM); `value` its
+current value; `name` its key in the values sent.
 
 | Field | Type | Default |
 |---|---|---|

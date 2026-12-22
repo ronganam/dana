@@ -43,6 +43,7 @@
   function pushPath(url, data) {
     for (const s of [data && data.open, url]) {
       const p = String(s || "").trim();
+      if (/^\/screens\/[a-z][a-z0-9_]*\/[a-z][a-z0-9_-]*(?:\?[^\s#]*)?$/.test(p)) return p;   // an add-on's screen
       if (/^\/[a-z][a-z0-9_-]*(?:\/[A-Za-z0-9_%-]+)?\/?$/.test(p)) return p.replace(/\/$/, "");
     }
     return null;

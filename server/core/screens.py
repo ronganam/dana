@@ -25,8 +25,8 @@ opens another of its screens. Dana validates everything (:class:`ScreenError`)
 before it leaves the server; :data:`VERSION` is the wire schema's version.
 
 ``core/screens_api.py`` serves them (``GET /api/screens``, the screen, its
-actions); the phone draws them (``ui/screens/addons/``; the web shows an
-addon's own pages). Nothing here imports an addon.
+actions); the phone (``ui/screens/addons/``) and the web
+(``static/addon-screen.js``) draw them. Nothing here imports an addon.
 """
 
 import asyncio
@@ -47,15 +47,19 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 # The wire schema's version: a client that knows an older one still draws what it knows.
-VERSION = 2
+VERSION = 3
 TONES = ("neutral", "good", "warn", "bad", "muted")
-INPUT_TYPES = ("text", "number", "choice", "toggle", "date", "time")
+INPUT_TYPES = ("text", "multiline", "number", "choice", "toggle", "date", "time")
 SCREEN_ID = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 ACTION_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PARAM_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 MAX_TITLE, MAX_TEXT, MAX_LABEL, MAX_VALUE, MAX_PARAGRAPH = 80, 200, 40, 24, 1000
 MAX_SECTIONS, MAX_ROWS, MAX_MENU, MAX_INPUTS, MAX_OPTIONS, MAX_PARAMS = 20, 200, 4, 12, 400, 12
+# A ``multiline`` input's text, and any text an action is sent (characters).
+MAX_LONG_TEXT = 4000
 MAX_ARGS_BYTES = 4096
+# What an action may be sent: its own args plus a form of long texts (UTF-8 takes up to 4 bytes a character).
+MAX_ACT_BYTES = MAX_ARGS_BYTES + MAX_INPUTS * MAX_LONG_TEXT * 4
 MAX_INITIALS = 3
 # A refresh below this many seconds is refused (0: none).
 MIN_REFRESH = 15
@@ -131,9 +135,11 @@ class Option:
 
 @dataclass(frozen=True)
 class Input:
-    """A form field: ``type`` one of :data:`INPUT_TYPES` (``text``, ``number``,
-    ``choice`` with ``options``, ``toggle``, ``date`` YYYY-MM-DD, ``time``
-    HH:MM); ``value`` its current value; ``name`` its key in the values sent."""
+    """A form field: ``type`` one of :data:`INPUT_TYPES` (``text``: one line;
+    ``multiline``: up to 4,000 characters, line breaks kept, only in a form
+    whose submit is an ``action`` or a ``tool``; ``number``, ``choice`` with
+    ``options``, ``toggle``, ``date`` YYYY-MM-DD, ``time`` HH:MM); ``value`` its
+    current value; ``name`` its key in the values sent."""
     name: str
     label: str
     type: str = "text"
@@ -239,15 +245,15 @@ def _params(what: str, params: Any) -> Dict[str, str]:
     return out
 
 
-def _args(what: str, args: Any) -> Dict[str, Any]:
+def _args(what: str, args: Any, limit: int = MAX_ARGS_BYTES) -> Dict[str, Any]:
     if not isinstance(args, Mapping):
         raise ScreenError(f"{what} must be a mapping")
     try:
         text = json.dumps(dict(args), ensure_ascii=False)
     except (TypeError, ValueError):
         raise ScreenError(f"{what} must be plain JSON values") from None
-    if len(text.encode()) > MAX_ARGS_BYTES:
-        raise ScreenError(f"{what} is over {MAX_ARGS_BYTES} bytes")
+    if len(text.encode("utf-8", "replace")) > limit:
+        raise ScreenError(f"{what} is over {limit} bytes")
     return json.loads(text)
 
 
@@ -351,7 +357,8 @@ class _Wire:
                 except ValueError:
                     raise ScreenError(f"{what} {i.name}: value {i.value!r} is not a number") from None
         else:
-            value = _words(f"{what} {i.name} value", "" if value is None else str(value), MAX_TEXT)
+            value = _words(f"{what} {i.name} value", "" if value is None else str(value),
+                           MAX_LONG_TEXT if i.type == "multiline" else MAX_TEXT)
         out["value"] = value
         if i.placeholder:
             out["placeholder"] = _words(f"{what} placeholder", i.placeholder, MAX_TITLE)
@@ -386,6 +393,8 @@ class _Wire:
             raise ScreenError(f"{what}: a form needs its submit action")
         if s.submit is not None and not inputs:
             raise ScreenError(f"{what}: submit goes with inputs")
+        if isinstance(s.submit, Action) and s.submit.open and any(getattr(i, "type", "") == "multiline" for i in inputs):
+            raise ScreenError(f"{what}: a multiline input is sent to an action or a tool, not to a screen's params")
         names = [i.name for i in inputs if isinstance(i, Input)]
         if len(set(names)) != len(names):
             raise ScreenError(f"{what}: input names must differ")
@@ -407,6 +416,8 @@ class _Wire:
         if not inputs or len(inputs) > MAX_INPUTS:
             raise ScreenError(f"filters have 1 to {MAX_INPUTS} inputs")
         wired = [self.input(i, "a filter") for i in inputs]
+        if any(i["type"] == "multiline" for i in wired):
+            raise ScreenError("filters: a multiline input goes in a form")
         names = [i["name"] for i in wired]
         if len(set(names)) != len(names):
             raise ScreenError("filters: input names must differ")
@@ -470,13 +481,15 @@ def _hook(addon: str, screen_id: str) -> Optional[Hook]:
 
 def listed(user: User) -> List[Dict[str, Any]]:
     """The screens in the user's navigation: each ``nav`` screen of the addons
-    active for them, ordered by ``order`` then title."""
+    active for them, ordered by ``order`` then title. ``web``: False for one the
+    web's Library leaves out (its addon's own page shows the same thing)."""
     out = []
     for h in registry.hooks("screen", user):
         if not h.option("nav", True):
             continue
         out.append({"addon": h.addon, "id": h.key, "title": h.option("title"), "icon": h.option("icon", ""),
-                    "text": h.option("description", ""), "order": h.option("order", 100)})
+                    "text": h.option("description", ""), "order": h.option("order", 100),
+                    "web": h.option("web", True)})
     return sorted(out, key=lambda s: (s["order"], s["title"].lower(), s["addon"], s["id"]))
 
 
@@ -573,9 +586,12 @@ async def act(user: User, addon: str, *, action: str = "", tool: str = "", args:
         NeedsConfirmation: the tool asks first and ``confirmed`` is False.
     """
     try:
-        given = _args("args", args or {})
+        given = _args("args", args or {}, MAX_ACT_BYTES)
     except ScreenError as e:
         raise Refused(str(e))
+    long = max((len(v) for v in given.values() if isinstance(v, str)), default=0)
+    if long > MAX_LONG_TEXT:
+        raise Refused(f"That text is {long:,} characters long; keep it to {MAX_LONG_TEXT:,}.")
     if bool(action) == bool(tool):
         raise Refused("Name an action or a tool.")
     if action:

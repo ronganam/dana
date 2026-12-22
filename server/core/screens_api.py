@@ -1,6 +1,6 @@
 """Add-on screens over HTTP (docs/screens.md; core/screens.py).
 
-    GET  /api/screens                         → {version, screens: [{addon, id, title, icon, text, order}]}
+    GET  /api/screens                         → {version, screens: [{addon, id, title, icon, text, order, web}]}
     GET  /api/screens/{addon}/{id}?<params>   → the screen's wire form (core.screens.render)
     POST /api/screens/{addon}/act {action | tool, args?, confirmed?}
                                               → {ok, message, undo_id?, open?}

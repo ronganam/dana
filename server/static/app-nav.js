@@ -12,7 +12,8 @@
  * Then switchTab (which screen shows, each core screen's load, the addon pages' mount / unmount through
  * app-panels.js) and the hooks the self-contained core screens call: window.danaSwitchTab (a core screen or an
  * addon page by id), window.danaBack (the screen before) and window.danaOpenSession. Addon pages reach the same
- * through their Dana api (static/dana.js).
+ * through their Dana api (static/dana.js). An add-on's screen (addon-screen.js) is the core screen `screens` with the
+ * screen's address as its argument; the Library lists it as the place `screens/<addon>/<id>`.
  */
 
 // ══════════════════════════════════════════════════════════════════════
@@ -21,7 +22,7 @@
 
 // The shell's own screens (core/addons/hooks.py, CORE_SCREENS: no addon page may take one of these ids);
 // every other screen is an addon's page (app-panels.js).
-const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "connector", "household", "usage", "debug", "review", "briefing", "more"];
+const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "connector", "household", "usage", "debug", "review", "briefing", "more", "screens"];
 
 // Screens that are no place, and the place each shows as current: the admin screens live in Settings.
 const SETTINGS_SCREENS = ["attention", "actions", "addons", "devices", "connector", "household", "usage", "debug"];
@@ -77,6 +78,7 @@ function setNavPlaces(entries, me) {
     nav.owners = { ...SCREEN_OWNERS };
     for (const e of nav.entries) if (!e.nav && firstPlace.has(e.addon)) nav.owners[e.id] = firstPlace.get(e.addon);
     renderNav();
+    window.DanaScreens?.navChanged();
 }
 
 function renderNav() {
@@ -140,14 +142,25 @@ function renderRail() {
     core.replaceChildren(...nav.layout.core.map(p => navButton(p, "rail-btn")));
 }
 
+/** The place an add-on's screen (static/addon-screen.js) shows as current: its own row in the Library; for one opened
+ *  from another, the add-on's place it came from, else the add-on's first. */
+function screenPlace() {
+    const ref = window.DanaScreens?.current();
+    const own = ref ? nav.entries.filter(e => e.nav && e.addon === ref.addon) : [];
+    const id = ref ? `screens/${ref.addon}/${ref.id}` : "";
+    return (own.find(e => e.id === id) || own.find(e => e.id === nav.current) || own[0] || {}).id || "";
+}
+const placeIdOf = (tabId) => (tabId === "screens" ? screenPlace() : tabId);
+
 /** A screen's place in the navigation; -1 when it has none. */
-function navIndex(tabId) {
+function navIndex(screen) {
+    const tabId = placeIdOf(screen);
     const at = nav.order.indexOf(tabId);
     return at >= 0 ? at : nav.order.indexOf(nav.owners[tabId] || "");
 }
 
 function highlightNav(tabId) {
-    const found = placeOf(tabId, nav.layout, nav.owners);
+    const found = placeOf(placeIdOf(tabId), nav.layout, nav.owners);
     if (found) nav.current = found.id;
     const id = nav.current;
     document.querySelectorAll("#nav-rail [data-tab], #bottom-nav [data-tab], #nav-more [data-tab], #panel-more [data-tab]").forEach(btn => {
@@ -401,6 +414,8 @@ function switchTab(tabId, arg = null) {
         window.Dana?.motion.arrive(document.getElementById(`panel-${tabId}`));
     }
 
+    // An add-on's screen has an address of its own: it goes before the arriving page writes its hash.
+    if (tabId !== "screens") window.DanaScreens?.hide(tabId);
     // Trigger screen data loading
     if (tabId !== "debug") stopDebugPolling();
     switchPanels(tabId, arg);
@@ -413,6 +428,7 @@ function switchTab(tabId, arg = null) {
     if (tabId === "devices") window.DanaDevices?.show(); else window.DanaDevices?.hide();
     if (tabId === "connector") window.DanaConnector?.show(); else window.DanaConnector?.hide();
     if (tabId === "household") window.DanaHousehold?.show(); else window.DanaHousehold?.hide();
+    if (tabId === "screens") window.DanaScreens?.show(arg, previousTab);
     if (tabId === "settings") showSettings(arg);
     if (tabId === "more") { nav.editing = false; renderMoreScreen(); afterNavDrawn(); }
     if (tabId === "now") { showNow(); window.DanaDemo?.refresh(); } else hideNow();
@@ -429,6 +445,8 @@ function switchTab(tabId, arg = null) {
 function openScreen(id, arg = null) {
     // "/chat/<session id>" (a live activity's open): that session in the chat.
     if (id === "chat" && arg) { window.danaOpenSession(arg); return Promise.resolve(true); }
+    // A place in the Library that is an add-on's screen: "screens/<addon>/<id>".
+    if (id.startsWith("screens/")) { switchTab("screens", id); return Promise.resolve(true); }
     if (CORE_SCREENS.includes(id)) { switchTab(id, arg); return Promise.resolve(true); }
     return openPanelById(id, arg);
 }

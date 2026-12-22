@@ -587,15 +587,12 @@ function answerUiElement(ui) {
     return el;
 }
 
-/** An `open` path (a Dana path, the live activities' convention): the screen it names. Nothing is sent. An
- *  add-on's native screen ("/screens/<addon>/<id>", drawn by the phone) opens that add-on's own page here
- *  when it has one. */
+/** An `open` path (a Dana path, the live activities' convention): the screen it names, an add-on's
+ *  ("/screens/<addon>/<id>") too. Nothing is sent. */
 async function openDanaPath(path) {
     const target = window.DanaLive?.openTarget(path);
     if (!target || target.type !== "screen") return;
-    let { id, arg } = target;
-    if (id === "screens") { id = String(arg || "").split("/")[0]; arg = null; }
-    const opened = id && await openScreen(id, arg);
+    const opened = await openScreen(target.id, target.arg);
     if (!opened) showAppToast("That opens in the phone app");
 }
 

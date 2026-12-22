@@ -44,7 +44,7 @@
 .ibx-toast, .app-toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 140; display: flex; align-items: center; gap: 16px;
   min-height: 48px; background: var(--inverse-surface); color: var(--on-inverse); padding: 6px 8px 6px 16px; border-radius: var(--r-12);
-  font-size: 14px; line-height: 1.4; box-shadow: var(--shadow); max-width: min(560px, calc(100vw - 32px));
+  font-size: 14px; line-height: 1.4; box-shadow: var(--shadow); width: max-content; max-width: min(560px, calc(100vw - 32px));
   animation: dn-toast var(--dur-base) var(--spring-default);
 }
 .ibx-toast.hidden, .app-toast.hidden { display: none; }

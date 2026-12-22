@@ -135,9 +135,8 @@ names, as everywhere on the server.
 
 ## Taps
 
-- `open`: the client goes to the path (web: the shell's route (a page's id: `/tasks`, `/money`), `/screens/<addon>/<id>`
-  as that add-on's page when it has one, else a toast that it opens in the phone app; Android:
-  `LiveActivities.openTarget`).
+- `open`: the client goes to the path (web: the shell's route (a page's id: `/tasks`, `/money`) or an
+  add-on's screen, `/screens/<addon>/<id>` (`screens.md`); Android: `LiveActivities.openTarget`).
 - `ask`: `POST /api/assistant/message {session_id, message: <the button's label>, tap: {ui, button}, device,
   surface}` → SSE as any message. The server finds the surface in the user's session (`session.find_ui`: the
   thread's stored messages or an ordinary session's history; 404 `ui_not_found` when it is gone to the archive,

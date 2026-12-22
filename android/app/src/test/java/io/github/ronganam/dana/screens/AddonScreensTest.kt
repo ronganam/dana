@@ -72,6 +72,30 @@ class AddonScreensTest {
     }
 
     @Test
+    fun aLongTextKeepsItsLinesFromTheServerAndBack() {
+        val form = ScreensApi.parse(fixture.getValue("screen")).sections[3].form!!
+        val notes = form.inputs[1]
+        assertEquals("multiline", notes.type)
+        assertEquals("Stake the tall ones.\nלהשקות לפני תשע", notes.value)
+        assertEquals(form.inputs, ScreenForms.drawn(form.inputs))
+        assertFalse(ScreenForms.needsUpdate(form.inputs))
+        val written = ScreenForms.initialValues(form.inputs) + mapOf("bed" to "Herbs", "notes" to "שורה\n\nLine\n")
+        val args = ScreenForms.argsFor(form.submit!!, form.inputs, written)
+        assertEquals(JsonPrimitive("שורה\n\nLine\n"), args["notes"])
+        assertEquals(JsonPrimitive("Herbs"), args["bed"])
+    }
+
+    @Test
+    fun aFormThatNeedsAnInputTheAppCannotDrawIsNotSent() {
+        val name = ScreenInput("name", "Name", required = true)
+        val photo = ScreenInput("photo", "Photo", type = "photo")
+        // An optional one is left out, and never sent as something it is not.
+        assertEquals(listOf(name), ScreenForms.drawn(listOf(name, photo)))
+        assertFalse(ScreenForms.needsUpdate(listOf(name, photo)))
+        assertTrue(ScreenForms.needsUpdate(listOf(name, photo.copy(required = true))))
+    }
+
+    @Test
     fun readsTheDetailAndAnActionsAnswer() {
         val d = ScreensApi.parse(fixture.getValue("detail"))
         assertEquals("Mark it done?", d.primary!!.confirm)
