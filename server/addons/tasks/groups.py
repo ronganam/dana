@@ -112,6 +112,11 @@ sharing.register(sharing.ItemType(name=ITEM_TYPE, addon="tasks", label="task lis
                                   find_owned=find_owned, title_of=title_of))
 
 
+def others_see(user: User, group_id: Optional[str]) -> bool:
+    """Whether anyone but ``user`` sees list ``group_id`` (one of someone else's, or their own that they share)."""
+    return access(user, group_id) != sharing.OWNER or bool(sharing.shares(ITEM_TYPE, str(group_id)))
+
+
 def shared_lists(user: Optional[User]) -> Dict[str, str]:
     """Id → level of the lists shared with ``user``."""
     return sharing.shared_ids(user, ITEM_TYPE)

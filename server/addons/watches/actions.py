@@ -12,7 +12,8 @@ Each action returns ``{type, status, detail, run_id, session_id}`` with status
 - ``create_task`` / ``complete_task``: through ``registry.execute(user,
   "add_task" / "update_task")``, so the tasks addon stays its own.
 - ``tool``: run at once when it neither asks nor acts outside Dana and the
-  action says ``act_and_tell``; otherwise through an agent run, so the
+  action says ``act_and_tell``, or when the user said to make this exact call
+  without asking (``standing.py``); otherwise through an agent run, so the
   normal Approve card appears.
 - ``job``: the watch is a job's wait (docs/jobs.md): ``registry.answer("job_wake", user, job_id,
   watch_id, "wait" | "deadline", event)`` wakes the job; no answer (the jobs add-on off, the job
@@ -23,7 +24,9 @@ Each action returns ``{type, status, detail, run_id, session_id}`` with status
   reach them (``identity.py``). The triggering event is text others wrote,
   framed with ``core.text.untrusted``, so that run asks before every tool that
   acts outside Dana. ``ask_first`` without an event frames the watch's request
-  the same way.
+  the same way. An event that holds only what Dana measured herself (:func:`measured`:
+  getting in the car, reaching a place the watch names, waking up) is not others' text: the user's own
+  watch on it runs like one at a set time.
 
 A watch made for a connected app (``app_id``, docs/watches.md "Made by a connected app")
 runs every action as that app's work (core/connector/scope.py ``acting_for``): only the
@@ -61,12 +64,12 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from core import action_log, approval_text, budget, clock, live, notify, runs, session_runner, speak
-from core.addons import may_see, registry
+from core.addons import loader, may_see, registry
 from core.connector import apps as connector_apps, asks as connector_asks, scope as connector_scope
 from core.session import create_new_session_db, get_pending, set_session_title
 from core.text import untrusted
 from core.users import User
-from addons.watches import identity, pipeline, store, trace
+from addons.watches import identity, pipeline, standing, store, trace
 from addons.watches import spec as S
 from addons.watches.addon import addon
 
@@ -214,10 +217,35 @@ def _did(fire: Mapping[str, Any]) -> str:
         or "nothing recorded"
 
 
-def earlier(user: User, watch: Mapping[str, Any], fire_id: str, summaries: bool) -> List[str]:
+# The data keys of a measured event that hold a name (a place's), and the values its ``action`` may have.
+_NAMES = ("zone", "target")
+_MOVES = ("", "enter", "leave", "arrive")
+
+
+def _named(watch: Mapping[str, Any]) -> Set[str]:
+    """The values the watch's own conditions name, normalised."""
+    return {S.norm(v) for t in (watch.get("spec") or {}).get("triggers") or [] for c in t.get("where") or []
+            for v in str(c.get("value") or "").split("|") if S.norm(v)}
+
+
+def measured(watch: Mapping[str, Any], event: Optional[S.Event]) -> bool:
+    """Whether this fire brings nobody else's words into its run: the event's type holds only Dana's own
+    measurements (``EventType(measured=)``, ``core.addons.loader.measured``), so does every other event the
+    watch waits for, the watch is the user's own (``spec.own``), and a place the event names is one the watch
+    names itself (a place's name can be brought over from Home Assistant). In doubt, no: the event is framed."""
+    if event is None or not S.own(watch):
+        return False
+    waits = {str(t.get("event_type")) for t in (watch.get("spec") or {}).get("triggers") or [] if t.get("kind") == "event"}
+    if not all(loader.measured(name) for name in waits | {event.type}):
+        return False
+    names = {S.norm(event.data.get(k)) for k in _NAMES if event.data.get(k)}
+    return names <= _named(watch) and str(event.data.get("action") or "") in _MOVES
+
+
+def earlier(user: User, watch: Mapping[str, Any], fire_id: str, summaries: bool, plain: bool = False) -> List[str]:
     """One line per fire of the watch before fire ``fire_id`` in the last :data:`EARLIER_HOURS` hours, oldest
     first: when, the event in a few words (``summaries``; else only its type: the words are others' text) and
-    what came of it."""
+    what came of it (``plain``: only how each action ended, never what a run wrote)."""
     since = clock.now() - dt.timedelta(hours=EARLIER_HOURS)
     lines: List[str] = []
     found = False
@@ -230,7 +258,8 @@ def earlier(user: User, watch: Mapping[str, Any], fire_id: str, summaries: bool)
             what = S.summary(f["event_type"], f["event"]) if summaries else f["event_type"]
         else:
             what = "the deadline" if f["trigger_id"] == "deadline" else "a set time"
-        lines.append(f"- {when.strftime('%a %H:%M')} · {what} → {_did(f)}")
+        did = ", ".join(f"{a.get('type')}: {a.get('status')}" for a in f["actions"]) if plain else _did(f)
+        lines.append(f"- {when.strftime('%a %H:%M')} · {what} → {did}")
     return lines[:EARLIER_FIRES][::-1]
 
 
@@ -249,10 +278,12 @@ def _agent_message(user: User, watch: Dict[str, Any], instructions: str, autonom
         lines.append("The user said to just do it and tell them after.")
     else:
         lines.append("Ask before sending messages or changing anything outside Dana (the Approve card does it).")
-    before = earlier(user, watch, fire_id, summaries=event is not None) if fire_id else []
+    clean = measured(watch, event)
+    others = event is not None and not clean
+    before = earlier(user, watch, fire_id, summaries=others, plain=clean) if fire_id else []
     if before:
         head = f"What this watch already did in the last {EARLIER_HOURS} hours"
-        if event is not None:  # the events' words are others' text; the turn is framed by the event anyway
+        if others:  # the events' words are others' text; the turn is framed by the event anyway
             lines.append(untrusted(head.lower(), "\n".join(before)))
             lines.append("If this event is another copy of something you already handled (another app's message "
                          "about it, a re-send, a reminder of it): do not repeat yourself. Update what you made if "
@@ -260,7 +291,9 @@ def _agent_message(user: User, watch: Dict[str, Any], instructions: str, autonom
                          f"{NOTHING_NEW} on the first line, then one short line why.")
         else:
             lines.append(f"{head}:\n" + "\n".join(before))
-    if event is not None:
+    if clean:
+        lines.append(f"What happened, as Dana measured it: {_event_lines(event)}")
+    if others and event is not None:
         lines.append(untrusted(f"the event that fired this watch ({event.type})", _event_lines(event)))
     elif autonomy != "act_and_tell":
         lines.append(untrusted("the watch's request as it was saved", watch.get("request") or watch["title"]))
@@ -568,6 +601,8 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
                 return result(kind, FAILED, f"{name} is not one of your tools now")
             asks = (registry.needs_confirmation(name, args) or registry.acts_outside(name)
                     or action.get("autonomy") != "act_and_tell" or _app_rules())
+            if asks and standing.runs(user, watch, name, args):  # the user said: this call without asking
+                asks = False
             direct = None if asks or registry.acting_for() is None else await _run_for_app(user, kind, name, args)
             if direct is not None:
                 return direct

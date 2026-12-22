@@ -57,7 +57,7 @@ from core.addons import helpers, registry, scheduler
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.tasks import evidence, groups, links, moments, service, someday as someday_offer, triggers
+from addons.tasks import evidence, groups, links, matching, moments, service, someday as someday_offer, triggers
 from addons.tasks.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -397,6 +397,27 @@ async def task_evidence(user: User, items: List[Dict[str, Any]],
     against their open tasks (``only_task``: that task alone): key → ``{task_id, title, state,
     about, done, why}`` for each item now kept on a task (:func:`evidence.check`)."""
     return await evidence.check(user, items, only_task=only_task)
+
+
+@addon.provide("open_tasks")
+def open_tasks(user: User) -> List[Dict[str, Any]]:
+    """The open tasks ``user`` made and may change, most recently touched first: ``{id, title, description,
+    due_date, written_by}`` (``written_by``: the connected app, or others, whose words are in it; '' the user's)."""
+    return [{"id": t["id"], "title": matching.plain_title(t["title"]), "description": t.get("description") or "",
+             "due_date": t.get("due_date") or "", "written_by": authorship.any_app(t, service.TEXT_COLUMNS)}
+            for t in matching.open_tasks(user)]
+
+
+@addon.provide("task_looks_done")
+def task_looks_done(user: User, task_id: str, ref_type: str, ref_id: str, why: str, source: str) -> bool:
+    """Something of Dana's own that was about the task is finished (its job): ask whether the task is done."""
+    return evidence.propose(user, task_id, ref_type, ref_id, why, source)
+
+
+@addon.provide("task_not_done")
+def task_not_done(user: User, task_id: str, ref_type: str, ref_id: str) -> None:
+    """That thing is open again: :func:`task_looks_done`'s question goes."""
+    evidence.withdraw(user, task_id, ref_type, ref_id)
 
 
 @addon.on("whatsapp.message.received")

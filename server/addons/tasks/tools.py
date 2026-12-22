@@ -196,7 +196,19 @@ async def _nothing() -> None:
     return None
 
 
-@addon.tool(is_write=True, describe=approvals.add_task, connector=Connector(
+def _nobody_else_adds(user: User, args: Dict[str, Any]) -> bool:
+    """``standing=`` of add_task: it names no list, and no list Dana could pick for it is seen by anyone else."""
+    return not args.get("group") and not any(groups.others_see(user, g["id"]) for g in groups.list_groups(user))
+
+
+def _nobody_else_updates(user: User, args: Dict[str, Any]) -> bool:
+    """``standing=`` of update_task: one task of the user's, in a list nobody else sees, that stays in it."""
+    task, _ = service.find_task(user, str(args.get("item") or ""))
+    return bool(task and task["user_id"] == user.id and args.get("group") is None
+                and not groups.others_see(user, task["group_id"] or groups.default_group_id(user)))
+
+
+@addon.tool(is_write=True, describe=approvals.add_task, standing=_nobody_else_adds, connector=Connector(
     "add_task", "Add a task", stores={"title": "tasks.title", "description": "tasks.description", "group": "", "location": "", "remind": "", "time_trigger": ""}, gives="adding tasks and reminders, also for a time or a place", model=True,
     description=("Add a task to the user's task list in Dana; a time, place, car or wake-up trigger makes it a "
                  "reminder on their phone. With no trigger and no due date Dana picks the next natural moment from "
@@ -298,7 +310,7 @@ async def add_task(
             + (f", {', '.join(when)}" if when else "") + call_note + "." + picked)
 
 
-@addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
+@addon.tool(is_write=True, describe=approvals.update_task, standing=_nobody_else_updates, connector=Connector(
     "update_task", "Update a task", stores={"summary": "tasks.title", "description": "tasks.description", "group": "", "location": "", "item": "", "time_trigger": "", "car_trigger": "", "priority": ""}, gives="changing and completing your tasks", others_text=True, model=True,
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))

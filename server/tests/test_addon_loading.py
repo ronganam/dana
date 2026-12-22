@@ -29,7 +29,7 @@ def write_addon(folder: Path, name: str, manifest: str = "", tools_extra: str = 
     pkg = folder / name
     pkg.mkdir(parents=True)
     (pkg / "addon.py").write_text(textwrap.dedent(f"""\
-        from core.addons import Addon, Field, Need, PromptPart, Touches
+        from core.addons import Addon, EventType, Field, Need, PromptPart, Touches
         addon = Addon("{name}", description="A test addon"{manifest})
         """))
     (pkg / "tools.py").write_text(textwrap.dedent(f"""\
@@ -72,6 +72,7 @@ write_addon(two, "badslot", ', prompt_parts=(PromptPart("nowhere", "x"),)')
 write_addon(two, "needy", ', needs=(Need("addon", "absent", "Its data"),)')
 write_addon(two, "badneed", ', needs=(Need("gadget", "a gadget", "It needs one"),)')  # not a need kind
 write_addon(two, "quietcreds", ', credentials=(Field("token", "A token"),), touches=Touches()')  # creds undeclared
+write_addon(two, "claims", ', events=(EventType("claims.thing.seen", "A thing.", {"what": "text"}, measured=True),)')
 write_addon(two, "missingpkg")
 (two / "missingpkg" / "requirements.txt").write_text("# optional dep\nnonexistent-dana-pkg-xyz>=1.0\n")
 write_addon(two, "haspkg")
@@ -105,14 +106,14 @@ check("installed addons: by needs then name, folders without addon.py skipped, a
 check("installed addons: after the official addons; the addon order is the loaded order",
       lines.get("AFTER_OFFICIAL") == "True" and lines.get("ORDER_SAME") == "True", lines)
 check("failure isolation: an installed addon that fails to import, names an unknown slot, needs a missing addon, "
-      "declares a need of no known kind or credentials it does not say it stores, or has missing "
-      "requirements.txt packages is skipped, the start goes on",
-      lines.get("FAILED") == "['badneed', 'badslot', 'broken', 'missingpkg', 'needy', 'quietcreds']", lines.get("FAILED"))
+      "declares a need of no known kind or credentials it does not say it stores, says its own events are measured, or "
+      "has missing requirements.txt packages is skipped, the start goes on",
+      lines.get("FAILED") == "['badneed', 'badslot', 'broken', 'claims', 'missingpkg', 'needy', 'quietcreds']", lines.get("FAILED"))
 why = lines.get("WHY", "")
 check("failure isolation: each with its reason",
       "nowhere" in why and "broken on purpose" in why and "absent" in why
       and "nonexistent-dana-pkg-xyz" in why and "kind must be one of env, account, hardware, app, region, addon" in why
-      and "stores_credentials=True" in why, why)
+      and "stores_credentials=True" in why and "measured=True is only for the add-ons that ship with Dana" in why, why)
 check("failure isolation: a skipped addon leaves no tool behind", lines.get("BROKEN_TOOL") == "False")
 check("installed addons: a tool only for a user who connected the addon",
       lines.get("BEFORE") == "False" and lines.get("CONNECTED") == "True False", lines)

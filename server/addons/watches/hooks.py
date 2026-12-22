@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from core import cards, clock, live
 from core.addons import BriefingContext, Card, DayItem, NowContext, Section
 from core.users import User
-from addons.watches import actions, compiler, engine, interest, offers, service, store, suggest
+from addons.watches import actions, compiler, engine, interest, offers, service, standing, store, suggest
 from addons.watches import spec as S
 from addons.watches.addon import addon
 
@@ -42,7 +42,9 @@ async def provide_watch_create(user: User, spec: Dict[str, Any], request: str,
     paused) for ``user``; returns its id. ``say_kind``: a kind the add-on declares (``Addon(says=)``), for a watch
     the user did not ask for: its notify goes through ``core.speak``, not straight to them (docs/watches.md).
     Raises ``service.Invalid`` when the spec or the kind is refused."""
-    row = await service.save_new(user, service.validate(user, spec), request, say_kind)
+    clean = service.validate(user, spec)
+    clean[S.WORDS_BY] = "dana"
+    row = await service.save_new(user, clean, request, say_kind)
     if status == store.PAUSED:
         row = service.set_status(user, row, store.PAUSED)
     return row["id"]
@@ -97,6 +99,32 @@ def offer_cards(user: User, ctx: NowContext) -> List[Card]:
                         primary=cards.action("accept", "Make it standing"),
                         secondary=[cards.action("dismiss", "No thanks")], schedulable=False, can_wait=True))
     return out
+
+
+@addon.now_cards(order=61)
+def standing_cards(user: User, ctx: NowContext) -> List[Card]:
+    """A call the user approved three times in a row: stop asking for exactly this one, or keep asking."""
+    return [Card(id=f"watchok:{row['id']}", kind="watch_offer", source="Watches",
+                 title=f"Do this without asking from now on? {standing.words(user, row)}",
+                 why=" · ".join(x for x in (f"You said yes three times in a row to your watch “{watch['title']}”",
+                                            standing.detail(user, row)) if x),
+                 primary=cards.action("accept", "Don't ask again"), secondary=[cards.action("dismiss", "Keep asking")],
+                 schedulable=False, can_wait=True)
+            for row, watch in standing.offers(user)[:1]]
+
+
+@addon.now_action("watchok")
+async def standing_act(user: User, ref: str, action: str, args: Dict[str, Any], now: dt.datetime) -> Dict[str, Any]:
+    """``accept``: the watch makes this call without asking; ``dismiss``: it keeps asking (both on the watch)."""
+    found = next(((row, watch) for row, watch in standing.offers(user) if row["id"] == ref), None)
+    if found is None:
+        raise cards.ActError("No such offer.", 404)
+    if action not in ("accept", "dismiss"):
+        raise cards.ActError(f"'{action}' isn't an action for an offer")
+    if not standing.choose(user, found[1], ref, action == "accept"):
+        raise cards.ActError("This watch asks before doing that now.")
+    return cards.result("It won't ask again; you can change it on the watch" if action == "accept"
+                        else "It keeps asking; you can change it on the watch")
 
 
 def _place_slot(trigger: Dict[str, Any]) -> str:

@@ -38,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 F = TypeVar("F", bound=Callable[..., Any])
 ConfirmRule = Union[bool, Callable[[Dict[str, Any]], bool]]
+# Whether a watch may be allowed to make this exact call without asking (core/standing.py).
+StandingRule = Union[bool, Callable[[User, Dict[str, Any]], bool]]
 # Whether a tool is offered to a user beyond their connected addons (e.g.
 # share_item: only on a server with more than one user).
 AvailabilityRule = Callable[[User], bool]
@@ -235,6 +237,8 @@ class Tool:
     # Which arguments are free text and where each is kept ({"arg": "table.column"}; "" kept nowhere; "untrusted"
     # read back as others' words); None: not said (core/addons/marks.py, docs/writing-an-addon.md).
     stores: Optional[Mapping[str, str]] = None
+    # The calls the user may let their own watch make without asking (core/standing.py; registry.may_stand).
+    standing: StandingRule = False
 
     @property
     def in_voice(self) -> bool:
@@ -624,7 +628,8 @@ class Addon:
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
              connector: Optional[Connector] = None, wary: ConfirmRule = False,
-             realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None) -> Callable[[F], F]:
+             realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None,
+             standing: StandingRule = False) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -695,6 +700,12 @@ class Addon:
                 (a column neither a ``UserTable`` nor the add-on marks) asks first, its card showing the text;
                 a write tool that does not say asks then too (``bin/dana addons check`` warns). Defaults to
                 ``Connector(stores=)``.
+            standing: After the user approved the same call of their own watch three times in a row, Dana may
+                offer to make it without asking from then on (core/standing.py, docs/watches.md "Without
+                asking"). Only for a tool that asks (``acts_outside``) and is harmless: a bool, or a function of
+                (user, the call's arguments) saying which calls. Never for what sends to people, pays, deletes,
+                or unlocks, opens or disarms; a call that ``confirm`` asks about never can, whatever this says.
+                The default (False), a rule that raises, and any tool made at run time (``add_tool``): never.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
@@ -720,7 +731,7 @@ class Addon:
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
                               shortcut_describe=shortcut_describe, connector=connector, wary=wary,
                               realtime=None if realtime is None else bool(realtime),
-                              stores=dict(stores) if stores is not None else None)
+                              stores=dict(stores) if stores is not None else None, standing=standing)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")

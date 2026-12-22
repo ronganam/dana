@@ -394,8 +394,28 @@ def matters(args: Dict[str, Any]) -> bool:
     return user is None or always_asks(user, args)
 
 
+# The covers a watch may be allowed to move without asking: blinds, never a way in (a door, a gate, a garage, a window).
+_BLINDS = frozenset({"awning", "blind", "curtain", "shade", "shutter"})
+
+
+def may_stand(user: User, args: Dict[str, Any]) -> bool:
+    """``standing=`` of call_ha_service, an allow list of its own (what the user lets connected apps do does not
+    widen it): one device of a harmless kind (a light, a fan, the climate, a media player, a cover Dana has read
+    as a blind), an ordinary service of that kind with ordinary values. A switch may be a gate's relay, so never
+    one; nor a lock, the alarm, a script, a scene, or a device Dana does not know."""
+    entity, data = str(args.get("entity_id") or "").lower(), args.get("service_data") or {}
+    kind = entity.split(".", 1)[0]
+    if (kind not in ("light", "fan", "climate", "media_player", "cover") or not ha_api.valid_entity_id(entity)
+            or "," in entity or not isinstance(data, dict) or any(k in data for k in _MORE_TARGETS)
+            or str(args.get("domain") or "").lower() != kind
+            or str(args.get("service") or "").lower() not in APP_SERVICES[kind] or unusual_data(kind, data)):
+        return False
+    known = ha_states.known_entities(user).get(entity)
+    return known is not None and (kind != "cover" or known.device_class.lower() in _BLINDS)
+
+
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
-            wary=matters, connector=Connector(
+            standing=may_stand, wary=matters, connector=Connector(
                 "control_home_device", "Control a home device", stores={"service_data": ""}, gives="switching devices: lights and plugs, climate, and also locks, the garage and the alarm", ask=always_asks, pin=pin_service, others_text=True,
                 description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
                              "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
@@ -629,7 +649,7 @@ def opens_link(args: Dict[str, Any]) -> bool:
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            wary=opens_link, connector=Connector("open_on_tv", "Open something on the TV", stores={"what": "", "target_player": "", "app": ""}, gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
+            standing=lambda user, args: not opens_unknown(user, args), wary=opens_link, connector=Connector("open_on_tv", "Open something on the TV", stores={"what": "", "target_player": "", "app": ""}, gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
                                 pin=pin_open, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))
@@ -702,6 +722,7 @@ def _loud(args: Dict[str, Any]) -> bool:
 
 
 @addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume,
+            standing=lambda user, args: not _loud(args) and _known_player(user, args.get("target_player")),
             wary=_loud, connector=Connector("set_tv_volume", "Set the TV volume", stores={"target_player": ""},
             gives="a TV's volume"))
 async def tv_volume(conn: Connection, target_player: Optional[str] = None, level: Optional[int] = None,

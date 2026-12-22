@@ -46,6 +46,27 @@ from core.connector import asks as connector_asks, policy as connector_policy, s
 
 logger = logging.getLogger(__name__)
 
+# fn(user, session id, tool, its arguments, "approved" | "denied" | "no_answer"): called each time the user
+# answers an approval card, wherever they did (or moves on without answering).
+AnswerListener = Callable[[User, str, str, Dict[str, Any], str], None]
+_answer_listeners: List[AnswerListener] = []
+
+
+def on_answer(fn: AnswerListener) -> None:
+    """Call ``fn`` after every answer to an approval card (a failure is logged)."""
+    _answer_listeners.append(fn)
+
+
+def _answered(user: User, session_id: str, pending: Dict[str, Any], answer: str) -> None:
+    if not pending.get("tool_name"):
+        return
+    for fn in _answer_listeners:
+        try:
+            fn(user, session_id, str(pending["tool_name"]), dict(pending.get("tool_args") or {}), answer)
+        except Exception:
+            logger.exception(f"An answer listener failed for session {session_id}")
+
+
 _agent: Optional[AgentOrchestrator] = None
 
 
@@ -370,6 +391,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
         action_log.approval_answered(user, pending.get("log_id"), answer,
                                      result=tool_result_str if action == "approve" else "",
                                      undos=[u["id"] for u in undos], surface=device or "app")
+        _answered(user, session_id, pending, answer)
 
         # The pre-approval stream already emitted `tool_start` for this id and
         # suspended, so close the card the user is still looking at.
@@ -606,6 +628,8 @@ def decline_prompt(user: User, session_id: str, device: str = "", result: str = 
     if pending is None:
         return None
     action_log.approval_answered(user, pending.get("log_id"), answer, surface=device or "app")
+    if pending.get("status") == "pending_approval":
+        _answered(user, session_id, pending, answer)
     if pending.get("status") in ("pending_approval", "tool_call", "awaiting_selection"):
         entries = []
         for tc in pending.get("pending_tool_calls") or []:

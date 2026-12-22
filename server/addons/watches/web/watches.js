@@ -776,6 +776,31 @@
           </div>`;
   }
 
+  /** What the watch does without asking, or could: the user's own answer, changeable either way. */
+  function standingHtml(w) {
+    const rows = C.standingRows(w);
+    if (!rows.length) return "";
+    return `
+          <div class="dn-group wch-standing">${rows.map((r) => `
+            <div class="dn-item">
+              <span class="dn-item-text">
+                <span class="dn-item-title" dir="auto">${esc(r.title)}</span>
+                <span class="dn-item-sub" dir="auto">${esc(r.note)}</span>
+              </span>
+              <span class="dn-item-trail"><button type="button" class="btn-text" data-act="standing" data-standing="${esc(r.id)}" data-on="${r.on ? "1" : ""}">${esc(r.button)}</button></span>
+            </div>`).join("")}
+          </div>`;
+  }
+
+  async function setStanding(id, standingId, on) {
+    const r = await A.json("PATCH", `/api/watches/${encodeURIComponent(id)}`, { standing: { id: standingId, on } });
+    if (r.status === 200 && r.body && r.body.watch) {
+      replaceWatch(r.body.watch, { keepDraft: true });
+      if (S.selected === id) renderDetail();
+      toast(on ? "It does this without asking" : "It asks you first again");
+    } else toast(C.normalizeErrors(r.body)[0]?.message || "Couldn't change it");
+  }
+
   async function setAutoNarrow(id, on) {
     const r = await A.json("PATCH", `/api/watches/${encodeURIComponent(id)}`, { auto_narrow: on });
     if (r.status === 200 && r.body && r.body.watch) {
@@ -845,6 +870,7 @@
             </div>
           </div>` : `<p class="wch-quiet-line">${esc(C.detailLine(w))}</p>`}
           ${noiseHtml(w)}
+          ${standingHtml(w)}
 
           <section class="dn-section">
             <div class="dn-section-head"><h3 class="dn-section-title">What it does</h3></div>
@@ -1372,6 +1398,7 @@
         case "turn-on": turnOn(n.dataset.id); break;
         case "toggle": { const w = watchOf(S.selected); if (w) setStatus(w.id, w.status === "active" ? "paused" : "active"); break; }
         case "more": detailMenu(n); break;
+        case "standing": if (S.selected) setStanding(S.selected, n.dataset.standing, Boolean(n.dataset.on)); break;
         case "auto-narrow": { const w = watchOf(S.selected); if (w) setAutoNarrow(w.id, !C.noiseWords(w).auto); break; }
         case "add-trig": addTriggerMenu(n); break;
         case "rm-trig": setDraft(C.removeTrigger(S.draft, +i)); break;
