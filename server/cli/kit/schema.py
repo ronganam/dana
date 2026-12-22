@@ -15,15 +15,18 @@ import typing
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.addons.addon import FIELD_TYPES, ICON, Addon, Field, PromptPart
-from core.addons.hooks import ADDON_NAME, NEED_KINDS, EventType, LlmJob, Nav, Need, Page, Touches, Worker
+from core.addons.hooks import (ADDON_NAME, NEED_KINDS, SAY_LEVELS, SAY_NAME, EventType, LlmJob, Nav, Need, Page, SayKind,
+                               Touches, Worker)
 
 # The manifest's dataclasses, in the order the reference lists them.
-MANIFEST_TYPES: Tuple[type, ...] = (Need, Touches, Field, PromptPart, LlmJob, Page, Nav, Worker, EventType)
+MANIFEST_TYPES: Tuple[type, ...] = (Need, Touches, Field, PromptPart, LlmJob, Page, Nav, Worker, EventType, SayKind)
 # Values a field can only take (beyond its type).
 ENUMS: Dict[Tuple[str, str], Tuple[str, ...]] = {("Need", "kind"): NEED_KINDS, ("Field", "type"): FIELD_TYPES,
-                                                 ("LlmJob", "profile"): ("fast", "balanced", "deep")}
+                                                 ("LlmJob", "profile"): ("fast", "balanced", "deep"),
+                                                 ("SayKind", "level"): SAY_LEVELS}
 PATTERNS: Dict[Tuple[str, str], str] = {("Addon", "name"): ADDON_NAME.pattern, ("Addon", "icon"): f"^$|{ICON.pattern}",
-                                        ("Page", "id"): r"^[a-z][a-z0-9_-]*$"}
+                                        ("Page", "id"): r"^[a-z][a-z0-9_-]*$",
+                                        ("SayKind", "name"): SAY_NAME.pattern}
 
 
 def is_code(tp: Any) -> bool:

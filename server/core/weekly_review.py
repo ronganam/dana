@@ -190,8 +190,10 @@ def candidates(user: User, now: Optional[datetime.datetime] = None) -> Dict[str,
     items: List[Dict[str, Any]] = []
     sections: List[Dict[str, Any]] = []
     data: Dict[str, Any] = {}
+    lines: List[str] = []
     for key, p in parts.items():
         data.update(p.data or {})
+        lines += p.points
         hook = hooks.get(key)
         cap = int(hook.option("max_items", DEFAULT_SECTION_ITEMS)) if hook else DEFAULT_SECTION_ITEMS
         own = sorted((i for i in p.items if (i.get("type"), str(i.get("ref"))) not in hidden),
@@ -210,7 +212,7 @@ def candidates(user: User, now: Optional[datetime.datetime] = None) -> Dict[str,
     stats = {"done": 0, "done_titles": [], "created": 0, "open": 0, **(data.get("stats") or {}),
              "overdue": sum(1 for i in items if i["why"] == "overdue")}
     return {"items": items, "sections": sections, "stats": stats, "groups": groups, "money": data.get("money"),
-            "left_out": left_out}
+            "left_out": left_out, "lines": lines}
 
 
 def _fingerprint(item: Dict[str, Any], with_state: bool) -> tuple:
@@ -424,6 +426,7 @@ async def generate(user: User, now: Optional[datetime.datetime] = None,
             if mlines:
                 summary.append(mlines[0])
         rid = str(uuid.uuid4())
+        summary = [*summary, *c["lines"]]  # the sections' own lines, word for word: the model did not see them
         data = {"week": week or week_id(today), "stats": c["stats"], "next_week": nw, "summary": summary,
                 "groups": c["groups"], "sections": c["sections"], "items": items, "model": bool(raw),
                 "money": c.get("money"),

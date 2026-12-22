@@ -22,7 +22,7 @@ from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon,
                                PromptPart, Tool)
 from core.addons.data import UserTable
 from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, EventType,
-                               Fix, Hit, LearnItem, LlmJob, Nav, Need, NowContext, Page, Section, SessionOwner, Touches, WidgetContext, Worker,
+                               Fix, Hit, LearnItem, LlmJob, Nav, Need, NowContext, Page, SayKind, Section, SessionOwner, Touches, WidgetContext, Worker,
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
@@ -40,6 +40,6 @@ def framed(row, column: str, what: str, text=None) -> str:
 
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Color", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
            "Emoji", "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
-           "NowContext", "Page", "PromptPart", "Section", "SessionOwner", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
+           "NowContext", "Page", "PromptPart", "SayKind", "Section", "SessionOwner", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
            "WidgetContext", "Worker", "credential", "framed", "hmac_signature", "hours", "isolate", "may_see", "shown_to_app", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]
