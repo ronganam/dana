@@ -68,4 +68,24 @@ class DayContractTest {
         // An older server sends no line at all.
         assertNull(NowApi.parse("""{"items": []}""").line)
     }
+
+    /** As the server writes a `noticed` entry (server docs/day.md, "Earlier"; `addons/essentials/noticed.py`). */
+    @Test
+    fun `what Dana noticed has its answers and where it leads`() {
+        val line = NowApi.parse(
+            """{"line":{"earlier":{"count":2,"summary":"Dana noticed 2 things","entries":[
+                {"at":"2026-12-15T12:30:00+02:00","time":"12:30","title":"The refund from the shoe shop is late","kind":"noticed","by":"dana",
+                 "note":"Expected 3 December, 120 ₪","open":"/money",
+                 "answers":[{"id":"say:5f0c","action":"useful","label":"Useful"},{"id":"say:5f0c","action":"less","label":"Less like this"},{"id":"say:5f0c"}],
+                 "act":{"id":"say:5f0c","action":"less","label":"Less like this"}},
+                {"time":"13:00","title":"A page changed","kind":"noticed","by":"dana","note":"Useful · New hours","open":null,"answers":null,"act":null}]}}}"""
+        ).line!!
+        val (late, answered) = line.earlier.entries
+        assertTrue(late.noticed && late.byDana)
+        assertEquals("Expected 3 December, 120 ₪", DayModel.entryLine(late))
+        assertEquals(listOf("useful", "less"), late.answers.map { it.action })
+        assertEquals(setOf("say:5f0c"), late.answers.map { it.id }.toSet())
+        assertEquals("/money", late.open)
+        assertTrue(answered.answers.isEmpty() && answered.open == null)
+    }
 }

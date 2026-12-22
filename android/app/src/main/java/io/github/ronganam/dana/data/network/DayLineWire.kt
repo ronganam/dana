@@ -51,7 +51,9 @@ internal data class LinePointWire(
 internal data class EntryUndoWire(val id: OptString = null, val label: OptString = null)
 
 @Serializable
-internal data class EntryActWire(val id: OptString = null, val action: OptString = null, val label: OptString = null)
+internal data class EntryActWire(val id: OptString = null, val action: OptString = null, val label: OptString = null) {
+    fun toModel(): PastEntry.Act? = id?.let { i -> action?.let { a -> PastEntry.Act(i, a, label ?: "Undo") } }
+}
 
 @Serializable
 internal data class PastEntryWire(
@@ -62,13 +64,17 @@ internal data class PastEntryWire(
     val note: OptString = null,
     val ref: NowRefWire? = null,
     val undo: EntryUndoWire? = null,
-    val act: EntryActWire? = null
+    val act: EntryActWire? = null,
+    val answers: LenientList<EntryActWire> = emptyList(),
+    val open: OptString = null
 ) {
     fun toModel(): PastEntry? = title?.let {
         PastEntry(
             time.orEmpty(), it, kind.orEmpty(), by == DANA, note, ref?.toModel(),
             undo = undo?.id?.let { id -> PastEntry.Undo(id, undo.label ?: "Undo") },
-            act = act?.id?.let { id -> act.action?.let { a -> PastEntry.Act(id, a, act.label ?: "Undo") } }
+            act = act?.toModel(),
+            answers = answers.filter { a -> !a.label.isNullOrBlank() }.mapNotNull { a -> a.toModel() },
+            open = open?.takeIf { p -> p.isNotBlank() }
         )
     }
 }

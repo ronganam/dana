@@ -3,6 +3,7 @@ package io.github.ronganam.dana.data.network
 import io.github.ronganam.dana.data.models.ActResult
 import io.github.ronganam.dana.data.models.DaySlotInfo
 import io.github.ronganam.dana.data.models.DaySlotItem
+import io.github.ronganam.dana.data.models.DraftAnswer
 import io.github.ronganam.dana.data.models.FewerKind
 import io.github.ronganam.dana.data.models.HiddenCard
 import io.github.ronganam.dana.data.models.NowAction
@@ -75,7 +76,11 @@ internal data class BlockOptionWire(
     val selected: Boolean = false,
     val checked: Boolean = false,
     val actionLabel: OptString = null,
-    val message: OptString = null
+    val message: OptString = null,
+    /** A draft's text. */
+    val text: OptString = null,
+    /** An open loop's prepared answer. */
+    val draft: NowBlockWire? = null
 )
 
 @Serializable
@@ -88,7 +93,12 @@ internal data class NowBlockWire(
     val text: OptString = null,
     val cells: LenientList<BlockCellWire> = emptyList(),
     val key: String = "",
-    val options: LenientList<BlockOptionWire> = emptyList()
+    val options: LenientList<BlockOptionWire> = emptyList(),
+    val loopId: OptString = null,
+    val to: OptString = null,
+    val app: OptString = null,
+    val missing: TextList = emptyList(),
+    val madeAt: OptString = null
 ) {
     fun toModel(): NowBlock = when (type) {
         "lines" -> NowBlock.Lines(label, lines.mapNotNull { l -> l.text?.let { NowBlock.Lines.Line(it, l.who, l.hit) } })
@@ -99,8 +109,17 @@ internal data class NowBlockWire(
         "choices" -> NowBlock.Choices(label, key, options.map {
             NowBlock.Choices.Option(it.label, it.value, it.selected, it.actionLabel, it.message)
         })
-        "checks" -> NowBlock.Checks(label, key, options.map { NowBlock.Checks.Option(it.label, it.value, it.checked) })
+        "checks" -> NowBlock.Checks(label, key, options.map { NowBlock.Checks.Option(it.label, it.value, it.checked, it.draft?.toDraft()) })
+        "draft" -> toDraft() ?: NowBlock.Unknown(type, label)
         else -> NowBlock.Unknown(type, label)
+    }
+
+    /** A prepared answer; null without the loop it answers or without a text. */
+    fun toDraft(): NowBlock.Draft? {
+        val texts = options.mapNotNull { o -> o.text?.takeIf { it.isNotBlank() }?.let { NowBlock.Draft.Option(o.label.trim(), it) } }
+        val loop = loopId?.takeIf { it.isNotBlank() } ?: return null
+        return if (type != "draft" || texts.isEmpty()) null
+        else NowBlock.Draft(label, loop, to.orEmpty(), app.orEmpty(), texts, missing.filter { it.isNotBlank() }, madeAt)
     }
 }
 
@@ -260,6 +279,32 @@ class NowApi(private val http: ApiClient) {
         }
         return NotificationsApi.actResult(http.post("/api/now/act", payload, "That didn't work"))
     }
+
+    /** Send the text the user read and edited as the answer to [loopId] (the server knows to whom). */
+    suspend fun sendDraft(id: String, loopId: String, text: String): DraftAnswer =
+        draftAct(id, "send_draft", buildJsonObject { put("loop_id", loopId); put("text", text) }, "Couldn't send it")
+
+    /** Another text for [loopId]'s answer. */
+    suspend fun redraft(id: String, loopId: String): DraftAnswer =
+        draftAct(id, "redraft", buildJsonObject { put("loop_id", loopId) }, "Couldn't write another")
+
+    private suspend fun draftAct(id: String, action: String, args: JsonObject, failure: String): DraftAnswer {
+        val r = http.call("POST", "/api/now/act", buildJsonObject { put("id", id); put("action", action); put("args", args) })
+        val body = r.json()
+        val block = (body["block"] as? JsonObject)?.let { ApiJson.decodeFromJsonElement(NowBlockWire.serializer(), it).toDraft() }
+        val sentence = r.error.ifBlank { failure }
+        return when {
+            r.ok && action == "send_draft" -> DraftAnswer.Sent(NotificationsApi.actResult(body, "Sent"))
+            r.ok -> DraftAnswer.Written(block ?: throw ApiException(r.code, failure))
+            r.code == 409 && body.text("code") == "answered" -> DraftAnswer.Answered(sentence)
+            r.code == 409 && body.text("code") == "moved_on" -> DraftAnswer.MovedOn(sentence, block)
+            else -> throw ApiException(r.code, r.error.ifBlank { "$failure (HTTP ${r.code})" })
+        }
+    }
+
+    /** The user's [answer] to something Dana said unasked (server docs/speak.md, "Answers"). */
+    suspend fun answerSay(id: String, answer: String): HttpResult =
+        http.call("POST", "/api/says/${enc(id)}", buildJsonObject { put("answer", answer) })
 
     /** What the owner took off Now (`GET /api/now/hidden`). */
     suspend fun hidden(): NowHidden = parseHidden(SharedRequests.shared(http.sharedKey("/api/now/hidden")) {

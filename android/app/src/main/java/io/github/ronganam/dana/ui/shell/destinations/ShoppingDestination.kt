@@ -245,7 +245,7 @@ private fun ShoppingSide(viewModel: MainViewModel, onAisle: (Int) -> Unit) {
             if (ui.model.bought.isNotEmpty()) Column(sections) {
                 SectionHeader(
                     "Bought", meta = ui.model.bought.size.toString(),
-                    action = if (ui.model.canEdit) ({ TextAction("Clear", c.accent, sc::clearBought) }) else null
+                    action = if (ui.model.canEdit) ({ TextAction("Clear", c.accent, onClick = sc::clearBought) }) else null
                 )
                 Spacer(Modifier.height(4.dp))
                 ui.model.bought.forEachIndexed { i, r ->
