@@ -2222,6 +2222,96 @@
      "check": false,
      "connect_label": null,
      "connect_url": null,
+     "connected": true,
+     "credentials": [],
+     "description": "Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "A visit was moved, and your calendar has the old hour",
+      "A refund that was promised in 14 days didn't come"
+     ],
+     "features": [
+      "Finds bookings, orders, deliveries, refunds, visits and invoices in messages from businesses",
+      "Compares them with your calendar and your statements, and offers to fix what differs",
+      "Tells you before free cancellation ends, and when a refund or a delivery is late",
+      "Closes each only when there is proof that it is finished"
+     ],
+     "icon": "package",
+     "name": "matters",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Reading mail from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Reading WhatsApp messages from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Reading SMS, app notifications and calls with businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "calendar",
+       "why": "Comparing with your calendar, and fixing it"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "money",
+       "why": "Seeing refunds arrive and charges made twice"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "style",
+       "why": "Drafting messages in your words"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "on",
+     "title": "Matters",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
      "connected": false,
      "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
@@ -3989,6 +4079,96 @@
        "whatsapp",
        "gmail",
        "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "A visit was moved, and your calendar has the old hour",
+      "A refund that was promised in 14 days didn't come"
+     ],
+     "features": [
+      "Finds bookings, orders, deliveries, refunds, visits and invoices in messages from businesses",
+      "Compares them with your calendar and your statements, and offers to fix what differs",
+      "Tells you before free cancellation ends, and when a refund or a delivery is late",
+      "Closes each only when there is proof that it is finished"
+     ],
+     "icon": "package",
+     "name": "matters",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Reading mail from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Reading WhatsApp messages from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Reading SMS, app notifications and calls with businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "calendar",
+       "why": "Comparing with your calendar, and fixing it"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "money",
+       "why": "Seeing refunds arrive and charges made twice"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "style",
+       "why": "Drafting messages in your words"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Matters",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
        "people",
        "contacts"
       ],
@@ -5797,6 +5977,96 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "A visit was moved, and your calendar has the old hour",
+      "A refund that was promised in 14 days didn't come"
+     ],
+     "features": [
+      "Finds bookings, orders, deliveries, refunds, visits and invoices in messages from businesses",
+      "Compares them with your calendar and your statements, and offers to fix what differs",
+      "Tells you before free cancellation ends, and when a refund or a delivery is late",
+      "Closes each only when there is proof that it is finished"
+     ],
+     "icon": "package",
+     "name": "matters",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Reading mail from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Reading WhatsApp messages from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Reading SMS, app notifications and calls with businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "calendar",
+       "why": "Comparing with your calendar, and fixing it"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "money",
+       "why": "Seeing refunds arrive and charges made twice"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "style",
+       "why": "Drafting messages in your words"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Matters",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -7503,6 +7773,96 @@
        "whatsapp",
        "gmail",
        "telegram_account",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "A visit was moved, and your calendar has the old hour",
+      "A refund that was promised in 14 days didn't come"
+     ],
+     "features": [
+      "Finds bookings, orders, deliveries, refunds, visits and invoices in messages from businesses",
+      "Compares them with your calendar and your statements, and offers to fix what differs",
+      "Tells you before free cancellation ends, and when a refund or a delivery is late",
+      "Closes each only when there is proof that it is finished"
+     ],
+     "icon": "package",
+     "name": "matters",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Reading mail from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Reading WhatsApp messages from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Reading SMS, app notifications and calls with businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "calendar",
+       "why": "Comparing with your calendar, and fixing it"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "money",
+       "why": "Seeing refunds arrive and charges made twice"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "style",
+       "why": "Drafting messages in your words"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Matters",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
        "people",
        "contacts"
       ],
@@ -9252,6 +9612,96 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "A visit was moved, and your calendar has the old hour",
+      "A refund that was promised in 14 days didn't come"
+     ],
+     "features": [
+      "Finds bookings, orders, deliveries, refunds, visits and invoices in messages from businesses",
+      "Compares them with your calendar and your statements, and offers to fix what differs",
+      "Tells you before free cancellation ends, and when a refund or a delivery is late",
+      "Closes each only when there is proof that it is finished"
+     ],
+     "icon": "package",
+     "name": "matters",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Reading mail from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Reading WhatsApp messages from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Reading SMS, app notifications and calls with businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "calendar",
+       "why": "Comparing with your calendar, and fixing it"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "money",
+       "why": "Seeing refunds arrive and charges made twice"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "style",
+       "why": "Drafting messages in your words"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Matters",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -10969,6 +11419,96 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Follows your bookings, orders, refunds and visits, and tells you when something doesn't add up",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "A visit was moved, and your calendar has the old hour",
+      "A refund that was promised in 14 days didn't come"
+     ],
+     "features": [
+      "Finds bookings, orders, deliveries, refunds, visits and invoices in messages from businesses",
+      "Compares them with your calendar and your statements, and offers to fix what differs",
+      "Tells you before free cancellation ends, and when a refund or a delivery is late",
+      "Closes each only when there is proof that it is finished"
+     ],
+     "icon": "package",
+     "name": "matters",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "gmail",
+       "why": "Reading mail from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "whatsapp",
+       "why": "Reading WhatsApp messages from businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Reading SMS, app notifications and calls with businesses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "calendar",
+       "why": "Comparing with your calendar, and fixing it"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "money",
+       "why": "Seeing refunds arrive and charges made twice"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "style",
+       "why": "Drafting messages in your words"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Matters",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -11136,7 +11676,8 @@
     "homeassistant",
     "watches",
     "jobs",
-    "style"
+    "style",
+    "matters"
    ],
    "capabilities": [
     "ops",
@@ -11157,7 +11698,8 @@
     "homeassistant",
     "watches",
     "jobs",
-    "style"
+    "style",
+    "matters"
    ],
    "languages": [
     "he",

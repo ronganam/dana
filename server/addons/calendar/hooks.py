@@ -3,7 +3,9 @@
 - self-check: ``calendar``;
 - morning briefing: ``events`` (today's events);
 - providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards, weekly review),
-  ``busy_between`` (when the user is busy, never what with: prepared answers, docs/notifications.md);
+  ``busy_between`` (when the user is busy, never what with: prepared answers, docs/notifications.md),
+  ``calendar_range``, ``calendar_add``, ``calendar_move`` and ``calendar_remove`` (changes.py: what the user taps on
+  a matter, docs/matters.md);
 - the dashboard's Calendar widget (``calendar``: today and tomorrow, and two weeks for its grid; drawn by
   ``web/widget.js``);
 - jobs: ``starting`` (``calendar.event.starting`` before each event: event_types.py) and its daily prune.
@@ -18,7 +20,7 @@ from core import clock
 from core.addons import BriefingContext, Check, Field, Section, Unread, WidgetContext, helpers, store
 from core.db import get_db_connection
 from core.users import User
-from addons.calendar import config, event_types, events as calendar_events, today as calendar_today
+from addons.calendar import changes, config, event_types, events as calendar_events, today as calendar_today
 from addons.calendar.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -114,6 +116,27 @@ async def provide_busy_between(user: User, start: datetime.datetime,
     if conn is None:
         return None
     return await asyncio.to_thread(calendar_events.busy, conn, start, end)
+
+
+@addon.provide("calendar_range")
+async def provide_calendar_range(user: User, start: datetime.datetime, end: datetime.datetime) -> List[Dict[str, Any]]:
+    """Every event of every calendar of the user's account in a range, or an exception: never a part of them."""
+    return await asyncio.to_thread(changes.in_range, store.require(user, config.ADDON), start, end)
+
+
+@addon.provide("calendar_add")
+async def provide_calendar_add(user: User, title: str, start: str, end: str = "", notes: str = "") -> changes.Changed:
+    return await changes.add(user, title, start, end, notes)
+
+
+@addon.provide("calendar_move")
+async def provide_calendar_move(user: User, event: Dict[str, Any], start: str) -> changes.Changed:
+    return await changes.move(user, event, start)
+
+
+@addon.provide("calendar_remove")
+async def provide_calendar_remove(user: User, event: Dict[str, Any]) -> changes.Changed:
+    return await changes.remove(user, event)
 
 
 @addon.widget("calendar", title="Calendar", script="widget.js", icon="calendar-days", refresh=300,

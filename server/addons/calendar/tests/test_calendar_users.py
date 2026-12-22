@@ -387,6 +387,57 @@ async def test_tools() -> None:
     await test_tool_inputs()
 
 
+async def test_changes() -> None:
+    """What a tap on a matter does (changes.py): the whole range or nothing, and one change with its Undo."""
+    def hook(name: str) -> Any:
+        return registry.provider(name, BOB).func
+
+    acct = ACCOUNTS["bob-refresh"]
+    day = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+    in_family = acct.calendars["bob-family"]["events"]
+    in_family["b9"] = _ev("b9", "Clinic", SOON, attendees=[{"self": True, "responseStatus": "declined"}, {"email": "gal@example.com"}],
+                          transparency="transparent", location="Main street")
+    found = {e["id"]: e for e in await hook("calendar_range")(BOB, day, day + datetime.timedelta(days=1))}
+    check("calendar_range: every calendar, with what a comparison needs", {"b1", "b2", "b9"} <= set(found)
+          and (found["b9"]["declined"], found["b9"]["free"], found["b9"]["editable"], found["b9"]["words"]) == (True, True, False, "Main street\n")
+          and (found["b1"]["declined"], found["b1"]["editable"], found["b1"]["shown"], found["b2"]["shown"]) == (False, True, True, False), found)
+    acct.fail = True
+    try:
+        await hook("calendar_range")(BOB, day, day + datetime.timedelta(days=1))
+        failed = False
+    except Exception:
+        failed = True
+    acct.fail = False
+    check("calendar_range: a calendar that cannot be read is an error, not a shorter list", failed)
+    with users.acting_as(BOB):
+        done = await hook("calendar_add")(BOB, "Appointment at Noga Clinic", "2027-01-04T10:00")
+        event = acct.calendars["primary"]["events"][done.event_id]
+        check("calendar_add: added, with the id of its Undo", event["summary"] == "Appointment at Noga Clinic" and done.undo_id, done)
+        ref = {"id": done.event_id, "calendar_id": "primary", "title": event["summary"]}
+        await hook("calendar_move")(BOB, ref, "2027-01-05T12:00")
+        check("calendar_move: moved, its length kept", (event["start"]["dateTime"][:16], event["end"]["dateTime"][:16])
+              == ("2027-01-05T12:00", "2027-01-05T13:00"), event)
+
+        def delete(self: Any, calendarId: str, eventId: str) -> _Call:      # Google keeps a deleted event as cancelled
+            return _Call(lambda: self.a.event(calendarId, eventId).update(status="cancelled"))
+
+        with patch.object(FakeEvents, "delete", delete):
+            gone = await hook("calendar_remove")(BOB, ref)
+        check("calendar_remove: removed", event["status"] == "cancelled")
+        await undo.run(gone.undo_id)
+        check("calendar_remove: Undo brings the same event back", event["status"] == "confirmed")
+        acct.fail = True
+        try:
+            await hook("calendar_move")(BOB, ref, "2027-01-06T12:00")
+            said = ""
+        except ValueError as e:
+            said = str(e)
+        acct.fail = False
+        check("a change that fails says so in plain words", said.startswith("The calendar could not be changed"), said)
+    del acct.calendars["primary"]["events"][done.event_id], in_family["b9"]
+    check("a user without a calendar has none of it", registry.provider("calendar_range", CARL) is None)
+
+
 async def test_tool_inputs() -> None:
     """Dates as the model writes them, calendars by name, a move keeps the length, long text is cut."""
     bob = ACCOUNTS["bob-refresh"].calendars
@@ -654,6 +705,7 @@ async def test_composers() -> None:
 async def main() -> None:
     test_import()
     await test_tools()
+    await test_changes()
     await test_credentials_cache()
     await test_http()
     await test_composers()

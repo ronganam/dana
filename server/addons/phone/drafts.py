@@ -218,9 +218,10 @@ def _waiting(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
 def ready(user: User) -> int:
     """How many of ``user``'s open questions have an answer ready to send."""
     with get_db_connection() as conn:
-        rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND draft != ''",
+        rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' "
+                            "AND COALESCE(draft, '') != ''",
                             (user.id,)).fetchall()
-    return sum(1 for r in rows if draft_block.has_draft(r))
+    return sum(1 for r in rows if draft_block.ready(r))
 
 
 def _set(user: User, loop_id: str, **values: Any) -> None:
