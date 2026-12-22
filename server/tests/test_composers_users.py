@@ -117,7 +117,7 @@ test_migration()
 
 # --- Users and their addons -------------------------------------------------------------------------
 
-for _kind in ("phone", "tasks", "people", "knowledge", "shopping", "about", "money"):
+for _kind in ("phone", "tasks", "people", "knowledge", "shopping", "about", "money", "travel"):
     if not store.is_connected(ADMIN, _kind):
         store.connect(ADMIN, _kind)
 store.connect(ADMIN, "homeassistant", credentials={"host": "http://ha-admin.invalid", "token": "tok-admin"})

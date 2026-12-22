@@ -14,7 +14,7 @@ calls) and says whether the signal still arrives:
   overdue, core/backups.py);
 - every addon's ``@addon.selfcheck`` (phone's ``push``, ``notification_sync``,
   ``triage``, ``calls``; tasks' ``reminders``; calendar's ``calendar``; money's
-  ``money``; and any installed addon's checks).
+  ``money``; travel's ``travel``; and any installed addon's checks).
 
 Per user: :func:`for_user` gives the checks of the addons the user has active
 plus core's own when available, and for users with ``see_everyone``, the
