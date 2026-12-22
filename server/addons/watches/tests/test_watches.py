@@ -442,7 +442,8 @@ async def test_time() -> None:
     with get_db_connection() as conn:
         task = conn.execute("SELECT title, user_id FROM tasks WHERE id = ?", (w["task_id"],)).fetchone()
     check("the task is Bob's", task is not None and task["user_id"] == BOB.id, dict(task) if task else None)
-    check("next_time is the earliest trigger (30 min before)", w["next_time"] == S.fmt(S.parse_local(at(10))), w["next_time"])
+    check("next_time is the earliest trigger (30 min before)", w["next_time"] == S.fmt(S.parse_local(
+        next(t["at"] for t in w["spec"]["triggers"] if t["id"] == "t1")) - dt.timedelta(minutes=30)), w["next_time"])
     await engine.tick(BOB, base + dt.timedelta(minutes=5))
     check("nothing is due yet", not fires(BOB, w["id"]))
     await engine.tick(BOB, base + dt.timedelta(minutes=11))
