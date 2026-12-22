@@ -5,7 +5,7 @@ import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import authorship, clock, speak, undo
-from core.addons import may_see, registry
+from core.addons import Follow, may_see, registry
 from core.connector import apps as connector_apps, scope as connector_scope
 from core.users import User
 from addons.watches import actions, compiler, engine, noise, store, suggest
@@ -35,7 +35,49 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
             # the job this watch waits for (a job's wait, docs/jobs.md "Waits"), else None
             "job": job_of(user, sp),
             # the connected app it was made for ({id, name}; name "" once the app is removed), else None
-            "app": made_by(user, row)}
+            "app": made_by(user, row),
+            # when Dana last looked at what it follows (a page), and why she paused it herself ("" when she did not)
+            "looked_at": _looked(user, row), "paused_why": paused_why(row)}
+
+
+def paused_why(row: Mapping[str, Any]) -> str:
+    """Why Dana paused watch ``row`` herself (:func:`stop`), "" when she did not or it is on again."""
+    return str(row["spec"].get(S.PAUSED_WHY) or "") if row["status"] == store.PAUSED else ""
+
+
+def followed(user: User, sp: Mapping[str, Any]) -> List[Tuple[Dict[str, Any], Follow]]:
+    """The triggers of ``sp`` on something Dana goes to look at herself (a page), each with how."""
+    types = engine.catalog(user)
+    out = []
+    for t in sp.get("triggers") or []:
+        et = types.get(str(t.get("event_type"))) if t.get("kind") == "event" else None
+        if et is not None and et.follow is not None:
+            out.append((t, et.follow))
+    return out
+
+
+def _looked(user: User, row: Mapping[str, Any]) -> Optional[str]:
+    if row["status"] != store.ACTIVE:
+        return None
+    times = [follow.looked(user, v) for t, follow in followed(user, row["spec"])
+             for v in S.pinned_values([{"spec": {"triggers": [t]}}], t["event_type"], follow.field) or []]
+    return max((t for t in times if t), default=None)
+
+
+async def start(user: User, sp: Dict[str, Any]) -> str:
+    """Before a watch with spec ``sp`` runs: ask whether what it follows can be followed (``Follow.start``, which may
+    change its trigger); returns what is worth telling the user ("" nothing).
+
+    Raises:
+        Invalid: it can not be, in plain words.
+    """
+    notes = []
+    for trigger, follow in followed(user, sp):
+        try:
+            notes.append(await follow.start(user, trigger))
+        except ValueError as e:
+            raise Invalid([str(e)]) from None
+    return " ".join(n for n in notes if n)
 
 
 def made_by(user: User, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -126,22 +168,25 @@ async def _with_task(user: User, sp: Dict[str, Any], task_id: Optional[str]) -> 
 
 
 async def save_new(user: User, sp: Dict[str, Any], request: str, say_kind: str = "") -> Dict[str, Any]:
-    """Store a validated spec as a new active watch (a reminder gets its task now); returns the row. ``say_kind``:
-    only from the ``watch_create`` provider (hooks.py); never kept on a watch a connected app made.
+    """Store a validated spec as a new active watch (a reminder gets its task now); returns the row, with ``note``:
+    what :func:`start` says of it. ``say_kind``: only from the ``watch_create`` provider (hooks.py); never kept on a
+    watch a connected app made.
 
     Raises:
-        Invalid: ``say_kind`` is not a kind of an add-on the user has.
+        Invalid: ``say_kind`` is not a kind of an add-on the user has, or what it follows can not be followed.
     """
     if say_kind and say_kind not in speak.kinds(user):
         raise Invalid([f"say_kind: {say_kind} is not something Dana says to this user"])
+    note = await start(user, sp)
     task_id = await _with_task(user, sp, sp.get("task_id"))
     sp["task_id"] = task_id
     # Made in work for a connected app, or from its words (a turn that read them, the request not typed by the
     # user: core/authorship.py): the watch is that app's (actions.run_all).
     doing_for = registry.acting_for()
     app_id = doing_for.app_id if doing_for is not None else authorship.writer("", request)
-    return store.create(user, title=sp["title"], kind=sp["kind"], request=request, spec=sp, task_id=task_id,
-                        next_time=_next(sp), app_id=app_id or None, say_kind=(say_kind or None) if not app_id else None)
+    row = store.create(user, title=sp["title"], kind=sp["kind"], request=request, spec=sp, task_id=task_id,
+                       next_time=_next(sp), app_id=app_id or None, say_kind=(say_kind or None) if not app_id else None)
+    return {**row, "note": note}
 
 
 async def create_from_text(user: User, text: str) -> Tuple[Dict[str, Any], compiler.Compiled]:
@@ -149,6 +194,7 @@ async def create_from_text(user: User, text: str) -> Tuple[Dict[str, Any], compi
 
     Raises:
         compiler.CompileError: no valid spec could be built.
+        Invalid: what it follows (a page) can not be followed.
     """
     compiled = await compiler.compile_request(user, text)
     row = await save_new(user, compiled.spec, text)
@@ -188,7 +234,14 @@ def _tells_the_same(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
 
 async def set_spec(user: User, row: Mapping[str, Any], sp: Dict[str, Any]) -> Dict[str, Any]:
     """Replace a watch's spec with a validated one (keeps its task, re-arms its times). One that Dana told as she
-    saw fit (``say_kind``) and does something else now is the user's own: from here it tells them every time."""
+    saw fit (``say_kind``) and does something else now is the user's own: from here it tells them every time.
+
+    Raises:
+        Invalid: what it follows (a page) can not be followed.
+    """
+    before = [t for t, _ in followed(user, row["spec"])]
+    if row["status"] != store.ACTIVE or [t for t, _ in followed(user, sp)] != before:
+        await start(user, sp)
     task_id = await _with_task(user, sp, row.get("task_id"))
     sp["task_id"] = task_id
     status = row["status"] if row["status"] in (store.ACTIVE, store.PAUSED) else store.ACTIVE
@@ -207,6 +260,7 @@ async def change(user: User, row: Mapping[str, Any], words: str) -> Dict[str, An
 
     Raises:
         compiler.CompileError: no valid spec could be built.
+        Invalid: what it follows (a page) can not be followed.
     """
     old = row["spec"]
     bound = {k: [a for a in old.get(k) or [] if a.get("type") == "job"] for k in ("on_match", "on_deadline")}
@@ -228,9 +282,42 @@ def visible(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 async def enable(user: User, row: Mapping[str, Any]) -> Dict[str, Any]:
-    """Turn a proposed watch on: its mark goes, a reminder gets its task, it becomes active."""
+    """Turn a proposed watch on: its mark goes, a reminder gets its task, it becomes active.
+
+    Raises:
+        Invalid: what it follows (a page) can not be followed.
+    """
     sp = {k: v for k, v in row["spec"].items() if k != suggest.MARK}
     return await set_spec(user, {**row, "status": store.ACTIVE}, sp)
+
+
+async def resume(user: User, row: Mapping[str, Any]) -> Dict[str, Any]:
+    """Turn a paused (or ended) watch on again (:func:`set_status`), once what it follows was looked at.
+
+    Raises:
+        Invalid: as :func:`set_status`; what it follows (a page) can not be followed.
+    """
+    _may_resume(user, row)
+    sp = dict(row["spec"])
+    if row["status"] != store.ACTIVE:
+        await start(user, sp)
+    return set_status(user, {**row, "spec": sp}, store.ACTIVE)
+
+
+def stop(user: User, event_type: str, field: str, value: str, why: str) -> List[Dict[str, Any]]:
+    """Dana pauses ``user``'s active watches that follow ``value`` (an event's ``field``: a page's address), because
+    she can no longer look at it; ``why`` is shown with each until it is turned on again. Returns those paused."""
+    out = []
+    for row in store.list_for(user, [store.ACTIVE]):
+        if value in (S.pinned_values([row], event_type, field) or []):
+            out.append(store.update(user, row["id"], status=store.PAUSED, spec={**row["spec"], S.PAUSED_WHY: why})
+                       or row)
+    return out
+
+
+def _may_resume(user: User, row: Mapping[str, Any]) -> None:
+    if row.get("app_id") and connector_scope.acting_app(user, row["app_id"]) is None:
+        raise Invalid([ORPHAN])
 
 
 def set_status(user: User, row: Mapping[str, Any], status: str) -> Dict[str, Any]:
@@ -244,11 +331,10 @@ def set_status(user: User, row: Mapping[str, Any], status: str) -> Dict[str, Any
     """
     if status not in (store.ACTIVE, store.PAUSED):
         raise Invalid(["status must be active or paused"])
-    sp = row["spec"]
-    if (status == store.ACTIVE and row.get("app_id")
-            and connector_scope.acting_app(user, row["app_id"]) is None):
-        raise Invalid([ORPHAN])
-    out = store.update(user, row["id"], status=status, closed_at=None,
+    sp = {k: v for k, v in row["spec"].items() if k != S.PAUSED_WHY}
+    if status == store.ACTIVE:
+        _may_resume(user, row)
+    out = store.update(user, row["id"], status=status, closed_at=None, spec=sp,
                        next_time=_next(sp) if status == store.ACTIVE else row["next_time"])
     return out or dict(row)
 
@@ -286,6 +372,8 @@ def describe(row: Mapping[str, Any]) -> str:
                                                     if sp.get("on_deadline") else ""))
     if row.get("task_id"):
         lines.append(f"  task: {row['task_id']}")
+    if paused_why(row):
+        lines.append(f"  Dana paused it: {paused_why(row)}")
     if sp.get("unsupported"):
         lines.append(f"  cannot do: {sp['unsupported']}")
     return "\n".join(lines)

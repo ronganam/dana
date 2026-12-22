@@ -19,6 +19,7 @@ import uuid
 from typing import Any, Dict, List, Mapping, Optional
 
 from core import clock, llm
+from core.addons import NeedsUser
 from core.text import untrusted
 from core.users import User
 from addons.watches import compiler, engine, identity, store
@@ -103,7 +104,11 @@ async def propose(user: User, event_type: str, event_id: str,
     batch = uuid.uuid4().hex[:10]
     out: List[Dict[str, Any]] = []
     for item in _parse(reply)[:MAX_SUGGESTIONS]:
-        sp, errors = S.validate(item["spec"], now, types, set(tools), known)
+        try:  # a page's address only from the event itself; the user's Turn on is their yes to it
+            sp, errors = S.validate(item["spec"], now, types, set(tools), known,
+                                    words="\n".join(str(v) for v in data.values()))
+        except NeedsUser as e:
+            sp, errors = {}, [str(e)]
         if not errors:
             errors = S.load_errors(S.estimate_load(sp, hist), sp)
         if errors:

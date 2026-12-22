@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Mapping, Optional, Set
 
 from core import clock, llm, zones
 from core.addons import may_see, registry
-from core.addons.hooks import EventType
+from core.addons.hooks import EventType, NeedsUser
 from core.text import untrusted
 from core.users import User
 from addons.watches import engine, identity
@@ -63,7 +63,7 @@ How to build it:
 - The same thing may be in the catalog from its own source and from the phone's notification of it (an email from the mail account vs the phone's email notification): prefer the most specific type, from the source itself, which carries more fields.
 - The same thing can reach Dana as more than one event type (a charge from an app that is not the bank is a phone.notification with `amount`, not a money.transaction; a person may write by message or email). When unsure, add one trigger per likely type.
 - repeat: "once" for a single expected thing (a person writes, an email arrives, a payment comes in); "each" when the user asks about a recurring kind ("any payment over", "every time", "whenever", "all").
-- "until X" sets window_end. "make sure", "check that", "if not ... by" => also on_deadline (tell the user it did not happen). Default window: reminders until the end of the day of their last time; watches 7 days.
+- "until X" sets window_end. "make sure", "check that", "if not ... by" => also on_deadline (tell the user it did not happen). Default window: reminders until the end of the day of their last time; watches 7 days, or the event type's lasts_days when it gives one.
 - kind=reminder when the user wants to be reminded of something to do (task_title = the thing to do).
 - Actions: notify (default for watches; a reminder's own trigger fire IS the reminder, so on_match for a reminder is notify with the reminder text). create_task, tool (a direct Dana tool call, args_json), agent (instructions for an AI agent that gets the triggering event and Dana's tools, for multi-step work like "summarize and send to Noa", "put it in my calendar and invite Noa"). Outbound messages default to autonomy ask_first unless the user said to just do it. A tool action needs real ids (a device entity, a chat): if you do not know them, use an agent action that looks them up instead of guessing.
 - If something cannot be expressed (no such event source, a condition across two events), set `unsupported` honestly and build the closest watch. Never claim the user cannot be reached on a channel or tool listed above, nor call a notify a poor substitute: it reaches them where it says.
@@ -81,10 +81,10 @@ class CompileError(ValueError):
 
     MESSAGE = "Dana couldn't turn that into a watch. Try saying what to watch for and when to tell you."
 
-    def __init__(self, errors: List[str]) -> None:
+    def __init__(self, errors: List[str], message: str = "") -> None:
         super().__init__("; ".join(errors) or "no watch could be built")
         self.errors = errors
-        self.message = self.MESSAGE
+        self.message = message or self.MESSAGE
 
 
 @dataclass
@@ -208,6 +208,8 @@ def system_prompt(user: User, types: Mapping[str, EventType], hist: Mapping[str,
             for k, v in e.fields.items()}}
         if shown.get(n):
             entry["known_values"] = shown[n]
+        if e.follow is not None:
+            entry["lasts_days"] = e.follow.days
         cat.append(entry)
     values = {n: {k: v for k, v in fields.items() if k not in LIVE_EMPTY.get(n, ())}
               for n, fields in common_values(hist).items()}
@@ -242,7 +244,7 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
     """Build and validate a spec from ``text`` (with ``old``: the change ``text`` asks of that spec).
 
     Raises:
-        CompileError: no valid spec after the retries.
+        CompileError: no valid spec after the retries, or something only the user can say is missing (``message``).
     """
     now = now or clock.now()
     types = engine.catalog(user)  # for a connected app's watch, only the events it may see
@@ -251,11 +253,12 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
     known = S.known_values(types.values(), user)
     await identity.learn(user)
     if old is not None:
-        clean = {k: v for k, v in old.items() if k != "task_id"}
+        clean = {k: v for k, v in old.items() if k not in ("task_id", S.PAUSED_WHY)}
         ask = (f"The current watch spec:\n{json.dumps(clean, ensure_ascii=False)}\n\nChange it: {text}\n"
                "Answer with the whole updated spec.")
     else:
-        ask = text
+        clean, ask = {}, text
+    words = text + (f"\n{json.dumps(clean, ensure_ascii=False)}" if clean else "")
     msgs: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt(user, types, hist, tools, now, known, text)},
                                   {"role": "user", "content": ask}]
     errors: List[str] = ["no answer"]
@@ -267,7 +270,10 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
             msgs += [{"role": "assistant", "content": reply or "(empty)"},
                      {"role": "user", "content": "Answer with the watch spec as one JSON object, nothing else."}]
             continue
-        spec, errors = S.validate(raw, now, types, set(tools), known)
+        try:
+            spec, errors = S.validate(raw, now, types, set(tools), known, words=words)
+        except NeedsUser as e:
+            raise CompileError([str(e)], message=str(e)) from None
         load: Dict[str, Any] = {}
         if not errors:
             load = S.estimate_load(spec, hist)

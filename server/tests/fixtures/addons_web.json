@@ -2312,6 +2312,60 @@
      "check": false,
      "connect_label": null,
      "connect_url": null,
+     "connected": true,
+     "credentials": [],
+     "description": "Tells you when a web page you name changes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Tell me when tickets go on sale on example.com/tickets",
+      "Tell me when the price on example.com/lamp drops under 300",
+      "Tell me when registration opens on example.com/course"
+     ],
+     "features": [
+      "Looks at the page every half hour or so, and tells you only what you asked about",
+      "Knows a page's price, so “under 300” is exact when the page names one",
+      "Leaves alone pages behind a sign-in, and sites that ask programs not to look"
+     ],
+     "icon": "globe",
+     "name": "pages",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "What you ask to be told about a page is a watch"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "on",
+     "title": "Web pages",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "the web pages your watches name"
+      ],
+      "reads": [],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
      "connected": false,
      "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
@@ -4172,6 +4226,60 @@
        "people",
        "contacts"
       ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Tells you when a web page you name changes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Tell me when tickets go on sale on example.com/tickets",
+      "Tell me when the price on example.com/lamp drops under 300",
+      "Tell me when registration opens on example.com/course"
+     ],
+     "features": [
+      "Looks at the page every half hour or so, and tells you only what you asked about",
+      "Knows a page's price, so “under 300” is exact when the page names one",
+      "Leaves alone pages behind a sign-in, and sites that ask programs not to look"
+     ],
+     "icon": "globe",
+     "name": "pages",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "What you ask to be told about a page is a watch"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Web pages",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "the web pages your watches name"
+      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -6067,6 +6175,60 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Tells you when a web page you name changes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Tell me when tickets go on sale on example.com/tickets",
+      "Tell me when the price on example.com/lamp drops under 300",
+      "Tell me when registration opens on example.com/course"
+     ],
+     "features": [
+      "Looks at the page every half hour or so, and tells you only what you asked about",
+      "Knows a page's price, so “under 300” is exact when the page names one",
+      "Leaves alone pages behind a sign-in, and sites that ask programs not to look"
+     ],
+     "icon": "globe",
+     "name": "pages",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "What you ask to be told about a page is a watch"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Web pages",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "the web pages your watches name"
+      ],
+      "reads": [],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -7866,6 +8028,60 @@
        "people",
        "contacts"
       ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Tells you when a web page you name changes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Tell me when tickets go on sale on example.com/tickets",
+      "Tell me when the price on example.com/lamp drops under 300",
+      "Tell me when registration opens on example.com/course"
+     ],
+     "features": [
+      "Looks at the page every half hour or so, and tells you only what you asked about",
+      "Knows a page's price, so “under 300” is exact when the page names one",
+      "Leaves alone pages behind a sign-in, and sites that ask programs not to look"
+     ],
+     "icon": "globe",
+     "name": "pages",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "What you ask to be told about a page is a watch"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Web pages",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "the web pages your watches name"
+      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -9702,6 +9918,60 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Tells you when a web page you name changes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Tell me when tickets go on sale on example.com/tickets",
+      "Tell me when the price on example.com/lamp drops under 300",
+      "Tell me when registration opens on example.com/course"
+     ],
+     "features": [
+      "Looks at the page every half hour or so, and tells you only what you asked about",
+      "Knows a page's price, so “under 300” is exact when the page names one",
+      "Leaves alone pages behind a sign-in, and sites that ask programs not to look"
+     ],
+     "icon": "globe",
+     "name": "pages",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "What you ask to be told about a page is a watch"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Web pages",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "the web pages your watches name"
+      ],
+      "reads": [],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -11509,6 +11779,60 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Tells you when a web page you name changes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Tell me when tickets go on sale on example.com/tickets",
+      "Tell me when the price on example.com/lamp drops under 300",
+      "Tell me when registration opens on example.com/course"
+     ],
+     "features": [
+      "Looks at the page every half hour or so, and tells you only what you asked about",
+      "Knows a page's price, so “under 300” is exact when the page names one",
+      "Leaves alone pages behind a sign-in, and sites that ask programs not to look"
+     ],
+     "icon": "globe",
+     "name": "pages",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "What you ask to be told about a page is a watch"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Web pages",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "the web pages your watches name"
+      ],
+      "reads": [],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -11677,7 +12001,8 @@
     "watches",
     "jobs",
     "style",
-    "matters"
+    "matters",
+    "pages"
    ],
    "capabilities": [
     "ops",
@@ -11699,7 +12024,8 @@
     "watches",
     "jobs",
     "style",
-    "matters"
+    "matters",
+    "pages"
    ],
    "languages": [
     "he",

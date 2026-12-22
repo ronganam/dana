@@ -84,6 +84,8 @@ async def create_api(request: web.Request) -> web.Response:
     with users.acting_as(user):
         try:
             row, _ = await service.create_from_text(user, text)
+        except service.Invalid as e:
+            return _invalid(e.errors)
         except compiler.CompileError as e:
             return _compile_failed(e)
         if paused:
@@ -132,6 +134,8 @@ async def patch_api(request: web.Request) -> web.Response:
                 row = await service.set_spec(user, row, service.validate(user, body["spec"]))
             elif "status" in body and body["status"] == store.ACTIVE and suggest.hidden(row):
                 row = await service.enable(user, row)
+            elif body.get("status") == store.ACTIVE:
+                row = await service.resume(user, row)
             elif "status" in body:
                 row = service.set_status(user, row, str(body["status"]))
             elif str(body.get("change") or "").strip():
@@ -218,6 +222,8 @@ async def offer_patch_api(request: web.Request) -> web.Response:
     with users.acting_as(user):
         try:
             offer = await offers.answer(user, offer, status)
+        except service.Invalid as e:
+            return _invalid(e.errors)
         except compiler.CompileError as e:
             return _compile_failed(e)
     return web.json_response({"offer": offer_json(offer)})

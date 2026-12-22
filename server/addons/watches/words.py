@@ -16,7 +16,7 @@ OP_WORDS = {"eq": "is", "ne": "is not", "in": "is one of", "contains": "contains
 EVENT_WORDS = {"phone.notification.received": "Notification", "phone.email.received": "Email",
                "phone.call.ended": "Call ended", "money.transaction.added": "Money", "core.signal.car": "Car",
                "core.signal.location": "Place", "core.user.woke": "Woke up", "tasks.task.created": "Task added",
-               "tasks.task.completed": "Task done"}
+               "tasks.task.completed": "Task done", "pages.page.changed": "Web page"}
 EVERY_WORDS = {"daily": "every day", "weekdays": "on weekdays", "weekly": "every week", "monthly": "every month"}
 LIST_OPS = ("in", "contains_any")
 
