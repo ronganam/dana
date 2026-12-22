@@ -80,7 +80,7 @@ async def list_telegram_unread(conn: Connection, chat_type: str = "all", include
 EXACT_ID = "id:"
 
 
-def _resolve(chats: List[tg.Chat], query: str) -> Tuple[Optional[tg.Chat], List[tg.Chat]]:
+def resolve_chat(chats: List[tg.Chat], query: str) -> Tuple[Optional[tg.Chat], List[tg.Chat]]:
     """The chat ``query`` names (its id, @username, phone number or name), or the candidates. ``id:<id>``
     names that id only: when no chat has it, none (never a number or a name that looks like it)."""
     q = (query or "").strip().strip("`")
@@ -125,7 +125,7 @@ async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unrea
         chats = await tg.dialogs(conn)
     except Exception as e:
         return f"Error: {tg.explain(e, conn)}"
-    found, candidates = _resolve(chats, chat)
+    found, candidates = resolve_chat(chats, chat)
     if found is None:
         if candidates:
             return (f"Several Telegram chats match '{chat}'; ask which one:\n"
@@ -222,7 +222,7 @@ async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
         chats = await tg.dialogs(conn)
     except Exception as e:
         raise ValueError(tg.explain(e, conn)) from None
-    found, candidates = _resolve(chats, str(args.get("chat") or ""))
+    found, candidates = resolve_chat(chats, str(args.get("chat") or ""))
     if found is None:
         if candidates:
             # The names are what people called themselves, their groups and channels: framed.
@@ -255,7 +255,7 @@ async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
         chats = await tg.dialogs(conn)
     except Exception as e:
         return f"Error: {tg.explain(e, conn)}"
-    found, candidates = _resolve(chats, chat)
+    found, candidates = resolve_chat(chats, chat)
     if found is None:
         if candidates:
             return (f"Several Telegram chats match '{chat}'; ask which one:\n"

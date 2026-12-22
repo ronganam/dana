@@ -100,6 +100,7 @@ Each feature is an addon you turn on per user. Before you turn one on, this says
 | MCP servers | Use the tools of any MCP server you connect | an MCP server: its streamable HTTP address, or a command an admin runs | — | Any |
 | Watches | Dana watches for what you ask and acts when it happens | — | the Tasks addon; the Phone addon; the Money addon | Any |
 | Jobs | Dana takes care of things that take days, until they are done | the Watches addon | — | Any |
+| How you write | Writes messages that sound like you, learned only from the places you turn on | — | the WhatsApp addon; the Gmail addon; the Telegram account addon | Any |
 | Browser | Dana uses a web browser for you, and you can watch it, take over and hand back | the browser worker | `BROWSER_WORKER_URL` | Any |
 <!-- addons-table:end -->
 
