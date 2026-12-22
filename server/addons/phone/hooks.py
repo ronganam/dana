@@ -30,6 +30,8 @@
   and summary; docs/about.md, "Learner");
 - ``money_evidence``: a call's money key facts and notifications naming a
   charge's amount (docs/money.md, "Explaining a charge");
+- ``known_items``: the user's open tasks and suggestions, so another add-on does not offer the same again
+  (known.py; docs/matters.md);
 - self-checks: ``push``, ``notification_sync``, ``triage``, ``calls``;
 - signals (docs/signals.md): the ``phone`` source (rank 10, before Home
   Assistant) of ``wake``, ``screen``, ``car``, ``location`` and ``sleep``,
@@ -423,6 +425,13 @@ def calls_to_learn(user: User, after: str) -> List[LearnItem]:
         out.append(LearnItem(id=r["id"], at=r["created_at"], text=text, label=f"a call with {who}" if who else "a call",
                              kind="call", by_others=True, ready=r["status"] != "processing"))
     return out
+
+
+@addon.provide("known_items")
+def known_items(user: User) -> List[Dict[str, Any]]:
+    """What ``user`` already has or was offered (known.known_items): open tasks, suggestions that wait and those
+    dismissed in the last days, each ``{type, id, text, state, due, …}``. Asked before offering the same again."""
+    return known.known_items(user)
 
 
 @addon.provide("money_evidence")

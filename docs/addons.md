@@ -156,11 +156,11 @@ Per-user data: every query filters by the acting user. Addons can use `core.addo
 | `money.transaction.added` | `transaction_id, amount, direction, counterparty, counterparty_kind, flow, category, account, account_kind, status` (`server/docs/money.md`) | the transactions |
 | `homeassistant.state.changed` | `entity_id, name, domain, old_state, new_state, unit, device_class` (states as text; known values: the user's entity ids; `server/docs/access.md`, "Home Assistant") | the changes Dana emitted, in memory since the server started |
 | `tasks.task.created` / `tasks.task.completed` | `task_id, title` (+ `group_id` when created) | created only |
-| `whatsapp.message.received` | `message_id, chat, chat_id, sender, chat_kind` (person \| group \| channel \| broadcast), `from_me, text, reply_to, transcript, has_media, media_type` (`server/docs/whatsapp.md`) | none (dry runs read the watch trace) |
+| `whatsapp.message.received` | `message_id, chat, chat_id, sender, chat_kind` (person \| group \| channel \| broadcast), `business, at, from_me, text, reply_to, transcript, has_media, media_type` (`server/docs/whatsapp.md`) | none (dry runs read the watch trace) |
 
 Looked up by id (`lookup`): `phone.notification.received`, `phone.email.received`, `phone.call.ended`, `gmail.email.received`, `money.transaction.added`.
 
-Other events (`phone.notification.ingested`, `tasks.task.deleted`, `knowledge.project.deleted`, `core.zones.changed`) are for handlers only; the module that emits each says its data.
+Other events (`phone.notification.ingested`, `phone.notification.sorted`, `tasks.task.deleted`, `knowledge.project.deleted`, `core.zones.changed`) are for handlers only; the module that emits each says its data.
 
 ### Saying something unasked
 

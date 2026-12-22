@@ -181,6 +181,20 @@ def test_explain() -> None:
           raw is not None and raw["reason"] == "first_time", raw)
 
 
+def test_moves() -> None:
+    """What another add-on may ask: was this sum charged or given back, and up to which day do we know."""
+    f = registry.provider("money_moves", ROBIN).func
+    day = datetime.date.fromisoformat
+    with users.acting_as(ROBIN):
+        got = f(ROBIN, 120_000, day("2026-11-01"), day("2026-11-21"))
+        check("money_moves: the user's own charge of that sum, with the names the statement gives",
+              [(r["id"], r["day"], r["money_in"], r["settled"], r["part"]) for r in got["rows"]] == [(T["plumber"], "2026-11-19", False, True, False)]
+              and "Pipe Fixers" in got["rows"][0]["names"], got)
+        check("money_moves: money that came in says so", [r["money_in"] for r in f(ROBIN, 1_500_000, day("2026-10-01"), day("2026-10-31"))["rows"]] == [True])
+        check("money_moves: no source was read, so nobody knows up to when", got["through"] is None)
+        check("money_moves: not outside the days", not f(ROBIN, 120_000, day("2026-11-20"), day("2026-11-21"))["rows"])
+
+
 def test_choices() -> None:
     done = marks.choose(ROBIN, T["mystery"], "not_mine")
     listed = marks.choices(ROBIN)
@@ -327,6 +341,7 @@ def test_search_briefing_review() -> None:
 async def main() -> None:
     test_mentions_amount()
     test_explain()
+    test_moves()
     test_choices()
     test_upgrade_of_the_setting()
     await test_default_watches()

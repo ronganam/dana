@@ -73,6 +73,9 @@ GAL = users.create("Gal")
 MAYA = users.create("Maya")
 for _u in (ROBIN, GAL):
     store.connect(_u, "probe")
+    for _a in registry.all_addons():
+        if _a.says and _a.name != "probe" and store.is_connected(_u, _a.name):
+            store.disconnect(_u, _a.name)  # only the kinds of this test
 phone_push.register(ROBIN, devices.create(ROBIN, "phone", "Robin's phone")[1], "unifiedpush", "https://push.invalid/up/robin")
 
 SENT: List[Tuple[str, notify.Message]] = []

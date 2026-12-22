@@ -215,7 +215,8 @@ Docs/knowledge.md → Sections, decisions and files.
   the number (`_data.key.remoteJidAlt`, `phone_chat_id`), so a watch on a
   phone number's chat matches it; WAHA reads and sends with either form), sender (display name; "Me" for the
   user's own), chat_kind (person | group | channel | broadcast, from the chat
-  id: `@g.us`, `@newsletter`, `@broadcast`, else a person), from_me, text (the body or a caption; empty for a
+  id: `@g.us`, `@newsletter`, `@broadcast`, else a person), business (WhatsApp names the sender a verified
+  business), at (when it was sent, ISO; empty when WAHA does not say), from_me, text (the body or a caption; empty for a
   voice note), reply_to (the quoted message's text, WAHA's `replyTo.body`;
   empty when it quotes none), transcript (an incoming 1:1 voice note's text;
   empty otherwise or without a transcription model), has_media, media_type
