@@ -3,16 +3,20 @@ package io.github.ronganam.dana.ui.screens.day
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -20,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -70,6 +75,7 @@ import io.github.ronganam.dana.data.models.NowRef
 import io.github.ronganam.dana.data.models.PastEntry
 import io.github.ronganam.dana.data.models.QuietEntry
 import io.github.ronganam.dana.data.models.TodayLine
+import io.github.ronganam.dana.push.LiveActivities
 import io.github.ronganam.dana.ui.components.HeldCallCard
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.components.circuit.HeaderSlot
@@ -139,6 +145,10 @@ class DayActions(
     val openRef: (title: String, NowRef) -> Unit = { _, _ -> },
     /** An entry's Undo / "Not done". */
     val undo: (PastEntry) -> Unit = {},
+    /** One of the answers of something Dana noticed. */
+    val answer: (PastEntry.Act) -> Unit = {},
+    /** A path inside Dana an entry leads to ("/money"). */
+    val openPath: (String) -> Unit = {},
     val quietAct: (QuietEntry, NowAction) -> Unit = { _, _ -> },
     val home: HomeHandlers? = null,
     /** Every pinned home control (a page). */
@@ -232,13 +242,11 @@ private fun Earlier(line: TodayLine, state: DayState, actions: DayActions, modif
         }
         if (open) line.earlier.entries.forEachIndexed { i, e ->
             key("e$i${e.time}${e.title}") {
-                LineRow(e.time, LineNodeKind.PAST) {
+                if (e.noticed) Noticed(e, state, actions)
+                else LineRow(e.time, LineNodeKind.PAST) {
                     LineContent(
                         e.title,
-                        supporting = listOfNotNull(
-                            "Dana".takeIf { e.byDana && e.note?.contains("Dana") != true },
-                            e.note?.takeIf { it.isNotBlank() }
-                        ).joinToString(" · ").ifEmpty { null },
+                        supporting = DayModel.entryLine(e),
                         past = true,
                         titleColor = if (e.failed) MaterialTheme.colorScheme.error else c.inkSoft,
                         onClick = e.ref?.takeIf(DayModel::opens)?.let { r -> { actions.openRef(e.title, r) } },
@@ -247,6 +255,37 @@ private fun Earlier(line: TodayLine, state: DayState, actions: DayActions, modif
                         }
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Something Dana noticed: a line like the others; opened, all it says, its answers and where it leads. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Noticed(e: PastEntry, state: DayState, actions: DayActions) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val c = circuitColors
+    val path = e.open?.takeIf { LiveActivities.inApp(it) != null }
+    LineRow(e.time, LineNodeKind.PAST) {
+        LineContent(
+            e.title, supporting = DayModel.entryLine(e), past = true,
+            supportingLines = if (open) Int.MAX_VALUE else 2, titleLines = if (open) Int.MAX_VALUE else 2,
+            onClickLabel = if (open) "Close" else "Open",
+            onClick = { open = !open }
+        )
+        if (open) {
+            if (path != null) Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Open") { actions.openPath(path) }
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("See it in Dana", style = MaterialTheme.typography.bodyLarge, color = c.ink, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.inkSoft, modifier = Modifier.padding(horizontal = 8.dp).size(24.dp))
+            }
+            // The text buttons' own padding goes outside the text edge, so their words line up with the title.
+            if (e.answers.none { it.id in state.undoing }) FlowRow(Modifier.offset(x = (-12).dp)) {
+                e.answers.forEach { a -> TextAction(a.label, c.accent) { actions.answer(a) } }
             }
         }
     }
@@ -337,7 +376,7 @@ private fun Jobs(jobs: NowJobs, actions: DayActions) {
             )
         }
     }
-    jobs.more?.let { Box(Modifier.padding(start = 4.dp)) { TextAction(it, circuitColors.accent, actions.allJobs) } }
+    jobs.more?.let { Box(Modifier.padding(start = 4.dp)) { TextAction(it, circuitColors.accent, onClick = actions.allJobs) } }
 }
 
 /** What asks now: approvals whole, then the first card open with its buttons and a line for each other one. */

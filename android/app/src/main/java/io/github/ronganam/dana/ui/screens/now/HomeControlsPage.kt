@@ -105,7 +105,7 @@ fun HomeControlsPage(home: HomeControls?, handlers: HomeHandlers, onBack: (() ->
         io.github.ronganam.dana.ui.components.circuit.PageHeader(
             "Home controls", onBack,
             supporting = home?.let { h -> h.pinned.count { it.isOn == true }.let { n -> if (n == 0) "Everything is off" else "$n on" } },
-            actions = { if (home != null) TextAction("Edit", c.accent, handlers.edit) }
+            actions = { if (home != null) TextAction("Edit", c.accent, onClick = handlers.edit) }
         )
         Column(
             Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
@@ -335,7 +335,7 @@ fun HomeEditSheet(
                 entities == null && failed -> item(key = "failed") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Home Assistant didn't answer.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                        TextAction("Try again", c.accent, onRetry)
+                        TextAction("Try again", c.accent, onClick = onRetry)
                     }
                 }
                 entities == null -> item(key = "loading") {

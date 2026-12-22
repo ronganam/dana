@@ -39,7 +39,7 @@ import io.github.ronganam.dana.ui.theme.Warning
 
 private val bodyStyle @Composable get() = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
 
-/** One evidence block (not choices / checks: those are [DecideBlock]). */
+/** One evidence block (not choices / checks: those are [DecideBlock]; nor a prepared answer: [DraftBlock]). */
 @Composable
 fun EvidenceBlock(block: NowBlock, modifier: Modifier = Modifier) {
     when (block) {
@@ -48,7 +48,7 @@ fun EvidenceBlock(block: NowBlock, modifier: Modifier = Modifier) {
         is NowBlock.Facts -> FactsBlock(block, modifier)
         is NowBlock.Text -> TextBlock(block, modifier)
         is NowBlock.Week -> WeekBlock(block, modifier)
-        is NowBlock.Choices, is NowBlock.Checks, is NowBlock.Unknown -> Unit
+        is NowBlock.Choices, is NowBlock.Checks, is NowBlock.Draft, is NowBlock.Unknown -> Unit
     }
 }
 
@@ -178,7 +178,9 @@ fun DecideBlock(
     draft: ItemDraft?,
     onChoice: (key: String, index: Int) -> Unit,
     onCheck: (key: String, index: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** What a check has under it (a loop's prepared answer). */
+    under: @Composable (NowBlock.Checks.Option) -> Unit = {}
 ) {
     when (block) {
         is NowBlock.Choices -> Column(modifier.fillMaxWidth()) {
@@ -221,6 +223,7 @@ fun DecideBlock(
                         Text(o.label, style = bodyStyle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                     }
                 }
+                under(o)
             }
         }
         else -> Unit

@@ -20,6 +20,9 @@ import kotlinx.serialization.json.JsonObject
 /** Actions that take a card out of the queue without doing it ("the item's equivalent" of dismiss). */
 private val DISMISS_LIKE = listOf("dismiss", "skip", "ignore")
 
+/** A prepared answer's actions: only its block has them, with the text the user reads there (never a card's own button). */
+val DRAFT_ACTIONS = setOf("send_draft", "redraft")
+
 /**
  * The owner's picks on one card: the chosen option per `choices` block and
  * the ticked options per `checks` block (by option index, keyed by the
@@ -150,7 +153,10 @@ object NowModel {
                 dismissAction(item), snoozeAction(item)
             )
         }
-        return RowActions(item.primary, item.secondary, dismissAction(item), snoozeAction(item))
+        return RowActions(
+            item.primary?.takeIf { it.action !in DRAFT_ACTIONS }, item.secondary.filter { it.action !in DRAFT_ACTIONS },
+            dismissAction(item), snoozeAction(item)
+        )
     }
 
     /** An app's request's primary on its page: it opens the card in the chat. */
@@ -209,7 +215,7 @@ object NowModel {
         }
         return item.blocks.filter { b ->
             when (b) {
-                is NowBlock.Choices, is NowBlock.Checks -> false
+                is NowBlock.Choices, is NowBlock.Checks, is NowBlock.Draft -> false
                 is NowBlock.Chat -> !(b.messages.size == 1 && repeats(b.messages[0].text))
                 is NowBlock.Lines -> !(b.lines.size == 1 && repeats(b.lines[0].text))
                 is NowBlock.Text -> !repeats(b.text)
@@ -223,6 +229,22 @@ object NowModel {
 
     fun choiceBlocks(item: NowItem): List<NowBlock.Choices> = item.blocks.filterIsInstance<NowBlock.Choices>()
     fun checkBlocks(item: NowItem): List<NowBlock.Checks> = item.blocks.filterIsInstance<NowBlock.Checks>()
+
+    /** The answers Dana prepared on [item], each once: those of its options, then its own blocks. */
+    fun drafts(item: NowItem): List<NowBlock.Draft> =
+        (checkBlocks(item).flatMap { b -> b.options.mapNotNull { it.draft } } + item.blocks.filterIsInstance<NowBlock.Draft>()).distinctBy { it.loopId }
+
+    /** The prepared answer that belongs under [option]: its own, or the card's block about the same loop. */
+    fun draftOf(item: NowItem, option: NowBlock.Checks.Option): NowBlock.Draft? {
+        val id = (option.value as? kotlinx.serialization.json.JsonPrimitive)?.content
+        return option.draft ?: item.blocks.filterIsInstance<NowBlock.Draft>().firstOrNull { it.loopId == id }
+    }
+
+    /** The prepared answers no option of [item] holds: drawn after its blocks. */
+    fun looseDrafts(item: NowItem): List<NowBlock.Draft> {
+        val held = checkBlocks(item).flatMap { b -> b.options.mapNotNull { draftOf(item, it)?.loopId } }.toSet()
+        return drafts(item).filter { it.loopId !in held }
+    }
 
     /** Index of the chosen option of [block] (the owner's pick, else the server's `selected`, else the first). */
     fun chosenIndex(block: NowBlock.Choices, draft: ItemDraft?): Int {

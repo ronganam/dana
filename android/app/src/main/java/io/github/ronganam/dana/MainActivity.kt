@@ -135,6 +135,11 @@ class MainActivity : ComponentActivity() {
             intent.data = null
             return
         }
+        // The notification of something Dana said unasked was tapped.
+        intent.getStringExtra(io.github.ronganam.dana.push.EXTRA_SAY_OPENED)?.let {
+            io.github.ronganam.dana.push.SayAnswers.opened(applicationContext, it)
+            intent.removeExtra(io.github.ronganam.dana.push.EXTRA_SAY_OPENED)
+        }
         val kind = intent.getStringExtra(CallDebriefActivity.EXTRA_CONTEXT_KIND)
         val id = intent.getStringExtra(CallDebriefActivity.EXTRA_CONTEXT_ID)
         val callId = intent.getStringExtra(CallDebriefActivity.EXTRA_OPEN_CALL_ID)

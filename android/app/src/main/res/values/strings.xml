@@ -39,6 +39,7 @@
     <string name="toast_couldnt_open_app">Couldn\'t open %1$s</string>
     <string name="toast_couldnt_dismiss">Couldn\'t dismiss: %1$s</string>
     <string name="server_unreachable">server unreachable</string>
+    <string name="toast_answer_waits">Can\'t reach Dana. Your answer will be sent as soon as possible.</string>
     <string name="toast_snoozing">Snoozing · %1$s</string>
     <string name="toast_session_id_copied">Session ID copied!</string>
     <string name="toast_copied_to_clipboard">Copied to clipboard</string>

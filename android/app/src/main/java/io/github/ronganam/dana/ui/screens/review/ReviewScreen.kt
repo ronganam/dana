@@ -510,7 +510,7 @@ private fun NoReview(layout: MomentLayout, busy: Boolean, onMake: () -> Unit) {
             if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 Text("Looking at your week…", style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(start = 12.dp))
-            } else FilledAction("Make one now", onMake)
+            } else FilledAction("Make one now", onClick = onMake)
         }
     }
 }
@@ -577,7 +577,7 @@ private fun Skipped(r: WeeklyReview, layout: MomentLayout, busy: Boolean, onAgai
             style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 12.dp)
         )
         Row(Modifier.padding(top = 28.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledAction("Close", onClose)
+            FilledAction("Close", onClick = onClose)
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else TonalAction("Make a new one", onAgain)
         }
         WeekPanel(r)
