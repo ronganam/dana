@@ -14,7 +14,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * The phone Inbox's pure part is the web's (`server/addons/phone/web/inbox-core.js`):
+ * Messages' pure part is the web's (`server/addons/phone/web/inbox-core.js`):
  * these cases mirror `server/addons/phone/tests/test_web_inbox.mjs`.
  */
 class InboxModelTest {
@@ -41,21 +41,35 @@ class InboxModelTest {
         assertEquals(InboxModel.View.INBOX, InboxModel.viewOf("bogus"))
         assertEquals(InboxModel.View.INBOX, InboxModel.viewOf(null))
         assertEquals(InboxModel.View.SNOOZED, InboxModel.viewOf("snoozed"))
-        assertEquals(listOf("Inbox", "To clear", "Snoozed", "Dismissed", "Your choices"), InboxModel.View.entries.map { it.label })
+        assertEquals(listOf("Messages", "To clear", "Snoozed", "Dismissed", "Your choices"), InboxModel.View.entries.map { it.label })
     }
 
     @Test
     fun sections() {
-        val items = listOf(n("a", "needs_you"), n("b"), n("c", "dismiss"), n("d", "needs_you"), n("e"))
+        val items = listOf(
+            n("a", "needs_you", sender = "Gal"), n("b"), n("c", "dismiss"), n("d", "needs_you", conversation = "ועד הבית"),
+            n("n", "needs_you", title = "New sign-in"), n("e", sender = "Maya")
+        )
         val out = InboxModel.sections(items, listOf(sugg("task", """{"title":"Call the plumber"}""")))
-        assertEquals(listOf("Needs you", "Dana suggests", "Everything else"), out.sections.map { it.title })
+        assertEquals(listOf("Waiting for you", "Worth knowing", "Everything else"), out.sections.map { it.title })
         assertEquals(listOf("a", "d"), out.sections[0].items.map { it.id })
+        // After a day a message no longer waits: it is worth knowing.
+        val now = java.time.Instant.parse("2026-12-15T12:00:00Z").toEpochMilli()
+        val aged = listOf(
+            n("new", "needs_you", sender = "Gal").copy(postedAt = "2026-12-15T09:00:00+02:00"),
+            n("old", "needs_you", sender = "Maya").copy(postedAt = "2026-12-14T11:00:00+02:00")
+        )
+        assertEquals(listOf("needs" to listOf("new"), "know" to listOf("old")), InboxModel.sections(aged, null, now).sections.map { s -> s.key to s.items.map { it.id } })
+        assertEquals(1, InboxModel.waiting(aged, now))
+        // An app's notice and what Dana suggests are worth knowing: nobody waits.
+        assertEquals(listOf("n"), out.sections[1].items.map { it.id })
+        assertEquals(1, out.sections[1].suggestions.size)
         assertEquals(listOf("b", "e"), out.sections[2].items.map { it.id })
         assertEquals(1, out.clear)
         assertEquals(listOf("rest"), InboxModel.sections(listOf(n("x")), emptyList()).sections.map { it.key })
         assertTrue(InboxModel.sections(emptyList(), emptyList()).sections.isEmpty())
         assertEquals(0, InboxModel.sections(null, null).clear)
-        assertEquals(listOf("a", "d", "b", "e"), InboxModel.order(out.sections).map { it.id })
+        assertEquals(listOf("a", "d", "n", "b", "e"), InboxModel.order(out.sections).map { it.id })
     }
 
     @Test
@@ -105,8 +119,8 @@ class InboxModelTest {
 
     @Test
     fun kicker() {
-        assertEquals("2 need you · 1 suggestion · 9 in all", InboxModel.kicker(2, 1, 9))
-        assertEquals("1 needs you", InboxModel.kicker(1, 0, 0))
+        assertEquals("2 waiting for you · 1 suggestion · 9 in all", InboxModel.kicker(2, 1, 9))
+        assertEquals("4 in all", InboxModel.kicker(0, 0, 4))
         assertEquals("Nothing waiting", InboxModel.kicker(0, 0, 0))
     }
 

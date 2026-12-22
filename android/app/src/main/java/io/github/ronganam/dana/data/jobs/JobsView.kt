@@ -10,15 +10,15 @@ import io.github.ronganam.dana.data.models.ApprovalWords
  * unit tests pin them against the shared fixture.
  */
 
-/** Now's "Dana is on it": at most [max] active jobs, then "All jobs · N" when there are more. */
+/** Now's "Dana is on it": at most five active jobs, without the ones whose card asks in the queue, then "All jobs · N" when there are more. */
 data class NowJobs(val rows: List<JobCard>, val total: Int, val more: String?) {
     val isEmpty: Boolean get() = rows.isEmpty()
 }
 
 const val NOW_JOBS_MAX = 5
 
-fun nowJobs(list: JobsList?, max: Int = NOW_JOBS_MAX): NowJobs {
-    val active = list?.jobs.orEmpty().filter { it.isActive }
+fun nowJobs(list: JobsList?, asked: Set<String> = emptySet(), max: Int = NOW_JOBS_MAX): NowJobs {
+    val active = list?.jobs.orEmpty().filter { it.isActive && it.id !in asked }
     return NowJobs(active.take(max), active.size, if (active.size > max) "All jobs · ${active.size}" else null)
 }
 

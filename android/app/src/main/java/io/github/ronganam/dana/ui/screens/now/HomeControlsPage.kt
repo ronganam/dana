@@ -58,68 +58,20 @@ import io.github.ronganam.dana.ui.components.content
 import io.github.ronganam.dana.ui.theme.circuitColors
 
 /*
- * Now's Home section (docs/design.md, "Home controls"): the owner's pinned
- * Home Assistant entities as tiles. A tap toggles (optimistic, with a
- * receipt); a long press opens a small sheet; "Edit" picks and orders them.
- * The rules are in HomeModel, the calls in HomeController.
+ * Home controls (docs/design.md, "Home controls"): the owner's pinned Home
+ * Assistant entities as a page (the Day's Now block has the first of them as
+ * one compact row). A tap toggles (optimistic, with a receipt); a long press
+ * opens a small sheet; "Edit" picks and orders them. The rules are in
+ * HomeModel, the calls in HomeController.
  */
 
-/** What the Home section can do. */
+/** What the home controls can do. */
 class HomeHandlers(
     val toggle: (HomeTile) -> Unit,
     /** Long press (or a tap on a tile without a toggle): the detail sheet. */
     val open: (HomeTile) -> Unit,
     val edit: () -> Unit
 )
-
-/**
- * "Home" with "Edit" at its end, then compact tiles in [columns] columns.
- * [maxRows]: on Now at most this many rows show, with "All controls" under
- * them when there are more ([onAll]). When Home Assistant didn't answer
- * ([HomeControls.reachable] false) the last states show dimmed with one line
- * saying so, and taps wait.
- */
-@Composable
-fun HomeSection(
-    home: HomeControls,
-    columns: Int,
-    handlers: HomeHandlers,
-    modifier: Modifier = Modifier,
-    maxRows: Int? = null,
-    onAll: (() -> Unit)? = null,
-    header: Boolean = true
-) {
-    val c = circuitColors
-    Column(modifier.fillMaxWidth()) {
-        if (header) SectionHeader("Home", action = { TextAction("Edit", c.accent, handlers.edit) })
-        if (!home.reachable) Text(
-            "Home Assistant isn't answering",
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.inkSoft,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-        )
-        if (home.pinned.isEmpty()) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-                GroupSentence("Pin the lights and switches you use most. They show here.")
-            }
-            return@Column
-        }
-        val limit = maxRows?.let { it * columns } ?: Int.MAX_VALUE
-        val shown = home.pinned.take(limit)
-        val rows = shown.chunked(columns)
-        Column(Modifier.fillMaxWidth().alpha(if (home.reachable) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { t -> HomeTileView(t, home.reachable, handlers, Modifier.weight(1f)) }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-        if (home.pinned.size > shown.size && onAll != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-            TextAction("All ${home.pinned.size} controls", c.accent, onAll)
-        }
-    }
-}
 
 /** A domain's glyph. */
 internal fun HomeGlyph.vector(): ImageVector = when (this) {
@@ -137,55 +89,7 @@ internal fun HomeGlyph.vector(): ImageVector = when (this) {
 }
 
 /**
- * One tile, 64dp: the domain's glyph in a 40dp circle (accent-filled when
- * on), the name on ONE line (its own direction, ellipsized) and the state in
- * words under it. On = the accent container. A tap toggles what can toggle
- * (else opens the sheet); a long press opens it.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun HomeTileView(t: HomeTile, reachable: Boolean, handlers: HomeHandlers, modifier: Modifier) {
-    val c = circuitColors
-    val on = t.isOn == true
-    val words = HomeModel.stateWords(t)
-    val toggles = t.canToggle && reachable
-    Row(
-        modifier
-            .height(64.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (on) c.accentTonal else MaterialTheme.colorScheme.surfaceContainerLow)
-            .combinedClickable(
-                role = if (toggles) Role.Switch else Role.Button,
-                onClickLabel = if (toggles) (if (on) "Turn off" else "Turn on") else "Details",
-                onLongClickLabel = "Details",
-                onLongClick = { handlers.open(t) },
-                onClick = { if (toggles) handlers.toggle(t) else handlers.open(t) }
-            )
-            .semantics {
-                stateDescription = words
-                if (t.canToggle) toggleableState = ToggleableState(on)
-            }
-            .padding(start = 12.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconCircle(HomeModel.glyph(t.domain).vector(), if (on) c.accent else c.inkSoft, filled = on, onFilled = c.onAccentFilled)
-        Spacer(Modifier.width(12.dp))
-        ContentTitle(
-            t.name,
-            Modifier.weight(1f),
-            supporting = words,
-            titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-            supportingStyle = MaterialTheme.typography.bodyMedium,
-            titleColor = if (on) c.onAccentTonal else c.ink,
-            supportingColor = if (on) c.onAccentTonal.copy(alpha = 0.8f) else c.inkSoft,
-            titleLines = 1,
-            supportingLines = 1
-        )
-    }
-}
-
-/**
- * Home controls as a page (Now's "All controls", More's "Home controls"): a
+ * Home controls as a page (the Day's "All", Library's "Home controls"): a
  * [io.github.ronganam.dana.ui.components.circuit.PageHeader] with "Edit",
  * then the pinned controls by kind (Lights, Switches, …), each section one
  * group of one-line rows: the glyph in a circle (filled when on), the name
@@ -406,7 +310,7 @@ fun HomeEditSheet(
                     }
                 }
             }
-            item(key = "pinned_h") { SectionHeader("On Now", meta = ids.size.toString(), modifier = Modifier.padding(start = 8.dp, top = 8.dp)) }
+            item(key = "pinned_h") { SectionHeader("On the day", meta = ids.size.toString(), modifier = Modifier.padding(start = 8.dp, top = 8.dp)) }
             if (ids.isEmpty()) item(key = "none") {
                 Text("Nothing pinned. Add some below.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(8.dp))
             }
@@ -476,4 +380,15 @@ private fun EditRow(
         ContentTitle(name, Modifier.weight(1f).padding(vertical = 8.dp), supporting = kind, titleStyle = MaterialTheme.typography.titleMedium, titleColor = c.ink, supportingColor = c.inkSoft)
         trailing()
     }
+}
+
+/** One plain sentence inside a group (its empty state). */
+@Composable
+private fun GroupSentence(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = circuitColors.inkSoft,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp)
+    )
 }

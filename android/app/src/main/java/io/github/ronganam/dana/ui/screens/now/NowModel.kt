@@ -6,8 +6,6 @@ import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowNotification
 import io.github.ronganam.dana.data.models.NowRef
 import io.github.ronganam.dana.data.models.QuietEntry
-import io.github.ronganam.dana.ui.shell.DaySlot
-import io.github.ronganam.dana.ui.theme.Hue
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -15,9 +13,8 @@ import kotlinx.serialization.json.JsonObject
  * Pure rules of the Now queue (no Android, no Compose), tested in NowModelTest:
  * which buttons a row shows, what a swipe does, the args an action sends
  * (its own + the choices / checks the owner picked), the label the primary
- * button wears, which row is selected after one leaves, and the optimistic
- * removals that hide a row from the moment it is acted on until the server
- * agrees.
+ * button wears, and the optimistic removals that hide a row from the moment
+ * it is acted on until the server agrees.
  */
 
 /** Actions that take a card out of the queue without doing it ("the item's equivalent" of dismiss). */
@@ -56,41 +53,14 @@ sealed class NowVisual {
     data class Glyph(val glyph: NowGlyph) : NowVisual()
 }
 
-/**
- * What leads a queue row: a notification item's app icon ([App]: its
- * package, and the letter its fallback tile shows until the icon is there),
- * every other kind its 8dp dot in [hue].
- */
-sealed class RowLead {
-    data class App(val pkg: String, val letter: String) : RowLead()
-    data class Dot(val hue: Hue) : RowLead()
-}
-
 object NowModel {
 
     /**
      * An approval card: core's (`approval`), or a job's open approval (`job`
-     * with an `approve` primary; server docs/jobs.md, "Now"). Its list row
-     * says "Review" and only opens; its page shows the exact words first.
+     * with an `approve` primary; server docs/jobs.md, "Now"): always drawn whole.
      */
     fun isApproval(item: NowItem): Boolean =
         item.kind == "approval" || (item.kind == "job" && item.primary?.action == "approve")
-
-    /** A row's lead (see [RowLead]): the app icon for an item that carries its notification, else the kind's dot. */
-    fun rowLead(item: NowItem): RowLead {
-        val n = item.notification
-        val pkg = n?.packageName?.trim().orEmpty()
-        if (n == null || pkg.isEmpty()) return RowLead.Dot(hueOf(item))
-        val name = n.app?.trim()?.ifEmpty { null } ?: appNameOf(item.source) ?: pkg.substringAfterLast('.')
-        return RowLead.App(pkg, initial(name))
-    }
-
-    /** The first letter of [name] (a whole code point), upper-cased; "?" when blank. */
-    fun initial(name: String): String {
-        val t = name.trim()
-        if (t.isEmpty()) return "?"
-        return String(Character.toChars(t.codePointAt(0))).uppercase()
-    }
 
     /**
      * The leading tile of a queue row or a quieter suggestion. Anything that
@@ -161,7 +131,7 @@ object NowModel {
         if (item.kind == "approval" && approve != null) {
             val deny = item.secondary.firstOrNull { it.action == "deny" }
             // A connected app's request is approved only on its card, read whole (server docs/connector.md,
-            // "Approve only on the card"): the page offers "Read and answer", which opens the card in its
+            // "Approve only on the card"): the row offers "Read and answer", which opens the card in its
             // chat, and the no; never its yes.
             if (item.asker.isNotBlank()) {
                 val others = item.secondary.filter { it !== approve && it !== deny } + listOfNotNull(item.primary?.takeIf { it.action != "open" })
@@ -211,85 +181,8 @@ object NowModel {
     fun metaLine(item: NowItem, open: Boolean): String =
         if (isApproval(item) && !open) metaLine(item.source, "") else metaLine(item.source, item.why)
 
-    /**
-     * A Needs-you row's one supporting line: who / where · when, short and
-     * without repeats. From the server's `source` ("WhatsApp · +972 50… · 29
-     * min ago"): "ago" goes, a phone number goes (the detail has it), a part
-     * the title already says goes, a part said twice shows once. Nothing
-     * left (a source that is only a kind word) → the why, when it is short.
-     */
-    fun shortMeta(item: NowItem): String {
-        val title = item.title.lowercase()
-        // The first part (the app or the kind) always stays; a later one the title already says goes.
-        val parts = item.source.split(" · ").map { shortWhen(it.trim()) }
-            .filterIndexed { i, it -> it.isNotEmpty() && !looksLikePhone(it) && !(i > 0 && it.length > 3 && title.contains(it.lowercase())) }
-            .distinctBy { it.lowercase() }
-        val kept = if (parts.size == 1 && parts[0].lowercase() in NON_APP_SOURCES && item.why.isNotBlank()) emptyList() else parts
-        if (kept.isNotEmpty()) return kept.joinToString(" · ")
-        return item.why.trim().takeIf { it.length <= 48 && !looksLikePhone(it) }.orEmpty()
-    }
-
-    /** "29 min ago" → "29 min", "2 h ago" → "2 h"; anything else as it is. */
-    fun shortWhen(s: String): String = s.removeSuffix(" ago").trim()
-
-    /** A phone number or a masked one ("+972 50-123 4567", "+97250…", "050 123 4567"): digits, spaces, dashes, a plus, an ellipsis. */
-    fun looksLikePhone(s: String): Boolean {
-        val t = s.trim()
-        val digits = t.count { it.isDigit() }
-        return digits >= 5 && t.all { it.isDigit() || it in " +-()…." }
-    }
-
-    /**
-     * The word on a Needs-you row's one tonal button: the primary's own label
-     * when it is short ("Reply", "Done", "Apply"), else its first word
-     * ("Remind me in the car" → "Remind"); an approval says "Review" (its
-     * exact words are on its page, never sent from a list row).
-     */
-    fun rowVerb(item: NowItem, action: NowAction, draft: ItemDraft?): String {
-        if (isApproval(item)) return "Review"
-        val label = primaryLabel(item, action, draft).trim()
-        if (label.length <= 12 || ' ' !in label) return label
-        return label.substringBefore(' ')
-    }
-
-    /** Only an approval's primary is filled (ember); every other is a quiet pill. */
-    fun solidPrimary(item: NowItem): Boolean = isApproval(item)
-
     /** The card's first `snooze` secondary (the shortest, server order); never invented for a kind that offers none. */
     fun snoozeAction(item: NowItem): NowAction? = item.secondary.firstOrNull { it.action == "snooze" }
-
-    /**
-     * A card's hue, by `kind` only (never by addon name): approval ember,
-     * notification teal, suggestion plum (sage for one from a call), reminder
-     * amber, money rose for an unusual charge and sage for a saving / target,
-     * check rose, review sky; any other kind (an addon's, e.g. trains) sky.
-     */
-    fun hueOf(kind: String, refType: String?): Hue = when (kind) {
-        "approval" -> Hue.EMBER
-        "notification" -> Hue.TEAL
-        "suggestion" -> if (refType == "call") Hue.SAGE else Hue.PLUM
-        "reminder" -> Hue.AMBER
-        "money" -> if (refType == "transaction") Hue.ROSE else Hue.SAGE
-        "person_proposal" -> Hue.PLUM
-        "loops" -> Hue.EMBER
-        "job" -> Hue.EMBER
-        "check" -> Hue.ROSE
-        "review" -> Hue.SKY
-        else -> Hue.SKY
-    }
-
-    fun hueOf(item: NowItem): Hue = hueOf(item.kind, item.ref?.type)
-    fun hueOf(q: QuietEntry): Hue = hueOf(q.kind, q.ref?.type)
-
-    /** A day-strip item's hue: events sky, reminders amber, anything else (an addon's) sky. */
-    fun dayHue(kind: String): Hue = if (kind == "reminder") Hue.AMBER else Hue.SKY
-
-    /** The header's greeting from the hour: morning 05–11, afternoon 12–17, evening otherwise. */
-    fun greeting(hour: Int): String = when (hour) {
-        in 5..11 -> "Good morning"
-        in 12..17 -> "Good afternoon"
-        else -> "Good evening"
-    }
 
     /** "Updated just now" / "Updated 2 min ago" / "Updated 3 h ago" / "Updated 2 days ago". */
     fun updatedAgo(updatedAtMs: Long, nowMs: Long): String {
@@ -374,30 +267,6 @@ object NowModel {
         return JsonObject(out)
     }
 
-    /** Server slot key for a day-strip cell: the hour ("21"), "home" or "wake". */
-    fun slotKey(slot: DaySlot): String = when (slot) {
-        is DaySlot.Hour -> slot.hour.toString()
-        DaySlot.AtHome -> "home"
-        DaySlot.OnWaking -> "wake"
-        is DaySlot.At -> slot.time.hour.toString()
-        is DaySlot.Moment -> when (val w = slot.w) {
-            io.github.ronganam.dana.ui.screens.reminders.RemindWhen.Wake -> "wake"
-            is io.github.ronganam.dana.ui.screens.reminders.RemindWhen.Place -> if (!w.leave && io.github.ronganam.dana.ui.screens.reminders.isHomeZone(w.zone)) "home" else w.kind
-            else -> w.kind
-        }
-    }
-
-    /**
-     * After [removedId] leaves [visible] (the list before it left), the row to
-     * select: the one that took its place, else the one above, else none.
-     */
-    fun nextSelection(visible: List<String>, removedId: String): String? {
-        val i = visible.indexOf(removedId)
-        if (i < 0) return visible.firstOrNull()
-        val rest = visible.filterIndexed { j, _ -> j != i }
-        return rest.getOrNull(i) ?: rest.lastOrNull()
-    }
-
     /** "Fewer like this" is offered on every kind but an approval (the server refuses that one). */
     fun canFewer(item: NowItem): Boolean = item.kind != "approval" && item.kind != "job"
 
@@ -475,12 +344,6 @@ class PendingRemovals {
     /** A refresh that started at [token] came back: forget rows whose action finished before it started. */
     fun refreshed(token: Long) {
         entries.entries.removeAll { (_, done) -> done != null && done <= token }
-    }
-
-    fun visible(items: List<NowItem>): List<NowItem> {
-        if (entries.isEmpty()) return items
-        val hidden = entries.keys
-        return items.filter { it.id !in hidden }
     }
 }
 

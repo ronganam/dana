@@ -26,7 +26,7 @@ the empty cells beside them until none is left (`pack()` in `static/dashboard.js
 | Widget | Addon | Data | Settings |
 |---|---|---|---|
 | `clock` Clock and weather | essentials | `weather` from the highest-ranked `weather` provider that answers (`core.briefing.weather`: Open-Meteo at the Home zone), or null; the time is the page's own clock | |
-| `now` Now | essentials | the top of the user's Now screen: `lede`, `total`, `items` (3 / 5 / 8 by size), each with `actions` `[{action, label, args}]` (its server actions, at most 4: Done, Snooze, Approve / Deny…). A row is a button (touch or D-pad: arrows move, Enter / OK opens it) that shows its actions as pills; one posts `POST /api/now/act {id, action, args}` and the widget reads again | |
+| `now` Today | essentials | the user's day (`docs/day.md`): `lede`, `total`, `items` (what asks now, `line.queue.first`; 3 / 5 / 8 by size), each with `actions` `[{action, label, args}]` (its server actions, at most 4: Done, Snooze, Approve / Deny…). A row is a button (touch or D-pad: arrows move, Enter / OK opens it) that shows its actions as pills; one posts `POST /api/now/act {id, action, args}` and the widget reads again. Under them `day` `{happening, anytime, ahead: [{when, titles}], tomorrow: {count, first} \| null}`, titles only (never a note): what is going on, then as many points ahead as fit, the rest as "+N later today", then tomorrow's first | |
 | `live` Live | essentials | the user's live activities, `GET /api/live`'s JSON (docs/live.md): each with its icon, title, text, timer, its server actions (`POST /api/live/{id}/act`) and Stop (`DELETE`); read again on a live change (see "Events") | |
 | `shopping` Shopping list | shopping | the active list: `list`, `to_buy`, `items` (6 / 12 / 30); live: the script follows `/api/shopping/events` | |
 | `calendar` Calendar | calendar | `days`: today and tomorrow with their events (the user's Google Calendar); `weeks`: the 14 days from the start of this week (`clock.week_start`). With room (wide, large, or a box ≥ 480 px) a week grid with a 1W / 2W switch that shows one or two weeks on the spot (remembered per widget); narrower, today and tomorrow. A tap anywhere on it but the switch opens the full-screen calendar (two weeks at first, the same switch; keys 1 / 2); a tap anywhere on that but the switch, Escape, or 3 idle minutes close it. It is drawn ahead in idle time and kept in the page (hidden), so opening and closing is a class, not a redraw; a day's "fit" resets every day first and measures them all in one layout | `weeks` (1 or 2: what the grid starts on) |
@@ -50,7 +50,7 @@ the presets.
 | | Kitchen | Bedroom | Hall | Living room |
 |---|---|---|---|---|
 | Clock and weather | medium | medium | medium | medium |
-| Now | medium | | medium | medium |
+| Today | medium | | medium | medium |
 | Shopping list | large | | | |
 | Calendar | medium | wide (one week) | medium | medium |
 | Reminders | medium | | medium | |

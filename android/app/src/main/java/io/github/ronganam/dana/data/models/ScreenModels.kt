@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
 /** The wire schema the app knows; a newer screen still draws what this version has. */
 const val SCREEN_SCHEMA_VERSION = 2
 
-/** A screen in the user's navigation (`GET /api/screens`): More lists one row each. */
+/** A screen in the user's navigation (`GET /api/screens`): Library lists one row each. */
 @Serializable
 data class AddonScreenEntry(
     val addon: String = "",

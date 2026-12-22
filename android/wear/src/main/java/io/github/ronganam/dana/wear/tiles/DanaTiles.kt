@@ -105,8 +105,8 @@ internal object DanaTile {
 }
 
 /**
- * Today: the morning briefing's headline (today's only), what's next on the
- * calendar and the top due tasks. Fed by the phone's widget snapshot.
+ * Today: the morning briefing's headline (today's only), then the day's points:
+ * what is on now, what asks, what is ahead. Fed by the phone's snapshot.
  */
 class TodayTileService : TileService() {
 
@@ -131,11 +131,18 @@ class TodayTileService : TileService() {
         }
 
         var shown = 0
-        for (e in s.events.take(2)) {
+        val points = s.day?.filter { it.shownAt(System.currentTimeMillis()) }
+        for (p in points.orEmpty().take(if (headline != null) 3 else 4)) {
+            val color = when { p.asks -> COLOR_WARM; p.kind == "event" -> COLOR_SKY; p.kind == "reminder" -> COLOR_AMBER; else -> COLOR_INK_SOFT }
+            col.addContent(DanaTile.dotLine(color, listOf(p.at, p.title).filter { it.isNotBlank() }.joinToString("  ")))
+            shown++
+        }
+        // An older phone sends no points of the day: its events and due tasks.
+        if (points == null) for (e in s.events.take(2)) {
             col.addContent(DanaTile.dotLine(COLOR_SKY, listOf(e.time, e.title).filter { it.isNotBlank() }.joinToString("  ")))
             shown++
         }
-        for (t in s.tasks.take(if (headline != null) 2 else 3)) {
+        if (points == null) for (t in s.tasks.take(if (headline != null) 2 else 3)) {
             col.addContent(DanaTile.dotLine(if (t.due == "overdue") COLOR_WARM else COLOR_AMBER, t.title))
             shown++
         }

@@ -9,43 +9,40 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** The places of the main screen. PROJECTS only for a user with the `knowledge` addon. */
 /**
- * The main screen's places, in the nav's order. INBOX is the phone's
- * notifications per app (the "notifications" and "inbox" routes); Projects
- * lives under More ([MoreItem.PROJECTS]).
+ * The main screen's places, in the nav's order (server docs/day.md, "The
+ * places"). MESSAGES is the phone's notifications and chats (the "inbox" and
+ * "notifications" routes); LIBRARY lists every other screen ([LibraryItem]).
  */
 enum class Place(val label: String) {
-    NOW("Now"), REMINDERS("Reminders"), WATCHING("Watching"), INBOX("Inbox"), MORE("More")
+    DAY("Day"), MESSAGES("Messages"), LIBRARY("Library")
+}
+
+/** Settings' sub-pages (Settings' first screen links to each; [APP_RULE] is one app of [APP_RULES]). */
+enum class SettingsPage(val title: String) {
+    SERVER("Server & pairing"), NOTIFICATIONS("Notifications"), APP_RULES("Apps in Messages"), APP_RULE("App"),
+    ASSISTANT("Assistant & voice"), CALLS("Calls"), DISPLAY("Display & theme"), UPDATE("App update"), CONNECTED_APPS("Connected apps"),
+    HIDDEN_CARDS("Hidden cards")
 }
 
 /**
- * What More can open. SHOPPING (the `shopping` addon), MONEY (`money`) and
- * PROJECTS (`knowledge`) take over the whole place with their own list and
- * stage, with a way back to More. ACTIONS (What Dana did) is a row of the
- * list too and also opens from Settings. LOOPS is not a row any more: Open
- * loops live in the Inbox (the "loops" route opens them there).
- * SETTINGS opens from About you, SIGNALS from Settings, MEMORY only
- * from the old Settings link (previous layout): none of them are rows of the list. BRIEFING and REVIEW
- * are rows that open a full page over the shell ([FullPage]).
+ * What the Library can open. REMINDERS, WATCHING, SHOPPING (the `shopping`
+ * addon), MONEY (`money`), PROJECTS (`knowledge`), BROWSER, JOBS, PEOPLE and
+ * CALLS take over the whole place with their own list and stage, with a way
+ * back to the Library. Not rows of its list: SIGNALS and SETUP (Settings
+ * opens them), MEMORY (the old Settings link) and LOOPS (Open loops live in
+ * Messages; the "loops" route opens them there). BRIEFING and REVIEW open a
+ * full page over the shell ([FullPage]).
  */
-/** Settings' sub-pages (Settings' first screen links to each; [APP_RULE] is one app of [APP_RULES]). */
-enum class SettingsPage(val title: String) {
-    SERVER("Server & pairing"), NOTIFICATIONS("Notifications & Inbox"), APP_RULES("Apps in the Inbox"), APP_RULE("App"),
-    ASSISTANT("Assistant & voice"), CALLS("Calls"), DISPLAY("Display & theme"), UPDATE("App update"), CONNECTED_APPS("Connected apps")
-}
-
-enum class MoreItem(val label: String) {
+enum class LibraryItem(val label: String) {
+    REMINDERS("Reminders"), WATCHING("Watching"),
     SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), BROWSER("Browser"), JOBS("Jobs"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
     ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
     SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), REVIEW("Weekly review"), SETUP("Dana's setup"),
     /** An add-on's screen ([ShellController.addonScreen] says which; server docs/screens.md). */
     ADDON("Add-on");
 
-    /** Items with their own list + stage, shown in place of More's list. */
-    val takesOver: Boolean get() = this == SHOPPING || this == MONEY || this == PROJECTS || this == JOBS
-
-    /** Items that open as a full page over the shell instead of More's stage. */
+    /** Items that open as a full page over the shell instead of the Library's stage. */
     val fullPage: FullPage? get() = when (this) {
         BRIEFING -> FullPage.MORNING
         REVIEW -> FullPage.REVIEW
@@ -82,11 +79,11 @@ class ShellController(
     /** The thread was opened (re-read it: the watch or the Mac may have added to it). */
     private val onThreadOpened: () -> Unit = {}
 ) {
-    private val _place = MutableStateFlow(Place.NOW)
+    private val _place = MutableStateFlow(Place.DAY)
     val place: StateFlow<Place> = _place.asStateFlow()
 
     private val _threadOpen = MutableStateFlow(false)
-    /** The thread sheet (cover screen / unfolded portrait). Unfolded landscape always shows the thread. */
+    /** The conversation is open: a sheet over the place folded, a pane at the end unfolded. */
     val threadOpen: StateFlow<Boolean> = _threadOpen.asStateFlow()
 
     /** A picked item: [id] plus whether the layout picked it rather than the user. */
@@ -95,35 +92,25 @@ class ShellController(
     private val _reminder = MutableStateFlow<Pick?>(null)
     val reminder: StateFlow<Pick?> = _reminder.asStateFlow()
 
-    private val _more = MutableStateFlow<MoreItem?>(null)
-    val more: StateFlow<MoreItem?> = _more.asStateFlow()
+    private val _library = MutableStateFlow<LibraryItem?>(null)
+    /** What the Library has open; null: its list. */
+    val library: StateFlow<LibraryItem?> = _library.asStateFlow()
 
     private val _now = MutableStateFlow<Pick?>(null)
-    /**
-     * The Now row that is open: expanded in place on the cover screen (user
-     * picks only), shown in the stage unfolded.
-     */
+    /** The Day's card the owner opened in place (its id), or the page it shows (the home controls, a waiting run). */
     val now: StateFlow<Pick?> = _now.asStateFlow()
 
-    private val _nowDay = MutableStateFlow(false)
-    /** Unfolded Now shows "the rest of today" instead of auto-picking the first row (the strip's Now cell). */
-    val nowDay: StateFlow<Boolean> = _nowDay.asStateFlow()
-
     private val _notifItem = MutableStateFlow<Pick?>(null)
-    /** The notification open in the Inbox's detail (its id). */
+    /** The notification open in Messages' detail (its id). */
     val notifItem: StateFlow<Pick?> = _notifItem.asStateFlow()
 
     private val _notifSuggestion = MutableStateFlow<String?>(null)
-    /** The suggestion open in the Inbox's detail (its id): the stage unfolded, a page folded. */
+    /** The suggestion open in Messages' detail (its id): the stage unfolded, a page folded. */
     val notifSuggestion: StateFlow<String?> = _notifSuggestion.asStateFlow()
 
     private val _notifLoopsOpen = MutableStateFlow(false)
-    /** Inbox: Open loops is open on the stage (they live in the Inbox, not in More). */
+    /** Messages: Open loops is open on the stage. */
     val notifLoopsOpen: StateFlow<Boolean> = _notifLoopsOpen.asStateFlow()
-
-    private val _quietOpen = MutableStateFlow(false)
-    /** Now: the "quieter suggestions" fold is open. */
-    val quietOpen: StateFlow<Boolean> = _quietOpen.asStateFlow()
 
     private val _doneOpen = MutableStateFlow(false)
     val doneOpen: StateFlow<Boolean> = _doneOpen.asStateFlow()
@@ -131,10 +118,10 @@ class ShellController(
     /** What is typed in the ask bar; kept here so it survives fold/unfold. */
     var askDraft by mutableStateOf(TextFieldValue(""))
 
-    /** Bumped to put the cursor in the ask bar (Now's "Ask Dana anything" field opens the conversation with the keyboard). */
+    /** Bumped to put the cursor in the ask bar (the docked field opens the conversation with the keyboard). */
     var askFocus by mutableStateOf(0)
 
-    /** What is typed in More's search field (`GET /api/search`); kept here so it survives fold/unfold. */
+    /** What is typed in the Library's search field (`GET /api/search`); kept here so it survives fold/unfold. */
     var searchDraft by mutableStateOf(TextFieldValue(""))
 
     /**
@@ -207,13 +194,45 @@ class ShellController(
         recompute()
     }
 
+    /** What the owner opened on the Day: one thing ([ITEM]), or a screen with its list ([LIST]). */
+    enum class DayReturn { ITEM, LIST }
+
+    /** What is open was opened on the Day, so Back returns there ([backToDay]); any other way of getting somewhere forgets it. */
+    var dayReturn: DayReturn? = null
+        private set
+
+    /** Open something of the Day's ([open]) elsewhere in the shell; [item]: one thing, not a list. */
+    fun fromDay(item: Boolean = true, open: () -> Unit) {
+        val here = _place.value == Place.DAY
+        open()
+        if (here && _place.value != Place.DAY) dayReturn = if (item) DayReturn.ITEM else DayReturn.LIST
+    }
+
+    /** Back to the Day from what was opened on it; false when it was opened another way. */
+    fun backToDay(): Boolean {
+        if (dayReturn == null) return false
+        if (_place.value == Place.LIBRARY) {
+            _reminder.value = null
+            _library.value = null
+            openedFrom = null
+        }
+        moveTo(Place.DAY)
+        return true
+    }
+
+    private fun moveTo(place: Place) {
+        dayReturn = null
+        _place.value = place
+    }
+
     fun go(place: Place) {
         closeThread()
+        dayReturn = null
         if (place == _place.value) {
             // Tapping the current place again goes back to its list.
             clearPick(place)
         }
-        _place.value = place
+        moveTo(place)
     }
 
     /**
@@ -266,13 +285,13 @@ class ShellController(
     fun closeFullPage() { _fullPage.value = null }
 
     private val _addonScreen = MutableStateFlow<io.github.ronganam.dana.data.models.ScreenRef?>(null)
-    /** The add-on screen More shows ([MoreItem.ADDON]): which add-on, which of its screens. */
+    /** The add-on screen the Library shows ([LibraryItem.ADDON]): which add-on, which of its screens. */
     val addonScreen: StateFlow<io.github.ronganam.dana.data.models.ScreenRef?> = _addonScreen.asStateFlow()
 
-    /** Open an add-on's screen in More (its row, a "/screens/<addon>/<id>" link). */
+    /** Open an add-on's screen in the Library (its row, a "/screens/<addon>/<id>" link). */
     fun openAddonScreen(ref: io.github.ronganam.dana.data.models.ScreenRef) {
         _addonScreen.value = ref
-        selectMore(MoreItem.ADDON)
+        selectLibrary(LibraryItem.ADDON)
     }
 
     /** A job to open (a route, a push, a Now card): [id] null = the list; [focusAsk] puts the cursor in its box; [n] makes each request new. */
@@ -282,11 +301,9 @@ class ShellController(
     /** The last job asked for; the Jobs screen opens it ([io.github.ronganam.dana.ui.viewmodels.JobsController.open]). */
     val jobRequest: StateFlow<JobRequest?> = _jobRequest.asStateFlow()
 
-    /** More → Jobs with job [id] open (null: the list); [focusAsk]: its box takes the cursor (a Now card's "Answer"). */
+    /** Library → Jobs with job [id] open (null: the list); [focusAsk]: its box takes the cursor (a Now card's "Answer"). */
     fun openJob(id: String?, focusAsk: Boolean = false) {
-        closeThread()
-        _place.value = Place.MORE
-        _more.value = MoreItem.JOBS
+        openLibrary(LibraryItem.JOBS)
         _jobRequest.value = JobRequest(id, focusAsk, (_jobRequest.value?.n ?: 0) + 1)
     }
 
@@ -299,13 +316,13 @@ class ShellController(
     /** Counts "browser" routes (the live activity, a push, the chat's Watch): the Browser screen shows the session that needs you. */
     val browserFocus: StateFlow<Int> = _browserFocus.asStateFlow()
 
-    fun selectMore(item: MoreItem?) {
-        // Today's briefing and the weekly review are full pages, not More's stage.
+    fun selectLibrary(item: LibraryItem?) {
+        // Today's briefing and the weekly review are full pages, not the Library's stage.
         item?.fullPage?.let { openFullPage(it); return }
-        actionsFromSettings = false
-        setupFromAbout = false
-        if (item != _more.value) openSettingsPage(null)
-        _more.value = item
+        openedFrom = null
+        dayReturn = null
+        if (item != _library.value) openSettingsPage(null)
+        _library.value = item
     }
 
     /** The Settings sub-page open (null = Settings' first screen); kept here so fold/unfold keeps it. */
@@ -326,114 +343,112 @@ class ShellController(
         if (settingsPage == SettingsPage.APP_RULE) openSettingsPage(SettingsPage.APP_RULES) else openSettingsPage(null)
     }
 
-    /** What Dana did was opened from Settings: Back returns there (from More's row it returns to More). */
-    var actionsFromSettings: Boolean = false
+    /** The page [library] was opened from (What Dana did and Dana's setup from Settings, the setup from About you): Back returns there. */
+    var openedFrom: LibraryItem? = null
         private set
 
-    fun openActionsFromSettings() {
-        _more.value = MoreItem.ACTIONS
-        actionsFromSettings = true
+    fun openFrom(from: LibraryItem, item: LibraryItem) {
+        dayReturn = null
+        _library.value = item
+        openedFrom = from
     }
 
-    /** Dana's setup was opened from About you: Back returns there (from Now's row it returns to More). */
-    var setupFromAbout: Boolean = false
-        private set
-
-    fun openSetupFromAbout() {
-        _more.value = MoreItem.SETUP
-        setupFromAbout = true
+    /** Put [item] on the Library's place (a route, a search result, something tapped on the Day). */
+    private fun openLibrary(item: LibraryItem) {
+        closeThread()
+        moveTo(Place.LIBRARY)
+        selectLibrary(item)
     }
 
     fun selectNow(id: String?, auto: Boolean = false) {
         _now.value = id?.let { Pick(it, auto) }
-        if (id != null) _nowDay.value = false
     }
 
-    /** The day strip's Now cell: Now, nothing picked, the rest of today in the stage. */
+    /** The day strip's Now cell: the Day, nothing open. */
     fun showToday() {
         closeThread()
-        _place.value = Place.NOW
+        moveTo(Place.DAY)
         _now.value = null
-        _nowDay.value = true
     }
 
-    /** The notification [id] in the Inbox's detail ([auto]: the layout picked it, unfolded), or none. */
+    /** The notification [id] in Messages' detail ([auto]: the layout picked it, unfolded), or none. */
     fun selectNotifItem(id: String?, auto: Boolean = false) {
         if (id != null) { _notifLoopsOpen.value = false; _notifSuggestion.value = null }
         _notifItem.value = id?.let { Pick(it, auto) }
     }
 
-    /** Open or close Open loops on the Inbox's stage. */
+    /** Open or close Open loops on Messages' stage. */
     fun selectNotifLoops(open: Boolean) {
         _notifLoopsOpen.value = open
         if (open) { _notifItem.value = null; _notifSuggestion.value = null }
     }
 
-    /** Open Dana's suggestion [id] in the Inbox's detail (null closes it). */
+    /** Open Dana's suggestion [id] in Messages' detail (null closes it). */
     fun selectNotifSuggestion(id: String?) {
         _notifSuggestion.value = id
         if (id != null) { _notifLoopsOpen.value = false; _notifItem.value = null }
     }
 
-    /** Open notification [id] in the Inbox (from search, Money, Now). */
+    /** Open notification [id] in Messages (from search, Money, Now). */
     fun openNotifItem(id: String) {
         closeThread()
-        _place.value = Place.INBOX
+        moveTo(Place.MESSAGES)
         _notifLoopsOpen.value = false
         _notifItem.value = Pick(id)
     }
 
     /** Open reminder [id] in the Reminders editor (from search). */
     fun openReminder(id: String) {
-        closeThread()
-        _place.value = Place.REMINDERS
+        openLibrary(LibraryItem.REMINDERS)
         _reminder.value = Pick(id)
     }
-
-    fun toggleQuiet() { _quietOpen.value = !_quietOpen.value }
 
     fun toggleDone() { _doneOpen.value = !_doneOpen.value }
 
     fun clearPick(place: Place = _place.value) {
         when (place) {
-            Place.NOW -> _now.value = null
-            Place.REMINDERS -> _reminder.value = null
-            Place.INBOX -> {
+            Place.DAY -> _now.value = null
+            Place.MESSAGES -> {
                 _notifItem.value = null
                 _notifLoopsOpen.value = false
                 _notifSuggestion.value = null
+                backToDay()
             }
-            // Phase 2 gives Watching its picks.
-            Place.WATCHING -> Unit
-            Place.MORE -> if (_more.value == MoreItem.SETTINGS && settingsPage != null) popSettingsPage()
-            else _more.value = when (_more.value) {
-                // Settings is a row of More: Back returns there; the pages opened from it come back to it.
-                MoreItem.SIGNALS -> MoreItem.SETTINGS
-                MoreItem.MEMORY -> MoreItem.ABOUT
-                MoreItem.ACTIONS -> if (actionsFromSettings) MoreItem.SETTINGS else null
-                MoreItem.SETUP -> if (setupFromAbout) MoreItem.ABOUT else null
-                else -> null
-            }.also { actionsFromSettings = false; setupFromAbout = false }
+            Place.LIBRARY -> if (_library.value == LibraryItem.SETTINGS && settingsPage != null) popSettingsPage() else if (!backToDay()) {
+                if (_library.value == LibraryItem.REMINDERS) _reminder.value = null
+                _library.value = when (_library.value) {
+                    // The pages Settings and About you open come back to them.
+                    LibraryItem.SIGNALS -> LibraryItem.SETTINGS
+                    LibraryItem.MEMORY -> LibraryItem.ABOUT
+                    LibraryItem.ACTIONS, LibraryItem.SETUP -> openedFrom
+                    else -> null
+                }
+                openedFrom = null
+            }
         }
     }
 
     /**
-     * Routes used by deep links, notifications and older code
-     * (`MainViewModel.navigateTo`): "chat", "now", "tasks" / "reminders", "inbox" /
-     * "notifications", "watching" / "watches", "shopping", "money", "projects"
-     * (under More), "browser" (More → Browser, the session that needs you or runs in front), "calls", "people", "loops" (Open loops), "actions" (What Dana did),
-     * "memory", "about", "settings", "signals", "setup" (Dana's setup checks), "jobs" / "jobs/<id>" (More → Jobs); "review", "briefing" / "morning", "evening" open a full page ([FullPage]).
+     * Routes used by deep links, notifications, widgets and shortcuts
+     * (`MainViewModel.navigateTo`): "chat", "now", "inbox" / "notifications",
+     * "loops" (Open loops, in Messages); the Library's items: "tasks" /
+     * "reminders", "watching" / "watches", "shopping", "money", "projects",
+     * "browser" (the session that needs you or runs in front), "calls",
+     * "people", "actions" (What Dana did), "memory", "about", "settings",
+     * "signals", "setup" (Dana's setup checks), "jobs" / "jobs/<id>",
+     * "screens/<addon>/<id>"; "review", "briefing" / "morning", "evening" open
+     * a full page ([FullPage]).
      */
     fun openRoute(route: String) {
         // "screens/<addon>/<id>": an add-on's screen (a live activity's or a card's link).
         val parts = route.trim('/').split('/')
         if (parts.size == 3 && parts[0] == "screens" && parts[1].isNotBlank() && parts[2].isNotBlank()) {
             closeThread()
-            _place.value = Place.MORE
+            moveTo(Place.LIBRARY)
             openAddonScreen(io.github.ronganam.dana.data.models.ScreenRef(parts[1], parts[2]))
             return
         }
-        // "jobs" / "jobs/<id>": More → Jobs, the list or one job (pushes, live activities, answers with UI).
+        // "jobs" / "jobs/<id>": the list or one job (pushes, live activities, answers with UI).
         val path = route.substringBefore('?').trim('/').split('/')
         if (path[0] == "jobs" && path.size <= 2) {
             openJob(path.getOrNull(1)?.ifBlank { null })
@@ -441,35 +456,28 @@ class ShellController(
         }
         when (route) {
             "chat" -> openThread()
-            "tasks", "reminders" -> { closeThread(); _place.value = Place.REMINDERS }
-            "inbox", "notifications" -> { closeThread(); _place.value = Place.INBOX }
-            // Open loops live in the Inbox (they come from your messages and calls).
-            "loops" -> { closeThread(); _place.value = Place.INBOX; selectNotifLoops(true) }
-            "now" -> { closeThread(); _place.value = Place.NOW }
-            "watching", "watches" -> { closeThread(); _place.value = Place.WATCHING }
+            "now" -> { closeThread(); moveTo(Place.DAY) }
+            "inbox", "notifications" -> { closeThread(); moveTo(Place.MESSAGES) }
+            // Open loops live in Messages (they come from your messages and calls).
+            "loops" -> { closeThread(); moveTo(Place.MESSAGES); selectNotifLoops(true) }
             "review" -> openFullPage(FullPage.REVIEW)
             "briefing", "morning" -> openFullPage(FullPage.MORNING)
             "evening" -> openFullPage(FullPage.MORNING, "evening")
-            else -> {
-                val item = when (route) {
-                    "calls" -> MoreItem.CALLS
-                    "people" -> MoreItem.PEOPLE
-                    "actions" -> MoreItem.ACTIONS
-                    "shopping" -> MoreItem.SHOPPING
-                    "money" -> MoreItem.MONEY
-                    "projects" -> MoreItem.PROJECTS
-                    "browser" -> MoreItem.BROWSER.also { _browserFocus.value++ }
-                    "memory" -> MoreItem.MEMORY
-                    "about" -> MoreItem.ABOUT
-                    "settings" -> MoreItem.SETTINGS
-                    "signals" -> MoreItem.SIGNALS
-                    "setup" -> MoreItem.SETUP
-                    else -> return
-                }
-                closeThread()
-                _place.value = Place.MORE
-                _more.value = item
+            else -> LIBRARY_ROUTES[route]?.let { item ->
+                if (item == LibraryItem.BROWSER) _browserFocus.value++
+                openLibrary(item)
             }
         }
+    }
+
+    private companion object {
+        val LIBRARY_ROUTES = mapOf(
+            "tasks" to LibraryItem.REMINDERS, "reminders" to LibraryItem.REMINDERS,
+            "watching" to LibraryItem.WATCHING, "watches" to LibraryItem.WATCHING,
+            "calls" to LibraryItem.CALLS, "people" to LibraryItem.PEOPLE, "actions" to LibraryItem.ACTIONS,
+            "shopping" to LibraryItem.SHOPPING, "money" to LibraryItem.MONEY, "projects" to LibraryItem.PROJECTS,
+            "browser" to LibraryItem.BROWSER, "memory" to LibraryItem.MEMORY, "about" to LibraryItem.ABOUT,
+            "settings" to LibraryItem.SETTINGS, "signals" to LibraryItem.SIGNALS, "setup" to LibraryItem.SETUP
+        )
     }
 }

@@ -3,7 +3,6 @@ package io.github.ronganam.dana.ui.screens.notifications
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -31,9 +30,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,7 +86,6 @@ import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.OverflowMenu
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
-import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.components.circuit.groupItemShape
@@ -105,16 +100,7 @@ import kotlinx.coroutines.withContext
 
 private val GUTTER = 16.dp
 
-private val NEEDS_FLAG = Regex("""\s*\[needs [^\]]*\]\s*""", RegexOption.IGNORE_CASE)
-
-/**
- * A summary point without the "[needs <name>]" flag the server's model sometimes
- * copies from its input (server/addons/phone/notifications/summary.py), and whether it had it.
- */
-internal fun summaryPoint(raw: String): Pair<String, Boolean> =
-    if (NEEDS_FLAG.containsMatchIn(raw)) NEEDS_FLAG.replace(raw, " ").trim() to true else raw to false
-
-/** What the Inbox can do (the destination wires each to its controller). */
+/** What Messages can do (the destination wires each to its controller). */
 class InboxActions(
     val refresh: () -> Unit,
     val setView: (InboxModel.View) -> Unit,
@@ -151,11 +137,11 @@ class InboxActions(
     val setAlertKind: (AlertChoice, String) -> Unit
 )
 
-/** What the Inbox list shows. */
+/** What the Messages list shows. */
 data class InboxState(
     val view: InboxModel.View,
     val query: String,
-    /** Active notifications (Inbox and To clear). */
+    /** Active notifications (the default view and To clear). */
     val items: List<PhoneNotification>,
     val snoozed: List<PhoneNotification>,
     val history: List<PhoneNotification>,
@@ -168,7 +154,7 @@ data class InboxState(
     val choices: NotificationChoices?,
     val loops: LoopCounts?
 ) {
-    /** The notifications of the open view (the Inbox view's are sectioned by [InboxModel.sections]). */
+    /** The notifications of the open view (the default view's are sectioned by [InboxModel.sections]). */
     val viewItems: List<PhoneNotification>
         get() = when (view) {
             InboxModel.View.INBOX -> items
@@ -191,10 +177,10 @@ data class InboxState(
 // ---------------------------------------------------------------------------------------
 
 /**
- * The Inbox list, the same product as the web Inbox: the header ("Inbox" +
- * "3 need you · 2 suggestions · 10 in all"), search, the views (Inbox · To
- * clear · Snoozed · Dismissed · Your choices), then the view: the Inbox's
- * sections **Needs you** · **Dana suggests** · **Everything else** and the
+ * The Messages list, the same product as the web's: the header ("Messages" +
+ * "3 need you · 2 suggestions · 10 in all"), search, the views (Messages · To
+ * clear · Snoozed · Dismissed · Your choices), then the view: the default one's
+ * sections **Waiting for you** · **Worth knowing** · **Everything else** and the
  * folded rows to To clear and Open loops; To clear with its one filled
  * "Clear all n"; Snoozed (Wake now); Dismissed (Restore); Your choices.
  * A row: the app's tile, who it is from, one line, the time, one tonal action
@@ -209,7 +195,6 @@ fun InboxListPane(
     selectedSuggestion: String? = null,
     loading: Boolean,
     actions: InboxActions,
-    headerAsk: (@Composable () -> Unit)? = null,
     /** Open loops is open on the stage (unfolded: that row is lifted). */
     loopsOpen: Boolean = false
 ) {
@@ -230,9 +215,8 @@ fun InboxListPane(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "head") {
                 PlaceHeader(
-                    "Inbox",
-                    supporting = InboxModel.kicker(state.counts.needsYou, state.suggestions.size, state.counts.active),
-                    trailing = headerAsk
+                    "Messages",
+                    supporting = InboxModel.kicker(InboxModel.waiting(state.items), state.suggestions.size, state.counts.active)
                 )
             }
             if (!state.accessGranted) item(key = "access") {
@@ -259,26 +243,25 @@ fun InboxListPane(
     }
 }
 
-/** The Inbox view: Needs you · Dana suggests · Everything else, then the folded rows (To clear, Open loops). */
+/** The default view: Waiting for you · Worth knowing · Everything else, then the folded rows (To clear, Open loops). */
 private fun LazyListScope.inboxView(state: InboxState, selectedId: String?, selectedSuggestion: String?, now: Long, actions: InboxActions, loopsOpen: Boolean) {
     val searching = state.query.isNotBlank()
     val secs = InboxModel.sections(state.items, if (searching) emptyList() else state.suggestions)
     if (secs.sections.isEmpty()) item(key = "empty") {
         Calm(
-            if (searching) "Nothing matches ${isolate(state.query)}." else "Nothing in your Inbox.",
+            if (searching) "Nothing matches ${isolate(state.query)}." else "No messages.",
             if (searching) "Search looks at the app, the sender and the text." else "Notifications from your phone show here."
         )
     }
     var arrival = 0
     secs.sections.forEach { s ->
-        if (s.suggestions.isNotEmpty()) {
-            suggestionsSection(s.suggestions, state, selectedSuggestion, now, actions)
-            return@forEach
-        }
+        val dismissAll = s.suggestions.size > 1
         item(key = "h_" + s.key) {
             SectionHeader(
-                s.title, Modifier.padding(horizontal = GUTTER).padding(top = 24.dp), meta = s.items.size.toString(),
-                metaColor = if (s.key == "needs") circuitColors.warm else Color.Unspecified
+                s.title, Modifier.padding(horizontal = GUTTER).padding(top = 24.dp),
+                meta = if (dismissAll) "Dismiss the suggestions" else (s.items.size + s.suggestions.size).toString(),
+                metaColor = when { dismissAll -> circuitColors.accent; s.key == "needs" -> circuitColors.warm; else -> Color.Unspecified },
+                onMeta = if (dismissAll) ({ actions.dismissSuggestions(s.suggestions) }) else null
             )
         }
         val base = arrival
@@ -286,12 +269,13 @@ private fun LazyListScope.inboxView(state: InboxState, selectedId: String?, sele
             GroupTile(i, s.items.size, selected = n.id == selectedId, modifier = Modifier.arrive("inbox", base + i)) {
                 NotificationRow(
                     n, now, onOpen = { actions.open(n) },
-                    trailing = if (s.key == "needs") ("Done" to { actions.done(n) }) else null,
+                    trailing = if (s.key != "rest") ("Done" to { actions.done(n) }) else null,
                     menu = rowMenu(n, InboxModel.View.INBOX, actions)
                 )
             }
         }
         arrival += s.items.size
+        if (s.suggestions.isNotEmpty()) suggestionRows(s.suggestions, state, selectedSuggestion, now, actions, Modifier.padding(top = if (s.items.isEmpty()) 0.dp else 8.dp))
     }
     val more = buildList {
         if (secs.clear > 0 && !searching) add("clear")
@@ -319,21 +303,13 @@ private fun loopsLine(l: LoopCounts): String = listOfNotNull(
     l.waitingOnThem.takeIf { it > 0 }?.let { "$it on others" }
 ).joinToString(" · ").ifEmpty { "Nothing open" }
 
-/** Dana suggests: the first three (Show n more), "Dismiss all" in the header when there are several. */
-private fun LazyListScope.suggestionsSection(list: List<CallSuggestion>, state: InboxState, selected: String?, now: Long, actions: InboxActions) {
-    item(key = "h_suggest") {
-        SectionHeader(
-            "Dana suggests", Modifier.padding(horizontal = GUTTER).padding(top = 24.dp),
-            meta = if (list.size > 1) "Dismiss all" else list.size.toString(),
-            metaColor = if (list.size > 1) circuitColors.accent else Color.Unspecified,
-            onMeta = if (list.size > 1) ({ actions.dismissSuggestions(list) }) else null
-        )
-    }
+/** What Dana suggests, a group of its own: the first three, then "Show n more". */
+private fun LazyListScope.suggestionRows(list: List<CallSuggestion>, state: InboxState, selected: String?, now: Long, actions: InboxActions, modifier: Modifier) {
     item(key = "suggest_rows") {
         var all by rememberSaveable { mutableStateOf(false) }
         val shown = if (all) list else list.take(3)
         val more = list.size - shown.size
-        Column(Modifier.padding(horizontal = GUTTER), verticalArrangement = Arrangement.spacedBy(Group.gap)) {
+        Column(modifier.padding(horizontal = GUTTER), verticalArrangement = Arrangement.spacedBy(Group.gap)) {
             val count = shown.size + if (more > 0) 1 else 0
             shown.forEachIndexed { i, s ->
                 val on = s.id == selected
@@ -419,7 +395,7 @@ private fun rowMenu(n: PhoneNotification, view: InboxModel.View, actions: InboxA
         entries = buildList {
             if (active || view == InboxModel.View.SNOOZED) add(MenuEntry("Dismiss") { actions.done(n) })
             if (view == InboxModel.View.SNOOZED) add(MenuEntry("Wake now") { actions.wake(n) })
-            if (view == InboxModel.View.DISMISSED) add(MenuEntry("Back to the Inbox") { actions.restore(n) })
+            if (view == InboxModel.View.DISMISSED) add(MenuEntry("Back to Messages") { actions.restore(n) })
             add(MenuEntry("Ask Dana") { actions.askDana(n) })
             add(MenuEntry("Open on phone") { actions.openOnPhone(n) })
             add(MenuEntry("Mute this app") { actions.setRule(n, "mute") })
@@ -505,7 +481,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modi
         Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text("Search the Inbox", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            if (query.isEmpty()) Text("Search messages", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             BasicTextField(
                 value = query, onValueChange = onQuery, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
@@ -838,7 +814,7 @@ fun InboxDetail(
                         FilledButton("Wake now") { actions.wake(n) }
                         TonalButton("Dismiss") { actions.done(n) }
                     }
-                    InboxModel.View.DISMISSED -> FilledButton("Back to the Inbox") { actions.restore(n) }
+                    InboxModel.View.DISMISSED -> FilledButton("Back to Messages") { actions.restore(n) }
                     else -> {
                         FilledButton("Done") { actions.done(n) }
                         SnoozeButton { until -> actions.snooze(n, until) }

@@ -28,7 +28,7 @@ import logging
 import sqlite3
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from core import clock, undo
+from core import cards, clock, undo
 from core.db import get_db_connection
 from core.users import User
 from addons.phone.notifications import buckets, escalation, rules as notification_rules, store, summary
@@ -37,6 +37,7 @@ from addons.phone.notifications.values import BUCKETS
 logger = logging.getLogger(__name__)
 
 DECLINE_DAYS = 60
+PEOPLE_HOURS = 24
 MAX_RULE_SUGGESTIONS = 3
 RULE_WORDS = {"alert": "alert", "mute": "quiet", "important": "normal"}
 
@@ -82,7 +83,12 @@ def counts(user: User) -> Dict[str, int]:
         snoozed = _snoozed(conn, user)
     noise = sum(1 for n in rows if _is_noise(n, qa, qs))
     needs = sum(1 for n in rows if n["bucket"] == "needs_you" and not _is_noise(n, qa, qs))
-    return {"total": len(rows), "noise": noise, "needs_you": needs, "snoozed": snoozed}
+    # People waiting for an answer: one per conversation, for a day.
+    since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=PEOPLE_HOURS))
+    people = {(n["package"], n.get("conversation") or n.get("sender")) for n in rows
+              if n["bucket"] == "needs_you" and (n.get("conversation") or n.get("sender")) and not _is_noise(n, qa, qs)
+              and (cards.parse_local(n["posted_at"]) or since) > since}
+    return {"total": len(rows), "noise": noise, "needs_you": needs, "snoozed": snoozed, "people": len(people)}
 
 
 def noise_ids(user: User) -> List[str]:

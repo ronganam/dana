@@ -14,9 +14,12 @@ import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.models.OpenLoop
 import io.github.ronganam.dana.data.models.Task
+import io.github.ronganam.dana.data.models.TodayLine
+import io.github.ronganam.dana.ui.screens.day.DayModel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -41,9 +44,12 @@ fun short(text: String, max: Int = MAX_LINE): String {
     return (if (space > max / 2) cut.take(space) else cut).trimEnd(',', '.', ';', ':', ' ') + "…"
 }
 
-// --- Now ------------------------------------------------------------------------------
+// --- Today ----------------------------------------------------------------------------
 
-/** A Now row in the car. [fullDetail] is shown verbatim in detail; [actions] has at most 2 server actions. */
+/**
+ * A row of the day in the car: something to answer ([actions]: at most 2 server actions, [fullDetail] shown
+ * verbatim in its detail), or something ahead (no actions).
+ */
 data class NowRow(
     val id: String,
     val kind: String,
@@ -56,12 +62,27 @@ data class NowRow(
 )
 
 object CarNow {
-    /** How many things need the user (the Home tile's count; 0 shows none): a connected app's held calls too. */
-    fun count(p: NowPayload, nowMs: Long = System.currentTimeMillis()): Int = HeldCalls.waiting(p.held, nowMs).size + p.items.size
+    /** How many things ask and can be answered here (the Home tile's count; 0 shows none). */
+    fun count(p: NowPayload, nowMs: Long = System.currentTimeMillis()): Int = asks(p, DayModel.line(p, LocalTime.now()), nowMs).size
 
-    /** The rows: a connected app's held calls (someone waits on them), then approvals, then Now's order; [max] at most. */
-    fun rows(p: NowPayload, max: Int = MAX_ROWS, nowMs: Long = System.currentTimeMillis()): List<NowRow> =
-        (HeldCalls.waiting(p.held, nowMs).map { heldRow(it) } + p.items.sortedBy { if (it.kind == "approval") 0 else 1 }.map { row(it) }).take(max)
+    /**
+     * The day's rows (server docs/day.md): what asks and can be answered here, then what is ahead; [max] at
+     * most. Nothing that can wait, and nothing that takes the phone.
+     */
+    fun rows(p: NowPayload, max: Int = MAX_ROWS, nowMs: Long = System.currentTimeMillis()): List<NowRow> {
+        val line = DayModel.line(p, LocalTime.now())
+        val ahead = DayModel.ahead(line).map { g ->
+            NowRow(g.key, "ahead", short(g.title), short(listOfNotNull(g.moment, g.at.ifEmpty { null }).joinToString(" · ")), emptyList())
+        }
+        return (asks(p, line, nowMs) + ahead).take(max)
+    }
+
+    /** A connected app's held calls (someone waits on them), then approvals, then the queue's order. */
+    private fun asks(p: NowPayload, line: TodayLine, nowMs: Long): List<NowRow> {
+        val cards = DayModel.cards(line, emptyList(), p.items, emptyList())
+        return HeldCalls.waiting(p.held, nowMs).map { heldRow(it) } +
+            (cards.approvals + cards.cards).map { row(it) }.filter { it.actions.isNotEmpty() }
+    }
 
     /**
      * A held call as a car row: the approval in every surface's words ([CarApprovals]); its id

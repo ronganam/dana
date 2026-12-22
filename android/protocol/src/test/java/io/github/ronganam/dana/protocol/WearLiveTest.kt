@@ -25,13 +25,14 @@ class WearLiveTest {
     )
 
     @Test fun snapshotCarriesTheLivePartBothWays() {
-        val part = WatchLivePart(listOf(prompt, train), listOf(approval))
+        val part = WatchLivePart(listOf(prompt, train), listOf(approval), listOf(WatchPoint("Planning", "until 17:30", "event", until = 5)))
         val snapshot = DanaSnapshot(suggestionCount = 1).withLive(part)
         assertEquals(part.rev, snapshot.liveRev)
         val read = DanaSnapshot.decode(snapshot.forWatch().encode())!!
         assertEquals(snapshot, read)
         assertEquals(listOf(prompt, train), read.live)
         assertEquals(listOf(approval), read.approvals)
+        assertEquals("Planning", read.day!!.single().title)
         assertTrue(snapshot.encode().contains("\"needs_you\":true"))
         assertTrue(snapshot.encode().contains("\"call_id\":\"call_7\""))
     }
@@ -41,6 +42,8 @@ class WearLiveTest {
         assertTrue(read.live.isEmpty())
         assertTrue(read.approvals.isEmpty())
         assertEquals("", read.liveRev)
+        // No points of the day: the watch shows the events and tasks the older phone sends.
+        assertNull(read.day)
         val bare = WatchLive.serializer().decodeOrNull("""{"id": "a:b", "from_a_newer_phone": [1]}""")!!
         assertEquals(0L, bare.countdownTo)
         assertFalse(bare.needsYou)
@@ -51,7 +54,9 @@ class WearLiveTest {
         val many = DanaSnapshot(
             live = List(7) { WatchLive(id = "a:$it") },
             approvals = List(5) { WatchApproval(id = "approval:$it") },
+            day = List(9) { WatchPoint("Point $it") },
         ).forWatch()
+        assertEquals(WatchLivePart.MAX_DAY, many.day!!.size)
         assertEquals(WatchLivePart.MAX_LIVE, many.live.size)
         assertEquals(WatchLivePart.MAX_APPROVALS, many.approvals.size)
     }
@@ -61,6 +66,7 @@ class WearLiveTest {
         assertEquals(a.rev, WatchLivePart(listOf(train.copy()), listOf(approval.copy())).rev)
         assertNotEquals(a.rev, WatchLivePart(listOf(train.copy(title = "Departs 17:52")), listOf(approval)).rev)
         assertNotEquals(a.rev, WatchLivePart(listOf(train), emptyList()).rev)
+        assertNotEquals(a.rev, a.copy(day = listOf(WatchPoint("Call the garage", "18:00"))).rev)
         assertNotEquals(WatchLivePart().rev, a.rev)
         assertEquals(a, WatchLivePart.decode(a.encode()))
         assertEquals(WatchLivePart(), WatchLivePart.decode(null))

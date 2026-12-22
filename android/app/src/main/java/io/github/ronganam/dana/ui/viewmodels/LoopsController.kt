@@ -28,7 +28,7 @@ enum class LoopView(val label: String, val state: String, val direction: String?
 }
 
 /**
- * Open loops (More → Open loops, route "loops"; server docs/notifications.md →
+ * Open loops (Library → Open loops, route "loops"; server docs/notifications.md →
  * "Open loops"): `GET /api/loops` per view, `POST /api/loops/{id}/act` for
  * Done / Snooze / Not done yet / Dismiss / Back to open, each optimistic
  * (the row leaves the view at once) with the server's Undo.

@@ -9,8 +9,8 @@ import java.util.Locale
 /*
  * Pure rules of Now's Home section (pinned Home Assistant tiles), tested in
  * HomeModelTest: a tile's state in words, what a tap turns it into
- * (optimistically), the receipt it leaves, how many columns fit, and the
- * edit sheet's list.
+ * (optimistically), the receipt it leaves, and the edit sheet's
+ * list.
  */
 
 /** What a tile's glyph shows (the screen maps it to an icon). */
@@ -111,9 +111,6 @@ object HomeModel {
 
     /** The line when a tap failed: "Couldn't switch Hall: Home Assistant didn't answer." */
     fun failure(t: HomeTile, reason: String): String = "Couldn't switch ${isolate(t.name)}: $reason"
-
-    /** Tiles per row: as many as keep each at least 180dp wide (8dp between), 2 at least (a phone, the cover), 6 at most. */
-    fun columns(widthDp: Float): Int = ((widthDp + 8f) / 188f).toInt().coerceIn(2, 6)
 
     /** The payload with the tiles a tap changed laid over it (by entity id). */
     fun merged(base: HomeControls?, overrides: Map<String, HomeTile>): HomeControls? =

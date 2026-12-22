@@ -113,6 +113,12 @@
     });
   }
 
+  /** The call's facts as sentences: `{kind, text}` (or plain text from older calls), without one that repeats the summary. */
+  function factTexts(facts, summary) {
+    return (Array.isArray(facts) ? facts : []).map((f) => String((f && typeof f === "object" ? f.text : f) || "").trim())
+      .filter((t) => t && t !== summary);
+  }
+
   /** A suggestion as a row: {title, sub, icon, state} (state pending / accepted / dismissed). */
   function suggestionRow(s) {
     const p = s.payload || {};
@@ -133,6 +139,6 @@
 
   globalThis.DanaCallsCore = {
     contactOf, avatarColor, initials, filterCalls, duration, lengthWords, isRtl,
-    dayLabel, timeOf, groupByDay, gist, metaLine, transcriptTurns, suggestionRow,
+    dayLabel, timeOf, groupByDay, gist, metaLine, transcriptTurns, factTexts, suggestionRow,
   };
 })();

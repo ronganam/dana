@@ -26,7 +26,7 @@ import os
 import time
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from core import (approval_text, briefing, budget, cards, checks, clock, followup, live, now_hidden, undo, users,
+from core import (approval_text, briefing, budget, cards, checks, clock, day, followup, live, now_hidden, undo, users,
                   wake, weekly_review, zones)
 from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
@@ -160,6 +160,12 @@ def weather_cached(user: User) -> Optional[Dict[str, Any]]:
     if time.monotonic() - cache["at"] > WEATHER_TTL:
         _refresh(cache, lambda: _fetch_weather(user, cache))
     return cache["value"]
+
+
+async def calendar_near(user: User, wait: float = CALENDAR_WAIT_SECONDS) -> Optional[List[Dict[str, Any]]]:
+    """``user``'s events from yesterday to the day after tomorrow, for the day line (None when unavailable)."""
+    hook = registry.provider("events_near", user)
+    return await hook.func(user, wait) if hook is not None else None
 
 
 def _event_start(e: Dict[str, Any]) -> Optional[datetime.datetime]:
@@ -380,6 +386,7 @@ def _budget_items(user: User, now: datetime.datetime, hidden: Dict[str, Any]) ->
     return [{
         "id": item_id, "kind": "budget", "source": "Usage",
         "title": f"{share}% of this month's model budget used",
+        "can_wait": True,
         "why": (f"${st['spent']:,.2f} of ${st['limit']:,.2f}, on course for ${st['forecast']:,.2f}. At 100% "
                 "background work (triage, briefs, learning, summaries) pauses until the month ends; chat and "
                 "voice keep working."),
@@ -431,8 +438,9 @@ def _review_items(user: User, hidden: Dict[str, Any]) -> List[Dict[str, Any]]:
                                     "checked": bool(i.get("enabled"))} for i in proposed]})
     return [{
         "id": f"review:{r['id']}", "kind": "review", "source": "Weekly review",
-        "title": title, "why": r.get("headline") or "",
-        "primary": cards.action("apply", "Apply") if proposed else cards.action("open", "Review", client=True),
+        "title": title, "why": r.get("headline") or "", "can_wait": True,
+        # Opened, never applied from a list: applying changes many things at once and has no undo.
+        "primary": cards.action("open", "Review", client=True),
         "secondary": [cards.action("skip", "Skip this week")],
         "schedulable": True,
         "ref": {"type": "review", "id": r["id"]},
@@ -477,6 +485,8 @@ def day_slots(user: User, now: datetime.datetime, events: Optional[List[Dict[str
                                "time": st.strftime("%H:%M"), "event_id": e.get("id")})
     by_slot = {"home": home, "wake": waking}
     for item in _hook_day_items(user, ctx or NowContext(now=now, hidden={}, events=events), addons):
+        if item.fields.get("by") == "dana":
+            continue  # what Dana will do by herself is on the day line only
         if item.slot == "today":
             today.append(item.to_json())
             continue
@@ -598,10 +608,10 @@ async def _build(user: User) -> Dict[str, Any]:
         now = clock.now()
         # Independent waits side by side: the calendar (at most NOW_CALENDAR_WAIT_SECONDS when
         # nothing is cached for today), Home Assistant (bounded by its provider), the hidden cards.
-        events, home, hidden = await asyncio.gather(
-            calendar_today(user), _home(user), asyncio.to_thread(now_hidden.active, user))
+        events, near, home, hidden = await asyncio.gather(
+            calendar_today(user), calendar_near(user), _home(user), asyncio.to_thread(now_hidden.active, user))
         weather = weather_cached(user)
-        ctx = NowContext(now=now, hidden=hidden, events=events)
+        ctx = NowContext(now=now, hidden=hidden, events=events, since=day.bounds(now)[0])
 
         def compose() -> Dict[str, Any]:
             today: List[Dict[str, Any]] = []
@@ -619,17 +629,20 @@ async def _build(user: User) -> Dict[str, Any]:
             now_hidden.remember(user, items + setup + list(quiet))
             counts_hook = registry.provider("notification_counts", user)
             counts = counts_hook.func(user) if counts_hook is not None else {"total": 0, "noise": 0, "needs_you": 0}
+            held = held_items(now, user)
             return {
                 "now": now.isoformat(timespec="seconds"),
+                "line": day.line(user, now, items=items, held=held, events=near, ctx=ctx),
                 **({"home": home} if home is not None else {}),
                 "lede": _lede(user, now, events, weather, items),
                 "briefing": briefing_row(user, now),
                 "items": items,
-                "held": held_items(now, user),
+                "held": held,
                 "setup": setup,
                 "quiet": quiet,
                 "quiet_total": quiet_total,
-                "notifications": {"total": counts["total"], "noise": counts["noise"], "needs_you": counts["needs_you"]},
+                "notifications": {"total": counts["total"], "noise": counts["noise"], "needs_you": counts["needs_you"],
+                                  "people": counts.get("people", 0)},
                 "day": {"slots": day_slots(user, now, events, ctx, today), "today": today,
                         "calendar": events is not None},
             }
@@ -673,7 +686,7 @@ async def overview(user: User, screen: Optional[Dict[str, Any]] = None) -> Dict[
         "headline": screen.get("lede") or "",
         "needs_you": [_overview_item(i) for i in items if i.get("kind") != "approval"],
         "waiting_for_approval": [_overview_item(i) for i in items if i.get("kind") == "approval"],
-        "today": _overview_day((screen.get("day") or {}).get("slots") or [], (screen.get("day") or {}).get("today") or []),
+        "today": day.overview(screen["line"]),
         "briefing": {"headline": today.get("headline") or "", "points": today.get("points") or []} if today else None,
         "live": [_overview_live(a) for a in live.active(user)],
         "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),

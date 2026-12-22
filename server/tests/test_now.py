@@ -565,10 +565,10 @@ async def main():
               rev and rev["title"] == "3 items, 2 worth changing" and cb and cb["key"] == "items"
               and [o["value"] for o in cb["options"]] == [IDS["t_wake"], IDS["t_later"]]
               and all(o["checked"] for o in cb["options"]) and "move to" in cb["options"][0]["label"], rev)
-        check("review: apply + skip", rev["primary"]["action"] == "apply" and rev["secondary"][0]["action"] == "skip")
+        check("review: opens (never applied from a list) + skip", rev["primary"].get("client") and rev["primary"]["action"] == "open" and rev["secondary"][0]["action"] == "skip")
 
         check("counts: total / noise (dismiss bucket + muted app) / needs you",
-              p["notifications"] == {"total": 7, "noise": 4, "needs_you": 1}, p["notifications"])
+              p["notifications"] == {"total": 7, "noise": 4, "needs_you": 1, "people": 1}, p["notifications"])
 
         slots = p["day"]["slots"]
         check("day: ends with home + wake", [s["key"] for s in slots][-2:] == ["home", "wake"], [s["key"] for s in slots])

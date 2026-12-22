@@ -19,8 +19,8 @@ import io.github.ronganam.dana.data.network.ServerConfig
 import kotlinx.coroutines.launch
 
 /**
- * Now in the car (`GET /api/now`): a connected app's held calls and approvals first, then what needs the user, capped to the host's
- * driving list limit. Tapping an item opens [CarNowDetailScreen] to confirm or act.
+ * The day in the car (`GET /api/now`): what asks and can be answered here, then what is ahead, capped to the
+ * host's driving list limit. Tapping something that asks opens [CarNowDetailScreen] to confirm or act.
  */
 class CarNowScreen(carContext: CarContext) : Screen(carContext) {
     private val scope = screenScope()

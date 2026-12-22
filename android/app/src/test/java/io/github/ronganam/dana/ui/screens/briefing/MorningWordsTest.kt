@@ -65,8 +65,8 @@ class MorningWordsTest {
 
     @Test
     fun inboxLineSaysWhatElseWaits() {
-        assertEquals("And 4 more waiting in your Inbox", MorningWords.inboxLine(MorningBriefing(inboxNeedsYou = 2, inboxActive = 6)))
-        assertEquals("In your Inbox", MorningWords.inboxLine(MorningBriefing(inboxNeedsYou = 2, inboxActive = 2)))
+        assertEquals("And 4 more waiting in Messages", MorningWords.inboxLine(MorningBriefing(inboxNeedsYou = 2, inboxActive = 6)))
+        assertEquals("In Messages", MorningWords.inboxLine(MorningBriefing(inboxNeedsYou = 2, inboxActive = 2)))
     }
 
     @Test

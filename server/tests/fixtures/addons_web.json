@@ -508,7 +508,7 @@
         "icon": "check-square",
         "label": "Reminders",
         "order": 5,
-        "primary": true
+        "primary": false
        },
        "panel": "/addons/tasks/web/tasks.js",
        "style": "/addons/tasks/web/tasks.css",
@@ -955,8 +955,8 @@
       {
        "id": "inbox",
        "nav": {
-        "icon": "inbox",
-        "label": "Inbox",
+        "icon": "messages-square",
+        "label": "Messages",
         "order": 30,
         "primary": true
        },
@@ -2050,7 +2050,7 @@
         "icon": "radar",
         "label": "Watching",
         "order": 25,
-        "primary": true
+        "primary": false
        },
        "panel": "/addons/watches/web/watches.js",
        "style": "/addons/watches/web/watches.css",
@@ -4099,7 +4099,7 @@
         "icon": "check-square",
         "label": "Reminders",
         "order": 5,
-        "primary": true
+        "primary": false
        },
        "panel": "/addons/tasks/web/tasks.js",
        "style": "/addons/tasks/web/tasks.css",

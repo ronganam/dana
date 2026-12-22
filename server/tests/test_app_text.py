@@ -244,6 +244,7 @@ REVIEWED = {
     "addons/tasks/service.py",  # writes: each text column marked (authorship.writes / restored)
     "addons/tasks/tools.py",  # Dana's tools: titles and notes framed per column (for_prompt)
     "addons/tasks/hooks.py",  # context, briefing, review: framed (for_prompt / item_of); to_project carries the mark
+    "addons/tasks/someday.py",  # the day line's one suggestion: a card on the screens, no model
     "addons/tasks/matching.py",  # its prompt frames every task it compares
     "addons/tasks/triggers.py",  # reminders: the title goes to the phone and Telegram as a reminder, no model
     "addons/tasks/event_types.py",  # tasks.task.created's history: event data, framed by the watch run

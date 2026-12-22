@@ -80,7 +80,7 @@
     const missing = v.made ? "" : v.evening
       ? `<p class="mb-sub">Tonight's briefing isn't ready yet.</p>
          ${S.other ? `<div class="mb-acts"><button type="button" class="btn-tonal" data-edition="morning">Open this morning's</button></div>` : ""}`
-      : `<p class="mb-sub">Today's briefing isn't made yet. Dana reads your calendar, reminders, Inbox and people, and writes it in a few seconds.</p>
+      : `<p class="mb-sub">Today's briefing isn't made yet. Dana reads your calendar, reminders, messages and people, and writes it in a few seconds.</p>
          <div class="mb-acts"><button type="button" class="btn-primary" data-make ${S.making ? "disabled" : ""}>${S.making ? "Making it…" : "Make today's briefing"}</button></div>`;
     return `<header class="mo-head"><p class="mo-kicker">${esc(v.kicker)}</p>
         <h1 class="mo-headline" tabindex="-1" dir="auto">${esc(v.headline)}</h1>${weather}${missing}</header>`;
@@ -294,7 +294,7 @@
       if (d.suggMore) {
         const r = rowAt(b, "suggMore");
         window.Dana?.menu(b, [{ label: "Dismiss", icon: "x", onSelect: () => dismiss(r.suggestion) },
-                              { label: "Open in Inbox", icon: "inbox", onSelect: () => K.openThing({ page: "inbox", opens: "notification" }) }],
+                              { label: "Open in Messages", icon: "messages-square", onSelect: () => K.openThing({ page: "inbox", opens: "notification" }) }],
                           { label: "More for this suggestion" });
         return;
       }

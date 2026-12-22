@@ -158,7 +158,7 @@
     const summaryHtml = call.summary
       ? (window.marked && window.DOMPurify ? window.DOMPurify.sanitize(window.marked.parse(call.summary)) : `<p>${esc(call.summary)}</p>`)
       : "";
-    const facts = (call.key_facts || []).filter((f) => f && f !== call.summary);
+    const facts = C.factTexts(call.key_facts, call.summary);
     const suggestions = call.suggestions || [];
     const tasks = call.tasks || [];
     const turns = C.transcriptTurns(call.transcript);

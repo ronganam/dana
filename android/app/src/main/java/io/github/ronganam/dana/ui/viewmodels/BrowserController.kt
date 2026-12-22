@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 enum class BrowserSide { SESSIONS, PROFILES }
 
 /**
- * The Browser screen (More → Browser; android/docs/browser.md, server
+ * The Browser screen (Library → Browser; android/docs/browser.md, server
  * docs/browser.md): the user's sessions, tasks, profiles and defaults
  * (`/api/browser`), the open session's live view ([BrowserLiveView]) and the
  * input sent to it while the user has control. Mutations go through

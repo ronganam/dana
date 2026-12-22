@@ -21,8 +21,8 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
- * Browser (More → Browser, with the `browser` add-on; android/docs/browser.md).
- * It takes over More and is [Destination.wide]: unfolded, the list (sessions,
+ * Browser (Library → Browser, with the `browser` add-on; android/docs/browser.md).
+ * It takes over Library and is [Destination.wide]: unfolded, the list (sessions,
  * recent tasks, Profiles and defaults) sits beside the open session's stage
  * (the first one that needs the user, else runs, is opened by itself); on
  * the cover the list, and an open session full screen (Back returns to the
@@ -71,12 +71,10 @@ fun rememberBrowserDestination(viewModel: MainViewModel): Destination {
     }
 
     return Destination(
-        place = Place.MORE,
+        place = Place.LIBRARY,
         picked = stacked && openId != null,
         onBack = { bc.closeView() },
         list = { BrowserList(bc, if (stacked) null else openId) },
-        stage = if (stacked) ({ BrowserStage(bc, onBack = { bc.closeView() }) }) else ({ BrowserStage(bc, onBack = null) }),
-        title = "Browser",
-        wide = true
+        stage = if (stacked) ({ BrowserStage(bc, onBack = { bc.closeView() }) }) else ({ BrowserStage(bc, onBack = null) })
     )
 }

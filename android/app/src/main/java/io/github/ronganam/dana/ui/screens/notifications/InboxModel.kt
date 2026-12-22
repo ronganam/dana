@@ -9,7 +9,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
- * The Inbox's pure part: the same product as the web Inbox
+ * Messages' pure part: the same product as the web's
  * (`server/addons/phone/web/inbox-core.js`, `DanaInboxCore`): the views, the
  * default view's sections, what a row says, tiles' initials and hues, times
  * in words on the writer's clock. Tested by `InboxModelTest`, which mirrors
@@ -17,9 +17,9 @@ import java.time.ZoneOffset
  */
 object InboxModel {
 
-    /** The Inbox's views (the web's `VIEWS`). [status] / [bucket]: the `GET /api/notifications` query; [count]: which count the tab shows. */
+    /** Messages' views (the web's `VIEWS`). [status] / [bucket]: the `GET /api/notifications` query; [count]: which count the tab shows. */
     enum class View(val id: String, val label: String, val status: String?, val bucket: String?, val count: ((NotificationCounts) -> Int)?) {
-        INBOX("inbox", "Inbox", "active", null, null),
+        INBOX("inbox", "Messages", "active", null, null),
         TO_CLEAR("dismiss", "To clear", "active", "dismiss", { it.dismiss }),
         SNOOZED("snoozed", "Snoozed", "snoozed", null, { it.snoozed }),
         DISMISSED("history", "Dismissed", "dismissed", null, null),
@@ -120,37 +120,49 @@ object InboxModel {
 
     // --- Sections ----------------------------------------------------------------------
 
-    /** One section of the default view: notifications, or Dana's suggestions. */
+    /** One section of the default view: notifications, then (in Worth knowing) Dana's suggestions. */
     data class Section(val key: String, val title: String, val items: List<PhoneNotification> = emptyList(), val suggestions: List<CallSuggestion> = emptyList())
 
     data class Sections(val sections: List<Section>, val clear: Int)
 
+    /** Someone's own message (not an app's notice): it names a conversation or a sender. */
+    fun fromPerson(n: PhoneNotification): Boolean = !n.conversation.isNullOrEmpty() || !n.sender.isNullOrEmpty()
+
     /**
-     * The default view's sections, in order: Needs you (bucket needs_you),
-     * Dana suggests (pending suggestions), Everything else (the rest, without
-     * what Dana suggests clearing), each only when it holds something; plus
+     * The default view's sections, in order: Waiting for you ([waits]), Worth knowing (what else needs them, and
+     * what Dana suggests), Everything else (the rest, without what Dana
+     * suggests clearing), each only when it holds something; plus
      * [Sections.clear]: how many Dana suggests clearing.
      */
-    fun sections(items: List<PhoneNotification>?, suggestions: List<CallSuggestion>?): Sections {
+    fun sections(items: List<PhoneNotification>?, suggestions: List<CallSuggestion>?, nowMs: Long = System.currentTimeMillis()): Sections {
         val list = items.orEmpty()
-        val needs = list.filter { it.bucket == "needs_you" }
+        val (people, notices) = list.filter { it.bucket == "needs_you" }.partition { waits(it, nowMs) }
         val rest = list.filter { it.bucket != "needs_you" && it.bucket != "dismiss" }
         val sugg = suggestions.orEmpty()
         val out = buildList {
-            if (needs.isNotEmpty()) add(Section("needs", "Needs you", items = needs))
-            if (sugg.isNotEmpty()) add(Section("suggest", "Dana suggests", suggestions = sugg))
+            if (people.isNotEmpty()) add(Section("needs", "Waiting for you", items = people))
+            if (notices.isNotEmpty() || sugg.isNotEmpty()) add(Section("know", "Worth knowing", items = notices, suggestions = sugg))
             if (rest.isNotEmpty()) add(Section("rest", "Everything else", items = rest))
         }
         return Sections(out, list.count { it.bucket == "dismiss" })
     }
 
+    /** Waits for an answer: a person's message of the last day that needs the user, as the badge counts (`notifications.people` of `GET /api/now`). */
+    fun waits(n: PhoneNotification, nowMs: Long): Boolean =
+        n.bucket == "needs_you" && fromPerson(n) && parts(n.postedAt).let { it == null || nowMs - epochMs(it) < WAITING_MS }
+
+    private const val WAITING_MS = 24 * 3_600_000L
+
+    /** How many wait for an answer. */
+    fun waiting(items: List<PhoneNotification>?, nowMs: Long = System.currentTimeMillis()): Int = items.orEmpty().count { waits(it, nowMs) }
+
     /** The rows on screen in order (the sections' notifications; suggestions skipped). */
     fun order(sections: List<Section>): List<PhoneNotification> = sections.flatMap { it.items }
 
-    /** The header's supporting line: "2 need you · 1 suggestion · 9 in all" (zero parts left out). */
-    fun kicker(needsYou: Int, suggestions: Int, active: Int): String {
+    /** The header's supporting line: "2 waiting for you · 1 suggestion · 9 in all" (zero parts left out); [waiting]: people's messages, not notices. */
+    fun kicker(waiting: Int, suggestions: Int, active: Int): String {
         val bits = buildList {
-            if (needsYou > 0) add("$needsYou need${if (needsYou == 1) "s" else ""} you")
+            if (waiting > 0) add("$waiting waiting for you")
             if (suggestions > 0) add("$suggestions suggestion${if (suggestions == 1) "" else "s"}")
             if (active > 0) add("$active in all")
         }

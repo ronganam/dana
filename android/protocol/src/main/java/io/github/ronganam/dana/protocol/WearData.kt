@@ -150,7 +150,9 @@ data class SnapshotPerson(
  * order ([shopping], null when no list is known), how many in all, the list
  * they are on, its version, and whether it can be changed. The live part
  * ([live], [approvals], [liveRev]; `WearLive.kt`) is what is live and what
- * waits for the owner, merged in by the phone's watch bridge.
+ * waits for the owner, merged in by the phone's watch bridge, and with it the
+ * [day]'s next points (null from an older phone: the watch then shows
+ * [events] and [tasks], which an older watch still reads).
  */
 @Serializable
 data class DanaSnapshot(
@@ -174,6 +176,7 @@ data class DanaSnapshot(
     @SerialName("shopping_can_edit") val shoppingCanEdit: Boolean = true,
     val live: List<WatchLive> = emptyList(),
     val approvals: List<WatchApproval> = emptyList(),
+    val day: List<WatchPoint>? = null,
     @SerialName("live_rev") val liveRev: String = "",
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
@@ -189,10 +192,11 @@ data class DanaSnapshot(
         shopping = shopping?.take(40),
         live = live.take(WatchLivePart.MAX_LIVE),
         approvals = approvals.take(WatchLivePart.MAX_APPROVALS),
+        day = day?.take(WatchLivePart.MAX_DAY),
     )
 
     /** This snapshot with [part] as its live part (its [liveRev] with it). */
-    fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, liveRev = part.rev)
+    fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, day = part.day, liveRev = part.rev)
 
     companion object {
         /** The snapshot in [text]; null when there is none or it doesn't read. */

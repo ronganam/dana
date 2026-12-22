@@ -115,7 +115,7 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
     val surface = reply?.ui
     val answer = surface?.let { ui -> ui.copy(blocks = ui.blocks.filterNot { it is ActionsBlock }).takeIf { it.blocks.isNotEmpty() } }
     val asks = surface?.blocks.orEmpty().filterIsInstance<ActionsBlock>().flatMap { it.buttons }.filter { it.kind == AnswerButton.ASK }
-    val tool = after.lastOrNull { it.toolCall != null }?.toolCall
+    val tool = after.mapNotNull { it.toolCall }.lastOrNull { !io.github.ronganam.dana.data.chat.isInternalStep(it.toolName) }
     // The voice turn's own outcome (ChatVoice's status line), in the remote's words.
     val transcribing = !recording && !streaming && statusText == stringResource(R.string.voice_transcribing)
     val heardNothing = !recording && !streaming && statusText == stringResource(R.string.voice_heard_nothing)

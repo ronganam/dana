@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.viewmodels
 
+import io.github.ronganam.dana.data.chat.isInternalStep
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.models.ChatContext
 import io.github.ronganam.dana.data.models.ChatMessage
@@ -65,6 +66,8 @@ internal class ChatRunRenderer(
     /** Map one streamed run event onto the chat state. */
     fun render(event: RunEvent) {
         if (!runs.accept(event)) return  // already rendered (replayed on reattach)
+        // Loading an add-on's tools is no step to show: Dana is still thinking.
+        if (event.type in TOOL_EVENTS && isInternalStep(event.name)) return
 
         when (event.type) {
             "run_start" -> {
@@ -210,3 +213,5 @@ internal class ChatRunRenderer(
         if (state.status == "error" && state.error != null) failedLine()
     }
 }
+
+private val TOOL_EVENTS = setOf("tool_call", "tool_start", "tool_end")

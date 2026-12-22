@@ -1,0 +1,215 @@
+package io.github.ronganam.dana.ui.screens.day
+
+import io.github.ronganam.dana.data.connector.HeldCall
+import io.github.ronganam.dana.data.models.DaySlotInfo
+import io.github.ronganam.dana.data.models.DaySlotItem
+import io.github.ronganam.dana.data.models.LineBriefing
+import io.github.ronganam.dana.data.models.LineEarlier
+import io.github.ronganam.dana.data.models.LineItem
+import io.github.ronganam.dana.data.models.LinePoint
+import io.github.ronganam.dana.data.models.LineQueue
+import io.github.ronganam.dana.data.models.LineSomeday
+import io.github.ronganam.dana.data.models.NowItem
+import io.github.ronganam.dana.data.models.NowPayload
+import io.github.ronganam.dana.data.models.NowRef
+import io.github.ronganam.dana.data.models.QuietEntry
+import io.github.ronganam.dana.data.models.TodayLine
+import io.github.ronganam.dana.ui.screens.now.NowModel
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * The cards of the day's Now block, in the order it draws them: a connected
+ * app's [held] calls and the [approvals] whole, the [cards] that ask now (the
+ * first of them open), then what can wait ([rest], [quiet]).
+ */
+data class DayCards(
+    val held: List<HeldCall>,
+    val approvals: List<NowItem>,
+    val cards: List<NowItem>,
+    val rest: List<NowItem>,
+    val quiet: List<QuietEntry>
+) {
+    val asks: Int get() = held.size + approvals.size + cards.size
+    val waits: Int get() = rest.size + quiet.size
+}
+
+/*
+ * Pure rules of the day line (server docs/day.md), shared by every surface
+ * that shows the day and tested in DayModelTest / DayContractTest: the line
+ * itself (an older server's payload read as one), its cards, its words, and
+ * the short forms the small screens take.
+ */
+object DayModel {
+
+    // --- The line --------------------------------------------------------------------------
+
+    /** The payload's line; from a server that sends none, what its older keys say of the day. */
+    fun line(p: NowPayload, now: LocalTime): TodayLine = p.line ?: older(p, now)
+
+    /** At most this many cards ask at once when the server doesn't say which do (approvals always). */
+    private const val OLDER_ASKS = 5
+
+    private fun older(p: NowPayload, now: LocalTime): TodayLine {
+        val (approvals, others) = p.items.partition(NowModel::isApproval)
+        val first = p.held.map { HELD_ID + it.id } + (approvals + others.take(OLDER_ASKS)).map { it.id }
+        val ahead = olderAhead(p.daySlots, now)
+        val listed = ahead.flatMap { it.items }.mapNotNull { it.ref }.toSet()
+        return TodayLine(
+            day = null,
+            queue = LineQueue(first, others.drop(OLDER_ASKS).map { it.id }),
+            briefing = null,
+            earlier = LineEarlier(),
+            happening = emptyList(),
+            ahead = ahead,
+            anytime = p.dayToday.map(::olderItem).filter { it.ref == null || it.ref !in listed },
+            tomorrow = null,
+            someday = null,
+            calendarOk = p.calendarOk
+        )
+    }
+
+    private fun olderItem(i: DaySlotItem) = LineItem(
+        i.title, i.kind,
+        ref = i.taskId?.let { NowRef("task", it) } ?: i.eventId?.let { NowRef("event", it) }
+    )
+
+    /** What is left of an older day strip: the timed items from [now] on, in order, then the place moments. */
+    private fun olderAhead(slots: List<DaySlotInfo>, now: LocalTime): List<LinePoint> {
+        val nowMin = now.hour * 60 + now.minute
+        val timed = mutableListOf<Pair<Int, LinePoint>>()
+        val moments = mutableListOf<LinePoint>()
+        slots.filter { it.items.isNotEmpty() }.forEach { slot ->
+            val hour = slot.key.toIntOrNull()?.takeIf { it in 0..23 }
+            if (hour == null) moments += LinePoint(
+                slot.key, slot.items.map(::olderItem),
+                label = when (slot.key) { "home" -> "When you get home"; "wake" -> "When you wake up"; else -> slot.label }
+            ) else slot.items.forEachIndexed { i, item ->
+                val at = minutesOf(item.time) ?: (hour * 60)
+                if (at >= nowMin) timed += at to LinePoint("${slot.key}:$i", listOf(olderItem(item)), time = "%02d:%02d".format(at / 60, at % 60))
+            }
+        }
+        return timed.sortedBy { it.first }.map { it.second } + moments
+    }
+
+    /** "19:30" → minutes since midnight; null when it isn't a time. */
+    fun minutesOf(hhmm: String?): Int? {
+        val m = Regex("""^(\d{1,2}):(\d{2})""").find(hhmm?.trim() ?: return null) ?: return null
+        val h = m.groupValues[1].toInt()
+        val min = m.groupValues[2].toInt()
+        return if (h in 0..23 && min in 0..59) h * 60 + min else null
+    }
+
+    // --- The cards ---------------------------------------------------------------------------
+
+    /** A held call's id in the queue. */
+    const val HELD_ID = "held:"
+
+    /**
+     * The Now block's cards. [items] and [quiet] are what is left after the
+     * taps not yet confirmed. A card the day so far already tells (an entry's
+     * `act`) is left out; one the queue forgot waits (an approval asks: it is
+     * never lost).
+     */
+    fun cards(line: TodayLine, held: List<HeldCall>, items: List<NowItem>, quiet: List<QuietEntry>): DayCards {
+        val byId = items.associateBy { it.id }
+        val told = line.earlier.entries.mapNotNullTo(HashSet()) { it.act?.id }
+        val named = (line.queue.first + line.queue.rest).toSet()
+        val (lost, forgotten) = items.filter { it.id !in named && it.id !in told }.partition(NowModel::isApproval)
+        val (approvals, cards) = (line.queue.first.mapNotNull { byId[it] } + lost).partition(NowModel::isApproval)
+        val (late, rest) = line.queue.rest.mapNotNull { byId[it] }.partition(NowModel::isApproval)
+        return DayCards(held, approvals + late, cards, rest + forgotten, quiet)
+    }
+
+    /** Someday with its suggestion gone once it was answered ([hidden]); null when nothing is left to say. */
+    fun someday(line: TodayLine, hidden: Set<String>): LineSomeday? = line.someday
+        ?.let { s -> if (s.suggestion?.id in hidden) s.copy(suggestion = null) else s }
+        ?.takeIf { it.count > 0 || it.suggestion != null }
+
+    // --- Words ---------------------------------------------------------------------------------
+
+    private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
+
+    /** The header's date: the line's own day (at one in the morning still the evening before), else [today]. */
+    fun dateWords(line: TodayLine?, today: LocalDate): String =
+        (line?.day?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: today).format(DATE)
+
+    /** An item's one supporting line: "Until 18:00 · Room 4", "Dana does this". */
+    fun itemLine(i: LineItem): String? = listOfNotNull(
+        "Dana does this".takeIf { i.byDana },
+        i.until?.let { "Until $it" },
+        i.note?.trim()?.takeIf { it.isNotEmpty() }
+    ).joinToString(" · ").ifEmpty { null }
+
+    /** Tomorrow's item: what it waits for first ("When you wake up"), then [itemLine]. */
+    fun tomorrowLine(i: LineItem): String? = listOfNotNull(i.whenLabel, itemLine(i)).joinToString(" · ").ifEmpty { null }
+
+    /** A moment's heading: "When you leave Work · about 18:30"; null for a timed point (its time says it). */
+    fun momentWords(p: LinePoint): String? = p.label?.let { l -> if (p.time != null) "$l · ${timeWords(p)}" else l }
+
+    /** A point's time: "17:30", or "about 18:30" for a moment's usual one; "" when it has none. */
+    fun timeWords(p: LinePoint): String = p.time?.let { if (p.about) "about $it" else it }.orEmpty()
+
+    /** A point's when on one line: its time, else its moment. */
+    fun whenWords(p: LinePoint): String = momentWords(p) ?: timeWords(p)
+
+    fun briefingLine(b: LineBriefing): String = listOfNotNull(
+        if (b.edition == "evening") "This evening's briefing" else "Today's briefing",
+        b.points.takeIf { it > 0 }?.let { if (it == 1) "1 point" else "$it points" }
+    ).joinToString(" · ")
+
+    /** Folded Tomorrow: the server's first thing, else how many there are. */
+    fun tomorrowSummary(first: String, count: Int): String = when {
+        first.isBlank() -> if (count == 1) "1 thing" else "$count things"
+        count > 1 -> "$first · ${count - 1} more"
+        else -> first
+    }
+
+    fun somedayWords(count: Int): String = if (count == 1) "1 reminder without a time" else "$count reminders without a time"
+
+    fun waitWords(n: Int): String = "$n can wait"
+
+    // --- Opening -------------------------------------------------------------------------------
+
+    private val OPENS = setOf("task", "call", "watch", "shopping", "transaction", "action")
+
+    /** Whether tapping something about [ref] leads anywhere (an event has no page on the phone). */
+    fun opens(ref: NowRef?): Boolean = ref != null && ref.type in OPENS
+
+    // --- Short forms (the assistant sheet, the watch, the car, the TV) ----------------------------
+
+    /** One line of the day for a small screen: [at] "18:00" / "about 18:30" / "" and, for a moment, its [moment]. */
+    data class Glance(val key: String, val title: String, val at: String, val moment: String?, val note: String?, val byDana: Boolean, val kind: String)
+
+    /** What is ahead, one row per thing, in the line's order; [anytime] first when asked for. */
+    fun ahead(line: TodayLine, max: Int = Int.MAX_VALUE, anytime: Boolean = false): List<Glance> {
+        val untimed = if (!anytime) emptyList() else line.anytime.mapIndexed { i, it -> glance("any:$i", it, "", null) }
+        val points = line.ahead.flatMap { p -> p.items.mapIndexed { i, it -> glance("${p.key}:$i", it, timeWords(p), p.label) } }
+        return (untimed + points).take(max)
+    }
+
+    fun happening(line: TodayLine): List<Glance> = line.happening.mapIndexed { i, it -> glance("now:$i", it, "", null) }
+
+    fun tomorrow(line: TodayLine, max: Int = Int.MAX_VALUE): List<Glance> =
+        line.tomorrow?.items.orEmpty().take(max).mapIndexed { i, it -> glance("tom:$i", it, it.time.orEmpty(), it.whenLabel) }
+
+    /** The assistant sheet's short Now block: what [asks] (its first titles), what is [happening], what is [ahead]. */
+    data class SheetNow(val asks: List<String>, val moreAsks: Int, val happening: Glance?, val ahead: List<Glance>) {
+        /** Nothing to say: the block is one quiet line. */
+        val quiet: Boolean get() = asks.isEmpty() && happening == null && ahead.isEmpty()
+    }
+
+    fun sheet(line: TodayLine, cards: DayCards): SheetNow {
+        val asks = (cards.approvals + cards.cards).map { it.title }
+        val shown = asks.take(SHEET_ASKS)
+        return SheetNow(shown, asks.size - shown.size, happening(line).firstOrNull(), ahead(line, SHEET_AHEAD))
+    }
+
+    private const val SHEET_ASKS = 2
+    private const val SHEET_AHEAD = 2
+
+    private fun glance(key: String, i: LineItem, at: String, moment: String?) =
+        Glance(key, i.title, at, moment, i.until?.let { "Until $it" } ?: i.note, i.byDana, i.kind)
+}

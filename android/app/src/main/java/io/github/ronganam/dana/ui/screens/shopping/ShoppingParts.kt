@@ -27,7 +27,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -41,7 +40,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.components.AddedByApp
 import io.github.ronganam.dana.data.shopping.Aisle
@@ -64,7 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
- * The pieces of Shopping (under More) (`ShoppingDestination` arranges them per
+ * The pieces of Shopping (in Library) (`ShoppingDestination` arranges them per
  * window): header, invitation banner, add bar with suggestions and usuals,
  * aisle sections of joined rows, Bought (folded), the editor and the Share
  * sheet. Text the user typed is laid out by its own script; the round check
@@ -104,7 +102,7 @@ fun ShoppingHeader(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // The page header: back to More (or, viewing someone's list, back to your own), Share and the menu at its end.
+    // The page header: back to Library (or, viewing someone's list, back to your own), Share and the menu at its end.
     Column(modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         PageHeader(
             "Shopping",

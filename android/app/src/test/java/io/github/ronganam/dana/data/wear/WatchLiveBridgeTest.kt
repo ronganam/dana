@@ -103,6 +103,27 @@ class WatchLiveBridgeTest {
         assertNull(WatchLiveBridge.approvalOf(item("""{"id":"task:1","kind":"reminder","title":"Call the bank"}""")))
     }
 
+    private val dayNow = java.time.ZonedDateTime.parse("2026-12-15T17:00:00+02:00")
+    private fun dayPayload(items: String = "") =
+        NowApi.parse(WatchLiveBridgeTest::class.java.classLoader!!.getResource("day_web.json")!!.readText().trimEnd().dropLast(1) + ""","items":[$items]}""")
+
+    @Test fun theDaysPointsWhatIsOnFirstThenWhatAsksThenAhead() {
+        val task = """{"id":"task:t-fired","kind":"reminder","title":"Send the form","ref":{"type":"task","id":"t-fired"},"primary":{"action":"done","label":"Done"}}"""
+        val chat = """{"id":"notif:n-gal","kind":"notification","title":"Are you coming?","ref":{"type":"notification","id":"n-gal"}}"""
+        val day = WatchLiveBridge.dayOf(dayPayload("$chat,$task"), dayNow)
+        // Somebody's message is a count on the watch (its people waiting), never a line of the day.
+        assertEquals(
+            listOf("Planning" to "until 17:30", "Send the form" to "", "1:1 with Noa" to "17:30", "Call the garage" to "18:00",
+                "Take the parcel from the desk" to "about 18:30", "Trains home" to "about 18:30"),
+            day.map { it.title to it.at }
+        )
+        assertEquals(listOf("Send the form"), day.filter { it.asks }.map { it.title })
+        // A meeting that ended and a point whose time passed go by themselves; a moment stays until the day turns.
+        val at1750 = ms("2026-12-15T17:50:00+02:00")
+        assertEquals(listOf("Send the form", "Call the garage", "Take the parcel from the desk", "Trains home"), day.filter { it.shownAt(at1750) }.map { it.title })
+        assertTrue(day.none { it.shownAt(ms("2026-12-16T04:00:00+02:00")) })
+    }
+
     @Test fun refusalsInWords() {
         assertEquals("Dana isn't reachable.", WatchLiveBridge.refusal(IOException("down")))
         assertEquals("Already answered, or Dana is still working.", WatchLiveBridge.refusal(ApiException(409, "gone")))

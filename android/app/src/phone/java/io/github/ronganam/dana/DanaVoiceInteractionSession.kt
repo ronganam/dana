@@ -1,9 +1,7 @@
 package io.github.ronganam.dana
 
 import io.github.ronganam.dana.data.network.ServerConfig
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.app.assist.AssistContent
 import android.app.assist.AssistStructure
 import android.graphics.Bitmap
@@ -12,7 +10,6 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSession.AssistState
 import android.speech.tts.TextToSpeech
 import android.view.View
-import androidx.activity.result.ActivityResultCallback
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
@@ -197,6 +194,8 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
         if (photoUri != null) mainViewModel.chatController.setPendingImage(photoUri)
         // A connected app's calls waiting for the owner: shown in the sheet to answer there.
         mainViewModel.heldController.load()
+        // The short Now block above the talk field.
+        mainViewModel.nowController.refresh()
         // Pick up a theme change made in Settings since the session process last ran.
         io.github.ronganam.dana.ui.theme.ThemeSettings.load(context)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)

@@ -84,8 +84,8 @@ fun PageHeader(
 }
 
 /**
- * Back from a More item that takes over the place (Shopping, Money,
- * Projects) to More's list: set by the shell around the item's list, read by
+ * Back from an item of Library that takes over the place (Shopping, Money,
+ * Projects) to Library's list: set by the shell around the item's list, read by
  * the item's top level as its [PageHeader]'s `onBack` (null elsewhere).
  */
 val LocalPageBack = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }

@@ -9,9 +9,9 @@ import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowHidden
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
+import io.github.ronganam.dana.data.models.PastEntry
 import io.github.ronganam.dana.data.models.QuietEntry
 import io.github.ronganam.dana.data.network.UndoOutcome
-import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.notifications.DanaNotificationListener
 import io.github.ronganam.dana.data.notifications.Snoozer
@@ -28,12 +28,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 
 /**
- * The Now queue (`GET /api/now`): one short list of things that need a
- * decision, quiet suggestions, the notification counts and the lede.
+ * The day (`GET /api/now`): its line, the cards that need a decision, quiet
+ * suggestions, the notification counts and the lede.
  *
  * - The last answer is kept in memory and on disk (`filesDir/now_cache.json`),
  *   so the screen is never blank, also when the server is away.
@@ -75,11 +74,13 @@ class NowController(
     val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
 
     private val _hiddenCards = MutableStateFlow<NowHidden?>(null)
-    /**
-     * What the owner took off Now (`GET /api/now/hidden`, with each refresh):
-     * listed at the end of Now, each with Bring back (null until loaded).
-     */
+    /** What the owner took off the Day (Settings → Hidden cards), each with Bring back; null until [loadHidden]. */
     val hiddenCards: StateFlow<NowHidden?> = _hiddenCards.asStateFlow()
+
+    /** Read the hidden cards (`GET /api/now/hidden`). */
+    fun loadHidden() {
+        ctx.scope.launch { ctx.load("Hidden") { ctx.api.now.hidden() }?.let { _hiddenCards.value = it } }
+    }
 
     private val _drafts = MutableStateFlow<Map<String, ItemDraft>>(emptyMap())
     /** The owner's choice / check picks per card (kept across fold/unfold). */
@@ -152,14 +153,6 @@ class NowController(
                     } catch (e: Exception) {
                         Log.w("Now", "Live load failed: $e")
                     }
-                    // The hidden cards: their own call too (an older server answers 404: nothing listed).
-                    try {
-                        _hiddenCards.value = ctx.api.now.hidden()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("Now", "Hidden load failed: $e")
-                    }
                     alsoLoad?.invoke()
                 } catch (e: CancellationException) {
                     throw e
@@ -192,9 +185,6 @@ class NowController(
         pollJob?.cancel()
         pollJob = null
     }
-
-    /** The rows the screen shows right now (the last answer minus the ones acted on). */
-    fun visibleItems(): List<NowItem> = pending.visible(_payload.value?.items.orEmpty())
 
     /** A one-line message from the screen (a reply that couldn't be sent, an app that wouldn't open). */
     fun notice(text: String) = ctx.messages.post(text)
@@ -235,33 +225,36 @@ class NowController(
         send(item.id, action.action, args, item, onFailed)
     }
 
-    /** Dropped on a day-strip slot: `schedule {slot}`. */
-    fun schedule(item: NowItem, slotKey: String, onFailed: () -> Unit = {}) {
-        send(item.id, "schedule", JsonObject(mapOf("slot" to JsonPrimitive(slotKey))), item, onFailed)
-    }
-
     /** "Add" / "×" on a quiet suggestion. */
     fun actQuiet(entry: QuietEntry, action: NowAction) {
         send(entry.id, action.action, action.args, null) {}
     }
 
-    /** "Dismiss all" quiet suggestions. */
-    fun dismissAllQuiet() {
-        val ids = _payload.value?.quiet?.map { it.id }.orEmpty()
-        ids.forEach { pending.add(it) }
-        publishHidden()
+    private val _undoing = MutableStateFlow<Set<String>>(emptySet())
+    /** Entries of the day so far being taken back ([PastEntry.back]); their button is gone meanwhile. */
+    val undoing: StateFlow<Set<String>> = _undoing.asStateFlow()
+
+    /** An entry's way back: its Undo (`POST /api/undo/{id}`) or its act ("Not done", `POST /api/now/act`). */
+    fun undoEntry(entry: PastEntry) {
+        val id = entry.back ?: return
+        if (id in _undoing.value) return
+        _undoing.value += id
         ctx.scope.launch {
             try {
-                val r = ctx.api.now.act("quiet:all", "dismiss")
-                ids.forEach { pending.finished(it) }
-                announce(r) { ids.forEach(pending::restore); publishHidden() }
-                onChanged("suggestion")
+                val act = entry.act
+                if (entry.undo != null) ctx.messages.post(
+                    when (ctx.api.now.undo(entry.undo.id)) {
+                        UndoOutcome.DONE -> "Undone"
+                        UndoOutcome.TOO_LATE -> "Too late to undo that"
+                    }
+                ) else if (act != null) announce(ctx.api.now.act(act.id, act.action)) {}
+                onChanged("undo")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ids.forEach(pending::restore)
-                publishHidden()
-                ctx.messages.post("Couldn't dismiss them: ${reason(e)}")
+                ctx.messages.post(reason(e))
+            } finally {
+                _undoing.value -= id
             }
             refresh()
         }
@@ -281,6 +274,7 @@ class NowController(
                 _hiddenCards.value = before
                 ctx.messages.post(reason(e))
             }
+            loadHidden()
             refresh()
         }
     }
@@ -301,6 +295,7 @@ class NowController(
                 _hiddenCards.value = before
                 ctx.messages.post(reason(e))
             }
+            loadHidden()
             refresh()
         }
     }

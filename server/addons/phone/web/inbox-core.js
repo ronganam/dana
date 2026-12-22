@@ -1,13 +1,13 @@
-/* The Inbox's, the Board's and the Loops page's pure part (globalThis.DanaInboxCore): what the rows say and how
+/* Messages', its Board's and the Loops page's pure part (globalThis.DanaInboxCore): what the rows say and how
  * they are grouped, from GET /api/notifications, /api/suggestions and /api/loops. No DOM; tested by
- * addons/phone/tests/test_web_inbox.mjs. docs/notifications.md, "Web Inbox".
+ * addons/phone/tests/test_web_inbox.mjs. docs/notifications.md, "Web Inbox"; docs/day.md, "The places".
  */
 (() => {
   "use strict";
 
-  /** The Inbox's views. "inbox" is the default: sections Needs you · Dana suggests · Everything else. */
+  /** The views. "inbox" is the default: Waiting for you · Worth knowing · Everything else. */
   const VIEWS = [
-    { id: "inbox", label: "Inbox", q: { status: "active" }, count: "active" },
+    { id: "inbox", label: "Messages", q: { status: "active" }, count: "active" },
     { id: "dismiss", label: "To clear", q: { status: "active", bucket: "dismiss" }, count: "dismiss" },
     { id: "snoozed", label: "Snoozed", q: { status: "snoozed" }, count: "snoozed" },
     { id: "history", label: "Dismissed", q: { status: "dismissed" } },
@@ -124,17 +124,31 @@
     return `${WEEKDAYS[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()]} ${+m[3]} ${MONTHS[+m[2] - 1]}`;
   }
 
-  /** The default view's sections, in order: Needs you (bucket needs_you), Dana suggests (pending suggestions),
-   *  Everything else (the rest, without what Dana suggests clearing), each only when it holds something;
-   *  plus `clear`: how many Dana suggests clearing (a row that opens that view). */
-  function sections(items, suggestions) {
+  /** Someone's own message (not an app's notice): it names a conversation or a sender. */
+  const fromPerson = (n) => Boolean(n && (n.conversation || n.sender));
+
+  /** How long a person's message waits for an answer: the badge's day (`notifications.people` of GET /api/now). */
+  const WAITING_MS = 24 * 3600000;
+  const waits = (n, nowMs) => {
+    if (n.bucket !== "needs_you" || !fromPerson(n)) return false;
+    const p = parts(n.posted_at);
+    return !p || nowMs - (Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - p.off * 60000) < WAITING_MS;
+  };
+
+  /** The default view's sections, in order: Waiting for you (a person's message of the last day that needs the user),
+   *  Worth knowing (what else needs them, and what Dana suggests: `suggestions`), Everything else (the rest, without what Dana
+   *  suggests clearing), each only when it holds something; plus `clear`: how many Dana suggests clearing (a row that
+   *  opens that view). */
+  function sections(items, suggestions, nowMs = Date.now()) {
     const list = Array.isArray(items) ? items : [];
     const needs = list.filter((n) => n.bucket === "needs_you");
+    const people = needs.filter((n) => waits(n, nowMs));
+    const notices = needs.filter((n) => !waits(n, nowMs));
     const rest = list.filter((n) => n.bucket !== "needs_you" && n.bucket !== "dismiss");
     const sugg = Array.isArray(suggestions) ? suggestions : [];
     const out = [];
-    if (needs.length) out.push({ key: "needs", title: "Needs you", items: needs });
-    if (sugg.length) out.push({ key: "suggest", title: "Dana suggests", suggestions: sugg });
+    if (people.length) out.push({ key: "needs", title: "Waiting for you", items: people });
+    if (notices.length || sugg.length) out.push({ key: "know", title: "Worth knowing", items: notices, suggestions: sugg });
     if (rest.length) out.push({ key: "rest", title: "Everything else", items: rest });
     return { sections: out, clear: list.filter((n) => n.bucket === "dismiss").length };
   }
@@ -154,11 +168,12 @@
     return (secs || []).flatMap((s) => s.items || []);
   }
 
-  /** The header's supporting line: "2 need you · 2 suggestions · 6 in all" (zero parts left out). */
-  function kicker(counts, suggestions) {
+  /** The header's supporting line: "2 waiting for you · 2 suggestions · 6 in all" (zero parts left out). `waiting`:
+   *  how many the "Waiting for you" group holds, so the line and the group never disagree. */
+  function kicker(counts, suggestions, waiting) {
     const c = counts || {};
     const bits = [];
-    if (c.needs_you) bits.push(`${c.needs_you} need${c.needs_you === 1 ? "s" : ""} you`);
+    if (waiting) bits.push(`${waiting} waiting for you`);
     const s = Number(suggestions != null ? suggestions : c.pending_suggestions) || 0;
     if (s) bits.push(`${s} suggestion${s === 1 ? "" : "s"}`);
     if (c.active) bits.push(`${c.active} in all`);

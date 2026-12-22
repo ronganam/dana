@@ -23,7 +23,7 @@ addon = Addon(
               "watch_suggest": LlmJob("balanced", "Watch this (follow-ups from an event)"),
               "watch_match": LlmJob("fast", "Watch checks", background=True),
               "watch_agent": LlmJob("balanced", "Watch actions", background=True)},
-    web=(Page("watches", panel="watches.js", style="watches.css", nav=Nav("Watching", icon="radar", order=25, primary=True)),),
+    web=(Page("watches", panel="watches.js", style="watches.css", nav=Nav("Watching", icon="radar", order=25)),),
     prompt_parts=(
         PromptPart("tools", "watches (when something happens, do something)", rank=35),
         PromptPart("guides", "WATCHES: use create_watch with the user's own words for anything conditional or "

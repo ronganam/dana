@@ -53,6 +53,10 @@ def _option(loop: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:
     return {"label": " · ".join(b for b in bits if b), "value": loop["id"], "checked": bool(loop.get("proposal"))}
 
 
+def _due(loop: Dict[str, Any], now: datetime.datetime) -> bool:
+    return bool(loop.get("deadline")) and str(loop["deadline"])[:10] <= now.date().isoformat()
+
+
 def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
     """The Now section of ``user``'s open loops (None when none is open)."""
     mine = loops.list_loops(user, "open", "waiting_on_me", limit=NOW_MAX, now=now)
@@ -80,6 +84,8 @@ def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
                 why=" · ".join(w for w in why if w) or None,
                 primary=cards.action("done", "Mark done"),
                 secondary=[cards.action("snooze", "Tomorrow"), cards.action("open", "All loops", client=True)],
+                # It asks when something is due or looks done; else it is one of those that can wait.
+                can_wait=not (c["proposals"] or any(_due(l, now) for l in mine)),
                 schedulable=False, ref={"type": "loops", "id": "open"}, blocks=blocks,
                 extra={"counts": c})
 

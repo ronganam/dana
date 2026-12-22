@@ -1,15 +1,15 @@
 """What one addon produces in a running Dana, as JSON: run inside the local test environment's
 app container by ``bin/dana addons dev`` (``python -m cli.kit.devshow <name>``).
 
-Prints ``{"loaded", "error", "tools", "cards", "day_items"}`` for the first admin: the
-addon's tools they are offered, and the Now cards and day items its hooks make now.
+Prints ``{"loaded", "error", "tools", "cards", "day_items", "day_past"}`` for the first admin: the
+addon's tools they are offered, and the Now cards, day items and past items its hooks make now.
 """
 
 import json
 import sys
 from typing import Any, Dict
 
-from core import clock, users
+from core import clock, day, users
 from core.addons import loader, registry
 from core.addons.hooks import NowContext
 
@@ -19,14 +19,14 @@ def show(name: str) -> Dict[str, Any]:
     loader.load()
     failed = loader.failed().get(name)
     out: Dict[str, Any] = {"loaded": name in loader.loaded(), "error": failed.error if failed else None,
-                           "tools": [], "cards": [], "day_items": []}
+                           "tools": [], "cards": [], "day_items": [], "day_past": []}
     admin = users.first_admin()
     if not out["loaded"] or admin is None:
         return out
-    ctx = NowContext(now=clock.now(), hidden={})
+    ctx = NowContext(now=clock.now(), hidden={}, since=day.bounds(clock.now())[0])
     with users.acting_as(admin):
         out["tools"] = [t.name for t in registry.tools_for(admin) if t.addon == name]
-        for kind, key in (("now_cards", "cards"), ("day_items", "day_items")):
+        for kind, key in (("now_cards", "cards"), ("day_items", "day_items"), ("day_past", "day_past")):
             for h in registry.hooks(kind, admin):
                 if h.addon == name:
                     try:

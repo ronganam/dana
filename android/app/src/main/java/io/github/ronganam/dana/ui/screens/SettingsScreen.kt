@@ -9,6 +9,8 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,6 +31,7 @@ import io.github.ronganam.dana.ui.screens.settings.CallsPage
 import io.github.ronganam.dana.ui.screens.settings.ConnectedAppsPage
 import io.github.ronganam.dana.ui.screens.settings.ConnectedAppsRow
 import io.github.ronganam.dana.ui.screens.settings.DisplayPage
+import io.github.ronganam.dana.ui.screens.settings.HiddenCardsPage
 import io.github.ronganam.dana.ui.screens.settings.LinkRow
 import io.github.ronganam.dana.ui.screens.settings.NotificationsPage
 import io.github.ronganam.dana.ui.screens.settings.ServerPage
@@ -40,18 +43,18 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.SettingsPage
 
 /**
- * Settings, a row of More: its first screen is tonal groups of rows, each
+ * Settings, the last row of the Library: its first screen is tonal groups of rows, each
  * with its state in words, linking to a sub-page ([SettingsPage], kept in
  * `ShellController.settingsPage` so fold/unfold keeps it; Back pops it
- * first, through the shell's `clearPick`). Signals and What Dana did are
- * their own More items, opened from here (Back returns here).
+ * first, through the shell's `clearPick`). Signals, Dana's setup and What
+ * Dana did are their own Library items, opened from here (Back returns here).
  */
 @Composable
-fun SettingsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null, onOpenSignals: (() -> Unit)? = null, onOpenActions: (() -> Unit)? = null) {
+fun SettingsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null, onOpenSignals: (() -> Unit)? = null, onOpenActions: (() -> Unit)? = null, onOpenSetup: (() -> Unit)? = null) {
     val shell = viewModel.shellController
     val toHub = { shell.openSettingsPage(null) }
     when (shell.settingsPage) {
-        null -> SettingsHub(viewModel, onBack, onOpenSignals, onOpenActions)
+        null -> SettingsHub(viewModel, onBack, onOpenSignals, onOpenActions, onOpenSetup)
         SettingsPage.SERVER -> ServerPage(viewModel, toHub)
         SettingsPage.NOTIFICATIONS -> NotificationsPage(viewModel, toHub) { shell.openSettingsPage(SettingsPage.APP_RULES) }
         SettingsPage.APP_RULES -> AppRulesPage(viewModel, { shell.openSettingsPage(SettingsPage.NOTIFICATIONS) }) { pkg ->
@@ -63,11 +66,12 @@ fun SettingsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null, onOpe
         SettingsPage.DISPLAY -> DisplayPage(toHub)
         SettingsPage.UPDATE -> UpdatePage(viewModel, toHub)
         SettingsPage.CONNECTED_APPS -> ConnectedAppsPage(viewModel, toHub)
+        SettingsPage.HIDDEN_CARDS -> HiddenCardsPage(viewModel, toHub)
     }
 }
 
 @Composable
-private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSignals: (() -> Unit)?, onOpenActions: (() -> Unit)?) {
+private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSignals: (() -> Unit)?, onOpenActions: (() -> Unit)?, onOpenSetup: (() -> Unit)?) {
     val context = LocalContext.current
     val shell = viewModel.shellController
     val config = viewModel.serverConfig
@@ -81,6 +85,7 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
     val captured = remember(page) { NotificationSettings.enabled(context) }
     val phone = !BuildConfig.KIOSK && !BuildConfig.TV
     // Connected apps: listed when the user has one, or may pause them all (an admin).
+    val nowPayload by viewModel.nowController.payload.collectAsState()
     val connector = viewModel.connectorController
     val connectedApps by connector.apps.collectAsState()
     val connectorState by connector.state.collectAsState()
@@ -139,9 +144,22 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
             }
         }
         val showConnector = connector.shown(connectedApps, connectorState)
-        if (onOpenActions != null || showConnector) SettingsGroup("Dana") {
+        SettingsGroup("Dana") {
+            if (onOpenSetup != null) item {
+                val toFix = nowPayload?.setup.orEmpty().size
+                LinkRow(
+                    "Dana's setup",
+                    when (toFix) { 0 -> "What Dana checks on your server"; 1 -> "1 thing to fix"; else -> "$toFix things to fix" },
+                    Icons.Outlined.TaskAlt, warm = toFix > 0, onClick = onOpenSetup
+                )
+            }
             if (onOpenActions != null) item {
                 LinkRow("What Dana did", "What it did on its own and every approval", Icons.AutoMirrored.Outlined.ReceiptLong, onClick = onOpenActions)
+            }
+            item {
+                LinkRow(SettingsPage.HIDDEN_CARDS.title, "What you took off your day, to bring back", Icons.Outlined.VisibilityOff) {
+                    shell.openSettingsPage(SettingsPage.HIDDEN_CARDS)
+                }
             }
             if (showConnector) item {
                 ConnectedAppsRow(connectedApps, connectorState) { shell.openSettingsPage(SettingsPage.CONNECTED_APPS) }

@@ -55,7 +55,7 @@ class MorningHandlers(
  * Today's briefing as a full page over the shell (also the evening edition,
  * for tomorrow). Dana's headline is the title; her points are rows that open
  * or finish what they are about; then the day as a timeline, what else needs
- * you (a few, the rest on demand, the Inbox last), and what can wait, folded.
+ * you (a few, the rest on demand, Messages last), and what can wait, folded.
  * Nothing is said twice ([MorningPlanner]). Wide (≥ 700dp): the headline and
  * the day on the left, the rest on the right, each scrolling on its own. The
  * stored briefing shows at once, then its sections are read again.
@@ -78,7 +78,7 @@ fun MorningScreen(viewModel: MainViewModel, edition: String, onEdition: (String)
             act = { a ->
                 when (a) {
                     is MorningAct.Open -> { onClose(); viewModel.navigateTo(a.route) }
-                    is MorningAct.Reminder -> { onClose(); shell.go(io.github.ronganam.dana.ui.viewmodels.Place.REMINDERS); shell.openReminder(a.id) }
+                    is MorningAct.Reminder -> { onClose(); shell.openReminder(a.id) }
                     is MorningAct.Person -> { onClose(); viewModel.openPerson(a.id) }
                     is MorningAct.DoneTask -> c.finishTask(a.id, a.title, viewModel.tasksController)
                     is MorningAct.DoneLoop -> c.finishLoop(a.id, a.title)
@@ -192,7 +192,7 @@ private fun ShowMore(count: Int, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(start = 46.dp, top = 4.dp, bottom = 4.dp)) { TextAction("Show $count more", circuitColors.accent, onClick) }
 }
 
-/** What else waits on you: the first few, the rest on demand, the Inbox last with what it is about. */
+/** What else waits on you: the first few, the rest on demand, Messages last with what it is about. */
 @Composable
 private fun Needs(plan: MorningPlan, h: MorningHandlers) {
     if (plan.needs.isEmpty() && plan.inbox == null && plan.moreLoops == 0) return

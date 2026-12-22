@@ -7,7 +7,7 @@ import datetime as dt
 from typing import Any, Dict, List, Optional
 
 from core import cards, clock, live
-from core.addons import BriefingContext, Card, NowContext, Section
+from core.addons import BriefingContext, Card, DayItem, NowContext, Section
 from core.users import User
 from addons.watches import actions, compiler, engine, interest, offers, service, store, suggest
 from addons.watches import spec as S
@@ -88,7 +88,54 @@ def offer_cards(user: User, ctx: NowContext) -> List[Card]:
                         title=f"Make it standing? {o['title']}",
                         why=f"You asked this {o['times']} times in two weeks; it would come {when[:1].lower()}{when[1:]}",
                         primary=cards.action("accept", "Make it standing"),
-                        secondary=[cards.action("dismiss", "No thanks")], schedulable=False))
+                        secondary=[cards.action("dismiss", "No thanks")], schedulable=False, can_wait=True))
+    return out
+
+
+def _place_slot(trigger: Dict[str, Any]) -> str:
+    """The day line's moment of a place or car trigger ("" for any other event)."""
+    kind, sep, signal = str(trigger.get("event_type") or "").rpartition(".")
+    if kind != "core.signal" or signal not in ("location", "car"):
+        return ""
+    where = {str(w.get("field")): str(w.get("value") or "") for w in trigger.get("where") or [] if w.get("op") == "eq"}
+    if signal == "car":
+        return "car:leave" if where.get("action") == "leave" else "car:enter"
+    if where.get("action") not in ("arrive", "leave") or not where.get("zone"):
+        return ""
+    return f"place:{where['action']}:{where['zone']}"
+
+
+@addon.day_items
+def coming_up(user: User, ctx: NowContext) -> List[DayItem]:
+    """What Dana will do by herself next: a watch's next time, and those that wait for a place or the car."""
+    out = []
+    for w in store.list_for(user, [store.ACTIVE]):
+        if any(a.get("type") in S.INTERNAL_ACTIONS for a in w["spec"].get("on_match") or []):
+            continue
+        slots = [s for s in (_place_slot(t) for t in w["spec"].get("triggers") or []) if s]
+        at = S.parse_local(w["next_time"]) if w["next_time"] else None
+        fields = {"watch_id": w["id"], "by": "dana"}
+        if at is not None:
+            out.append(DayItem(w["title"], "watch", at=at, fields=fields))
+        elif slots:
+            out.append(DayItem(w["title"], "watch", slot=slots[0], fields=fields))
+    return out
+
+
+@addon.day_past
+def fired_today(user: User, ctx: NowContext) -> List[DayItem]:
+    """What the user's watches told them or did today, one per watch (its last time)."""
+    since = ctx.since or ctx.now
+    out = []
+    for f in store.fires_since(user, since):
+        said = [a for a in f["actions"] if a.get("status") in (actions.DONE, actions.FAILED)]
+        if not said:
+            continue
+        note = next((str(a.get("reply") or a.get("detail") or "") for a in said if a.get("reply") or a.get("detail")), "")
+        more = f"{f['times']} times, last: " if f["times"] > 1 else ""
+        out.append(DayItem(f["title"], "failed" if all(a.get("status") == actions.FAILED for a in said) else "watch",
+                           at=S.parse_local(f["at"]), fields={"watch_id": f["watch_id"], "by": "dana",
+                                                              "note": cards.clip(more + note, 160)}))
     return out
 
 

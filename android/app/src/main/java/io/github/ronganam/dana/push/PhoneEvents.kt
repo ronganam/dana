@@ -236,7 +236,7 @@ object PhoneEvents {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val (id, name, importance) = channels[channel] ?: channels.getValue("messages")
         nm.createNotificationChannel(NotificationChannel(id, context.getString(name), importance))
-        // "Robin shared their shopping list with you" opens Shopping (under More).
+        // "Robin shared their shopping list with you" opens Shopping (in Library).
         val screen = openScreen ?: "shopping".takeIf { tag?.startsWith("shopping-invite-") == true }
         val open = if (screen != null) {
             android.content.Intent(context, io.github.ronganam.dana.MainActivity::class.java)

@@ -49,8 +49,6 @@ import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.tabular
 import io.github.ronganam.dana.data.shopping.ShoppingScreen
 import io.github.ronganam.dana.data.shopping.ShoppingView
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkEmphasis
 import io.github.ronganam.dana.ui.screens.shopping.AddField
 import io.github.ronganam.dana.ui.screens.shopping.AisleHeader
 import io.github.ronganam.dana.ui.screens.shopping.BoughtHeader
@@ -122,15 +120,14 @@ fun rememberShoppingDestination(viewModel: MainViewModel): Destination {
     BackHandler(enabled = viewing != null) { sc.backToActive() }
 
     return Destination(
-        place = Place.MORE,
+        place = Place.LIBRARY,
         picked = false,
         onBack = {},
         list = {
             if (wide) ShoppingSide(viewModel, onAisle = { index -> scope.launch { stageList.animateScrollToItem(index) } })
             else ShoppingCover(viewModel)
         },
-        stage = if (wide) ({ ShoppingStage(viewModel, stageList) }) else null,
-        title = "Shopping"
+        stage = if (wide) ({ ShoppingStage(viewModel, stageList) }) else null
     )
 }
 

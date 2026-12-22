@@ -27,12 +27,25 @@ html[data-layout="narrow"] .dw[data-widget="clock"] .dw-body { container-type: i
 .ew-kind-event { background: var(--sky); }
 .ew-kind-money { background: var(--rose); }
 
-/* Now and Live rows: presses of 64 px a finger or a TV remote's D-pad reaches; an open Now row shows its actions. */
+/* Today: what comes, under what asks now: the time (or the moment's name) and the titles, one line each. */
+.ew-going { padding: 4px 12px 8px; font-size: 22px; font-weight: 600; }
+.ew-line { flex-shrink: 0; }
+.ew-later { padding: 4px 12px; }
+.ew-line { list-style: none; margin: 8px 0 0; padding: 0; }
+.ew-ahead { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 2px 12px; padding: 8px 12px; font-size: 20px; line-height: 1.35; }
+.ew-ahead-when { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.ew-ahead.moment { grid-template-columns: minmax(0, 1fr); }
+.ew-ahead.moment .ew-ahead-when { font-size: 17px; }
+.ew-ahead-titles { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ew-ahead-title { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ew-tomorrow { border-top: 1px solid var(--hairline); margin-top: 4px; }
+
+/* Today and Live rows: presses of 64 px a finger or a TV remote's D-pad reaches; an open row shows its actions. */
 .ew-row { display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--hairline); }
 .ew-row:last-child { border-bottom: none; }
 .ew-row .dw-item { border-bottom: none; min-height: 64px; width: 100%; text-align: start; color: inherit; background: none; border-radius: 16px; padding: 8px 12px; }
 .ew-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ew-title, .ew-source { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ew-title, .ew-source { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ew-source { font-size: 16px; font-weight: 400; color: var(--ink-soft); }
 /* Focus is an inset ring (the list clips anything outside its box). */
 .ew-press:focus, .ew-act:focus { outline: none; }

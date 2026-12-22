@@ -1,18 +1,17 @@
 /* The web app — the navigation's places, pure (static/app.js says how the app's scripts fit together).
  *
- * The web has the phone's places (docs/design.md, "Per surface"): Now, then the addon pages with a Nav (the
- * main places, in Nav order), and the shell's own core places (Settings), drawn at the rail's foot. Up to
- * NAV_MAX_PRIMARY main places are primary: the phone's bottom bar (they plus More) and the rail. By default
- * they are Now and the pages whose Nav asks for it (Reminders, Watching, Inbox). Everything else is "the rest",
- * listed under More, with Settings. The admin screens (Add-ons, Devices, …) are no places: Settings holds them,
- * and a screen that is no place shows the place it belongs to as current (`placeOf`).
- * The saved choice is a list of place ids; ids the user no longer has are skipped, new pages fall into the
- * rest by their Nav order. No DOM here: app-nav.js draws it; tests/test_web_places.mjs tests it.
+ * The places are the phone's (docs/design.md, "Per surface"; server/docs/day.md): Day · Messages · Library. Day is the
+ * shell's own (the lead place); Messages is the page whose Nav asks for a place in the bar (`primary`); the Library
+ * lists every other page with a Nav, in Nav order, and Settings last. Each user may put up to NAV_MAX_PRIMARY places
+ * in the bar and the rail (Edit, in the Library). The admin screens (Add-ons, Devices, …) are no places: Settings
+ * holds them, and a screen that is no place shows the place it belongs to as current (`placeOf`).
+ * The saved choice is a list of place ids; ids the user no longer has are skipped, new pages fall into the Library
+ * by their Nav order. No DOM here: app-nav.js draws it; tests/test_web_places.mjs tests it.
  */
 
-const NAV_MAX_PRIMARY = 4;   // the phone bar's places (a fifth slot is More)
+const NAV_MAX_PRIMARY = 4;   // the phone bar's places (a fifth slot is the Library)
 
-/** {main, core}: the lead places first (one place or a list: Now), then the pages with a Nav in Nav
+/** {main, core}: the lead places first (one place or a list: Day), then the pages with a Nav in Nav
  *  order; `core` as given. Each place: {id, label, icon, order, primary, lead, href}. */
 function navPlaces(lead, entries, core) {
     const place = (p, isLead) => ({ id: p.id, label: p.label, icon: p.icon, order: Number.isFinite(p.order) ? p.order : 100,
@@ -31,12 +30,11 @@ function navPlaces(lead, entries, core) {
 }
 
 /** The primary places when the user chose none: the lead places (at least the first main place), then the
- *  pages whose Nav asks for it (`primary`), then the first others in Nav order, up to `max`. */
+ *  pages whose Nav asks for it (`primary`), up to `max`. */
 function defaultPrimary(main, max = NAV_MAX_PRIMARY) {
     const out = main.length ? [main[0].id] : [];
     for (const p of main.slice(1)) if (p.lead && out.length < max) out.push(p.id);
     for (const p of main.slice(1)) if (p.primary && !out.includes(p.id) && out.length < max) out.push(p.id);
-    for (const p of main) if (out.length < max && !out.includes(p.id)) out.push(p.id);
     return out;
 }
 
@@ -71,14 +69,14 @@ function navLayout(places, primaryIds) {
     return { primary, rest: places.main.filter(p => !chosen.has(p.id)), core: places.core };
 }
 
-/** The places More lists (the bar's More and the rail's): the rest, then the core group (Settings). */
+/** The places the Library lists: the rest, then the core group (Settings). */
 function morePlaces(layout) {
     return [...layout.rest.map(p => p.id), ...layout.core.map(p => p.id)];
 }
 
 /** The place a screen shows as current: a place itself; a screen `owners` names (an admin screen → "settings",
  *  a view of a page → its page) that place; else null (the place shown before stays current).
- *  {id, more}: `more` when that place is listed under More on the phone bar (`rail`: on the rail, where the
+ *  {id, more}: `more` when that place is listed in the Library on the phone bar (`rail`: on the rail, where the
  *  core group has its own row at the foot). */
 function placeOf(screen, layout, owners, rail = false) {
     const own = owners && Object.prototype.hasOwnProperty.call(owners, screen) ? owners[screen] : null;
@@ -90,9 +88,9 @@ function placeOf(screen, layout, owners, rail = false) {
     return null;
 }
 
-/** The More button's badge from the badges of the places under it (`badges`: id → {text, tone}, the
+/** One badge from the badges of several places (`badges`: id → {text, tone}, the
  *  text a page's badge shows: "3", "99+", or a short word): {text, dot, tone}. Counts add up (99+ past 99);
- *  a word with no count makes a dot; the tone is "quiet" only when every badge under More is quiet. */
+ *  a word with no count makes a dot; the tone is "quiet" only when every one of them is. */
 function moreBadge(ids, badges) {
     let total = 0, word = false, loud = false, any = false;
     for (const id of ids) {
@@ -123,7 +121,7 @@ function pinPlace(ids, id, max = NAV_MAX_PRIMARY) {
     return ids.includes(id) || ids.length >= max ? ids.slice() : [...ids, id];
 }
 
-/** `ids` without `id`; the last one stays (the bar always has a place besides More). */
+/** `ids` without `id`; the last one stays (the bar always has a place besides the Library). */
 function unpinPlace(ids, id) {
     return ids.length <= 1 ? ids.slice() : ids.filter(x => x !== id);
 }

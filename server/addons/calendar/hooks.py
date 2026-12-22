@@ -2,7 +2,7 @@
 
 - self-check: ``calendar``;
 - morning briefing: ``events`` (today's events);
-- providers: ``events_today`` (Now screen cache) and ``events_between`` (meeting cards, weekly review);
+- providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards, weekly review);
 - the dashboard's Calendar widget (``calendar``: today and tomorrow, and two weeks for its grid; drawn by
   ``web/widget.js``);
 - jobs: ``starting`` (``calendar.event.starting`` before each event: event_types.py) and its daily prune.
@@ -84,6 +84,11 @@ def briefing_events(user: User, ctx: BriefingContext) -> Optional[Section]:
         more = f" + {len(out) - 1} more" if len(out) > 1 else ""
         points.append(f"{first['time']} {first['title']}{more}")
     return Section(out, points=points)
+
+
+@addon.provide("events_near")
+async def provide_events_near(user: User, wait: float = 1.5) -> Optional[List[Dict[str, Any]]]:
+    return await calendar_today.events_near(user, wait)
 
 
 @addon.provide("events_today")

@@ -192,6 +192,8 @@ check("HTML escaping", C.esc(`<b>"x"&'`) === "&lt;b&gt;&quot;x&quot;&amp;&#39;")
     many.counts.active = 8;
     const m = N.jobsView(many);
     check("Now: at most 5 rows, then All jobs · N", m.rows.length === 5 && m.more === "All jobs · 8");
+    const asked = N.jobsView(FX.list, ["12"]);
+    check("Now: a job that asks in the queue is not listed again", asked.rows.length === 3 && asked.count === 3 && !asked.rows.some((r) => r.id === "12"));
     check("Now: no active job, no section", N.jobsView({ jobs: [], closed: FX.list.closed, counts: { active: 0, needs_you: 0 } }).show === false
           && N.jobsView(null).show === false);
 }
@@ -246,8 +248,8 @@ check("HTML escaping", C.esc(`<b>"x"&'`) === "&lt;b&gt;&quot;x&quot;&amp;&#39;")
     check("page: one filled button per region (New job, Start job, Approve, Choose, Save, the confirm)",
           filledPerTemplate(/class="btn-primary[^"]*"/g) <= 7 && !/btn-primary[^"]*"[^>]*>Check now/.test(js));
     const now = read("static/app-now.js");
-    check("Now: the section sits after Needs you and before Home",
-          now.indexOf('id="now-needs"') < now.indexOf('id="now-jobs"') && now.indexOf('id="now-jobs"') < now.indexOf('id="now-home"'));
+    check("Now: the section sits after what asks and what can wait, before Home",
+          now.indexOf('id="now-wait"') > 0 && now.indexOf('id="now-wait"') < now.indexOf('id="now-jobs"') && now.indexOf('id="now-jobs"') < now.indexOf('id="now-home"'));
     check("Now: Dana is on it reads GET /api/jobs only with the page that opens jobs", /panelOpening\("job"\)/.test(now) && now.includes('"/api/jobs"'));
     const styles = read("static/styles.css");
     check("styles: the server's chip tones are drawn", ["needs", "working", "ok", "done"].every((t) => styles.includes(`.dn-status[data-tone="${t}"]`)));

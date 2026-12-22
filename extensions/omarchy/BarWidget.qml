@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "lib/Dana.js" as Dana
 
-// Dana in the bar: one glyph. A number beside it when Now has cards that need
+// Dana in the bar: one glyph. A number beside it when the day has cards that need
 // a decision; the glyph pulses while Dana works on something you asked here
 // and turns the bar's alert colour when she is waiting for your OK. While a
 // live activity runs (server/docs/live.md), the soonest one takes the glyph's
@@ -54,16 +54,21 @@ Panel {
   readonly property bool ready: !!svc && svc.ready
   readonly property bool convoRow: !!svc && (svc.working || svc.pending !== null)
   // The approval the conversation row already shows isn't listed twice.
-  readonly property var items: !svc || !svc.now ? [] : svc.now.items.filter(function(item) {
+  readonly property var waiting: !svc || !svc.now ? [] : svc.now.items.filter(function(item) {
     return !(root.convoRow && svc.pending && Dana.approvalSession(item) === svc.sessionId)
   })
+  // The cards that can wait are one line until asked for (m, or a click).
+  property bool showRest: false
+  readonly property var rest: !svc || !svc.now ? [] : svc.now.rest
+  readonly property var ahead: !svc || !svc.now ? [] : svc.now.ahead
+  readonly property var items: showRest ? waiting.concat(rest) : waiting
   readonly property int rowCount: (convoRow ? 1 : 0) + items.length
   property int cursor: 0
   readonly property int itemIndex: cursor - (convoRow ? 1 : 0)
   readonly property var selected: itemIndex >= 0 && itemIndex < items.length ? items[itemIndex] : null
 
   onRowCountChanged: cursor = Math.max(0, Math.min(cursor, rowCount - 1))
-  onOpenedChanged: if (opened) { cursor = 0; if (svc) svc.refreshNow() }
+  onOpenedChanged: if (opened) { cursor = 0; showRest = false; if (svc) svc.refreshNow() }
 
   // ---------- live activities ----------
   property double clock: Date.now()
@@ -78,7 +83,7 @@ Panel {
   readonly property var liveTop: root.ready ? Dana.soonestLive(root.svc.activities, root.svc.livePicks, root.clock) : null
   readonly property var liveTopView: liveTop ? Dana.liveView(liveTop, root.svc.livePicks[liveTop.id]) : null
   readonly property string liveText: liveTop ? Dana.liveBarText(liveTop, root.svc.livePicks[liveTop.id], root.clock) : ""
-  readonly property string countText: root.ready && root.items.length > 0 ? Commons.I18n.formatNumber(root.items.length, 0) : ""
+  readonly property string countText: root.ready && root.waiting.length > 0 ? Commons.I18n.formatNumber(root.waiting.length, 0) : ""
 
   function toneColor(tone) {
     if (tone === "bad") return Commons.Color.urgent
@@ -191,6 +196,7 @@ Panel {
         else if (t === "s") root.secondary("snooze")
         else if (t === "a") root.ask({})
         else if (t === "u") root.svc.undo()
+        else if (t === "m") { if (root.rest.length) root.showRest = !root.showRest }
         else if (t === "r") root.svc.refreshNow()
         else if (t === "o") { root.close(); Qt.openUrlExternally(root.svc.url + "/") }
       }
@@ -401,8 +407,8 @@ Panel {
 
         // ---------- Now ----------
         PlainText {
-          visible: root.ready && root.items.length > 0
-          text: strings.tn("panel.needsYou", root.items.length).arg(Commons.I18n.formatNumber(root.items.length, 0)).toUpperCase()
+          visible: root.ready && root.waiting.length > 0
+          text: strings.tn("panel.needsYou", root.waiting.length).arg(Commons.I18n.formatNumber(root.waiting.length, 0)).toUpperCase()
           font.pixelSize: Style.font.caption
           font.bold: true
           font.letterSpacing: 1.2
@@ -492,12 +498,42 @@ Panel {
         }
 
         PlainText {
-          visible: root.ready && root.items.length === 0
+          visible: root.ready && root.waiting.length === 0 && !root.showRest
           width: parent.width
           wrapMode: Text.Wrap
           opacity: 0.6
           text: !root.svc ? "" : root.svc.nowErrorKind ? strings.t("error." + root.svc.nowErrorKind)
             : root.svc.now ? strings.t("panel.empty") : strings.t("panel.loading")
+        }
+
+        Button {
+          visible: root.ready && root.rest.length > 0
+          text: (root.showRest ? strings.t("panel.hideRest")
+            : strings.tn("panel.canWait", root.rest.length).arg(Commons.I18n.formatNumber(root.rest.length, 0))) + "  m"
+          onClicked: root.showRest = !root.showRest
+        }
+
+        // ---------- ahead today ----------
+        PanelSeparator { width: parent.width; visible: root.ready && root.ahead.length > 0 }
+
+        Repeater {
+          model: root.ready ? root.ahead : []
+          delegate: Column {
+            required property var modelData
+            width: column.width
+            PlainText {
+              width: parent.width
+              text: modelData.when || strings.t("panel.anytime")
+              elide: Text.ElideRight
+              font.pixelSize: Style.font.bodySmall
+              opacity: 0.65
+            }
+            PlainText {
+              width: parent.width
+              text: modelData.title + (modelData.more > 0 ? "  +" + Commons.I18n.formatNumber(modelData.more, 0) : "")
+              elide: Text.ElideRight
+            }
+          }
         }
 
         // ---------- what just happened ----------

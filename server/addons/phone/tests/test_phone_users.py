@@ -702,7 +702,7 @@ async def test_notifications(client: TestClient) -> None:
           all(i in IDS["bob"].values() for i in notif_items) and bob_now["notifications"]["total"] == 3, bob_now["notifications"])
     check("Now: nothing about notifications without the addon",
           not [i for i in carl_now["items"] if i["kind"] == "notification"]
-          and carl_now["notifications"] == {"total": 0, "noise": 0, "needs_you": 0})
+          and carl_now["notifications"] == {"total": 0, "noise": 0, "needs_you": 0, "people": 0})
     check("search: notifications only the user's own",
           [x["id"] for x in bob_search if x["kind"] == "notification"] == [IDS["bob"]["b-only"]]
           and not [x for x in admin_search if x["kind"] == "notification"]

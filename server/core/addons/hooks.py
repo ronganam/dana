@@ -448,6 +448,9 @@ class Card:
     ref: Optional[Dict[str, Any]] = None
     blocks: List[Dict[str, Any]] = field(default_factory=list)
     extra: Dict[str, Any] = field(default_factory=dict)
+    # On the day line (docs/day.md): it never asks by itself, or only until then; after it, it is listed as "can wait".
+    can_wait: bool = False
+    asks_until: Optional[datetime.datetime] = None
 
     def to_json(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {"id": self.id, "kind": self.kind, "source": self.source, "title": self.title}
@@ -455,14 +458,21 @@ class Card:
             out["why"] = self.why
         out.update({"primary": self.primary, "secondary": list(self.secondary), "schedulable": self.schedulable,
                     "ref": self.ref, "blocks": list(self.blocks), **self.extra})
+        if self.can_wait:
+            out["can_wait"] = True
+        if self.asks_until is not None:
+            out["asks_until"] = self.asks_until.isoformat(timespec="seconds")
         return out
 
 
 @dataclass
 class DayItem:
-    """An item of the Now day strip: at an hour today (``at``), or in the
-    ``home`` / ``wake`` slot (``slot``); ``fields`` are extra keys of its payload
-    (``{"task_id": ...}``)."""
+    """An item of the user's day (docs/day.md): at a time (``at``), or at a moment (``slot``): ``home`` (getting
+    home), ``wake``, ``today`` (no time), ``place:<arrive|leave>:<zone>``, ``car:<enter|leave>``, or ``way_home``
+    (leaving where they are for home; shown only while they are out). ``fields`` are extra keys of its payload:
+    ``{"task_id": ...}`` (what it opens), ``note`` (a short line under it), and for what already happened
+    (``@addon.day_past``) ``by`` (``dana`` or ``you``) and ``act`` (one Now action that takes it back:
+    ``{id, action, label}``)."""
     title: str
     kind: str
     at: Optional[datetime.datetime] = None
@@ -484,6 +494,8 @@ class NowContext:
     now: datetime.datetime
     hidden: Dict[str, Any]
     events: Optional[List[Dict[str, Any]]] = None
+    # When the user's day began (04:00): what ``@addon.day_past`` tells about starts there.
+    since: Optional[datetime.datetime] = None
 
 
 # The sizes a dashboard widget can be drawn at (``@addon.widget``; docs/dashboard.md): small 1×1 cell, medium 1 column

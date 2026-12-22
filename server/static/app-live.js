@@ -1,4 +1,4 @@
-/* The web app — the Live strip at the top of Now (static/app.js says how the app's scripts fit together).
+/* The web app — the live activities in the day's Now block (static/app.js says how the app's scripts fit together).
  *
  * The user's live activities (server/docs/live.md): one compact card each, drawn by DanaLive.cardHtml
  * (static/app-live-core.js, the pure part): the icon, title, text, context, the timer ticking every second
@@ -22,6 +22,7 @@ const liveState = {
     busy: {},           // id → Set of server action ids in flight
     gone: new Set(),    // ids being stopped: kept off screen until the server answers
     loaded: false,
+    all: false,         // "N more going on" opened
     loading: null,
     poll: null,
     tick: null,
@@ -72,12 +73,15 @@ function liveDraw() {
     const strip = document.getElementById("now-live");
     if (!strip) return;
     const shown = liveState.items.filter(a => !liveState.gone.has(a.id));
+    const { rows, more } = L.strip(shown, liveState.picks, liveState.all);
     strip.hidden = !shown.length;
     if (!shown.length) { strip.replaceChildren(); liveTicking(false); return; }
     let listEl = strip.querySelector(".lv-list");
     const first = !listEl;
     if (first) {
-        strip.innerHTML = `<div class="dn-section-head"><h2 class="dn-section-title" id="now-live-h">Going on</h2></div><div class="dn-group lv-list"></div>`;
+        strip.innerHTML = `<h3 class="nav-sr-only" id="now-live-h">Going on</h3><div class="lv-list"></div>`
+            + `<button type="button" class="btn-text lv-more" hidden></button>`;
+        strip.querySelector(".lv-more").addEventListener("click", () => { liveState.all = !liveState.all; liveDraw(); });
         listEl = strip.querySelector(".lv-list");
     }
     const have = new Map([...listEl.children].map(el => [el.dataset.liveId, el]));
@@ -86,7 +90,7 @@ function liveDraw() {
     const focusSel = focused ? liveFocusSelector(focused) : null;
     const now = Date.now();
     let refocus = null;
-    const els = shown.map(a => {
+    const els = rows.map(a => {
         const busy = liveState.busy[a.id];
         const sig = L.signature(a, liveState.picks[a.id], busy);
         let el = have.get(a.id);
@@ -112,12 +116,16 @@ function liveDraw() {
         if (el === cursor) cursor = cursor.nextSibling;
         else listEl.insertBefore(el, cursor);
     }
+    const moreBtn = strip.querySelector(".lv-more");
+    moreBtn.hidden = !more;
+    moreBtn.textContent = liveState.all ? "Show fewer" : `${more} more going on`;
+    moreBtn.setAttribute("aria-expanded", String(liveState.all));
     refreshIcons();
     if (refocus) {
         const target = (focusSel && refocus.querySelector(focusSel)) || null;
         (target && !target.disabled ? target : refocus.querySelector(".lv-act:not(:disabled)") || refocus).focus();
     }
-    liveTicking(L.ticking(shown, liveState.picks));
+    liveTicking(L.ticking(rows, liveState.picks));
 }
 
 function liveFocusSelector(el) {

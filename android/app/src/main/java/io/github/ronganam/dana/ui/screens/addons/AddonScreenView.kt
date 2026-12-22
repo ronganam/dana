@@ -2,17 +2,14 @@ package io.github.ronganam.dana.ui.screens.addons
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +21,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +56,7 @@ import kotlinx.coroutines.isActive
  * title, one line, ONE trailing thing: a value, a state word, or a tonal
  * button; ⋯ for the rest), or a small form. No add-on code runs here; what
  * the add-on sends is all that is drawn. [onBack]: leaving the first screen
- * (null unfolded, where it sits beside More's list).
+ * (null unfolded, where it sits beside Library's list).
  */
 @Composable
 fun AddonScreenView(controller: AddonScreensController, onBack: (() -> Unit)?) {

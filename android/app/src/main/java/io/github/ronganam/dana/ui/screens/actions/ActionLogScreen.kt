@@ -1,8 +1,6 @@
 package io.github.ronganam.dana.ui.screens.actions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -23,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +56,7 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import java.time.LocalDate
 
 /**
- * What Dana did (Settings → What Dana did, More's row; server
+ * What Dana did (Settings → What Dana did, Library's row; server
  * docs/agent-actions.md): what Dana did on its own and every approval,
  * newest first, each day a section of joined tonal rows. The views (filter
  * chips: All, On its own, Approvals, Didn't work), a search, and per row:
@@ -144,7 +141,7 @@ fun ActionLogScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
         onUndo = { c.undo(open) },
         onOnlyWhy = { c.setWhy(open.why.kind); openId = null },
         onDismiss = { openId = null },
-        // A job's run: its page (More → Jobs).
+        // A job's run: its page (Library → Jobs).
         onOpenJob = open.why.ref?.takeIf { open.why.kind == "jobs" && it.isNotBlank() }?.let { ref -> { openId = null; viewModel.shellController.openJob(ref) } }
     )
     if (keeping) AlertDialog(

@@ -27,11 +27,14 @@ data class NowPayload(
      * A connected app's calls waiting for the user's OK (`held`, docs/now.md "Held calls"):
      * approval cards first among what needs the user, answered through their own route.
      */
-    val held: List<io.github.ronganam.dana.data.connector.HeldCall> = emptyList()
+    val held: List<io.github.ronganam.dana.data.connector.HeldCall> = emptyList(),
+    /** The day as one line (`line`, docs/day.md); null from an older server: read it with `DayModel.line`. */
+    val line: TodayLine? = null
 )
 
+/** [people]: conversations waiting for an answer (the Messages badge); null from an older server. */
 @kotlinx.serialization.Serializable
-data class NowNotificationCounts(val total: Int = 0, val noise: Int = 0, val needsYou: Int = 0)
+data class NowNotificationCounts(val total: Int = 0, val noise: Int = 0, val needsYou: Int = 0, val people: Int? = null)
 
 /**
  * One row of the Now queue. [kind]: approval | notification | suggestion |
@@ -195,7 +198,7 @@ data class NotificationsOverview(
 )
 
 @kotlinx.serialization.Serializable
-data class OverviewCounts(val total: Int = 0, val noise: Int = 0, val needsYou: Int = 0, val snoozed: Int = 0)
+data class OverviewCounts(val total: Int = 0, val noise: Int = 0, val needsYou: Int = 0, val snoozed: Int = 0, val people: Int? = null)
 
 /**
  * [rule] in the screen's words: `alert` (Always tell me), `normal` (Let Dana

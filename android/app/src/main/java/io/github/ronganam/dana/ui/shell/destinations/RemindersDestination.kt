@@ -29,7 +29,6 @@ import io.github.ronganam.dana.ui.screens.reminders.ReminderListPane
 import io.github.ronganam.dana.ui.screens.reminders.isOpen
 import io.github.ronganam.dana.ui.screens.reminders.momentSections
 import io.github.ronganam.dana.ui.shell.Destination
-import io.github.ronganam.dana.ui.shell.HeaderAsk
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -87,17 +86,14 @@ fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
         }
     }
 
-    // Folded, the conversation button and Ask Dana sit in the header (they scroll with it); unfolded, List | Board does (the rail has the mic).
-    val toggle: @Composable () -> Unit = {
-        if (wide) ViewToggle(board = boardMode, onBoard = { boardMode = it; if (it) shell.selectReminder(null) })
-        else HeaderAsk(viewModel, conversation = true)
-    }
+    // Unfolded, List | Board in the header.
+    val toggle: @Composable () -> Unit = { ViewToggle(board = boardMode, onBoard = { boardMode = it; if (it) shell.selectReminder(null) }) }
     // A row, a day-view dot or a Board card opens the reminder on the stage (folded: drills in).
     val openSheet: (String) -> Unit = { shell.selectReminder(it) }
     val selectedId = if (wide && !board) pick?.id else null
 
     return Destination(
-        place = Place.REMINDERS,
+        place = Place.LIBRARY,
         picked = pick?.auto == false,
         onBack = { shell.selectReminder(null) },
         list = {
@@ -111,13 +107,12 @@ fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
                 headerExtra = toggle
             ) else if (wide) ReminderListPane(viewModel, onMoments = openSheet, belowHeader = toggle, selectedId = selectedId)
             // Folded, the day view heads the list (unfolded it sits above the panes).
-            else ReminderListPane(viewModel, onMoments = openSheet, headerExtra = toggle, top = {
+            else ReminderListPane(viewModel, onMoments = openSheet, top = {
                 DayView(viewModel, onNow = { shell.showToday() }, onOpenReminder = openSheet, compact = true)
             })
         },
         stage = if (board) null else ({ ReminderStage(viewModel, onMoments = openSheet) }),
-        wide = board,
-        askSlot = false
+        dayView = true
     )
 }
 

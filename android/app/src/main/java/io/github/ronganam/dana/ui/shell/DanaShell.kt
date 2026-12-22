@@ -16,14 +16,11 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.adaptive.rememberTabletopPosture
-import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.ServerStatusBanner
 import io.github.ronganam.dana.ui.components.enterOnChange
-import io.github.ronganam.dana.ui.shell.destinations.rememberMoreDestination
-import io.github.ronganam.dana.ui.shell.destinations.rememberNotificationsDestination
-import io.github.ronganam.dana.ui.shell.destinations.rememberNowDestination
-import io.github.ronganam.dana.ui.shell.destinations.rememberRemindersDestination
-import io.github.ronganam.dana.ui.shell.destinations.rememberWatchingDestination
+import io.github.ronganam.dana.ui.shell.destinations.rememberLibraryDestination
+import io.github.ronganam.dana.ui.shell.destinations.rememberMessagesDestination
+import io.github.ronganam.dana.ui.shell.destinations.rememberDayDestination
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ScreenContext
@@ -32,12 +29,10 @@ import io.github.ronganam.dana.ui.viewmodels.ShellSnapshot
 import kotlinx.coroutines.launch
 
 /**
- * The phone's main screen: its places (Now, Reminders, Watching, Inbox, More —
- * which also opens Shopping, Money and Projects), a bottom bar folded and a
- * rail (Ask Dana on top) unfolded, and one conversation with Dana — a page
- * over the place when folded, a sheet or the right pane unfolded — whose ask
- * bar comes with it. Folded, Ask Dana and the conversation button sit in each
- * place's header. Reminders alone has the day view on top (unfolded; folded it heads the list).
+ * The phone's main screen: its places (Day, Messages, Library: every other
+ * screen), a bottom bar folded and a rail unfolded, and one conversation with
+ * Dana (a page over the place folded, a pane at the end unfolded). The docked
+ * "Ask Dana" field is on every place and is the way in to it.
  *
  * Each place is a [Destination] (list + stage) built in `destinations/`; this
  * function only wires shared state (routes, shares, messages, Back) and picks
@@ -52,8 +47,10 @@ fun DanaShell(viewModel: MainViewModel) {
     val serverStatus by viewModel.serverStatus.collectAsState()
     val overview by viewModel.notificationOverviewController.overview.collectAsState()
     val nowPayload by viewModel.nowController.payload.collectAsState()
-    // The needs-you number (the Inbox's, else Now's copy of it); nothing when zero.
-    val inboxBadge = overview?.counts?.needsYou ?: nowPayload?.notifications?.needsYou ?: 0
+    // Messages' badge: the people waiting for an answer (an older server only counts the notifications that need you).
+    val counts = overview?.counts
+    val onDay = nowPayload?.notifications
+    val waiting = counts?.people ?: onDay?.people ?: counts?.needsYou ?: onDay?.needsYou ?: 0
     val places = remember { Place.entries.toList() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -67,7 +64,7 @@ fun DanaShell(viewModel: MainViewModel) {
             viewModel.clearNavigation()
         }
     }
-    // More's search field searches your things (2+ characters, debounced in the controller).
+    // The Library's search field searches your things (2+ characters, debounced in the controller).
     LaunchedEffect(shell.searchDraft.text) { viewModel.searchController.setQuery(shell.searchDraft.text) }
     // Text shared from another app lands in the ask bar, thread open.
     val draft by viewModel.chatController.draftText.collectAsState()
@@ -104,24 +101,17 @@ fun DanaShell(viewModel: MainViewModel) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         val layout = shellLayoutFor(maxWidth.value)
-        // The open conversation pane takes 408dp: the rail keeps its labels only when the place still has room.
-        // The rail never changes with the conversation (the owner: nothing moves when it opens).
-        val railExpanded = railExpandedFor(maxWidth.value)
         val tabletop = rememberTabletopPosture()
         CompositionLocalProvider(
             LocalShellLayout provides layout,
             LocalDayDrop provides dropState,
             LocalContentColor provides MaterialTheme.colorScheme.onBackground
         ) {
-            val placeDest = when (place) {
-                Place.NOW -> rememberNowDestination(viewModel)
-                Place.REMINDERS -> rememberRemindersDestination(viewModel)
-                Place.WATCHING -> rememberWatchingDestination(viewModel)
-                Place.INBOX -> rememberNotificationsDestination(viewModel)
-                Place.MORE -> rememberMoreDestination(viewModel)
+            val dest = when (place) {
+                Place.DAY -> rememberDayDestination(viewModel)
+                Place.MESSAGES -> rememberMessagesDestination(viewModel)
+                Place.LIBRARY -> rememberLibraryDestination(viewModel)
             }
-            // Search lives in More's header field (its results replace More's rows).
-            val dest = placeDest
             // What Dana sees with the next message (shown as "On screen · …").
             val live = rememberLiveScreen(viewModel)
             SideEffect {
@@ -135,13 +125,11 @@ fun DanaShell(viewModel: MainViewModel) {
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             val slots = ShellSlots(
                 thread = { onClose -> ThreadPane(viewModel, onClose) },
-                // A place's own field with the keyboard (Shopping's add field) takes the ask bar's spot.
-                ask = { if (!(shell.askHidden && layout != ShellLayout.FULL)) AskBar(viewModel) },
+                ask = { AskBar(viewModel) },
+                dock = { AskDock(viewModel) },
                 // Folded only: unfolded the rail beside the frame has the places.
-                nav = { if (layout == ShellLayout.STACKED) ShellNav(place, places, inboxBadge, onPlace = { shell.go(it) }) },
-                // The day view belongs to Reminders (drop a reminder on a time); the other places have their own day.
-                strip = { if (dest.place == Place.REMINDERS) DayView(viewModel, onNow = { shell.showToday() }, onOpenReminder = { shell.selectReminder(it) }) },
-                headerAsk = { HeaderAsk(viewModel, conversation = true) },
+                nav = { if (layout == ShellLayout.STACKED) ShellNav(place, places, waiting, onPlace = { shell.go(it) }) },
+                strip = { if (dest.dayView) DayView(viewModel, onNow = { shell.showToday() }, onOpenReminder = { shell.selectReminder(it) }) },
                 snackbar = snackbar,
                 snackbarLift = shell.snackbarLift
             )
@@ -161,21 +149,12 @@ fun DanaShell(viewModel: MainViewModel) {
                         StackedFrame(dest, slots, threadOpen, { shell.closeThread() }, showNav = !imeVisible)
                     }
                 } else Row(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    // The rail never changes with the place: Ask Dana, the places, the conversation at the bottom.
-                    val isRecording by viewModel.chatController.isRecording.collectAsState()
-                    val isCallActive by viewModel.callController.isCallActive.collectAsState()
-                    // Voice opens the conversation pane, as a sheet would.
-                    val askToggle = rememberVoiceToggle(viewModel, opensThread = true)
                     ShellRail(
-                        current = place, places = places, inboxCount = inboxBadge, onPlace = { shell.go(it) },
-                        expanded = railExpanded,
-                        conversationOpen = threadOpen, onConversation = { shell.toggleThread() },
-                        listening = isRecording || isCallActive, onAsk = askToggle
+                        current = place, places = places, waiting = waiting, onPlace = { shell.go(it) },
+                        conversationOpen = threadOpen, onConversation = { shell.toggleThread() }
                     )
                     Box(Modifier.weight(1f).fillMaxHeight().enterOnChange(place, travel)) {
-                        CompositionLocalProvider(LocalRailShown provides true) {
-                            PaneFrame(dest, slots, threadOpen) { shell.closeThread() }
-                        }
+                        PaneFrame(dest, slots, threadOpen) { shell.closeThread() }
                     }
                 }
             }
@@ -241,7 +220,7 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
     val nowPick by shell.now.collectAsState()
     val reminderPick by shell.reminder.collectAsState()
     val notifPick by shell.notifItem.collectAsState()
-    val more by shell.more.collectAsState()
+    val library by shell.library.collectAsState()
     val nowPayload by viewModel.nowController.payload.collectAsState()
     val tasks by viewModel.tasksController.tasks.collectAsState()
     val inboxItems by viewModel.notificationsController.items.collectAsState()
@@ -252,10 +231,10 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
     val review by viewModel.reviewController.review.collectAsState()
     val placeRef by shell.placeRef.collectAsState()
     val fullPage by shell.fullPage.collectAsState()
-    return remember(place, nowPick, reminderPick, notifPick, more, nowPayload, tasks, inboxItems, callId, calls, personId, people, review, placeRef, fullPage) {
+    return remember(place, nowPick, reminderPick, notifPick, library, nowPayload, tasks, inboxItems, callId, calls, personId, people, review, placeRef, fullPage) {
         val nowItem = nowPick?.let { p -> nowPayload?.items?.firstOrNull { it.id == p.id } }
         val reminder = reminderPick?.let { p -> tasks.firstOrNull { it.id == p.id } }
-        // The notification open in the Inbox's detail.
+        // The notification open in Messages' detail.
         val notifApp = notifPick?.let { p ->
             val n = inboxItems.firstOrNull { it.id == p.id }
             ShellSnapshot.NotifPick(
@@ -272,7 +251,7 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
                 nowItem = nowItem?.let { ShellSnapshot.NowPick(it.id, it.title, it.ref?.type, it.ref?.id) },
                 reminder = reminder?.let { it.id to it.title },
                 notifApp = notifApp,
-                more = more,
+                library = library,
                 call = call?.let { it.id to (it.title ?: it.caller) },
                 person = person?.let { it.id to it.name },
                 fullPage = fullPage,
@@ -280,14 +259,5 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
                 placeRef = placeRef
             )
         )
-    }
-}
-
-/** Top-left cell (unfolded landscape) for a place whose content spans list + stage. */
-@Composable
-private fun TitleCell(dest: Destination) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.Bottom) {
-        dest.kicker?.let { MetaLabel(it) }
-        Text(dest.title, style = MaterialTheme.typography.displaySmall)
     }
 }

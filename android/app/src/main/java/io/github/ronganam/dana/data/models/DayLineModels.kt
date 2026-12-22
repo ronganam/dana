@@ -1,0 +1,88 @@
+package io.github.ronganam.dana.data.models
+
+/*
+ * The day line (`line` of `GET /api/now`; server docs/day.md): the user's day
+ * as one line, what happened, what is happening now and what comes next.
+ * Parsed in data/network/DayLineWire.kt; what a screen shows of it is in
+ * ui/screens/day/DayModel.kt.
+ */
+
+/** [day] is which day it is (`yyyy-MM-dd`): it turns at 04:00, not at midnight. */
+data class TodayLine(
+    val day: String?,
+    val queue: LineQueue,
+    val briefing: LineBriefing?,
+    val earlier: LineEarlier,
+    val happening: List<LineItem>,
+    val ahead: List<LinePoint>,
+    /** Today without a time. */
+    val anytime: List<LineItem>,
+    val tomorrow: LineTomorrow?,
+    val someday: LineSomeday?,
+    /** False when the calendar could not be read. */
+    val calendarOk: Boolean
+)
+
+/** The ids of the cards (in `held` and `items`) that ask now, in order, and of those that can wait. */
+data class LineQueue(val first: List<String> = emptyList(), val rest: List<String> = emptyList())
+
+/** The day's briefing once it is made: [edition] `morning` or `evening`. */
+data class LineBriefing(val edition: String, val headline: String, val points: Int)
+
+/** What happened since the day began, oldest first; [summary] says it in one line. */
+data class LineEarlier(val count: Int = 0, val summary: String = "", val entries: List<PastEntry> = emptyList())
+
+/**
+ * One thing that happened. [kind]: `action`, `failed`, `watch`, `done`,
+ * `call`, `event` or an add-on's own; [byDana] when she did it. At most one
+ * way back: [undo] (`POST /api/undo/{id}`) or [act] (`POST /api/now/act`).
+ */
+data class PastEntry(
+    val time: String,
+    val title: String,
+    val kind: String,
+    val byDana: Boolean,
+    val note: String?,
+    val ref: NowRef?,
+    val undo: Undo? = null,
+    val act: Act? = null
+) {
+    data class Undo(val id: String, val label: String)
+    data class Act(val id: String, val action: String, val label: String)
+
+    val failed: Boolean get() = kind == "failed"
+
+    /** What its way back is known by (null: none). */
+    val back: String? get() = undo?.id ?: act?.id
+}
+
+/**
+ * A point still to come. A timed one has a [time] and no [label]; a moment
+ * has a [label] ("When you leave Work") and a [time] only when Dana may say
+ * it, [about] then.
+ */
+data class LinePoint(
+    val key: String,
+    val items: List<LineItem>,
+    val label: String? = null,
+    val time: String? = null,
+    val about: Boolean = false
+)
+
+/** One thing on the line; [byDana]: she does it by herself. [time] and [when] are tomorrow's. */
+data class LineItem(
+    val title: String,
+    val kind: String,
+    val ref: NowRef? = null,
+    val note: String? = null,
+    val until: String? = null,
+    val byDana: Boolean = false,
+    val time: String? = null,
+    val whenLabel: String? = null
+)
+
+/** Tomorrow: [first] is its folded words ("09:30 Stand-up"); [open] when the server says it opens by itself. */
+data class LineTomorrow(val date: String?, val count: Int, val items: List<LineItem>, val first: String, val open: Boolean)
+
+/** The reminders without a moment: how many, how many are late, and today's one suggestion (a Now card). */
+data class LineSomeday(val count: Int, val late: Int, val suggestion: NowItem?)

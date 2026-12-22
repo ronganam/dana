@@ -190,6 +190,23 @@ def fires(user: User, watch_id: str, limit: int = 50) -> List[Dict[str, Any]]:
     return [_fire(r) for r in rows]
 
 
+def fires_since(user: User, since: dt.datetime) -> List[Dict[str, Any]]:
+    """The last fire of each of ``user``'s watches since ``since``, with the watch's ``title`` and how many
+    ``times`` it fired, newest first."""
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT f.id, f.watch_id, f.at, f.trigger_id, f.event_type, f.event, f.actions, w.title "
+                            "FROM watch_fires f JOIN watches w ON w.id = f.watch_id "
+                            "WHERE f.user_id = ? AND f.at >= ? ORDER BY f.at DESC, f.rowid DESC LIMIT 200",
+                            (user.id, since.isoformat(timespec="seconds"))).fetchall()
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        if r["watch_id"] in out:
+            out[r["watch_id"]]["times"] += 1
+        else:
+            out[r["watch_id"]] = {**_fire(r), "times": 1}
+    return list(out.values())
+
+
 def get_fire(user: User, fire_id: str) -> Optional[Dict[str, Any]]:
     """One fire of ``user``'s, with its watch id, or None."""
     with get_db_connection() as conn:

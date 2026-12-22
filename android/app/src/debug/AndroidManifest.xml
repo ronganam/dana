@@ -7,8 +7,8 @@
         <activity
             android:name=".debug.AnswerUiPreviewActivity"
             android:exported="true" />
-        <!-- Debug builds only: the Jobs list, a job's page and Now's "Dana is on it" from the
-             server's jobs fixture (extras: screen list|job|choice|now|new, theme light). -->
+        <!-- Debug builds only: the Jobs list and a job's page from the server's jobs
+             fixture (extras: screen list|job|choice|new, theme light). -->
         <activity
             android:name=".debug.JobsPreviewActivity"
             android:exported="true" />

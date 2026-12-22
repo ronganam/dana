@@ -311,7 +311,7 @@
       matters, needs,
       moreLoops: Math.max(0, (Number(loops.waiting_on_me) || 0) - mine.length),
       inbox: n > 0 ? finish({ key: "inbox", kind: "inbox", title: plural(n, "notification needs you", "notifications need you"),
-                              lines: points.length ? points : [more > 0 ? `And ${more} more waiting in your Inbox` : "In your Inbox"], act: { page: "inbox", opens: "notification" } }) : null,
+                              lines: points.length ? points : [more > 0 ? `And ${more} more waiting in Messages` : "In Messages"], act: { page: "inbox", opens: "notification" } }) : null,
       also: alsoGroups(d, said.map(([, , a]) => a), c.live, c.gone || new Set(), rest),
     };
   }

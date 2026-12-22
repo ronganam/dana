@@ -41,7 +41,7 @@ from core.db import get_db_connection
 from addons import bootstrap as addons_bootstrap
 from addons.calendar import events as calendar_events
 from addons.essentials import weather as open_meteo
-from addons.essentials.hooks import room_actions
+from addons.essentials.hooks import room_actions, room_day
 from addons.homeassistant import widgets as ha_widgets
 from addons.shopping import items as shopping_items, lists as shopping_lists
 from addons.shopping.names import ItemInput
@@ -291,7 +291,10 @@ async def test_read(client: TestClient, captured: Dict[str, Any]) -> None:
           lights == [{"entity_id": "light.hall", "name": "Hall", "on": True, "brightness": 50},
                      {"entity_id": "light.kitchen", "name": "Kitchen", "on": False, "brightness": None}], lights)
     now_w = by_widget(tvd, "now")
-    check("read: Now: the lede, the first items and how many", set(now_w["data"]) == {"lede", "items", "total"}, now_w)
+    check("read: Today: the lede, what asks now, how many, and the day ahead", set(now_w["data"]) == {"lede", "items", "total", "day"}
+          and set(now_w["data"]["day"]) == {"happening", "anytime", "ahead", "tomorrow"}, now_w)
+    check("read: Today: titles only, never a note", room_day({"ahead": [{"time": "17:30", "items": [{"title": "Noa", "note": "private"}]}]})
+          == {"happening": [], "anytime": [], "ahead": [{"when": "17:30", "titles": ["Noa"]}], "tomorrow": None})
 
     s, gal_d = await get(client, "/api/dashboard", "gal_tablet")
     check("read: Gal's hall tablet: her task only; her camera widget asks for a camera (none chosen)",

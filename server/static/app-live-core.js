@@ -267,11 +267,27 @@
       + `</article>`;
   }
 
+  /** Waits for the user: warm, and it asks ("Needs you · …", "6 running · 1 needs you", or a button the server answers); a late train only warns. */
+  const waiting = (a, key) => {
+    const v = view(a, key);
+    return !v.ended && v.tone === "warn" && (/\bneeds? you\b/i.test(v.title) || list(a.actions).some(x => x && x.kind === "server"));
+  };
+
+  /** The strip's cards: what waits for the user first, then the server's order; past two the rest are behind one
+   *  button (`more`: how many), but never one that waits, and never a button for a single card. */
+  function strip(activities, picks, all) {
+    const list = (activities || []).map(a => ({ a, w: waiting(a, (picks || {})[a.id]) }));
+    const rows = [...list.filter(x => x.w), ...list.filter(x => !x.w)].map(x => x.a);
+    const max = Math.max(2, list.filter(x => x.w).length);
+    const more = rows.length - max > 1 ? rows.length - max : 0;
+    return { rows: more && !all ? rows.slice(0, max) : rows, more };
+  }
+
   /** What makes a card's HTML change (its timer ticks on its own). */
   const signature = (a, key, busy) => `${a.rev}|${a.started_at || ""}|${a.ended ? 1 : 0}|${key || ""}|${busy ? [...busy].join(",") : ""}`;
 
   globalThis.DanaLive = {
     TONES, DISPLAY, toneOf, choiceIndex, stepChoice, view, duration, clockOf, timer, progress, openTarget,
-    applyReply, parse, ticking, domId, cardHtml, signature,
+    applyReply, parse, ticking, domId, cardHtml, signature, strip,
   };
 })();

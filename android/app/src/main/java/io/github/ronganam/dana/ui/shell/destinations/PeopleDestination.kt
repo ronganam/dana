@@ -14,7 +14,7 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
- * People (More → People) on the shell's panes: unfolded, the people list in
+ * People (Library → People) on the shell's panes: unfolded, the people list in
  * the list pane and the open person in the stage (the first person when
  * nothing is open yet); on the cover the list, and a person over it with a
  * back arrow.
@@ -32,11 +32,10 @@ fun rememberPeopleDestination(viewModel: MainViewModel): Destination {
     }
     val picked = stacked && selectedId != null
     return Destination(
-        place = Place.MORE,
+        place = Place.LIBRARY,
         picked = picked,
         onBack = { c.select(null) },
         list = { PeopleListPane(viewModel, onBack = LocalPageBack.current, markSelected = !stacked) },
-        stage = { PersonPane(viewModel, onBack = if (stacked) ({ c.select(null) }) else null) },
-        title = "People"
+        stage = { PersonPane(viewModel, onBack = if (stacked) ({ c.select(null) }) else null) }
     )
 }

@@ -1,11 +1,11 @@
-/* Board — the Inbox as columns, for clearing notifications fast on a wide screen (docs/notifications.md, "Board").
+/* Board — Messages as columns, for clearing notifications fast on a wide screen (docs/notifications.md, "Board").
  *
  * Every active notification on one screen, in columns grouped by Dana's sort (Needs you / Can wait / Noise /
  * Snoozed, plus Dana's suggestions), app, person, category or age. Click a card to preview it beside the
  * columns; select many (click the box, Ctrl/⌘-click, Shift-click a range, a column's box) and act on them at
  * once; drag cards onto another of Dana's columns (moves them: POST /api/notifications/bucket) or onto the
  * action dock that rises while dragging (dismiss, snooze, quiet the app). Everything has its key (? lists them)
- * and an Undo. Talks to the same endpoints as the Inbox (inbox.js):
+ * and an Undo. Talks to the same endpoints as Messages (inbox.js):
  *   GET  /api/notifications?status=active|snoozed      (+ counts)
  *   POST /api/notifications/status | /snooze | /bucket | /rules   (each with undo)
  *   POST /api/notifications/{id}/act, GET /api/notifications/requests/{rid}   (the phone's buttons)
@@ -171,7 +171,7 @@
       for (const id of [...S.selected]) if (!ids.has(id)) S.selected.delete(id);
       if (S.focus && !ids.has(S.focus)) S.focus = null;
       S.loadedOnce = true;
-      setBadge(S.counts);
+      setBadge();
     } catch (e) {
       if (!quiet) toast(`Couldn't load notifications: ${e.message}`);
     } finally {
@@ -1065,10 +1065,10 @@
   // ---------- lifecycle ----------
   const TEMPLATE = `
     <header class="top-bar bd-top">
-      <div class="ibx-titles"><h1 class="top-bar-title">Inbox</h1><span class="ibx-kicker" id="bd-kicker"></span></div>
+      <div class="ibx-titles"><h1 class="top-bar-title">Messages</h1><span class="ibx-kicker" id="bd-kicker"></span></div>
       <div class="top-bar-actions">
         <div class="dn-seg ibx-viewswitch" role="group" aria-label="View">
-          <button class="dn-seg-btn" type="button" id="bd-list" aria-pressed="false" title="The Inbox as a list">List</button>
+          <button class="dn-seg-btn" type="button" id="bd-list" aria-pressed="false" title="Messages as a list">List</button>
           <button class="dn-seg-btn" type="button" aria-pressed="true">Board</button>
         </div>
         <button type="button" class="icon-btn" id="bd-more" aria-haspopup="menu" aria-expanded="false" title="More"><i data-lucide="more-vertical"></i></button>
@@ -1172,11 +1172,9 @@
     endDrag();
   }
 
-  // The Inbox's badge (inbox.js polls it; the board, a view of the Inbox, refreshes it while open): what needs the user + suggestions waiting.
-  function setBadge(c) { A?.badge?.((c.needs_you || 0) + (c.pending_suggestions || 0)); }
-  async function pollBadge() {
-    if (S.visible || document.hidden) return;
-    try { setBadge((await api("/api/notifications?status=active&bucket=needs_you&limit=1")).counts || {}); } catch (_) { /* offline */ }
+  // Messages' badge (inbox.js polls it; the board, a view of it, refreshes it while open): people waiting for an answer.
+  async function setBadge() {
+    try { A?.badge?.(((await api("/api/now")).notifications || {}).people || 0); } catch (_) { /* offline */ }
   }
 
   Dana.panel({

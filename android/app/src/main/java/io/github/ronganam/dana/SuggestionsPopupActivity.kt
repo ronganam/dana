@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
  * that ended, a notification asking for something): where they came from, and
  * Create / Edit / Ask Dana / Dismiss for each, so they're handled while it's
  * fresh. "Later" keeps them pending (the notification stays, and they're in
- * the Inbox). Opened by [SuggestionsReceiver] (server push) or from the call
+ * Messages). Opened by [SuggestionsReceiver] (server push) or from the call
  * result notification.
  */
 class SuggestionsPopupActivity : ComponentActivity() {
@@ -218,7 +218,7 @@ private fun SuggestionsPopupScreen(
     }
     val list = items
     val waiting = list?.count { it.status == "pending" } ?: 0
-    // Nothing left (also when they were handled elsewhere, e.g. in the Inbox).
+    // Nothing left (also when they were handled elsewhere, e.g. in Messages).
     val allHandled = list != null && waiting == 0
     // Everything handled: a beat to see it, then close.
     LaunchedEffect(allHandled) {
@@ -286,7 +286,7 @@ private fun SuggestionsPopupScreen(
             Rule()
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (waiting > 0) "Later keeps them in your Inbox" else "",
+                    if (waiting > 0) "Later keeps them in Messages" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)

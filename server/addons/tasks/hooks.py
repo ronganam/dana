@@ -21,6 +21,8 @@ docs/now.md; the hooks: docs/writing-an-addon.md):
 - the dashboard's Reminders widget (``reminders``: due today, overdue, high
   priority, today's timed reminders, and the morning's briefing; drawn by
   ``web/widget.js``);
+- the day line (docs/day.md): the day items above, what was finished today (``day_past``) and one reminder without
+  a moment offered a day (``day_someday``, ``someday:<id>``: ``someday.py``);
 - noticing a task is done (``evidence.py``): the provider ``task_evidence``
   other add-ons hand what happened to (the phone add-on: notifications), the
   add-on's own sources (the user's own WhatsApp message in a private chat, a
@@ -55,7 +57,7 @@ from core.addons import helpers, registry, scheduler
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.tasks import evidence, groups, links, moments, service, triggers
+from addons.tasks import evidence, groups, links, moments, service, someday as someday_offer, triggers
 from addons.tasks.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -64,6 +66,8 @@ TIME_CHECK_SECONDS = int(os.getenv("TIME_CHECK_INTERVAL", "30"))
 MAX_REMINDERS = int(os.getenv("NOW_MAX_REMINDERS", "4"))
 # A reminder that fired longer ago than this is left to the Reminders screen.
 REMINDER_MAX_HOURS = float(os.getenv("NOW_REMINDER_MAX_HOURS", "48"))
+# On the day line a reminder that fired asks for this long; then it is one of those that can wait.
+ASKS_HOURS = 24
 FIRE_TOLERANCE_SECONDS = 300
 # The time-trigger job is "stopped" after this long without a pass.
 TIME_CHECKER_MINUTES = 5
@@ -219,13 +223,14 @@ def reminder_cards(user: User, ctx: NowContext) -> List[Card]:
             title=cards.clip(t["title"], 160), why=why,
             primary=cards.action("done", "Done"),
             secondary=now_screen.snooze_options(user, now) + [cards.action("dismiss", "Dismiss")],
-            schedulable=True, ref={"type": "task", "id": t["id"]}, blocks=blocks))
+            schedulable=True, ref={"type": "task", "id": t["id"]}, blocks=blocks,
+            asks_until=t["_fired_at"] + datetime.timedelta(hours=ASKS_HOURS)))
     return out
 
 
 @addon.day_items
 def reminder_day_items(user: User, ctx: NowContext) -> List[DayItem]:
-    """Open reminders at an hour today, on arriving home, on waking, and those
+    """Open reminders at their time, at their moment (home, a place, the car, waking), and those
     due today without a time (the ``today`` slot: all day)."""
     where, args = service.visible_sql(user, "")
     with get_db_connection() as conn:
@@ -245,11 +250,65 @@ def reminder_day_items(user: User, ctx: NowContext) -> List[DayItem]:
             dt = cards.parse_local(trig["time"])
             if dt:
                 out.append(DayItem(t["title"], "reminder", at=dt, fields=fields))
-        if now_screen.is_home(trig.get("location")):
+        loc = trig.get("location")
+        if now_screen.is_home(loc):
             out.append(DayItem(t["title"], "reminder", slot="home", fields=fields))
+        elif isinstance(loc, dict) and loc.get("location"):
+            event = "leave" if loc.get("event") == "leave" else "arrive"
+            out.append(DayItem(t["title"], "reminder", slot=f"place:{event}:{loc['location']}", fields=fields))
+        if trig.get("car"):
+            out.append(DayItem(t["title"], "reminder", slot="car:leave" if trig["car"] == "leave" else "car:enter",
+                               fields=fields))
         if trig.get("wake"):
             out.append(DayItem(t["title"], "reminder", slot="wake", fields=fields))
     return out
+
+
+def _completed(user: User, since: datetime.datetime) -> List[Dict[str, Any]]:
+    """``user``'s own reminders finished since ``since``, by them (Dana's own: ``evidence.auto_completed``)."""
+    with get_db_connection() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT id, title, updated_at FROM tasks WHERE status = 'completed' AND done_by = '' AND user_id = ? "
+            "AND datetime(updated_at) >= datetime(?) ORDER BY updated_at DESC LIMIT 40",
+            (user.id, since.isoformat())).fetchall()]
+
+
+@addon.day_past
+def finished_today(user: User, ctx: NowContext) -> List[DayItem]:
+    """What was finished today: by the user, and by Dana when she noticed it was done (with "Not done")."""
+    since = ctx.since or ctx.now
+    out = [DayItem(t["title"], "done", at=helpers.parse_time(t["updated_at"]), fields={"task_id": t["id"]})
+           for t in _completed(user, since)]
+    for row in evidence.auto_completed(user, ctx.now):
+        t = row["task"]
+        out.append(DayItem(t["title"], "done", at=helpers.parse_time(row.get("at")), fields={
+            "task_id": t["id"], "by": "dana", "note": f"Dana marked it done: {evidence.reason(row)}",
+            "act": {"id": f"taskauto:{t['id']}", "action": "undo", "label": "Not done"}}))
+    return out
+
+
+# --- Now: someday (someday.py) --------------------------------------------------------
+
+@addon.provide("day_someday")
+def day_someday(user: User, now: datetime.datetime, hidden: Dict[str, Any], asking: int) -> Optional[Dict[str, Any]]:
+    """The reminders without a moment for the day line, with the one offered today."""
+    shown = {t["id"] for t in due_reminders(user, now, hidden)[:MAX_REMINDERS]}
+    return someday_offer.overview(user, now, hidden, asking, shown)
+
+
+@addon.now_action(someday_offer.PREFIX)
+async def act_on_someday(user: User, task_id: str, action: str, args: Dict[str, Any],
+                         now: datetime.datetime) -> Dict[str, Any]:
+    t = _writable(user, task_id)
+    if t["status"] == "completed":
+        raise cards.ActError("Already done.", 409)
+    trig: Dict[str, Any] = {}
+    if action == "accept":
+        if not isinstance(args.get("triggers"), dict) or not args["triggers"]:
+            raise cards.ActError("accept needs args.triggers")
+        trig = await now_screen.fix_home(user, dict(args["triggers"]))
+    return await someday_offer.act(user, t, action, json.dumps(trig, ensure_ascii=False), now_screen.trigger_phrase(trig, now),
+                             now)
 
 
 # --- Now: acting on a reminder ----------------------------------------------------------
@@ -394,6 +453,7 @@ def done_cards(user: User, ctx: NowContext) -> List[Card]:
             id=f"taskdone:{t['id']}", kind="reminder", source=_evidence_source(row, ctx.now),
             title=f"Done? {cards.clip(t['title'], 150)}", why=f"Looks done: {evidence.reason(row)}",
             primary=cards.action("done", "Done"), secondary=[cards.action("dismiss", "Not yet")],
+            asks_until=(helpers.parse_time(row.get("at")) or ctx.now) + datetime.timedelta(hours=ASKS_HOURS),
             schedulable=False, ref={"type": "task", "id": t["id"]}))
     for row in evidence.auto_completed(user, ctx.now):
         t = row["task"]
@@ -405,7 +465,7 @@ def done_cards(user: User, ctx: NowContext) -> List[Card]:
             id=f"taskauto:{t['id']}", kind="reminder", source=_evidence_source(row, ctx.now),
             title=f"Done: {cards.clip(t['title'], 150)}",
             why=" · ".join(x for x in (evidence.reason(row), "Dana marked it done") if x),
-            primary=cards.action("undo", "Not done"), secondary=[cards.action("dismiss", "OK")],
+            primary=cards.action("undo", "Not done"), secondary=[cards.action("dismiss", "OK")], can_wait=True,
             schedulable=False, ref={"type": "task", "id": t["id"]}))
     return out[:MAX_DONE_CARDS]
 

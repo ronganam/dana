@@ -38,7 +38,6 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.Text
-import io.github.ronganam.dana.EXTRA_OPEN_SCREEN
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.shopping.ShoppingOp
 import io.github.ronganam.dana.data.shopping.ShoppingSnapshot
@@ -56,7 +55,7 @@ import io.github.ronganam.dana.protocol.DanaSnapshot
 /**
  * The Shopping widget: what is left to buy in the server's order, aisle by
  * aisle (a light aisle label), the count, a tick per row, `+` for the quick-add
- * window and the header to open Shopping (under More). It draws from
+ * window and the header to open Shopping (in Library). It draws from
  * [ShoppingSync] (the same cache and queue as the Shopping screen), so a tick
  * shows at once, works offline and goes through the same queue.
  */

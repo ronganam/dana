@@ -10,7 +10,7 @@ where it was, and it follows the theme, the corners and the language the way Oma
 |---|---|
 | **Super+D** | Ask. A card opens in the upper middle of the screen; type and press Enter, and the answer streams in under the question. **Esc** closes it and Dana keeps going: the answer, or her question back, arrives as a notification, and clicking it brings the card back. |
 | **Super+Alt+D** | Ask about the screen. Pick a region (as with Omarchy's OCR capture); the card opens with that screenshot attached. A screenshot already on the clipboard pastes in with Ctrl+V. |
-| **The bar** | ✦ shows how many cards in Dana's **Now** queue need a decision (a dot on a vertical bar). It pulses while she works on something you asked here and takes the bar's alert colour while she waits for your OK. While a **live activity** runs (a watched train, a coding session, a timer), the soonest one takes the glyph's place: its icon and its countdown, ticking (`󰔬 7:42`, then the Now count: `󰔬 7:42 · 2`). Click: the Now panel. Right click: ask. Middle click: refresh. |
+| **The bar** | ✦ shows how many cards wait for you in Dana's day (what can wait isn't counted) (a dot on a vertical bar). It pulses while she works on something you asked here and takes the bar's alert colour while she waits for your OK. While a **live activity** runs (a watched train, a coding session, a timer), the soonest one takes the glyph's place: its icon and its countdown, ticking (`󰔬 7:42`, then that count: `󰔬 7:42 · 2`). Click: the Now panel. Right click: ask. Middle click: refresh. |
 
 ![The Now panel: what needs you, with the current card's actions](assets/now-panel.png)
 
@@ -31,6 +31,8 @@ where it was, and it follows the theme, the corners and the language the way Oma
   and context, and its buttons: **Earlier** / **Next** switch to the previous / next option at once (**p** / **n** for
   the one on the bar), an add-on's own action, **Stop**. Clicking one opens what it is about: its screen in Dana's web
   app, or its link. One that ended with a summary stays a while, dimmed, with **Dismiss**.
+- **The panel is the day, small.** What waits for you with its actions, one line for what can wait (**m** shows it), then
+  what is ahead today. A server older than the day line shows every card, as before.
 - **Now from the keyboard.** In the panel, **j / k** (or a click) pick a card and show its actions, **Enter** does its main action, **x** dismisses,
   **s** snoozes, **u** undoes the last action, **a** asks Dana, **o** opens the web app. An approval card opens its
   conversation in the card; a phone notification to reply to opens on the web.
@@ -105,7 +107,7 @@ BarWidget.qml     the bar glyph and the Now panel
 lib/Dana.js       pure logic: env file, SSE reader, run reducer, thread turns, Markdown sanitizer, Now parsing,
                   live activities (the shown choice, timers, the soonest, glyphs)
 i18n/en.json      every visible string (Omarchy falls back to English for a missing language)
-tests/            node tests for lib/Dana.js, replaying the server's golden.sse and reading its live_web.json
+tests/            node tests for lib/Dana.js, replaying the server's golden.sse and reading its live_web.json and day_web.json
 install.sh        install / update / bind keys
 ```
 

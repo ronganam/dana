@@ -6,7 +6,7 @@ Chat and voice answer "what's going on?" from the same source: the essentials to
 
 **Connected apps** (`connector.md`): every connected app has core's `get_today_overview` (`now.overview_for(user, addons)`: the date and time, the Now cards, the rest of today and what is live from the app's own add-ons only, the weather when the add-on providing it is one of them; framed as others' text), shaped as `whats_up`'s `now.overview(user)`, which Dana's own agent keeps reading whole. Global search (`search`) for an app reaches only its add-ons' search hooks. An approval or pick asked in a connected app's session (`connector-<id>`) leaves `items` once it is older than `CONNECTOR_HOLD_MINUTES`. The essentials add-on marks two reads for other assistants, `get_weather` and `get_current_time`; `where_was_i` (`signals.md`) is not offered to connected apps: a history of where the user was needs an opt-in of its own.
 
-The web Now screen also shows the user's live activities on top (its Live strip, from `GET /api/live`, not from this payload: `docs/live.md`, "Clients").
+The web's day also shows the user's live activities in its Now block (from `GET /api/live`, not from this payload: `docs/live.md`, "Clients").
 
 All endpoints need the API token like every other `/api/*` route. Clients must ignore fields they don't know; optional fields may be missing.
 
@@ -26,14 +26,16 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
   "quiet_total": 7,
   "notifications": {"total": 17, "noise": 11, "needs_you": 1},
   "day": {"slots": [Slot], "today": [DayItem], "calendar": true},
+  "line": DayLine,
   "home": {"pinned": [Tile], "custom": false, "reachable": true}
 }
 ```
 
+- `line`: the user's day as one line, which every current client draws (**`docs/day.md`**: the contract, the queue's rules, what each surface shows); `items`, `held` and `quiet` hold the cards it names by id. `day`, `setup` and the older keys stay for clients that do not know it.
 - `lede`: one line that never contradicts the queue under it. Today's briefing headline (with a final period) while it is fresh — made today, less than `LEDE_BRIEFING_HOURS` (3) ago — and `items` isn't empty; otherwise, from data at hand (no model): "<next event today> at HH:MM", else `null` — never a bare count, the queue header already has it. ", rain likely (60%)" is appended when the cached weather says so (on its own: "Rain likely (60%).").
 - `briefing` (`now.briefing_row`): the briefing row the web draws under the header, which opens the full-screen briefing (`docs/web-design.md`, "Moments"). Today's evening edition once it is made (`for_date` tomorrow), else the morning's until `BRIEFING_ROW_UNTIL_HOUR` (14:00), with `headline` null while it is not made yet (the row offers to make it); `null` after that or for a user who gets no briefing (`briefing.available`). The web leaves the `lede` out when it only repeats this headline.
 - `quiet`: pending suggestions that never pop up: every suggestion that came from a notification, call suggestions with `confidence` < `NOW_QUIET_CONFIDENCE` (0.7), and call suggestions beyond the queue's cap. At most 20; `quiet_total` is the full count.
-- `notifications`: same numbers as `GET /api/notifications/overview` `counts` (`total` = active, not snoozed; `noise` = `dismiss` bucket + anything from a quiet app; `needs_you`).
+- `notifications`: same numbers as `GET /api/notifications/overview` `counts` (`total` = active, not snoozed; `noise` = `dismiss` bucket + anything from a quiet app; `needs_you`; `people` = conversations waiting for the user's answer from the last 24 h: the Messages place's badge).
 - `day.calendar`: false when the calendar couldn't be read (events are then missing from the slots).
 - `setup`: Dana's own failing self-checks (`kind` "check", `source` "Dana check": no wake signal yet, no briefing today, no phone registered for push…), every one not hidden, in the same Item shape and with the same actions as before; they are **not** in `items` (the queue is what needs the user: approvals, notifications, loops, suggestions, late reminders, money, reconnects, the review). Clients show them after the queue as one row ("Dana needs setup · 3") that opens the list. Connections to reconnect (`kind` "reconnect") stay in `items`. Before this change the checks were the last cards of `items` (at most 3).
 - `held`: the user's held calls, a connected app's calls waiting for their OK (docs/connector.md, "Held calls"), oldest first, as approval items (below, "Held calls"). Their own key, not in `items`: older clients answer every approval in `items` by its session (`/api/now/act`), and these have none; a client that does not know `held` simply does not show them. Clients show them first among what needs the user.

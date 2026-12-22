@@ -13,7 +13,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,10 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.money.MoneyText
 import androidx.compose.material.icons.Icons
@@ -36,12 +32,7 @@ import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import io.github.ronganam.dana.ui.screens.money.*
 import io.github.ronganam.dana.ui.shell.Destination
@@ -56,7 +47,7 @@ import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ScreenRef
 
 /**
- * Money (More → Money; server docs/money.md → Money tab). It takes over More
+ * Money (Library → Money; server docs/money.md → Money tab). It takes over Library
  * and is [Destination.wide]: unfolded, the side pane holds the header, the
  * month switcher, "Synced …", the banners and the views as rows; the stage
  * (≈ 800dp in landscape) holds the view, with a transaction or saving item
@@ -100,7 +91,7 @@ fun rememberMoneyDestination(viewModel: MainViewModel): Destination {
     DisposableEffect(money) { onDispose { shell.setPlaceRef(null) } }
 
     return Destination(
-        place = Place.MORE,
+        place = Place.LIBRARY,
         picked = stacked && detail != null,
         onBack = { money.closeDetail() },
         list = { if (stacked) MoneyCover(money) else MoneySide(money) },
@@ -108,9 +99,7 @@ fun rememberMoneyDestination(viewModel: MainViewModel): Destination {
             { detail?.let { MoneyDetailPane(money, it, onClose = { money.closeDetail() }) } }
         } else {
             { MoneyStage(money) }
-        },
-        title = "Money",
-        wide = true
+        }
     )
 }
 
@@ -174,7 +163,7 @@ private fun MoneyView.icon(): androidx.compose.ui.graphics.vector.ImageVector = 
 }
 
 /**
- * The page header (back to More, "Money", "Synced 2 h ago" under it) and the
+ * The page header (back to Library, "Money", "Synced 2 h ago" under it) and the
  * month switcher: on the cover at the header's end ([monthInHeader]), so it
  * sits in the same place on every view and nothing moves when it hides on a
  * view that isn't by month; unfolded, a fixed row under the header.

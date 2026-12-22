@@ -1,6 +1,6 @@
 /* Open loops — what is waiting on the user and what they are waiting on (the phone addon's page, Dana.panel,
- * static/dana.js; docs/notifications.md, "Open loops"). A page under the Inbox (its back arrow goes there),
- * opened from the Inbox's Open loops row, the Board, Now's Open loops section ("All loops": ref type "loops")
+ * static/dana.js; docs/notifications.md, "Open loops"). A page under Messages (its back arrow goes there),
+ * opened from Messages' Open loops row, the Board, the day's Open loops card ("All loops": ref type "loops")
  * or with a loop's id (ref type "loop").
  *
  * The open view has two sections, Waiting on you and Waiting on them; Snoozed / Done / Dismissed are the
@@ -115,7 +115,7 @@
 
   const TEMPLATE = `
     <header class="top-bar page-header">
-      <button type="button" class="icon-btn dn-back" id="lp-back" aria-label="Back to the Inbox" title="Back to the Inbox"><i data-lucide="arrow-left"></i></button>
+      <button type="button" class="icon-btn dn-back" id="lp-back" aria-label="Back to Messages" title="Back to Messages"><i data-lucide="arrow-left"></i></button>
       <div class="ibx-titles"><h1 class="top-bar-title">Open loops</h1><span class="ibx-kicker" id="lp-kicker"></span></div>
       <div class="top-bar-actions">
         <button type="button" class="icon-btn" id="lp-refresh" title="Refresh"><i data-lucide="refresh-cw"></i></button>

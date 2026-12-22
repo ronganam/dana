@@ -6,8 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -16,16 +14,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import io.github.ronganam.dana.ui.viewmodels.CallsController
 import io.github.ronganam.dana.data.models.CallLabel
 import io.github.ronganam.dana.data.models.PhoneCall
 import io.github.ronganam.dana.ui.components.ContentTitle
@@ -50,8 +43,8 @@ internal fun CallListPane(
     playingId: String?,
     query: String,
     onQueryChange: (String) -> Unit,
-    isLoading: Boolean,
-    hasAnyCalls: Boolean,
+    state: CallsController.ListState,
+    onRetry: () -> Unit,
     onSelect: (PhoneCall) -> Unit,
     onUpload: () -> Unit,
     modifier: Modifier = Modifier,
@@ -82,8 +75,14 @@ internal fun CallListPane(
         }
 
         when {
-            isLoading && !hasAnyCalls -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            days.isEmpty() && state == CallsController.ListState.LOADING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Loading calls…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            days.isEmpty() && state == CallsController.ListState.FAILED -> Column(
+                Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Couldn't load the calls.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(onClick = onRetry, modifier = Modifier.padding(top = 12.dp)) { Text("Try again") }
             }
             days.isEmpty() -> CallsEmpty(searching = query.isNotBlank(), query = query, onUpload = onUpload)
             else -> LazyColumn(
@@ -124,7 +123,7 @@ private fun CallSearchField(query: String, onQueryChange: (String) -> Unit) {
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
-        placeholder = { Text("Search calls…", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+        placeholder = { Text("Search people and summaries", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {
@@ -202,7 +201,7 @@ internal fun CallsEmpty(searching: Boolean, query: String, onUpload: () -> Unit)
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = if (searching) "Try a name, a topic, or a word from the transcript."
+            text = if (searching) "Try a name or a word from the summary. The search in Library also looks inside transcripts."
             else "Recorded calls are transcribed, summarised and filed here.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant

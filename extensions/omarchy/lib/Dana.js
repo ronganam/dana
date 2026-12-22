@@ -358,6 +358,40 @@ function nowItem(raw) {
   }
 }
 
+// The day line (server/docs/day.md): what `/api/now`'s `line` adds. `first`:
+// the cards that wait for the user (the bar's count), `rest`: the ones that
+// can wait, `ahead`: what comes, [{ when, title, more }]. null from a server
+// without the line: every card counts, as before.
+var MAX_AHEAD = 4
+
+function dayLine(line, items) {
+  if (!line || typeof line !== "object" || !line.queue || typeof line.queue !== "object") return null
+  function pick(ids) {
+    return (Array.isArray(ids) ? ids : []).map(function(id) {
+      return items.filter(function(item) { return item.id === id })[0]
+    }).filter(function(x) { return !!x })
+  }
+  function titles(list) {
+    return (Array.isArray(list) ? list : []).map(function(x) { return oneLine(x && x.title, MAX_TITLE) }).filter(function(t) { return t !== "" })
+  }
+  function point(when, list) {
+    var t = titles(list)
+    if (t.length) ahead.push({ when: when, title: t[0], more: t.length - 1 })
+  }
+  var ahead = []
+  ;(Array.isArray(line.ahead) ? line.ahead : []).forEach(function(p) {
+    if (p && typeof p === "object") point(oneLine(p.label || p.time, 60), p.items)
+  })
+  point("", line.anytime)
+  var first = pick(line.queue.first), rest = pick(line.queue.rest)
+  // A card the line doesn't name is never lost: it is among those that can wait,
+  // and an approval always waits for the user.
+  items.forEach(function(item) {
+    if (first.indexOf(item) < 0 && rest.indexOf(item) < 0) (item.kind === "approval" ? first : rest).push(item)
+  })
+  return { first: first, rest: rest, ahead: ahead.slice(0, MAX_AHEAD) }
+}
+
 function parseNow(text) {
   var data
   try { data = typeof text === "string" ? JSON.parse(text) : text } catch (e) { return null }
@@ -365,9 +399,12 @@ function parseNow(text) {
   var items = Array.isArray(data.items) ? data.items.map(nowItem).filter(function(x) { return !!x }).slice(0, MAX_ITEMS) : []
   var n = data.notifications && typeof data.notifications === "object" ? data.notifications : {}
   function count(v) { var x = parseInt(v, 10); return isFinite(x) && x > 0 ? Math.min(x, 99999) : 0 }
+  var line = dayLine(data.line, items)
   return {
     lede: oneLine(data.lede, 300),
-    items: items,
+    items: line ? line.first : items,
+    rest: line ? line.rest : [],
+    ahead: line ? line.ahead : [],
     notifications: { total: count(n.total), needsYou: count(n.needs_you) }
   }
 }

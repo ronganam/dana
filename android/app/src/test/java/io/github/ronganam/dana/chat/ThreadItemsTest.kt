@@ -42,6 +42,14 @@ class ThreadItemsTest {
     }
 
     @Test
+    fun `loading an add-on's tools is no step`() {
+        val items = ThreadItem.of(listOf(user("u1", "Trains?"), tool("t1", "use_tools"), tool("t2", "get_zones"), dana("a1", "At 18:10.")))
+        assertEquals(listOf("Read your places"), (items[1] as ThreadItem.Tools).steps.map { it.label })
+        // Nothing else ran: the reply stands as it is.
+        assertTrue(ThreadItem.of(listOf(tool("t1", "use_tools"), dana("a1", "At 18:10."))).single() is ThreadItem.Plain)
+    }
+
+    @Test
     fun `a call that asks first stands alone and splits the steps`() {
         val items = ThreadItem.of(listOf(tool("t1", "list_tasks"), tool("t2", "delete_task", response = "", ok = null, asks = true), tool("t3", "get_weather")))
         assertEquals(listOf("t1", "t2", "t3"), items.map { it.key })

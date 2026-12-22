@@ -15,7 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Now's Home section against `server/tests/fixtures/ha_pinned_web.json`, and its pure rules. */
+/** The home controls against `server/tests/fixtures/ha_pinned_web.json`, and its pure rules. */
 class HomeModelTest {
 
     private val fixture: JsonObject by lazy {
@@ -111,14 +111,6 @@ class HomeModelTest {
         val merged = HomeModel.merged(home, mapOf("light.hall" to HomeModel.toggled(hall)))!!
         assertEquals(true, merged.pinned.first { it.entityId == "light.hall" }.isOn)
         assertEquals(home.pinned.size, merged.pinned.size)
-    }
-
-    @Test
-    fun columnsByWidth() {
-        assertEquals(2, HomeModel.columns(523f))  // a foldable's cover
-        assertEquals(2, HomeModel.columns(360f))  // a small phone
-        assertEquals(3, HomeModel.columns(690f))  // unfolded beside the thread
-        assertEquals(5, HomeModel.columns(1000f))
     }
 
     @Test

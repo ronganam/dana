@@ -47,7 +47,7 @@ def proposal_card(user: User, ctx: NowContext) -> List[Card]:
                  why=p["reason"], primary=cards.action("accept", "Save", {"proposal_id": p["id"]}),
                  secondary=[cards.action("dismiss", "Not right", {"proposal_id": p["id"]}),
                             cards.action("later", "Not today")],
-                 schedulable=False, ref={"type": "person", "id": p["person_id"]},
+                 schedulable=False, can_wait=True, ref={"type": "person", "id": p["person_id"]},
                  blocks=[{"type": "facts", "label": p["field"].capitalize(), "items": [p["value"]]}],
                  extra={"proposal": p})]
 

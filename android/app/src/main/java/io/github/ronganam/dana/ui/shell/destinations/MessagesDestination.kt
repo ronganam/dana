@@ -15,7 +15,6 @@ import io.github.ronganam.dana.ui.screens.notifications.InboxModel
 import io.github.ronganam.dana.ui.screens.notifications.InboxNothingPicked
 import io.github.ronganam.dana.ui.screens.notifications.InboxState
 import io.github.ronganam.dana.ui.shell.Destination
-import io.github.ronganam.dana.ui.shell.HeaderAsk
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
@@ -23,7 +22,7 @@ import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ThreadContext
 
 /**
- * The Inbox, the same product as the web Inbox (`InboxModel`): the list
+ * Messages, the same product as the web's (`InboxModel`): the list
  * (views, sections of notification rows) and one notification's detail on
  * the stage. Unfolded the first row is picked for you and the next one takes
  * its place when it is done; folded a row drills into the detail with a back
@@ -33,7 +32,7 @@ import io.github.ronganam.dana.ui.viewmodels.ThreadContext
  * `NotificationOverviewController`.
  */
 @Composable
-fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
+fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
     val shell = viewModel.shellController
     val nc = viewModel.notificationsController
     val oc = viewModel.notificationOverviewController
@@ -102,8 +101,8 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
             open = { n -> shell.selectNotifItem(n.id) },
             done = nc::done,
             snooze = nc::snoozeOne,
-            wake = { n -> nc.wake(listOf(n)); oc.notice("Back in the Inbox") },
-            restore = { n -> nc.restore(listOf(n)); oc.notice("Back in the Inbox") },
+            wake = { n -> nc.wake(listOf(n)); oc.notice("Back in Messages") },
+            restore = { n -> nc.restore(listOf(n)); oc.notice("Back in Messages") },
             clearAll = nc::clearAllSuggested,
             openOnPhone = { n ->
                 if (!PhoneNotificationActions.open(context, n.key, n.packageName)) oc.notice("Couldn't open ${InboxModel.appName(n)}")
@@ -144,9 +143,9 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
         if (suggestionPick != null && openSuggestion == null && loadedOnce) shell.selectNotifSuggestion(null)
     }
     return Destination(
-        place = Place.INBOX,
+        place = Place.MESSAGES,
         picked = loopsOpen || openSuggestion != null || (userPicked && picked != null),
-        onBack = { shell.clearPick(Place.INBOX) },
+        onBack = { shell.clearPick(Place.MESSAGES) },
         list = {
             // Only inside the pane does the layout say whether the stage is beside the list.
             val wide = LocalShellLayout.current != ShellLayout.STACKED
@@ -155,16 +154,14 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
                 state, if (wide && !loopsOpen && openSuggestion == null) pick?.id else null,
                 selectedSuggestion = if (wide) openSuggestion?.id else null,
                 loading = loading, actions = actions,
-                headerAsk = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null,
                 loopsOpen = wide && loopsOpen
             )
         },
-        askSlot = false,
         stage = {
             val wide = LocalShellLayout.current != ShellLayout.STACKED
             val n = picked
             when {
-                loopsOpen -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = if (wide) null else ({ shell.clearPick(Place.INBOX) }))
+                loopsOpen -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = if (wide) null else ({ shell.clearPick(Place.MESSAGES) }))
                 openSuggestion != null -> io.github.ronganam.dana.ui.screens.notifications.SuggestionDetail(
                     openSuggestion,
                     busy = openSuggestion.id in busy,
@@ -183,7 +180,7 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
                     rule = apps.firstOrNull { it.packageName == n.packageName }?.rule,
                     suggestions = suggestions,
                     busySuggestions = busy,
-                    onBack = if (wide) null else ({ shell.clearPick(Place.INBOX) }),
+                    onBack = if (wide) null else ({ shell.clearPick(Place.MESSAGES) }),
                     actions = actions
                 )
                 else -> InboxNothingPicked(view, empty = loadedOnce && order.isEmpty())
@@ -206,7 +203,7 @@ private fun InboxAutoPick(viewModel: MainViewModel, ids: List<String>, wide: Boo
         if (!loopsOpen && cur != null && cur.id !in ids && cur.id in lastOrder) {
             val i = lastOrder.indexOf(cur.id)
             val next = lastOrder.drop(i + 1).firstOrNull { it in ids } ?: lastOrder.take(i).lastOrNull { it in ids }
-            if (wide && next != null) shell.selectNotifItem(next, auto = true) else shell.clearPick(Place.INBOX)
+            if (wide && next != null) shell.selectNotifItem(next, auto = true) else shell.clearPick(Place.MESSAGES)
         } else if (wide && !loopsOpen && (cur == null || (cur.auto && cur.id !in ids)) && ids.isNotEmpty()) {
             shell.selectNotifItem(ids.first(), auto = true)
         } else if (!wide && cur?.auto == true) {

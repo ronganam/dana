@@ -58,6 +58,9 @@
 @media (max-width: 839px) {
   .ibx-toast, .app-toast { bottom: calc(var(--bottomnav-height) + 16px); }
 }
+@media (min-width: 840px) {
+  body.dock-on :is(.ibx-toast, .app-toast) { bottom: 92px; }   /* above the docked field */
+}
 
 /* Dialogs: the scrim, a card on surface high (28 px); a bottom sheet under 600 px (styles.css, section 11). */
 .ibx-modal { position: fixed; inset: 0; z-index: 150; background: var(--scrim); animation: dn-fade var(--dur-base) var(--ease-standard); display: flex; align-items: center; justify-content: center; padding: 16px; }

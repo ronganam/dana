@@ -8,7 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,13 +17,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.draw.clip
+import io.github.ronganam.dana.ui.viewmodels.CallsController
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.PhoneCall
 import io.github.ronganam.dana.ui.components.LabelChips
@@ -32,7 +31,6 @@ import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.OverflowMenu
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import androidx.compose.material.icons.outlined.Lock
-import io.github.ronganam.dana.ui.theme.Danger
 
 /**
  * The call page: its title and when, Ask Dana and Debrief (⋯ for labels,
@@ -42,11 +40,14 @@ import io.github.ronganam.dana.ui.theme.Danger
 @Composable
 internal fun CallDetailPane(
     call: PhoneCall,
+    /** Null while it loads. */
+    transcript: CallsController.CallTranscript?,
     player: CallAudioPlayer,
     showPlayer: Boolean,
     showKeyPoints: Boolean,
     onReanalyze: () -> Unit,
     onDelete: () -> Unit,
+    onRetryTranscript: () -> Unit,
     modifier: Modifier = Modifier,
     suggestions: List<CallSuggestion> = emptyList(),
     busySuggestions: Set<String> = emptySet(),
@@ -57,7 +58,7 @@ internal fun CallDetailPane(
     onOpenDebrief: () -> Unit = {},
     onAsk: () -> Unit = {}
 ) {
-    val turns = remember(call.transcript) { call.transcript?.let(::parseTranscript).orEmpty() }
+    val turns = remember(transcript?.text) { transcript?.text?.let(::parseTranscript).orEmpty() }
     val keyPoints = remember(call.summary) { call.summary?.let(::extractKeyPoints).orEmpty() }
     val summary = remember(call.summary) { call.summary?.let(::parseMarkdownToAnnotatedString) }
     val speakers = remember(turns) { turns.mapNotNull { it.speaker }.distinct() }
@@ -180,7 +181,14 @@ internal fun CallDetailPane(
 
         item(key = "transcript_head") {
             CallSection("Transcript", if (turns.isEmpty()) null else "${turns.size} ${if (turns.size == 1) "turn" else "turns"}")
-            if (call.transcript == null) PendingNote("No transcript yet.")
+            when {
+                transcript == null -> PendingNote("Loading the transcript…")
+                transcript.failed -> {
+                    PendingNote("Couldn't load the transcript.")
+                    TextButton(onClick = onRetryTranscript) { Text("Try again") }
+                }
+                transcript.text == null -> PendingNote("No transcript yet.")
+            }
         }
         items(turns.size, key = { "turn_$it" }) { i ->
             val t = turns[i]

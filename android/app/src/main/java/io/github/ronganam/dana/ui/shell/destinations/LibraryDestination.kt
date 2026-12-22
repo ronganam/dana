@@ -2,7 +2,6 @@ package io.github.ronganam.dana.ui.shell.destinations
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +25,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Visibility
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.NowRowLayout
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
@@ -39,10 +40,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
@@ -52,122 +50,134 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.theme.hues
-import io.github.ronganam.dana.ui.components.circuit.GroupRow
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
-import io.github.ronganam.dana.ui.shell.HeaderAsk
 import io.github.ronganam.dana.ui.shell.SearchPane
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.SearchController
 import io.github.ronganam.dana.ui.screens.MemoryScreen
 import io.github.ronganam.dana.ui.screens.SettingsScreen
 import io.github.ronganam.dana.ui.screens.about.AboutScreen
+import io.github.ronganam.dana.data.models.Task
+import io.github.ronganam.dana.ui.screens.reminders.isOpen
+import io.github.ronganam.dana.ui.screens.reminders.listSummary
+import io.github.ronganam.dana.ui.screens.reminders.momentSections
+import io.github.ronganam.dana.data.watches.kickerWords
 import io.github.ronganam.dana.ui.shell.Destination
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.PaneWindow
 import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
-import io.github.ronganam.dana.ui.viewmodels.MoreItem
+import io.github.ronganam.dana.ui.viewmodels.LibraryItem
 import io.github.ronganam.dana.ui.viewmodels.Place
+import io.github.ronganam.dana.ui.viewmodels.ShellController
 
 /**
- * More: Shopping, Money and Projects (each only with its addon: `shopping`,
- * `money`, `knowledge`), Calls, People, What Dana did, About you and
- * Settings (Open loops live in the Inbox). Shopping, Money, People, Calls and
- * Projects take over the place with their own list and stage, under a
- * "← More" link; the others open their screen in the stage
- * (full screen with "← More" on the cover). Settings takes the whole place (its
- * own page, back to More; unfolded too). The
- * weekly review from its notification; the old Memory screen only from a
+ * The Library: every other screen by name, Settings last (server docs/day.md,
+ * "The places"). Reminders, Watching, Shopping, Money and Projects (each only
+ * with its addon), Jobs, Browser, People and Calls take over the place with
+ * their own list and stage, and a back arrow to the Library; the others open
+ * their screen in the stage (full screen on the cover). Settings takes the
+ * whole place as one page, unfolded too; Signals, Dana's setup and What Dana
+ * did open from it and come back to it. The old Memory screen only from a
  * "memory" route (previous-layout links), backing out to About you.
  */
 @Composable
-fun rememberMoreDestination(viewModel: MainViewModel): Destination {
+fun rememberLibraryDestination(viewModel: MainViewModel): Destination {
     val shell = viewModel.shellController
-    val item by shell.more.collectAsState()
+    val item by shell.library.collectAsState()
     val addons by viewModel.addons.collectAsState()
-    val toMore = { shell.selectMore(null) }
-    // Its addon went away (turned off): back to More's list.
+    val toLibrary = { shell.selectLibrary(null) }
+    // Its addon went away (turned off): back to the Library's list.
     LaunchedEffect(item, addons) {
-        if ((item == MoreItem.SHOPPING && "shopping" !in addons) || (item == MoreItem.MONEY && "money" !in addons) ||
-            (item == MoreItem.PROJECTS && "knowledge" !in addons) || (item == MoreItem.JOBS && JOBS_ADDON !in addons && addons.isNotEmpty()) ||
-            (item == MoreItem.BROWSER && io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON !in addons)
-        ) toMore()
+        if ((item == LibraryItem.SHOPPING && "shopping" !in addons) || (item == LibraryItem.MONEY && "money" !in addons) ||
+            (item == LibraryItem.PROJECTS && "knowledge" !in addons) || (item == LibraryItem.JOBS && JOBS_ADDON !in addons && addons.isNotEmpty()) ||
+            (item == LibraryItem.BROWSER && io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON !in addons)
+        ) toLibrary()
     }
-    return when (item) {
-        MoreItem.SHOPPING -> takeOver(rememberShoppingDestination(viewModel), toMore)
-        MoreItem.MONEY -> takeOver(rememberMoneyDestination(viewModel), toMore)
-        MoreItem.PROJECTS -> takeOver(rememberProjectsDestination(viewModel), toMore)
-        MoreItem.BROWSER -> takeOver(rememberBrowserDestination(viewModel), toMore)
-        MoreItem.JOBS -> takeOver(rememberJobsDestination(viewModel), toMore)
-        MoreItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), toMore)
-        MoreItem.CALLS -> takeOver(io.github.ronganam.dana.ui.screens.rememberCallsDestination(viewModel), toMore)
-        // Settings is a page of its own: it takes the whole place (one pane, its back arrow to More), unfolded as on the cover.
-        MoreItem.SETTINGS, MoreItem.SIGNALS -> Destination(
-            place = Place.MORE,
+    // Back leaves for where it was opened: the Day, else the Library's list.
+    val leave = { if (!shell.backToDay()) toLibrary() }
+    val dest = when (item) {
+        LibraryItem.REMINDERS -> takeOver(rememberRemindersDestination(viewModel), shell, leave)
+        LibraryItem.WATCHING -> takeOver(rememberWatchingDestination(viewModel), shell, leave)
+        LibraryItem.SHOPPING -> takeOver(rememberShoppingDestination(viewModel), shell, leave)
+        LibraryItem.MONEY -> takeOver(rememberMoneyDestination(viewModel), shell, leave)
+        LibraryItem.PROJECTS -> takeOver(rememberProjectsDestination(viewModel), shell, leave)
+        LibraryItem.BROWSER -> takeOver(rememberBrowserDestination(viewModel), shell, leave)
+        LibraryItem.JOBS -> takeOver(rememberJobsDestination(viewModel), shell, leave)
+        LibraryItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), shell, leave)
+        LibraryItem.CALLS -> takeOver(io.github.ronganam.dana.ui.screens.rememberCallsDestination(viewModel), shell, leave)
+        // Settings is a page of its own: it takes the whole place (one pane, its back arrow to the Library), unfolded as on the cover.
+        LibraryItem.SETTINGS, LibraryItem.SIGNALS -> Destination(
+            place = Place.LIBRARY,
             picked = true,
-            onBack = { shell.clearPick(Place.MORE) },
+            onBack = { shell.clearPick(Place.LIBRARY) },
             list = { SettingsPlace(viewModel, item!!) },
             stage = null,
-            backable = true,
-            askSlot = false
+            backable = true
         )
         else -> Destination(
-            place = Place.MORE,
+            place = Place.LIBRARY,
             picked = item != null,
-            onBack = { shell.clearPick(Place.MORE) },
-            list = { MoreList(viewModel, item) },
-            stage = { MoreStage(viewModel, item) },
-            // Its header has the buttons (PlaceHeader's trailing slot).
-            askSlot = false
+            onBack = { shell.clearPick(Place.LIBRARY) },
+            list = { LibraryList(viewModel, item) },
+            stage = { LibraryStage(viewModel, item) }
         )
     }
+    // One thing opened on the Day and closed any other way (its own arrow, Done, Delete): the Day, not that screen's list.
+    val stacked = LocalShellLayout.current == ShellLayout.STACKED
+    var open by remember(item) { mutableStateOf(false) }
+    LaunchedEffect(item, stacked, dest.picked) {
+        if (stacked && open && !dest.picked && shell.dayReturn == ShellController.DayReturn.ITEM) shell.backToDay()
+        open = stacked && dest.picked
+    }
+    return dest
 }
 
 /**
- * Settings (or its Signals page) in place of More: one pane with the page's
+ * Settings (or its Signals page) in place of the Library: one pane with the page's
  * own header and back arrow (a Settings sub-page back to the hub, the hub
- * back to More), and Back doing the same.
+ * back to the Library), and Back doing the same.
  */
 @Composable
-private fun SettingsPlace(viewModel: MainViewModel, item: MoreItem) {
+private fun SettingsPlace(viewModel: MainViewModel, item: LibraryItem) {
     val shell = viewModel.shellController
-    val back = { shell.clearPick(Place.MORE) }
+    val back = { shell.clearPick(Place.LIBRARY) }
     androidx.activity.compose.BackHandler(onBack = back)
     PaneWindow(Modifier.fillMaxSize()) {
-        if (item == MoreItem.SIGNALS) io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
+        if (item == LibraryItem.SIGNALS) io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
         else SettingsScreen(
-            viewModel, onBack = back, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) },
-            onOpenActions = { shell.openActionsFromSettings() }
+            viewModel, onBack = back, onOpenSignals = { shell.selectLibrary(LibraryItem.SIGNALS) },
+            onOpenActions = { shell.openFrom(LibraryItem.SETTINGS, LibraryItem.ACTIONS) },
+            onOpenSetup = { shell.openFrom(LibraryItem.SETTINGS, LibraryItem.SETUP) }
         )
     }
 }
 
 /**
- * A More item with its own list + stage, shown in place of More: its top
- * level's [io.github.ronganam.dana.ui.components.circuit.PageHeader] gets the
- * back arrow to More ([io.github.ronganam.dana.ui.components.circuit.LocalPageBack]),
- * and Back from its list returns to More.
+ * A Library item with its own list + stage, shown in place of the Library: its
+ * header gets the back arrow ([LocalPageBack]), and Back from its list [leave]s
+ * it (one thing opened on the Day: from that thing).
  */
-private fun takeOver(inner: Destination, toMore: () -> Unit) = Destination(
-    place = Place.MORE,
+private fun takeOver(inner: Destination, shell: ShellController, leave: () -> Unit) = Destination(
+    place = Place.LIBRARY,
     picked = inner.picked,
-    onBack = { if (inner.backable) inner.onBack() else toMore() },
-    list = {
-        CompositionLocalProvider(io.github.ronganam.dana.ui.components.circuit.LocalPageBack provides toMore) { inner.list() }
+    onBack = {
+        val fromDay = shell.dayReturn == ShellController.DayReturn.ITEM
+        if (inner.backable) inner.onBack()
+        if (!inner.backable || fromDay) leave()
     },
+    list = { CompositionLocalProvider(LocalPageBack provides leave) { inner.list() } },
     stage = inner.stage,
-    title = inner.title,
-    kicker = inner.kicker,
     backable = true,
-    wide = inner.wide,
-    askSlot = false
+    dayView = inner.dayView,
+    listWidth = inner.listWidth
 )
 
-/** One row of More: the item, what is in it in one line, and the items whose pages mark it as open. */
-private class MoreRow(val item: MoreItem, val line: String, val matches: Set<MoreItem> = setOf(item))
+/** One row of the Library: the item, what is in it in one line ([warm]: something there needs you), and the items whose pages mark it as open. */
+private class LibraryRow(val item: LibraryItem, val line: String, val warm: Boolean = false, val matches: Set<LibraryItem> = setOf(item))
 
-/** More's Browser row: what waits on you or runs, else what it is. */
+/** The Browser row: what waits on you or runs, else what it is. */
 @Composable
 private fun browserLine(viewModel: MainViewModel): String {
     val overview by viewModel.browserController.overview.collectAsState()
@@ -184,7 +194,7 @@ private fun browserLine(viewModel: MainViewModel): String {
 /** The jobs add-on's name in `/api/me`'s `addons`. */
 internal const val JOBS_ADDON = "jobs"
 
-/** More's Jobs row: what needs you, else how many Dana is on, else what a job is. */
+/** The Jobs row: what needs you, else how many Dana is on, else what a job is. */
 @Composable
 private fun jobsLine(viewModel: MainViewModel): String {
     val list by viewModel.jobsController.list.collectAsState()
@@ -201,7 +211,7 @@ private fun jobsLine(viewModel: MainViewModel): String {
 private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
 
 @Composable
-private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
+private fun LibraryList(viewModel: MainViewModel, selected: LibraryItem?) {
     val shell = viewModel.shellController
     val calls by viewModel.callsController.calls.collectAsState()
     val people by viewModel.peopleController.people.collectAsState()
@@ -214,17 +224,21 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
     LaunchedEffect(Unit) {
         viewModel.peopleController.fetch()
     }
+    val tasks by viewModel.tasksController.tasks.collectAsState()
+    val watches by viewModel.watchingController.watches.collectAsState()
     val yours = listOfNotNull(
-        MoreRow(MoreItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "Your shopping list").takeIf { "shopping" in addons },
-        MoreRow(MoreItem.MONEY, "Spending, accounts and savings").takeIf { "money" in addons },
-        MoreRow(MoreItem.PROJECTS, "Plans, decisions and files").takeIf { "knowledge" in addons },
-        MoreRow(MoreItem.JOBS, jobsLine(viewModel)).takeIf { JOBS_ADDON in addons },
-        MoreRow(MoreItem.BROWSER, browserLine(viewModel)).takeIf { io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON in addons },
-        MoreRow(MoreItem.PEOPLE, if (people.isNotEmpty()) count(people.size, "person", "people") else "The people in your life"),
-        MoreRow(MoreItem.CALLS, if (calls.isNotEmpty()) count(calls.size, "call recorded", "calls recorded") else "Your recorded calls and their notes"),
+        LibraryRow(LibraryItem.REMINDERS, remember(tasks) { reminderWords(tasks) }).takeIf { "tasks" in addons || addons.isEmpty() },
+        LibraryRow(LibraryItem.WATCHING, if (watches.isEmpty()) "What Dana looks out for" else kickerWords(watches)),
+        LibraryRow(LibraryItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "Your shopping list").takeIf { "shopping" in addons },
+        LibraryRow(LibraryItem.MONEY, "Spending, accounts and savings").takeIf { "money" in addons },
+        LibraryRow(LibraryItem.PROJECTS, "Plans, decisions and files").takeIf { "knowledge" in addons },
+        LibraryRow(LibraryItem.JOBS, jobsLine(viewModel)).takeIf { JOBS_ADDON in addons },
+        LibraryRow(LibraryItem.BROWSER, browserLine(viewModel)).takeIf { io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON in addons },
+        LibraryRow(LibraryItem.PEOPLE, if (people.isNotEmpty()) count(people.size, "person", "people") else "The people in your life"),
+        LibraryRow(LibraryItem.CALLS, if (calls.isNotEmpty()) count(calls.size, "call recorded", "calls recorded") else "Your recorded calls and their notes"),
         home?.let { h ->
             val on = h.pinned.count { it.isOn == true }
-            MoreRow(MoreItem.HOME, if (h.pinned.isEmpty()) "Pin the lights and switches you use" else "${if (on == 0) "All off" else "$on on"} · ${count(h.pinned.size, "control", "controls")}")
+            LibraryRow(LibraryItem.HOME, if (h.pinned.isEmpty()) "Pin the lights and switches you use" else "${if (on == 0) "All off" else "$on on"} · ${count(h.pinned.size, "control", "controls")}")
         }
     )
     // Today's briefing and the weekly review: full pages over the shell.
@@ -236,8 +250,8 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
     }
     val today = java.time.LocalDate.now().toString()
     val days = listOfNotNull(
-        MoreRow(MoreItem.BRIEFING, briefing?.takeIf { it.date == today && it.headline.isNotBlank() }?.headline ?: "Your day in one page"),
-        MoreRow(MoreItem.REVIEW, review?.let { r ->
+        LibraryRow(LibraryItem.BRIEFING, briefing?.takeIf { it.date == today && it.headline.isNotBlank() }?.headline ?: "Your day in one page"),
+        LibraryRow(LibraryItem.REVIEW, review?.let { r ->
             val open = r.items.size
             when {
                 r.status == "pending" && open > 0 -> if (open == 1) "1 thing to decide" else "$open things to decide"
@@ -246,10 +260,16 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
             }
         } ?: "Every Saturday evening").takeIf { "tasks" in addons }
     )
+    val toFix = nowPayload?.setup.orEmpty().size
     val dana = listOf(
-        MoreRow(MoreItem.ACTIONS, "Things she did on her own, each with undo"),
-        MoreRow(MoreItem.ABOUT, "What Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY, MoreItem.SETUP)),
-        MoreRow(MoreItem.SETTINGS, "Server, notifications, voice and calls", setOf(MoreItem.SETTINGS, MoreItem.SIGNALS))
+        LibraryRow(LibraryItem.ACTIONS, "Things she did on her own, each with undo"),
+        LibraryRow(LibraryItem.ABOUT, "What Dana knows about you", matches = setOf(LibraryItem.ABOUT, LibraryItem.MEMORY)),
+        LibraryRow(
+            LibraryItem.SETTINGS,
+            // Dana's own setup shows here with its count, not on the Day.
+            when (toFix) { 0 -> "Server, notifications, voice and calls"; 1 -> "1 thing to fix"; else -> "$toFix things to fix" },
+            warm = toFix > 0, matches = setOf(LibraryItem.SETTINGS, LibraryItem.SIGNALS, LibraryItem.SETUP)
+        )
     )
     // Add-ons' own screens (server docs/screens.md): whatever the user's add-ons describe, none named here.
     val screens = viewModel.addonScreensController
@@ -259,8 +279,7 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
     val search by viewModel.searchController.state.collectAsState()
     val query = shell.searchDraft.text
     Column(Modifier.fillMaxSize()) {
-        // The header buttons (folded: the conversation and Ask Dana) on the 16dp margin, as on every place.
-        PlaceHeader("More", supporting = "Your things and Dana's settings", trailing = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null)
+        PlaceHeader("Library", supporting = "Your things and Dana's settings")
         // Search your things: reminders, calls, people, notes, notifications, shopping (GET /api/search).
         SearchField(
             value = shell.searchDraft,
@@ -286,30 +305,38 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
                 )
             }
         } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
-            MoreGroup("Your things", yours, selected, wide, 0) { shell.selectMore(it) }
+            LibraryGroup("Your things", yours, selected, wide, 0) { shell.selectLibrary(it) }
             if (addonEntries.isNotEmpty()) AddonGroup(
-                addonEntries, open = addonOpen?.takeIf { wide && selected == MoreItem.ADDON }, arriveFrom = yours.size,
+                addonEntries, open = addonOpen?.takeIf { wide && selected == LibraryItem.ADDON }, arriveFrom = yours.size,
                 modifier = Modifier.padding(top = 24.dp)
             ) { shell.openAddonScreen(it.ref) }
-            MoreGroup("Your days", days, selected, wide, yours.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
-            MoreGroup("Dana", dana, selected, wide, yours.size + days.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
+            LibraryGroup("Your days", days, selected, wide, yours.size, Modifier.padding(top = 24.dp)) { shell.selectLibrary(it) }
+            LibraryGroup("Dana", dana, selected, wide, yours.size + days.size, Modifier.padding(top = 24.dp)) { shell.selectLibrary(it) }
         }
     }
 }
 
-/** A titled group of More's rows; unfolded, the open item's row is marked (the accent tint and bar). */
+/** The Reminders row: how many are open, and late ones first. */
+private fun reminderWords(tasks: List<Task>): String {
+    val open = tasks.filter(::isOpen)
+    if (open.isEmpty()) return "Nothing to remember"
+    return listSummary(momentSections(open, java.time.LocalDateTime.now()))
+}
+
+/** A titled group of the Library's rows; unfolded, the open item's row is marked (the accent tint and bar). */
 @Composable
-private fun MoreGroup(title: String, rows: List<MoreRow>, selected: MoreItem?, wide: Boolean, arriveFrom: Int, modifier: Modifier = Modifier, onSelect: (MoreItem) -> Unit) {
+private fun LibraryGroup(title: String, rows: List<LibraryRow>, selected: LibraryItem?, wide: Boolean, arriveFrom: Int, modifier: Modifier = Modifier, onSelect: (LibraryItem) -> Unit) {
     val c = circuitColors
     Column(modifier.fillMaxWidth()) {
         SectionHeader(title)
         Spacer(Modifier.height(4.dp))
         GroupedSection {
             rows.forEachIndexed { index, r ->
-                item(key = r.item, modifier = Modifier.arrive("more", arriveFrom + index)) {
+                item(key = r.item, modifier = Modifier.arrive("library", arriveFrom + index)) {
                     NowRowLayout(
                         title = r.item.label,
                         supporting = r.line,
+                        supportingColor = if (r.warm) c.warm else Color.Unspecified,
                         leading = { IconCircle(r.item.icon(), c.accent) },
                         selected = wide && selected in r.matches,
                         onClick = { onSelect(r.item) }
@@ -335,7 +362,7 @@ private fun AddonGroup(
         Spacer(Modifier.height(4.dp))
         GroupedSection {
             entries.forEachIndexed { index, e ->
-                item(key = "addon:${e.addon}/${e.id}", modifier = Modifier.arrive("more", arriveFrom + index)) {
+                item(key = "addon:${e.addon}/${e.id}", modifier = Modifier.arrive("library", arriveFrom + index)) {
                     NowRowLayout(
                         title = e.title,
                         supporting = e.text.ifBlank { null },
@@ -356,27 +383,29 @@ private fun AddonGroup(
     }
 }
 
-/** A More item's icon (Material Symbols, outlined). */
-private fun MoreItem.icon(): ImageVector = when (this) {
-    MoreItem.SHOPPING -> Icons.Outlined.ShoppingCart
-    MoreItem.MONEY -> Icons.Outlined.AccountBalanceWallet
-    MoreItem.PROJECTS -> Icons.Outlined.FolderOpen
-    MoreItem.BROWSER -> Icons.Outlined.Language
-    MoreItem.JOBS -> io.github.ronganam.dana.ui.screens.jobs.JobGlyph
-    MoreItem.CALLS -> Icons.Outlined.Call
-    MoreItem.PEOPLE -> Icons.Outlined.People
-    MoreItem.LOOPS -> Icons.Outlined.Autorenew
-    MoreItem.ACTIONS -> Icons.Outlined.History
-    MoreItem.ABOUT, MoreItem.MEMORY -> Icons.Outlined.Person
-    MoreItem.REVIEW -> Icons.Outlined.CalendarMonth
-    MoreItem.BRIEFING -> Icons.Outlined.WbSunny
-    MoreItem.SETUP -> Icons.Outlined.Person
-    MoreItem.HOME -> Icons.Outlined.Home
-    MoreItem.SETTINGS, MoreItem.SIGNALS -> Icons.Outlined.Settings
-    MoreItem.ADDON -> Icons.Outlined.Extension
+/** A Library item's icon (Material Symbols, outlined). */
+private fun LibraryItem.icon(): ImageVector = when (this) {
+    LibraryItem.REMINDERS -> Icons.Outlined.Notifications
+    LibraryItem.WATCHING -> Icons.Outlined.Visibility
+    LibraryItem.SHOPPING -> Icons.Outlined.ShoppingCart
+    LibraryItem.MONEY -> Icons.Outlined.AccountBalanceWallet
+    LibraryItem.PROJECTS -> Icons.Outlined.FolderOpen
+    LibraryItem.BROWSER -> Icons.Outlined.Language
+    LibraryItem.JOBS -> io.github.ronganam.dana.ui.screens.jobs.JobGlyph
+    LibraryItem.CALLS -> Icons.Outlined.Call
+    LibraryItem.PEOPLE -> Icons.Outlined.People
+    LibraryItem.LOOPS -> Icons.Outlined.Autorenew
+    LibraryItem.ACTIONS -> Icons.Outlined.History
+    LibraryItem.ABOUT, LibraryItem.MEMORY -> Icons.Outlined.Person
+    LibraryItem.REVIEW -> Icons.Outlined.CalendarMonth
+    LibraryItem.BRIEFING -> Icons.Outlined.WbSunny
+    LibraryItem.SETUP -> Icons.Outlined.Person
+    LibraryItem.HOME -> Icons.Outlined.Home
+    LibraryItem.SETTINGS, LibraryItem.SIGNALS -> Icons.Outlined.Settings
+    LibraryItem.ADDON -> Icons.Outlined.Extension
 }
 
-/** More's search field: a tonal pill with a search icon and × to clear. */
+/** The Library's search field: a tonal pill with a search icon and × to clear. */
 @Composable
 private fun SearchField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
@@ -409,56 +438,50 @@ private fun SearchField(value: TextFieldValue, onChange: (TextFieldValue) -> Uni
 }
 
 @Composable
-private fun MoreStage(viewModel: MainViewModel, item: MoreItem?) {
+private fun LibraryStage(viewModel: MainViewModel, item: LibraryItem?) {
     val stacked = LocalShellLayout.current == ShellLayout.STACKED
     if (item == null) {
         // Unfolded with nothing open: one plain line (docs/design.md §3, Empty state).
         Text(
-            "What you pick in More opens here.",
+            "What you pick in the Library opens here.",
             style = MaterialTheme.typography.bodyLarge,
             color = circuitColors.inkSoft,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)
         )
-    } else MoreItemStage(viewModel, item, stacked)
+    } else LibraryItemStage(viewModel, item, stacked)
 }
 
 /**
- * One More item's page. Each page draws its own PageHeader: the back arrow on
- * the cover (null unfolded, where the page sits beside More's list), always
+ * One Library item's page. Each page draws its own PageHeader: the back arrow on
+ * the cover (null unfolded, where the page sits beside the Library's list), always
  * for the pages reached from another page (Settings' Signals, About you's
  * Memory, the weekly review). [LocalPageBack] carries the same back for the
  * pages that don't take it as a parameter (Calls).
  */
 @Composable
-private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boolean) {
+private fun LibraryItemStage(viewModel: MainViewModel, item: LibraryItem, stacked: Boolean) {
     val shell = viewModel.shellController
-    val back = { shell.clearPick(Place.MORE) }
+    val back = { shell.clearPick(Place.LIBRARY) }
     val coverBack = if (stacked) back else null
     CompositionLocalProvider(LocalPageBack provides coverBack) {
         PaneWindow(Modifier.fillMaxSize()) {
             when (item) {
-                // They take over the place (rememberMoreDestination); never shown in this stage.
-                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS, MoreItem.BROWSER, MoreItem.JOBS, MoreItem.PEOPLE, MoreItem.CALLS -> Unit
-                MoreItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
-                MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack, onOpenSetup = { shell.openSetupFromAbout() })
-                // From About you (Back returns there) or Now's "Dana needs setup" row.
-                MoreItem.SETUP -> io.github.ronganam.dana.ui.screens.about.SetupScreen(viewModel, onBack = if (stacked || shell.setupFromAbout) back else null)
-                // A row of More: its back goes there; a Settings sub-page always has its own (to Settings).
-                MoreItem.SETTINGS -> SettingsScreen(
-                    viewModel, onBack = coverBack, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) },
-                    onOpenActions = { shell.openActionsFromSettings() }
-                )
-                // Open loops live in the Inbox now; an old pick of this item still shows them.
-                MoreItem.LOOPS -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = coverBack)
-                MoreItem.ACTIONS -> io.github.ronganam.dana.ui.screens.actions.ActionLogScreen(viewModel, onBack = if (stacked || shell.actionsFromSettings) back else null)
-                // Reached from Settings, so Back returns there.
-                MoreItem.SIGNALS -> io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
-                // Full pages over the shell (ShellController.selectMore opens them); never shown in this stage.
-                MoreItem.BRIEFING, MoreItem.REVIEW -> Unit
-                MoreItem.ADDON -> {
+                // They take over the place (rememberLibraryDestination); never shown in this stage.
+                LibraryItem.REMINDERS, LibraryItem.WATCHING, LibraryItem.SHOPPING, LibraryItem.MONEY, LibraryItem.PROJECTS, LibraryItem.BROWSER,
+                LibraryItem.JOBS, LibraryItem.PEOPLE, LibraryItem.CALLS, LibraryItem.SETTINGS, LibraryItem.SIGNALS -> Unit
+                LibraryItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
+                LibraryItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack, onOpenSetup = { shell.openFrom(LibraryItem.ABOUT, LibraryItem.SETUP) })
+                // From Settings or About you (Back returns there).
+                LibraryItem.SETUP -> io.github.ronganam.dana.ui.screens.about.SetupScreen(viewModel, onBack = if (stacked || shell.openedFrom != null) back else null)
+                // Open loops live in Messages now; an old pick of this item still shows them.
+                LibraryItem.LOOPS -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = coverBack)
+                LibraryItem.ACTIONS -> io.github.ronganam.dana.ui.screens.actions.ActionLogScreen(viewModel, onBack = if (stacked || shell.openedFrom != null) back else null)
+                // Full pages over the shell (ShellController.selectLibrary opens them); never shown in this stage.
+                LibraryItem.BRIEFING, LibraryItem.REVIEW -> Unit
+                LibraryItem.ADDON -> {
                     val ref by shell.addonScreen.collectAsState()
                     val screens = viewModel.addonScreensController
-                    // Opened from More's row or a link; a fold / unfold keeps the screens opened from it.
+                    // Opened from its row or a link; a fold / unfold keeps the screens opened from it.
                     LaunchedEffect(ref) {
                         val r = ref
                         val first = screens.stack.value.firstOrNull()?.ref
@@ -466,7 +489,7 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
                     }
                     io.github.ronganam.dana.ui.screens.addons.AddonScreenView(screens, onBack = coverBack)
                 }
-                MoreItem.HOME -> {
+                LibraryItem.HOME -> {
                     val homeState = rememberHomeState(viewModel)
                     LaunchedEffect(Unit) { viewModel.nowController.refresh() }
                     io.github.ronganam.dana.ui.screens.now.HomeControlsPage(homeState.home, homeState.handlers, onBack = coverBack)

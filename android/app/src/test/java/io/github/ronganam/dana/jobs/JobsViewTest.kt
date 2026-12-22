@@ -20,7 +20,7 @@ import io.github.ronganam.dana.data.models.ActionLogEntry
 import io.github.ronganam.dana.data.models.ActionWhy
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.ui.viewmodels.ActionLogText
-import io.github.ronganam.dana.ui.viewmodels.MoreItem
+import io.github.ronganam.dana.ui.viewmodels.LibraryItem
 import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ShellController
 import kotlinx.serialization.json.JsonObject
@@ -53,6 +53,7 @@ class JobsViewTest {
         assertEquals(listOf("1", "2", "3", "4", "5"), now.rows.map { it.id })
         assertEquals(7, now.total)
         assertEquals("All jobs · 7", now.more)
+        assertTrue("one whose card asks is not said twice", nowJobs(list, setOf(few.rows[0].id)).rows.none { it.id == few.rows[0].id })
         assertTrue(nowJobs(null).isEmpty)
         assertTrue("closed jobs stay off Now", nowJobs(JobsList(emptyList(), listOf(card(1, "done")), JobCounts(0, 0))).isEmpty)
     }
@@ -124,11 +125,11 @@ class JobsViewTest {
 
         val shell = ShellController()
         shell.openRoute("jobs/12")
-        assertEquals(Place.MORE, shell.place.value)
-        assertEquals(MoreItem.JOBS, shell.more.value)
+        assertEquals(Place.LIBRARY, shell.place.value)
+        assertEquals(LibraryItem.JOBS, shell.library.value)
         assertEquals("12", shell.jobRequest.value!!.id)
         shell.openRoute("jobs?from=push")
-        assertEquals(MoreItem.JOBS, shell.more.value)
+        assertEquals(LibraryItem.JOBS, shell.library.value)
         assertNull("the list", shell.jobRequest.value!!.id)
     }
 

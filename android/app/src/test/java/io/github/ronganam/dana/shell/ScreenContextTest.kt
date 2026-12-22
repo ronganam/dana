@@ -1,6 +1,6 @@
 package io.github.ronganam.dana.shell
 
-import io.github.ronganam.dana.ui.viewmodels.MoreItem
+import io.github.ronganam.dana.ui.viewmodels.LibraryItem
 import io.github.ronganam.dana.ui.viewmodels.SettingsPage
 import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ScreenContext
@@ -29,22 +29,22 @@ class ScreenContextTest {
     fun shellStateMapsToScreen() {
         assertEquals(
             ScreenRef("suggestion", "12", "Call the garage"),
-            ScreenContext.forShell(ShellSnapshot(Place.NOW, nowItem = ShellSnapshot.NowPick("sug:12", "Call the garage", "call", "c1")))
+            ScreenContext.forShell(ShellSnapshot(Place.DAY, nowItem = ShellSnapshot.NowPick("sug:12", "Call the garage", "call", "c1")))
         )
-        assertEquals(ScreenRef("task", "t1", "לקנות חלב"), ScreenContext.forShell(ShellSnapshot(Place.REMINDERS, reminder = "t1" to "לקנות חלב")))
+        assertEquals(ScreenRef("task", "t1", "לקנות חלב"), ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.REMINDERS, reminder = "t1" to "לקנות חלב")))
         assertEquals(
             ScreenRef("notification", "n9", "WhatsApp"),
-            ScreenContext.forShell(ShellSnapshot(Place.INBOX, notifApp = ShellSnapshot.NotifPick("com.whatsapp", "WhatsApp", "n9")))
+            ScreenContext.forShell(ShellSnapshot(Place.MESSAGES, notifApp = ShellSnapshot.NotifPick("com.whatsapp", "WhatsApp", "n9")))
         )
-        assertNull(ScreenContext.forShell(ShellSnapshot(Place.INBOX, notifApp = ShellSnapshot.NotifPick("com.whatsapp", "WhatsApp", null))))
-        assertEquals(ScreenRef("call", "c1", "Mom"), ScreenContext.forShell(ShellSnapshot(Place.MORE, more = MoreItem.CALLS, call = "c1" to "Mom")))
-        assertEquals(ScreenRef("person", "p1", "Gal"), ScreenContext.forShell(ShellSnapshot(Place.MORE, more = MoreItem.PEOPLE, person = "p1" to "Gal")))
+        assertNull(ScreenContext.forShell(ShellSnapshot(Place.MESSAGES, notifApp = ShellSnapshot.NotifPick("com.whatsapp", "WhatsApp", null))))
+        assertEquals(ScreenRef("call", "c1", "Mom"), ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.CALLS, call = "c1" to "Mom")))
+        assertEquals(ScreenRef("person", "p1", "Gal"), ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.PEOPLE, person = "p1" to "Gal")))
         // The weekly review is a full page over the shell: it stands for the screen, whatever place is under it.
-        assertEquals("review", ScreenContext.forShell(ShellSnapshot(Place.NOW, fullPage = io.github.ronganam.dana.ui.viewmodels.FullPage.REVIEW, reviewId = "w46"))?.kind)
-        assertNull(ScreenContext.forShell(ShellSnapshot(Place.MORE, more = MoreItem.CALLS, call = "c1" to "Mom", fullPage = io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING)))
+        assertEquals("review", ScreenContext.forShell(ShellSnapshot(Place.DAY, fullPage = io.github.ronganam.dana.ui.viewmodels.FullPage.REVIEW, reviewId = "w46"))?.kind)
+        assertNull(ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.CALLS, call = "c1" to "Mom", fullPage = io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING)))
         // A person picked earlier doesn't count while Calls is open.
-        assertNull(ScreenContext.forShell(ShellSnapshot(Place.MORE, more = MoreItem.CALLS, person = "p1" to "Gal")))
-        assertNull(ScreenContext.forShell(ShellSnapshot(Place.MORE, more = MoreItem.ABOUT)))
+        assertNull(ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.CALLS, person = "p1" to "Gal")))
+        assertNull(ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.ABOUT)))
     }
 
     @Test
@@ -97,10 +97,10 @@ class ScreenContextTest {
     }
 
     @Test
-    fun backFromSettingsPopsItsPageThenGoesToMore() {
+    fun backFromSettingsPopsItsPageThenGoesToTheLibrary() {
         val shell = ShellController()
         shell.openRoute("settings")
-        assertEquals(MoreItem.SETTINGS, shell.more.value)
+        assertEquals(LibraryItem.SETTINGS, shell.library.value)
         shell.openSettingsPage(SettingsPage.APP_RULES)
         shell.openSettingsPage(SettingsPage.APP_RULE, app = "com.example.chat")
         shell.clearPick()
@@ -108,45 +108,88 @@ class ScreenContextTest {
         assertNull(shell.settingsApp)
         shell.clearPick()
         assertNull(shell.settingsPage)
-        assertEquals(MoreItem.SETTINGS, shell.more.value)
+        assertEquals(LibraryItem.SETTINGS, shell.library.value)
         shell.clearPick()
-        assertNull(shell.more.value)
-        // Signals and What Dana did, opened from Settings, return there.
-        shell.selectMore(MoreItem.SETTINGS)
-        shell.selectMore(MoreItem.SIGNALS)
+        assertNull(shell.library.value)
+        // Signals, What Dana did and the setup, opened from Settings, return there.
+        shell.selectLibrary(LibraryItem.SETTINGS)
+        shell.selectLibrary(LibraryItem.SIGNALS)
         shell.clearPick()
-        assertEquals(MoreItem.SETTINGS, shell.more.value)
-        shell.openActionsFromSettings()
+        assertEquals(LibraryItem.SETTINGS, shell.library.value)
+        shell.openFrom(LibraryItem.SETTINGS, LibraryItem.ACTIONS)
         shell.clearPick()
-        assertEquals(MoreItem.SETTINGS, shell.more.value)
-        shell.selectMore(MoreItem.MEMORY)
+        assertEquals(LibraryItem.SETTINGS, shell.library.value)
+        shell.openFrom(LibraryItem.ABOUT, LibraryItem.SETUP)
         shell.clearPick()
-        assertEquals(MoreItem.ABOUT, shell.more.value)
+        assertEquals(LibraryItem.ABOUT, shell.library.value)
+        shell.selectLibrary(LibraryItem.MEMORY)
+        shell.clearPick()
+        assertEquals(LibraryItem.ABOUT, shell.library.value)
     }
 
     @Test
-    fun routesReachTheCircuitPlaces() {
+    fun routesReachTheirPlaces() {
         val shell = ShellController()
         shell.openRoute("notifications")
-        assertEquals(Place.INBOX, shell.place.value)
+        assertEquals(Place.MESSAGES, shell.place.value)
         shell.openRoute("now")
         shell.openRoute("inbox")
-        assertEquals(Place.INBOX, shell.place.value)
-        shell.openRoute("watching")
-        assertEquals(Place.WATCHING, shell.place.value)
-        // Projects lives under More now.
-        shell.openRoute("projects")
-        assertEquals(Place.MORE, shell.place.value)
-        assertEquals(MoreItem.PROJECTS, shell.more.value)
-        // Back from it returns to More's list.
-        shell.clearPick(Place.MORE)
-        assertNull(shell.more.value)
+        assertEquals(Place.MESSAGES, shell.place.value)
+        // Every older route and shortcut lands on its screen, now in the Library.
+        mapOf(
+            "tasks" to LibraryItem.REMINDERS, "reminders" to LibraryItem.REMINDERS, "watching" to LibraryItem.WATCHING, "watches" to LibraryItem.WATCHING,
+            "shopping" to LibraryItem.SHOPPING, "money" to LibraryItem.MONEY, "calls" to LibraryItem.CALLS, "people" to LibraryItem.PEOPLE,
+            "settings" to LibraryItem.SETTINGS, "setup" to LibraryItem.SETUP, "jobs/12" to LibraryItem.JOBS, "projects" to LibraryItem.PROJECTS
+        ).forEach { (route, item) ->
+            shell.openRoute("now")
+            assertEquals(Place.DAY, shell.place.value)
+            shell.openRoute(route)
+            assertEquals(route, Place.LIBRARY, shell.place.value)
+            assertEquals(route, item, shell.library.value)
+        }
+        // Back returns to the Library's list.
+        shell.clearPick(Place.LIBRARY)
+        assertNull(shell.library.value)
     }
 
     @Test
-    fun projectsUnderMoreCarryTheirOwnContext() {
+    fun aReminderOpensInTheLibraryAndBackLeavesItFirst() {
+        val shell = ShellController()
+        shell.openReminder("t1")
+        assertEquals(Place.LIBRARY, shell.place.value)
+        assertEquals(LibraryItem.REMINDERS, shell.library.value)
+        assertEquals("t1", shell.reminder.value?.id)
+        shell.clearPick()
+        assertNull(shell.reminder.value)
+        assertNull(shell.library.value)
+    }
+
+    @Test
+    fun whatTheDayOpensComesBackToTheDay() {
+        val shell = ShellController()
+        shell.fromDay { shell.openReminder("t1") }
+        assertEquals(ShellController.DayReturn.ITEM, shell.dayReturn)
+        assertEquals(true, shell.backToDay())
+        assertEquals(Place.DAY, shell.place.value)
+        assertNull(shell.library.value)
+        assertNull(shell.reminder.value)
+        shell.fromDay(item = false) { shell.openRoute("actions") }
+        shell.clearPick()
+        assertEquals(Place.DAY, shell.place.value)
+        shell.fromDay(item = false) { shell.openRoute("loops") }
+        shell.clearPick()
+        assertEquals(Place.DAY, shell.place.value)
+        // Going somewhere else forgets it.
+        shell.fromDay { shell.openReminder("t1") }
+        shell.go(Place.LIBRARY)
+        assertEquals(Place.LIBRARY, shell.place.value)
+        assertEquals(false, shell.backToDay())
+    }
+
+    @Test
+    fun projectsCarryTheirOwnContext() {
         val ref = ScreenRef("project", "p1", "Kitchen")
-        assertEquals(ref, ScreenContext.forShell(ShellSnapshot(Place.MORE, more = MoreItem.PROJECTS, placeRef = ref)))
-        assertNull(ScreenContext.forShell(ShellSnapshot(Place.WATCHING)))
+        assertEquals(ref, ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.PROJECTS, placeRef = ref)))
+        assertNull(ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.WATCHING)))
     }
 }

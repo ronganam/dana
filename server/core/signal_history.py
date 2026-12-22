@@ -100,7 +100,8 @@ def _minute(t: datetime.datetime) -> int:
     return local.hour * 60 + local.minute
 
 
-def _workday(day: datetime.date) -> bool:
+def is_workday(day: datetime.date) -> bool:
+    """Whether ``day`` is one of the work days of the user's week."""
     first = clock.week_start_day()
     return day.weekday() in {(first + i) % 7 for i in range(5)}
 
@@ -114,7 +115,7 @@ def usual_minute(past: List[Transition], action: str, zone: str, when: datetime.
     for t in past:
         d = t.at.date()
         if (t.action != action or t.zone != zone or d >= day or (day - d).days > USUAL_DAYS
-                or _workday(d) != _workday(day)):
+                or is_workday(d) != is_workday(day)):
             continue
         firsts.setdefault(d, _minute(t.at))
     if len(firsts) < USUAL_MIN_DAYS:

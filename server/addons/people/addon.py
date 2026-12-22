@@ -7,9 +7,9 @@ addon = Addon(ADDON, web=(Page("people", panel="people.js", style="people.css", 
     needs=(Need("addon", "contacts", "Names, numbers and birthdays from your Google Contacts", optional=True),
            Need("addon", "phone", "Your calls and notifications on each person's page", optional=True)),
     touches=Touches(reads=("contacts", "phone", "tasks")),
-    settings=(Field("proposals", "Where Dana's proposals to fill people in from your calls show", "now",
-                    label="Proposals from calls", help="now (also one a day on the Now screen), page (only on "
-                    "each person's page and in the weekly review) or off", placeholder="now"),),
+    settings=(Field("proposals", "Where Dana's proposals to fill people in from your calls show", "page",
+                    label="Proposals from calls", help="page (on each person's page and in the weekly "
+                    "review), now (also one a day on the Now screen) or off", placeholder="page"),),
     description="The people you talk to and a brief on each",
                      features=("A page per person: who they are, your calls and open things",
                                "A short brief before you call or meet them",

@@ -1,5 +1,5 @@
 """The ``showcase`` composer hooks (a module the manifest names in ``modules=``): a Now card and
-its action, a day item, a briefing section, a weekly-review section and its action, search
+its action, a day item, what happened today, a briefing section, a weekly-review section and its action, search
 results, a self-check, context for a chat about a plant, a named capability and a
 dashboard widget.
 
@@ -50,6 +50,19 @@ def watering_time(user: User, ctx: NowContext) -> List[DayItem]:
     hour = int(store_settings(user).get("remind_hour") or 9)
     return [DayItem(title=f"Water {len(due)} plant{'s' if len(due) > 1 else ''}", kind="plant",
                     at=ctx.now.replace(hour=hour, minute=0, second=0, microsecond=0))]
+# --- end ---
+
+
+# --- reference: day_past ---
+@addon.day_past
+def watered_today(user: User, ctx: NowContext) -> List[DayItem]:
+    """The plants the user watered since their day began, for "Earlier" on the day line."""
+    out = []
+    for p in store.plants(user):
+        at = datetime.datetime.fromisoformat(p["last_watered"]) if p["last_watered"] else None
+        if at is not None and ctx.since is not None and at >= ctx.since:
+            out.append(DayItem(title=f"Watered {p['name']}", kind="plant", at=at, fields={"by": "you"}))
+    return out
 # --- end ---
 
 

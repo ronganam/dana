@@ -10,7 +10,6 @@ import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.ui.screens.now.NowGlyph
 import io.github.ronganam.dana.ui.screens.now.NowModel
 import io.github.ronganam.dana.ui.screens.now.NowVisual
-import io.github.ronganam.dana.ui.theme.Hue
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -181,12 +180,9 @@ class JobsContractTest {
         assertTrue("Open job is the phone's own", item.secondary.last().client)
         assertEquals(1, item.blocks.size)
 
-        // On a list row it is an approval: "Review" opens its page, where the exact words come first.
+        // An approval: always drawn whole, the exact words before its buttons.
         assertTrue(NowModel.isApproval(item))
-        assertEquals("Review", NowModel.rowVerb(item, item.primary!!, null))
-        assertTrue(NowModel.solidPrimary(item))
         assertFalse(NowModel.canFewer(item))
-        assertEquals(Hue.EMBER, NowModel.hueOf(item))
         assertEquals(NowVisual.Glyph(NowGlyph.JOB), NowModel.visual(item))
         assertEquals("the closed row keeps to its source", "Job · Dishwasher repair", NowModel.metaLine(item, open = false))
         val acts = NowModel.rowActions(item)

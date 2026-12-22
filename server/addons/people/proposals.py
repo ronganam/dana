@@ -82,11 +82,11 @@ DATE_DMY = re.compile(r"\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b")
 
 
 def setting(user: User) -> str:
-    """Where ``user``'s proposals show: ``now`` (default: also the Now card), ``page`` (only on the
-    person page and the weekly review) or ``off`` (none made)."""
+    """Where ``user``'s proposals show: ``page`` (default: the person page and the
+    weekly review), ``now`` (also the Now card) or ``off`` (none made)."""
     conn = connections.get(user, ADDON)
-    raw = str((conn.settings.get(SETTING) if conn else None) or "now").strip().lower()
-    return raw if raw in ("now", "page", "off") else "now"
+    raw = str((conn.settings.get(SETTING) if conn else None) or "page").strip().lower()
+    return raw if raw in ("now", "page", "off") else "page"
 
 
 # --- Reading the calls ----------------------------------------------------------------------

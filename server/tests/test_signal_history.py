@@ -127,7 +127,7 @@ def test_forgotten() -> None:
 
 def test_facts() -> None:
     wipe()
-    days = [d for d in range(1, 15) if H._workday(local(d, 8, 0).date()) == H._workday(TODAY.date())][:5]
+    days = [d for d in range(1, 15) if H.is_workday(local(d, 8, 0).date()) == H.is_workday(TODAY.date())][:5]
     for d in days:
         H.remember(ROBIN, "location", "arrive", local(d, 8, 30), zone="Office", source="phone")
         H.remember(ROBIN, "location", "leave", local(d, 17, 0), zone="Office", source="phone")

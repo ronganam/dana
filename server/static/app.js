@@ -1,16 +1,16 @@
-/* The web app (static/index.html) — starts it: opens Now (Chat for `#chat`), lists the user's addon pages,
+/* The web app (static/index.html) — starts it: opens the Day (Chat for `#chat`), lists the user's addon pages,
  * registers the service worker.
  *
  * The shell is classic scripts sharing one global scope, no build step, one area each:
  *   dana.js          the SDK addon pages are written against (Dana.panel; tested by test_web_panels.mjs)
  *   app-core.js      shared state and helpers
- *   app-places.js    the navigation's places, pure: primary / rest / core, what fits, More's badge
+ *   app-places.js    the navigation's places, pure: primary / rest / core, what fits, Library's dot
  *                    (tested by test_web_places.mjs)
- *   app-nav.js       the rail / bottom bar / More sheet and Edit, switchTab, the core screens and the
+ *   app-nav.js       the rail / bottom bar / Library / the dock and Edit, switchTab, the core screens and the
  *                    core pieces pages host
  *   app-panels.js    addons' pages: the navigation from GET /api/addons, loading, mount / unmount
  *                    (its pure part is tested by test_web_panels.mjs)
- *   app-cards-core.js the cards Now and the conversation share: approval card, step line, suggestions
+ *   app-cards-core.js the cards the Day and the conversation share: approval card, step line, suggestions
  *                    (pure: DanaCards, tested by test_web_cards.mjs)
  *   answer-ui-core.js answers with UI: a reply's charts, lists, tables, facts and buttons
  *                    (pure: DanaAnswerUi, tested by test_web_answer_ui.mjs)
@@ -18,10 +18,10 @@
  *   app-thread.js    the shared conversation's memory line (pure, tested by test_web_thread.mjs)
  *                    and the open chat's cost
  *   app-chat.js      the Chat screen and its chats sidebar
- *   app-now-core.js  the Now screen's pure part: DanaNow (tested by test_web_now.mjs)
- *   app-now.js       the Now screen, the one the app opens on
+ *   app-now-core.js  the Day's pure part: DanaNow (tested by test_web_now.mjs)
+ *   app-now.js       the Day, the screen the app opens on
  *   app-live-core.js live activities' pure part: DanaLive (tested by test_web_live.mjs)
- *   app-live.js      Now's Going on section (live activities)
+ *   app-live.js      the Day's live activities
  *   app-voice.js     the orb, voice messages, realtime calls
  *   app-settings.js, app-debug.js   one screen each
  *   app.js           this file, last

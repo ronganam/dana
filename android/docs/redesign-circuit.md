@@ -1,7 +1,8 @@
 # Phone redesign: "Circuit" (Nov 2026)
 
 The owner picked this design after six rounds of mockups (the Design canvas "Dana Android Concepts", Round 6).
-It is the target for the phone app. This file is the build spec; screens land in phases, each shipped as a
+The places, Now and the header buttons it describes were replaced in December 2026 by the day (`../server/docs/day.md`,
+`docs/phone.md`, `DESIGN.md`); the tokens and components stand. It was the target for the phone app. This file is the build spec; screens land in phases, each shipped as a
 dev build (`bin/deploy-app.sh --dev`).
 
 ## Language

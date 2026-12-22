@@ -1,8 +1,8 @@
-/* The essentials addon's dashboard widgets (server/docs/dashboard.md): the clock with the weather, Now and Live.
+/* The essentials addon's dashboard widgets (server/docs/dashboard.md): the clock with the weather, Today and Live.
  * Registered with Dana.widget (static/dana.js); the data comes from addons/essentials/hooks.py.
  *
- * Now and Live are acted on from the room: each row is a button (touch, or a TV remote's D-pad: arrows move the
- * focus, OK opens it); an open Now row shows its actions (POST /api/now/act: Done, Snooze, Approve / Deny…), a
+ * Today shows the day (server/docs/day.md): what asks now, what is ahead and tomorrow, by title only. Today and Live are acted on from the room: each row is a button (touch, or a TV remote's D-pad: arrows move the
+ * focus, OK opens it); an open card's row shows its actions (POST /api/now/act: Done, Snooze, Approve / Deny…), a
  * Live row its buttons (POST /api/live/{id}/act, DELETE /api/live/{id}). After an action the widget reads again. */
 (() => {
   "use strict";
@@ -46,16 +46,50 @@
     unmount(el) { clearInterval(el._tick); },
   });
 
-  // ── Now: rows that open into their actions ──
+  // ── Today: what asks now (rows that open into their actions), then what is ahead and tomorrow ──
   function nowRow(i, api, open) {
     const acts = (i.actions || []);
     const strip = open && acts.length
       ? `<div class="ew-acts">${acts.map((a, n) => `<button type="button" class="dw-pill ew-act" data-act="${n}">${api.esc(a.label)}</button>`).join("")}</div>`
       : "";
-    return `<li class="ew-row${open ? " open" : ""}"><button type="button" class="dw-item ew-press${rtl(i.title) ? " dw-rtl" : ""}"`
+    return `<li class="ew-row${open ? " open" : ""}"><button type="button" class="dw-item ew-press"`
       + ` data-id="${api.esc(i.id)}" aria-expanded="${open}"${acts.length ? "" : " aria-disabled=\"true\""}>`
-      + `<span class="dw-dot ew-kind-${api.esc(i.kind)}"></span><span class="ew-text"><span class="ew-title">${api.esc(i.title)}</span>`
-      + (i.source ? `<span class="ew-source">${api.esc(i.source)}</span>` : "") + `</span></button>${strip}</li>`;
+      + `<span class="dw-dot ew-kind-${api.esc(i.kind)}"></span><span class="ew-text"><span class="ew-title" dir="auto">${api.esc(i.title)}</span>`
+      + (i.source ? `<span class="ew-source" dir="auto">${api.esc(i.source)}</span>` : "") + `</span></button>${strip}</li>`;
+  }
+
+  const later = (n) => `+${n} later today`;
+
+  /** What comes, as plain rows: a time or a moment ("When you get home"), and the titles. */
+  function aheadHtml(day, api, max) {
+    const d = day || {};
+    const line = (t) => `<span class="ew-ahead-title" dir="auto">${api.esc(t)}</span>`;
+    const rows = [...(d.anytime || []).length ? [{ when: "Today", titles: d.anytime }] : [], ...(d.ahead || [])].filter((p) => (p.titles || []).length);
+    const shown = rows.slice(0, max);
+    const row = (p) => `<li class="ew-ahead${/^\d/.test(p.when) ? "" : " moment"}"><span class="ew-ahead-when">${api.esc(p.when)}</span>`
+      + `<span class="ew-ahead-titles">${p.titles.map(line).join("")}</span></li>`;
+    const t = d.tomorrow;
+    return (shown.length ? `<ul class="ew-line">${shown.map(row).join("")}</ul>` : "")
+      + (rows.length > shown.length ? `<div class="dw-sub dw-mute ew-later">${later(rows.length - shown.length)}</div>` : "")
+      + (t ? `<div class="ew-ahead moment ew-tomorrow"><span class="ew-ahead-when">Tomorrow</span><span class="ew-ahead-titles">${line(t.first || `${t.count} planned`)}</span></div>` : "");
+  }
+
+  /** Leaves out the last rows ahead until the widget fits its place (a small cell shows what asks and the next thing);
+   *  what was left out is counted, never cut in half. */
+  function fitAhead(el, day) {
+    const d = day || {}, all = ((d.anytime || []).length ? 1 : 0) + (d.ahead || []).filter((p) => (p.titles || []).length).length;
+    const list = el.querySelector(".ew-line"), asks = el.querySelector(".dw-list");
+    if (asks) asks.style.flexShrink = "0";   // what asks keeps its place; the rows ahead give way
+    while (list && list.lastElementChild && el.scrollHeight > el.clientHeight + 1) {
+      list.lastElementChild.remove();
+      let more = el.querySelector(".ew-later");
+      if (!more) { list.insertAdjacentHTML("afterend", `<div class="dw-sub dw-mute ew-later"></div>`); more = list.nextElementSibling; }
+      more.textContent = later(all - list.children.length);
+    }
+    for (const last of [".ew-tomorrow", ".ew-later", ".ew-lede", ".ew-going"]) {
+      if (el.scrollHeight > el.clientHeight + 1) el.querySelectorAll(last).forEach((n) => n.remove());
+    }
+    if (asks) asks.style.flexShrink = "";
   }
 
   /** Arrow keys move the focus between a widget's buttons (a TV remote's D-pad). */
@@ -106,13 +140,19 @@
       if (el._open && !items.some((i) => i.id === el._open)) el._open = "";
       const note = el._note ? `<div class="dw-sub ew-note" role="status">${api.esc(el._note)}</div>` : "";
       el._note = "";
+      const going = ((d.day || {}).happening || []).map((t) => `<div class="ew-going" dir="auto">${api.esc(t)}</div>`).join("");
+      const ahead = aheadHtml(d.day, api, { small: 2, medium: 4 }[w.size] || 8);
       if (!items.length) {
-        el.innerHTML = note + `<div class="dw-empty">${api.esc(d.lede || "Nothing needs you right now.")}</div>`;
+        const calm = "Nothing needs you right now.";
+        el.innerHTML = note + going + (ahead ? `<div class="dw-sub ew-lede" dir="auto">${api.esc(d.lede || calm)}</div>${ahead}`
+          : `<div class="dw-empty">${api.esc(d.lede || calm)}</div>`);
+        fitAhead(el, d.day);
         return;
       }
       const more = d.total > items.length ? `<div class="dw-sub dw-mute">+${d.total - items.length} more</div>` : "";
-      el.innerHTML = note + (d.lede ? `<div class="dw-sub ew-lede">${api.esc(d.lede)}</div>` : "")
-        + `<ul class="dw-list">${items.map((i) => nowRow(i, api, i.id === el._open)).join("")}</ul>${more}`;
+      el.innerHTML = note + (d.lede ? `<div class="dw-sub ew-lede" dir="auto">${api.esc(d.lede)}</div>` : "") + going
+        + `<ul class="dw-list">${items.map((i) => nowRow(i, api, i.id === el._open)).join("")}</ul>${more}${ahead}`;
+      fitAhead(el, d.day);
     },
   });
 

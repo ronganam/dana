@@ -80,13 +80,12 @@ private fun visibleCalls(calls: List<PhoneCall>, ui: CallsUi): List<PhoneCall> {
     else base.filter { c ->
         c.caller.contains(q, true) || c.receiver.contains(q, true) ||
             (c.title ?: "").contains(q, true) ||
-            (c.summary ?: "").contains(q, true) ||
-            (c.transcript ?: "").contains(q, true)
+            (c.summary ?: "").contains(q, true)
     }
 }
 
 /**
- * Calls (More → Calls) on the shell's panes: unfolded, the day-grouped list
+ * Calls (Library → Calls) on the shell's panes: unfolded, the day-grouped list
  * in the list pane and the open call in the stage (the newest when nothing
  * is open); on the cover the list, and a call over it with a back arrow.
  * The header's one action adds a recording.
@@ -126,22 +125,21 @@ fun rememberCallsDestination(viewModel: MainViewModel): Destination {
 
     val close = { ui.player.stop(); ui.detailOpen = false }
     return Destination(
-        place = Place.MORE,
+        place = Place.LIBRARY,
         picked = picked,
         onBack = close,
         list = { CallsListPane(viewModel, ui, onBack = LocalPageBack.current, stacked = stacked) },
-        stage = { CallStage(viewModel, ui, onBack = if (stacked) close else null) },
-        title = "Calls"
+        stage = { CallStage(viewModel, ui, onBack = if (stacked) close else null) }
     )
 }
 
-/** The list pane: the page header (back to More, + adds a recording), the list, and the sheets and dialogs. */
+/** The list pane: the page header (back to Library, + adds a recording), the list, and the sheets and dialogs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CallsListPane(viewModel: MainViewModel, ui: CallsUi, onBack: (() -> Unit)?, stacked: Boolean) {
     val context = LocalContext.current
     val calls by viewModel.callsController.calls.collectAsState()
-    val isLoading by viewModel.callsController.isLoadingCalls.collectAsState()
+    val listState by viewModel.callsController.listState.collectAsState()
     val days = remember(calls, ui.query, ui.labelFilter, ui.showQuick) { groupCallsByDay(visibleCalls(calls, ui)) }
     val todayCount = remember(calls) { countCallsToday(calls) }
     val usedLabels = remember(calls) {
@@ -164,8 +162,8 @@ private fun CallsListPane(viewModel: MainViewModel, ui: CallsUi, onBack: (() -> 
             playingId = ui.player.currentPlayingCallId.value,
             query = ui.query,
             onQueryChange = { ui.query = it },
-            isLoading = isLoading,
-            hasAnyCalls = calls.isNotEmpty(),
+            state = listState,
+            onRetry = viewModel.callsController::fetchCalls,
             onSelect = { call ->
                 if (call.id != ui.selectedId) ui.player.stop()
                 ui.selectedId = call.id
@@ -240,7 +238,10 @@ private fun CallStage(viewModel: MainViewModel, ui: CallsUi, onBack: (() -> Unit
     val calls by viewModel.callsController.calls.collectAsState()
     val suggestions by viewModel.callsController.suggestions.collectAsState()
     val busySuggestions by viewModel.callsController.busySuggestionIds.collectAsState()
+    val transcript by viewModel.callsController.transcript.collectAsState()
     val call = calls.find { it.id == ui.selectedId }
+    // Asked again when its analysis finishes.
+    LaunchedEffect(call?.id, call?.status) { call?.let { viewModel.callsController.loadTranscript(it.id) } }
     // The dialogs open from the call's ⋯, so they live with the call.
     CallDialogs(viewModel, ui, calls, stacked = onBack != null)
     Column(Modifier.fillMaxSize()) {
@@ -248,6 +249,8 @@ private fun CallStage(viewModel: MainViewModel, ui: CallsUi, onBack: (() -> Unit
         if (call == null) PickACall()
         else CallDetailPane(
             call = call,
+            transcript = transcript?.takeIf { it.callId == call.id },
+            onRetryTranscript = { viewModel.callsController.loadTranscript(call.id) },
             player = ui.player,
             showPlayer = true,
             showKeyPoints = true,
