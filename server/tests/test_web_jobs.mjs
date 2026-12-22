@@ -45,6 +45,11 @@ const N = sb.DanaNow;
 check("jobs-core.js sets globalThis.DanaJobsCore", Boolean(C && C.listView && C.jobView && C.streamStep));
 
 // --- The list ------------------------------------------------------------------------------------------
+const offers = C.offersView({ offers: FX.offers });
+check("offers: the pause with its day and the tasks the user said no to, each to take back",
+      offers.resume && offers.note.includes("15 January") && eq(offers.declined, [{ id: "3", title: "Compare internet plans" }]), offers);
+check("offers: nothing to change shows nothing", C.offersView(FX.list) === null
+      && C.offersView({ offers: { on: true, paused_until: null, declined: [] } }) === null && C.offersView({ offers: { ...FX.offers, on: false } }) === null);
 const list = C.listView(FX.list);
 check("list: every active job, in the server's order", eq(list.active.map((r) => r.id), ["12", "16", "15", "14"]), list.active.map((r) => r.id));
 check("list: needs you counts the chip and waiting_on", C.needsYou(FX.list.jobs[0]) && !C.needsYou(FX.list.jobs[2]) && C.needsYou({ chip: { tone: "working" }, waiting_on: "you" }));

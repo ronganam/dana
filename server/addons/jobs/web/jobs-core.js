@@ -68,6 +68,18 @@
     return { active, closed, counts, empty: !active.length && !closed.length };
   }
 
+  /** Dana's offers to take a task (payload ``offers``), as the list shows them: {title, note, resume (the pause can be
+   *  ended), declined: [{id, title}]}; null when there is nothing to change. */
+  function offersView(payload) {
+    const o = payload && payload.offers;
+    if (!o || !o.on) return null;
+    const declined = list(o.declined).filter((d) => d && d.id !== undefined).map((d) => ({ id: String(d.id), title: str(d.title) }));
+    const until = o.paused_until ? new Date(o.paused_until) : null;
+    if (!until && !declined.length) return null;
+    const day = until ? until.toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : "";
+    return { title: "Tasks Dana offered to take", note: until ? `You said no three times in a row, so she won't offer any until ${day}.` : "", resume: Boolean(until), declined };
+  }
+
   /** The place header's line, in words: "4 active · 2 need you"; "" with none. */
   function summary(counts) {
     const a = Number(counts && counts.active) || 0;
@@ -291,7 +303,7 @@
   const ACT_RECEIPTS = { done: "Marked done", stop: "Stopped the job", reopen: "Reopened", check_now: "Dana is looking at it now" };
 
   globalThis.DanaJobsCore = {
-    TONES, esc, chipOf, needsYou, rowOf, listView, summary, approvalOf, needsOf, nextLines, timelineRows,
+    TONES, esc, chipOf, needsYou, rowOf, listView, offersView, summary, approvalOf, needsOf, nextLines, timelineRows,
     footerActions, jobView, idOf, createBody, patchBody, answerBody, streamStep, streamUrl, errorText, ACT_RECEIPTS,
     followDelay, POLL_MS,
   };

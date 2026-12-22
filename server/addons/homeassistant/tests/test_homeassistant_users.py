@@ -63,7 +63,7 @@ from core.db import get_db_connection  # noqa: E402
 from core.addons import registry, scheduler, store, webhooks  # noqa: E402
 from core.addons.hooks import signature  # noqa: E402
 from addons.homeassistant import home_map  # noqa: E402
-from core import approval_text  # noqa: E402
+from core import action_log, approval_text  # noqa: E402
 from core.addons import isolate  # noqa: E402
 from testfakes import FakeHA  # noqa: E402
 
@@ -125,7 +125,8 @@ def clear() -> None:
 
 
 async def tool(user, name: str, **args) -> Any:
-    with users.acting_as(user):
+    # A chat turn: not logged, so describing the call never starts the home map's refresh behind the test.
+    with users.acting_as(user), action_log.turn():
         return await registry.execute(user, name, args)
 
 

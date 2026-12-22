@@ -127,6 +127,16 @@
       "needs_you": 2
     }
   },
+  "offers": {
+    "on": true,
+    "paused_until": "2027-01-15T10:30:00+02:00",
+    "declined": [
+      {
+        "id": 3,
+        "title": "Compare internet plans"
+      }
+    ]
+  },
   "job": {
     "id": 12,
     "title": "Dishwasher repair",

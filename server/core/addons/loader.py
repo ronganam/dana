@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
-from core import addon_dirs, db, purposes
+from core import addon_dirs, db, events, purposes
 from core.addon_dirs import AddonFolder
 from core.addons import addon as addon_registry
 from core.addons import sharing
@@ -228,6 +228,15 @@ def _check_says(a: Addon) -> Optional[str]:
     return f"says= declares {', '.join(missing)} without @addon.still_true({missing[0]!r})" if missing else None
 
 
+def _check_measured(folder: AddonFolder, a: Addon) -> Optional[str]:
+    """Why the events of ``a`` cannot be used (an add-on that does not ship with Dana says one is ``measured``:
+    only Dana's own code decides that), or None."""
+    claimed = [e.name for e in a.events if e.measured]
+    if folder.source.official or not claimed:
+        return None
+    return f"event {', '.join(claimed)}: measured=True is only for the add-ons that ship with Dana; leave it out"
+
+
 def _import_modules(folder: AddonFolder, a: Addon) -> bool:
     """Import the rest of ``folder``'s addon (tools, hooks, declared modules, api); False when it failed."""
     names = [m for m in STANDARD_MODULES if _has(folder, m)] + list(a.modules)
@@ -343,7 +352,7 @@ def _load() -> Tuple[str, ...]:
         if lost:
             _fail(f, f"needs {', '.join(lost)}, which failed to load")
             continue
-        problem = _check_parts(a)
+        problem = _check_parts(a) or _check_measured(f, a)
         if problem:
             _fail(f, problem)
             continue
@@ -437,6 +446,14 @@ def loaded_commit(name: str) -> Optional[str]:
     """The commit addon ``name`` was installed from when this process loaded it (None: not installed from git)."""
     commit = loaded_record(name).get("commit")
     return commit if isinstance(commit, str) else None
+
+
+def measured(event_type: str) -> bool:
+    """Whether events of type ``event_type`` hold only what Dana measured herself (``EventType(measured=)``):
+    declared so by core or by an add-on that ships with Dana, whatever an installed one says."""
+    own = [a for a in addon_registry.all_addons() if a.name in load() and _folders[a.name].source.official]
+    return any(e.name == event_type and e.measured
+               for e in (*events.CORE_EVENTS, *(e for a in own for e in a.events)))
 
 
 def folders() -> Dict[str, AddonFolder]:

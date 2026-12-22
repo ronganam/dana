@@ -363,6 +363,26 @@ def _clean_trigger(t: Any, catalog: Mapping[str, EventType], errs: List[str], pa
     return out
 
 
+# Who chose a watch's words when it was not the user alone: "others" ("Watch this" built it from an event, or it
+# was changed in work that read others' words), "dana" (an add-on made it). Absent: the user's own.
+WORDS_BY = "words_by"
+
+
+def keep_words(old: Mapping[str, Any], new: Dict[str, Any]) -> None:
+    """Carry onto ``new``, the spec that replaces ``old``, whose words the watch is made of: an edit never makes
+    someone else's words the user's own (:func:`validate` keeps only what a spec does)."""
+    for key in (WORDS_BY, "from_event"):
+        if old.get(key) and not new.get(key):
+            new[key] = old[key]
+
+
+def own(watch: Mapping[str, Any]) -> bool:
+    """The watch is the user's own, in their own words: no connected app made it, no add-on did (``say_kind``
+    included), and none of it came from an event others wrote. In doubt, no."""
+    sp = watch.get("spec") or {}
+    return not (watch.get("app_id") or watch.get("say_kind") or sp.get(WORDS_BY) or sp.get("from_event"))
+
+
 def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
              tools: Optional[Set[str]] = None, values: Optional[Known] = None,
              internal: bool = False) -> Tuple[Dict[str, Any], List[str]]:

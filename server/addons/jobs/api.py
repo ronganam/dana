@@ -1,6 +1,8 @@
 """HTTP routes of the jobs addon (docs/jobs.md, "Routes").
 
-    GET    /api/jobs                        → {jobs: [JobCard], closed: [JobCard], counts: {active, needs_you}}
+    GET    /api/jobs                        → {jobs: [JobCard], closed: [JobCard], counts: {active, needs_you},
+                                               offers: {on, paused_until, declined: [{id, title}]}}
+    POST   /api/jobs/offers                 {resume: true} | {again: <offer id>} → {offers}; 404
     POST   /api/jobs                        {request, due?} → 201 {job}; 409 too_many
     GET    /api/jobs/{id}                   → {job}
     PATCH  /api/jobs/{id}                   {title?, goal?, due?} → {job}
@@ -26,7 +28,7 @@ from core.auth import request_user
 from core.runs import SessionBusyError
 from core.users import User
 from core.same_origin import json_body
-from addons.jobs import payloads, service, store, waits
+from addons.jobs import offers, payloads, service, store, waits
 from addons.jobs.addon import ADDON
 from addons.jobs.service import JobError
 
@@ -65,7 +67,19 @@ def _out(user: User, job_id: int, **extra: Any) -> web.Response:
 
 async def list_api(request: web.Request) -> web.Response:
     user = jobs_user(request)
-    return web.json_response(payloads.listing(user))
+    return web.json_response({**payloads.listing(user), "offers": offers.payload(user)})
+
+
+async def offers_api(request: web.Request) -> web.Response:
+    """What the user changes about Dana's offers to take a task: ``{resume: true}`` ends the month's pause,
+    ``{again: <offer id>}`` lets her offer a task they said no to."""
+    user = jobs_user(request)
+    body = await _body(request)
+    if body.get("resume") is True:
+        offers.resume(user)
+    elif body.get("again") is None or not offers.allow_again(user, body["again"]):
+        return web.json_response({"error": "No such offer", "code": "not_found"}, status=404)
+    return web.json_response({"offers": offers.payload(user)})
 
 
 async def get_api(request: web.Request) -> web.Response:
@@ -212,6 +226,7 @@ def setup(app: web.Application) -> None:
     r.add_post("/api/jobs", create_api)
     r.add_get("/api/jobs/{id}", get_api)
     r.add_patch("/api/jobs/{id}", patch_api)
+    r.add_post("/api/jobs/offers", offers_api)
     r.add_post("/api/jobs/{id}/tell", tell_api)
     r.add_post("/api/jobs/{id}/answer", answer_api)
     r.add_post("/api/jobs/{id}/act", act_api)

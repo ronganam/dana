@@ -395,6 +395,11 @@ check("noiseWords: null unless noisy; the counts, what it is narrowed to, the ch
     narrowed: { words: ["rent", "landlord"], sources: ["maya"] } } }),
   { line: "Checked 680 times, fired 3", suggestion: "Narrow it", narrowed: "Only checks messages with: rent, landlord, maya", backedOff: true, auto: true })
   && C.noiseWords({ noise: { noisy: true, checks: 120, fires: 1, auto: false, narrowed: null } }).line === "Checked 120 times, fired once");
+check("standingRows: what the watch does without asking and what it asks about, each with the other answer",
+  eq(C.standingRows({ standing: [{ id: "a", words: "Turn on Porch light", detail: "Brightness 40", on: true }, { id: "b", words: "Turn off Fan", detail: "", on: false }] }),
+    [{ id: "a", title: "Turn on Porch light", note: "Done without asking · Brightness 40", button: "Ask me again", on: false },
+      { id: "b", title: "Turn off Fan", note: "Asks you first", button: "Don't ask again", on: true }])
+  && C.standingRows({}).length === 0);
 const stp = C.steps(courier);
 check("steps: When → Rule → AI check → Then, each with words",
   eq(stp.map((x) => x.label), ["When", "Rule", "AI check", "Then"])

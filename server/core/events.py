@@ -248,7 +248,7 @@ CORE_EVENTS: Tuple[EventType, ...] = (
     EventType("core.signal.car", "The user got into or out of their car (the phone's car Bluetooth).",
               {"action": "enter | leave", **_SIGNAL_FIELDS,
                "drive_minutes": "on leave: minutes since getting in (null when not known)"},
-              history=signal_history.car_history),
+              history=signal_history.car_history, measured=True),
     EventType("core.signal.location", "The user arrived at or left one of their places (zones).",
               {"action": "arrive | leave", "zone": "the place's name (\"Home\")",
                "target": "the place's name (the same as zone)", **_SIGNAL_FIELDS,
@@ -259,9 +259,9 @@ CORE_EVENTS: Tuple[EventType, ...] = (
                              "day (work day or weekend), from the last 4 weeks; empty until known",
                "vs_usual_minutes": "the day's first such arrive / leave: minutes later (+) or earlier (-) than "
                                    "usual_time (\"home later than usual\": gt 30); null otherwise"},
-              history=signal_history.location_history),
+              history=signal_history.location_history, measured=True),
     EventType("core.user.woke", "The user is up for the day (once a day, from the phone's unlocks or screen time).",
-              {"why": "what showed they are up, in a few words"}, history=_woke_history),
+              {"why": "what showed they are up, in a few words"}, history=_woke_history, measured=True),
     # core/connector/held.py: a connected app's call that waits for the user's OK.
     EventType("core.held_call.asked", "A connected app (another assistant using Dana) asked to do something that "
               "waits for the user's OK.",

@@ -60,7 +60,8 @@
      "id": "53ced1039083",
      "name": "Notes app",
      "usable": false
-    }
+    },
+    "standing": []
    },
    {
     "id": "68d7c2326ae7",
@@ -134,7 +135,8 @@
      "suggestion": null
     },
     "job": null,
-    "app": null
+    "app": null,
+    "standing": []
    },
    {
     "id": "11f1d34a80d3",
@@ -245,7 +247,8 @@
      "suggestion": null
     },
     "job": null,
-    "app": null
+    "app": null,
+    "standing": []
    },
    {
     "id": "bc13f0f8e649",
@@ -329,7 +332,8 @@
      "suggestion": null
     },
     "job": null,
-    "app": null
+    "app": null,
+    "standing": []
    }
   ]
  },
@@ -443,7 +447,8 @@
     "suggestion": null
    },
    "job": null,
-   "app": null
+   "app": null,
+   "standing": []
   },
   "fires": [
    {
@@ -548,7 +553,8 @@
     "suggestion": null
    },
    "job": null,
-   "app": null
+   "app": null,
+   "standing": []
   },
   "fires": [
    {

@@ -358,7 +358,8 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
 
     When the addon says the connection is blocked (``Addon(blocked=)``)
     the result is ``"Error: <reason>"`` and the function is not called. A
-    write tool run outside a chat turn is logged (:func:`core.action_log.logged`). Inside a connected app's
+    write tool, or one that may run without asking (``standing``), run outside a chat turn is logged
+    (:func:`core.action_log.logged`). Inside a connected app's
     work (:func:`for_app`) the result is what an app may read (``core.text_guard.value_for_app``: card
     numbers cut to their last four; in others' text, verification and login messages hidden).
 
@@ -387,7 +388,7 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
         return tool.func(conn, **arguments)
 
     with marks.watching() as read:  # whose marked rows it reads (finding A5): its result and writes are theirs
-        if tool.is_write:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
+        if tool.is_write or tool.standing:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
             value = await action_log.logged(user, name, arguments, call)
         else:
             value = await call()
@@ -540,6 +541,22 @@ def wary_call(name: str, arguments: Optional[Dict[str, Any]] = None) -> bool:
     """The call is one of its tool's ``wary`` calls (a lock, the alarm, starting a job), whatever the turn read."""
     tool = find_tool(name)
     return tool is not None and bool(tool.wary) and _rule(name, tool.wary, arguments)
+
+
+def may_stand(user: User, name: str, arguments: Dict[str, Any]) -> bool:
+    """Whether ``user`` may let their own watch make exactly this call without asking (core/standing.py): the
+    tool is theirs, allows it by its own declaration (``@addon.tool(standing=)``, default never), and the call is
+    none that always asks (``confirm``). False in work for a connected app, and whenever a rule fails."""
+    tool = find_tool(name)
+    if tool is None or not tool.standing or acting_for() is not None or not has_tool(user, name):
+        return False
+    if needs_confirmation(name, arguments):
+        return False
+    try:
+        return bool(tool.standing(user, dict(arguments)) if callable(tool.standing) else tool.standing)
+    except Exception:
+        logger.warning(f"The standing rule of {name} failed; asking to be safe", exc_info=True)
+        return False
 
 
 def _rule(name: str, rule: Any, arguments: Optional[Dict[str, Any]]) -> bool:
