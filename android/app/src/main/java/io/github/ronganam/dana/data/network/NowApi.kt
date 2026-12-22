@@ -280,9 +280,15 @@ class NowApi(private val http: ApiClient) {
         return NotificationsApi.actResult(http.post("/api/now/act", payload, "That didn't work"))
     }
 
-    /** Send the text the user read and edited as the answer to [loopId] (the server knows to whom). */
-    suspend fun sendDraft(id: String, loopId: String, text: String): DraftAnswer =
-        draftAct(id, "send_draft", buildJsonObject { put("loop_id", loopId); put("text", text) }, "Couldn't send it")
+    /**
+     * Send the text the user read and edited as the answer to [loopId] (the server knows to whom). [madeAt] says which
+     * prepared answer was on screen: the server does not send one over a message that came after it.
+     */
+    suspend fun sendDraft(id: String, loopId: String, text: String, madeAt: String?): DraftAnswer =
+        draftAct(id, "send_draft", buildJsonObject {
+            put("loop_id", loopId); put("text", text)
+            madeAt?.let { put("made_at", it) }
+        }, "Couldn't send it")
 
     /** Another text for [loopId]'s answer. */
     suspend fun redraft(id: String, loopId: String): DraftAnswer =

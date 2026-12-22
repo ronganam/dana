@@ -154,7 +154,7 @@ object ActionLogText {
     /** The why filter's words. */
     val WHY_WORDS = linkedMapOf(
         "chat" to "Chats", "watch" to "Watches", "jobs" to "Jobs", "job" to "Scheduled work", "event" to "Events", "live" to "Live activities",
-        "shortcut" to "Learned phrases", "agent" to "Coding agents", "connector" to "Connected apps", "background" to "Background work"
+        "shortcut" to "Learned phrases", "agent" to "Coding agents", "connector" to "Connected apps", "tap" to "Answers you sent", "background" to "Background work"
     )
 
     /** "30 days", "6 months", "a year", "2 years". */
@@ -177,6 +177,7 @@ object ActionLogText {
             "shortcut" -> if (label.isNotBlank()) "Your phrase “$label”" else "A learned phrase"
             "connector" -> if (label.isNotBlank()) "Connected app “${io.github.ronganam.dana.ui.components.isolate(label)}”" else "A connected app"
             "agent" -> label.ifBlank { "A coding agent" }
+            "tap" -> "You tapped Send"
             else -> "In the background"
         }
     }
