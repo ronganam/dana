@@ -20,6 +20,7 @@ import os
 import sqlite3
 import sys
 import uuid
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
 
@@ -39,7 +40,7 @@ addons_bootstrap.bootstrap()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import moneyfakes  # noqa: F401,E402  (the made-up provider: moneyfakes.py)
 
-from core import clock, search as global_search  # noqa: E402
+from core import clock, events, notify, search as global_search, speak, speak_store, wake  # noqa: E402
 from core.addons import BriefingContext, registry, store as connections  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.text import mentions_amount  # noqa: E402
@@ -263,6 +264,41 @@ async def test_default_watches() -> None:
           and dry["t1"]["matches"] == 1, (sent, dry))
     text = watch_actions.fill(spec["on_match"][0]["text"], history["money.charge.unusual"][0])
     check("events: the watch's notify says the event's own words", text == unusual.text, text)
+    # Told through the one place that decides (core/speak.py), as each kind's own.
+    kinds = speak.kinds(ROBIN)
+    check("default watches: each tells the user as its own kind, one for every alert",
+          {k: w["say_kind"] for k in alerts.DEFAULTS for w in [watches[rows[k]["watch_id"]]]}
+          == {k: f"money.{k}" for k in alerts.KINDS} and all(f"money.{k}" in kinds for k in alerts.KINDS), watches)
+    watch_store.delete(ROBIN, rows["price"]["watch_id"])
+    with store.db() as conn:
+        conn.execute("DELETE FROM money_default_watches WHERE user_id = ? AND kind = 'price'", (ROBIN.id,))
+        conn.execute("DELETE FROM money_events WHERE user_id = ? AND key = ?", (ROBIN.id, unusual.key))
+    check("default watches: a user from before the price one gets it", await alerts.ensure_defaults(ROBIN, NOW) == ["price"])
+    pushed: List[Tuple[str, Dict[str, Any]]] = []
+
+    async def fake_send(user: Any, message: Any) -> Dict[str, bool]:
+        pushed.append((user.id, message.data))
+        return {"push": True}
+
+    async def awake(user: Any, now: Any = None) -> Any:
+        return SimpleNamespace(known=True, asleep=False)
+
+    with patch.object(notify, "send", fake_send), patch.object(wake, "presence", awake):
+        event_types.emit_once(ROBIN, unusual.key, unusual.event, unusual.event_data())
+        await events.drain()
+        await watch_actions.drain()
+    said = speak_store.listed(ROBIN, states=speak_store.STATES)
+    check("default watches: an unusual charge is said at once, under its own key, and opens the money page",
+          [(s["kind"], s["key"], s["title"], s["text"], s["state"]) for s in said]
+          == [("money.unusual", unusual.key, unusual.title, unusual.text, "said")]
+          and [(u, d["open"]) for u, d in pushed] == [(ROBIN.id, "/money")]
+          and not speak_store.listed(BOB, states=speak_store.STATES), (said, pushed))
+    data = said[0]["data"]
+    check("default watches: it holds while the charge is unusual, for its own user only",
+          await money_hooks.still_holds(ROBIN, unusual.key, data) and not await money_hooks.still_holds(BOB, unusual.key, data))
+    marks.choose(ROBIN, data["transaction_id"], "expected")
+    check("default watches: not once the user said they expected it", not await money_hooks.still_holds(ROBIN, unusual.key, data))
+    marks.remove(ROBIN, marks.choices(ROBIN)[0]["id"])
 
 
 def test_over_time() -> None:

@@ -1,7 +1,7 @@
 """The watches, their fires and their trace in the database, always for one user
 (another user's id answers like a missing one). Tables from
 ``migrations/m0001_watches.py`` and ``m0002_trace.py``; ``app_id`` (the connected app a watch
-was made for) from ``m0006_made_by_app.py``."""
+was made for) from ``m0006_made_by_app.py``, ``say_kind`` (how Dana tells it unasked) from ``m0008_say_kind.py``."""
 
 import datetime as dt
 import json
@@ -20,7 +20,7 @@ TRACE_PER_WATCH = 2000
 TRACE_DATA_CHARS = 4000
 TRACE_COLUMNS = "id, watch_id, at, trigger_id, event_type, event_id, summary, data, outcome, reason, near"
 COLUMNS = ("id, user_id, title, kind, status, request, spec, task_id, created_at, updated_at, next_time, "
-           "fires_count, last_fired_at, closed_at, checks, checks_day, checks_today, noise, app_id")
+           "fires_count, last_fired_at, closed_at, checks, checks_day, checks_today, noise, app_id, say_kind")
 
 # Called with the user after any change to their watches (the engine's cache).
 _listeners: List[Callable[[User], None]] = []
@@ -47,15 +47,16 @@ def _row(r: Any) -> Dict[str, Any]:
 
 
 def create(user: User, *, title: str, kind: str, request: str, spec: Dict[str, Any], task_id: Optional[str],
-           next_time: Optional[str], app_id: Optional[str] = None) -> Dict[str, Any]:
-    """A new active watch of ``user``; returns its row. ``app_id``: the connected app it was made for."""
+           next_time: Optional[str], app_id: Optional[str] = None, say_kind: Optional[str] = None) -> Dict[str, Any]:
+    """A new active watch of ``user``; returns its row. ``app_id``: the connected app it was made for;
+    ``say_kind``: the kind it tells the user as (docs/speak.md), for one an add-on made."""
     wid = uuid.uuid4().hex[:12]
     now = _now()
     with get_db_connection() as conn:
         conn.execute("INSERT INTO watches (id, user_id, title, kind, status, request, spec, task_id, created_at, "
-                     "updated_at, next_time, app_id) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
+                     "updated_at, next_time, app_id, say_kind) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)",
                      (wid, user.id, title, kind, request, json.dumps(spec, ensure_ascii=False), task_id, now, now,
-                      next_time, app_id))
+                      next_time, app_id, say_kind))
         conn.commit()
     _changed(user)
     return get(user, wid) or {}
@@ -82,7 +83,8 @@ def list_for(user: User, statuses: Optional[List[str]] = None) -> List[Dict[str,
 
 def update(user: User, watch_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
     """Change some columns of ``user``'s watch (``spec`` as a dict); returns the row after, None when not theirs."""
-    allowed = {"title", "kind", "status", "request", "spec", "task_id", "next_time", "closed_at", "app_id"}
+    allowed = {"title", "kind", "status", "request", "spec", "task_id", "next_time", "closed_at", "app_id",
+               "say_kind"}
     sets = {k: (json.dumps(v, ensure_ascii=False) if k == "spec" else v) for k, v in fields.items() if k in allowed}
     if not sets:
         return get(user, watch_id)
@@ -123,12 +125,12 @@ def restore(user: User, row: Dict[str, Any]) -> None:
     """Put back a watch :func:`delete` returned (undo), with its fires."""
     with get_db_connection() as conn:
         # scoped: the row is the user's own deleted watch, written back with their user id
-        conn.execute(f"INSERT OR REPLACE INTO watches ({COLUMNS}) VALUES ({','.join('?' * 19)})",
+        conn.execute(f"INSERT OR REPLACE INTO watches ({COLUMNS}) VALUES ({','.join('?' * 20)})",
                      (row["id"], user.id, row["title"], row["kind"], row["status"], row["request"],
                       json.dumps(row["spec"], ensure_ascii=False), row["task_id"], row["created_at"],
                       row["updated_at"], row["next_time"], row["fires_count"], row["last_fired_at"],
                       row["closed_at"], row.get("checks") or 0, row.get("checks_day"), row.get("checks_today") or 0,
-                      row.get("noise") or "{}", row.get("app_id")))
+                      row.get("noise") or "{}", row.get("app_id"), row.get("say_kind")))
         for f in row.get("_fires") or []:
             conn.execute("INSERT OR REPLACE INTO watch_fires (id, watch_id, user_id, at, trigger_id, event_type, "
                          "event, actions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

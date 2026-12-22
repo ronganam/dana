@@ -61,17 +61,10 @@ _tasks: set = set()
 CALL_SUGGESTIONS_MAX_AGE_DAYS = float(os.getenv("CALL_SUGGESTIONS_MAX_AGE_DAYS", "3"))
 
 
-def recent_call(call: Dict[str, Any], hours: Optional[float] = None) -> bool:
-    """A call that happened in the last ``hours`` (default: the pop-up window), not a backfill or a
-    recording recovered days later."""
-    try:
-        when = datetime.datetime.fromisoformat(str(call.get("call_timestamp") or call.get("when") or ""))
-    except ValueError:
-        return False
-    now = clock.now()
-    when = when.replace(tzinfo=now.tzinfo) if when.tzinfo is None else when
-    limit = phone_popups.SUGGESTION_POPUP_MAX_AGE_HOURS if hours is None else hours
-    return now - when <= datetime.timedelta(hours=limit)
+def recent_call(call: Dict[str, Any], hours: float) -> Optional[datetime.datetime]:
+    """When a call of the last ``hours`` happened; None for a backfill or a recording recovered days later."""
+    when = calls_store.parse_call_time(str(call.get("call_timestamp") or call.get("when") or ""))
+    return when if when is not None and clock.now() - when <= datetime.timedelta(hours=hours) else None
 
 
 def apply_analysis(user: User, call_id: str, analysis: Dict[str, Any], *, replace_text: bool = True,
@@ -190,8 +183,9 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
         if recent_call(call, CALL_SUGGESTIONS_MAX_AGE_DAYS * 24):
             loops.on_call(owner, call)
     people_briefs.after_call(owner, call_id)
-    if count and recent_call(call):
-        await phone_popups.announce_suggestions(owner, "call", call_id, f"From the call with {call['contact']}")
+    ended = recent_call(call, phone_popups.SUGGESTION_POPUP_MAX_AGE_HOURS)
+    if count and ended:
+        await phone_popups.announce_suggestions(owner, call_id, call["contact"], ended)
 
 
 def schedule_processing(call_id: str, custom_instructions: Optional[str] = None) -> bool:

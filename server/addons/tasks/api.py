@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional
 
 from aiohttp import web
 
-from core import clock
+from core import clock, pages_api
 from core.auth import request_user
 from core.users import User
 from core.addons import sharing, store
@@ -367,6 +367,7 @@ async def delete_task_link_api(request: web.Request) -> web.Response:
 
 def setup(app: web.Application) -> None:
     """Register the tasks routes."""
+    app.router.add_get("/tasks", pages_api.index_handler)
     app.router.add_get("/api/tasks", get_tasks_api)
     app.router.add_post("/api/tasks", create_task_api)
     app.router.add_put("/api/tasks/{id}", update_task_api)

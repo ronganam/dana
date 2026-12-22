@@ -34,6 +34,7 @@ import os
 import re
 import sqlite3
 import sys
+from types import SimpleNamespace
 from typing import Any, Dict, List, Tuple
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
@@ -69,7 +70,7 @@ from core import sessions_api
 from addons.phone import api as phone_api
 from addons.phone.calls import api as calls_api
 from addons.tasks import api as tasks_api
-from core import clock, context_chats, now_api, search, undo, usage, user_rows
+from core import clock, context_chats, now_api, search, signal_history, speak, speak_store, undo, usage, user_rows, wake
 from core.auth import setup_auth
 from core.db import get_db_connection
 from addons.phone import hooks as phone_hooks
@@ -189,7 +190,7 @@ def fake_add_event(conn, title, start, end=None, description=None, location=None
 calendar_tools.add_event = fake_add_event
 
 
-async def fake_send(user, kind, data):
+async def fake_send(user, kind, data, **options):
     SEEN["pushes"].append({"user": user.id, "kind": kind, "data": data})
     return True
 
@@ -297,6 +298,60 @@ async def test_old_recording(client: TestClient) -> None:
 
 # --- 3. Upload and processing as the owner --------------------------------------------------------
 
+async def awake(user, now=None):
+    return SimpleNamespace(known=True, asleep=False)
+
+wake.presence = awake  # whatever the hour the tests run at
+
+
+async def asleep(user, now=None):
+    return SimpleNamespace(known=True, asleep=True)
+
+
+async def popup_waits() -> None:
+    """The pop-up when it cannot be now: the end of a drive, a late recording, the night."""
+    def pending(call_id: str) -> None:
+        with get_db_connection() as conn:
+            conn.execute("INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status) "
+                         "VALUES (?, ?, ?, 'call', 'task', '{\"title\": \"Book the plumber\"}', 'pending')",
+                         (f"s-{call_id}", BOB.id, call_id))
+            conn.commit()
+
+    def state(call_id: str) -> Tuple[str, str]:
+        r = next(r for r in speak_store.listed(BOB, states=speak_store.STATES) if r["key"] == call_id)
+        return r["state"], r["moment"]
+
+    ids = ("drive-kept", "drive-answered", "old", "night")
+    for call_id in ids:
+        pending(call_id)
+    now, n = clock.now(), len(SEEN["pushes"])
+    signal_history.remember(BOB, "car", "enter", now - datetime.timedelta(minutes=10), source="test")
+    for call_id in ids[:2]:
+        await popups.announce_suggestions(BOB, call_id, "Gilad", now)
+    held = [state(c) for c in ids[:2]]
+    with get_db_connection() as conn:
+        conn.execute("UPDATE call_suggestions SET status = 'dismissed' WHERE id = 's-drive-answered' AND user_id = ?", (BOB.id,))
+        conn.commit()
+    signal_history.remember(BOB, "car", "leave", now - datetime.timedelta(minutes=1), source="test")
+    await speak.tick(BOB)
+    sent = SEEN["pushes"][n:]
+    check("pop-up: while driving it waits; as the drive ends the review opens, but not for what was answered meanwhile",
+          held == [("held", "drive")] * 2 and [(p["kind"], p["data"]["ids"]) for p in sent] == [("suggestions", ["s-drive-kept"])]
+          and state("drive-answered")[0] == "dropped", (held, sent))
+    await popups.announce_suggestions(BOB, "old", "Gilad", now - datetime.timedelta(hours=7))
+    wake.presence = asleep
+    try:
+        await popups.announce_suggestions(BOB, "night", "Gilad", now)
+    finally:
+        wake.presence = awake
+    check("pop-up: nothing for a call too long ago; asleep, it waits for the morning",
+          state("old")[0] == "dropped" and state("night") == ("held", "morning") and len(SEEN["pushes"]) == n + 1,
+          (state("old"), state("night")))
+    with get_db_connection() as conn:  # the next tests count their own
+        conn.execute("DELETE FROM call_suggestions WHERE user_id = ? AND id LIKE 's-%'", (BOB.id,))
+        conn.commit()
+
+
 async def test_upload_and_processing(client: TestClient) -> None:
     bob_person = people_store.create_person(BOB, "Gilad Bob", phones=["0501112222"])
     IDS["bob_person"] = bob_person["id"]
@@ -355,7 +410,8 @@ async def test_upload_and_processing(client: TestClient) -> None:
           and all(set(p["data"]["ids"]) <= {s["id"] for s in (sa if p["user"] == ADMIN.id else sb)} for p in pops), pops)
     n = len(SEEN["pushes"])
     check("pop-up: announcing another user's call for Bob sends nothing",
-          not await popups.announce_suggestions(BOB, "call", a["id"], "x") and len(SEEN["pushes"]) == n)
+          not await popups.announce_suggestions(BOB, a["id"], "x", clock.now()) and len(SEEN["pushes"]) == n)
+    await popup_waits()
 
     check("people: Bob's call is linked to Bob's person, the first admin's call (same number) is not",
           bc["person_id"] == IDS["bob_person"] and ac["person_id"] != IDS["bob_person"], (bc["person_id"], ac["person_id"]))

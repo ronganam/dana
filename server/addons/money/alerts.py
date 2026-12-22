@@ -19,10 +19,12 @@ Kinds (:data:`KINDS`), each a money event (``event_types.py``) emitted once per 
   (``savings.overview``'s first open, active item with a saving), with its first step (``move:<YYYY-MM>``; the
   item key in the data, for the Now card :func:`month_move`).
 
-Delivery is the watches': each kind but ``price`` has a **default watch** (:data:`DEFAULTS`: an event trigger on
-its event, a notify action whose text is the event's ``text``), made once per user by :func:`ensure_defaults`
-through the watches add-on's ``watch_create`` provider (``money_default_watches`` keeps which; a deleted one is not
-made again). The user sees, pauses and changes them on the Watches page like any watch.
+Delivery is the watches': each kind has a **default watch** (:data:`DEFAULTS`: an event trigger on its event, a
+notify action whose text is the event's ``text``), made once per user by :func:`ensure_defaults` through the watches
+add-on's ``watch_create`` provider (``money_default_watches`` keeps which; a deleted one is not made again). The user
+sees, pauses and changes them on the Watches page like any watch. Nobody asked for these, so each tells the user as
+its kind ``money.<kind>`` (``Addon(says=)``, docs/speak.md): now, at a good moment or only shown, asked right before
+whether it still holds (:func:`holds`).
 
 :func:`candidates` is pure (the tests); :func:`tick` runs from the addon's job: only between
 :data:`QUIET_UNTIL` and :data:`QUIET_FROM` local time, at most :data:`PER_TICK` events a run.
@@ -34,6 +36,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
+from core import clock
 from core.addons import registry, store as connections
 from core.users import User
 from addons.money import config, dashboard, event_types, insights, periods, plan, savings, store
@@ -59,6 +62,8 @@ QUIET_FROM = datetime.time(21, 30)
 PER_TICK = 3
 # How long a default watch runs: for good (it is paused or deleted by the user).
 DEFAULT_YEARS = 20
+# The page a notice opens.
+PAGE = "/money"
 WATCH_PROVIDER = "watch_create"
 
 # kind → (the watch's title, its event, its conditions): one default watch per alert kind.
@@ -74,6 +79,8 @@ DEFAULTS: Dict[str, tuple] = {
     "card_bill": ("Money: a bigger card bill", "money.bill.due",
                   [{"field": "kind", "op": "eq", "value": "card_bill"},
                    {"field": "bigger_than_usual", "op": "eq", "value": "yes"}]),
+    "price": ("Money: a regular charge changed its price", "money.price.changed",
+              [{"field": "change", "op": "ne", "value": 0}]),
     "move": ("Money: this month's way to save", "money.saving.suggested",
              [{"field": "saving_high", "op": "gt", "value": 0}]),
 }
@@ -86,17 +93,25 @@ class Notice:
     title: str
     text: str
     data: Dict[str, Any] = field(default_factory=dict)
+    # The last moment telling it helps (None: any time).
+    by: Optional[datetime.datetime] = None
 
     @property
     def event(self) -> str:
         return KINDS[self.kind]
 
     def event_data(self) -> Dict[str, Any]:
-        return {**self.data, "title": self.title, "text": self.text}
+        return {**self.data, "title": self.title, "text": self.text, "key": self.key,
+                "by": self.by.isoformat() if self.by else "", "open": PAGE}
 
 
 def _major(agorot: Optional[int]) -> float:
     return round((agorot or 0) / 100, 2)
+
+
+def _before(d: datetime.date) -> datetime.datetime:
+    """The last moment before the day ``d`` begins: money can still be moved, prices compared."""
+    return datetime.datetime.combine(d, datetime.time(), tzinfo=clock.get_timezone())
 
 
 def _day(d: datetime.date, today: datetime.date) -> str:
@@ -128,7 +143,7 @@ def candidates(book: dashboard.Book, today: datetime.date, *, forecast: Optional
                               f"Expected {sh(low['balance'])} on {_day(d, today)}{why}.",
                               {"date": low["date"], "days": (d - today).days, "balance": _major(low["balance"]),
                                "floor": _major(FLOOR_AGOROT), "due": that_day[0]["label"] if that_day else "",
-                               "due_amount": _major(-that_day[0]["amount"]) if that_day else 0}))
+                               "due_amount": _major(-that_day[0]["amount"]) if that_day else 0}, _before(d)))
         for e in forecast["events"]:
             if e["kind"] != "card_bill" or not e.get("account_id"):
                 continue
@@ -146,7 +161,7 @@ def candidates(book: dashboard.Book, today: datetime.date, *, forecast: Optional
             out.append(Notice(f"card_bill:{e['account_id']}:{e['date']}", "card_bill", title, text,
                               {"kind": "card_bill", "counterparty": e["label"], "amount": _major(amount),
                                "usual": _major(usual), "bigger_than_usual": "yes" if bigger else "no",
-                               "date": e["date"], "days": (d - today).days, "payments": 1}))
+                               "date": e["date"], "days": (d - today).days, "payments": 1}, _before(d)))
     for u in unusual:
         t = u["transaction"]
         out.append(Notice(f"unusual:{t['id']}", "unusual", u["title"], u["why"][:1].upper() + u["why"][1:] + ".",
@@ -173,7 +188,7 @@ def candidates(book: dashboard.Book, today: datetime.date, *, forecast: Optional
                               f"Last year it was {sh(y['amount'])}{payments}. A good moment to compare prices.",
                               {"kind": "yearly", "counterparty": y["merchant"], "amount": _major(y["amount"]),
                                "usual": _major(y["amount"]), "bigger_than_usual": "no", "date": y["next_date"],
-                               "days": (d - today).days, "payments": n}))
+                               "days": (d - today).days, "payments": n}, _before(d)))
     for c in book.charges:
         ch = c.get("price_change")
         if not ch or (today - datetime.date.fromisoformat(ch["since"])).days > PRICE_DAYS:
@@ -206,6 +221,26 @@ def month_pick(saving_items: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any
 def month_move(user: User, today: datetime.date) -> Optional[str]:
     """The savings item key of this month's move, once it was emitted (None before)."""
     return (event_types.emitted(user, f"move:{today.strftime('%Y-%m')}") or {}).get("saving")
+
+
+def holds(user: User, key: str, data: Dict[str, Any], today: datetime.date) -> bool:
+    """Whether what was noticed under ``key`` still holds: the balance still runs low that day, the charge is still
+    unexplained and unanswered, the salary still missing, the bill or renewal still ahead, the price still changed,
+    the way to save still open."""
+    kind = key.partition(":")[0]
+    if kind == "unusual":
+        row = store.txn_rows(user, "t.id = ?", (str(data["transaction_id"]),))
+        return bool(row) and any(u["transaction"]["id"] == row[0]["id"]
+                                 for u in insights.unusual(user, str(row[0]["purchase_date"])))
+    book = dashboard.load(user, today)
+    if kind == "move":
+        return key == f"move:{today.strftime('%Y-%m')}" and any(
+            i["key"] == data["saving"] and i["status"] == "open" and i["active"]
+            for i in savings.overview(user, today, book)["items"])
+    forecast = dashboard.forecast(user, 60, book) if kind in ("low_balance", "card_bill") else None
+    found = candidates(book, today, forecast=forecast, unusual=[], saving_items=[])
+    return any(n.key == key and (kind != "card_bill" or n.data["bigger_than_usual"] == data["bigger_than_usual"])
+               for n in found)
 
 
 def _emitted_keys(user: User) -> set:
@@ -286,7 +321,8 @@ async def ensure_defaults(user: User, now: datetime.datetime) -> List[str]:
             continue
         title = DEFAULTS[kind][0]
         _, watch_id = await registry.answer(WATCH_PROVIDER, user, default_spec(kind, now),
-                                            f"{title} (a money alert Dana set up)", rows[kind]["status"])
+                                            f"{title} (a money alert Dana set up)", rows[kind]["status"],
+                                            say_kind=f"{config.ADDON}.{kind}")
         if not watch_id:
             continue
         with store.db() as conn:

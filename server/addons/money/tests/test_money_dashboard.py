@@ -726,7 +726,10 @@ async def test_alerts() -> None:
                                               "account": "Card 8763", "reason": "large",
                                               "why": "about 14× the usual ₪105.00 there", "typical": 105.0,
                                               "title": "₪1,500.00 at Shop",
-                                              "text": "About 14× the usual ₪105.00 there."}
+                                              "text": "About 14× the usual ₪105.00 there.",
+                                              "key": "unusual:t1", "by": "", "open": "/money"}
+          and got["low_balance"].event_data()["by"].startswith("2026-11-25T00:00:00+")
+          and got["card_bill"].event_data()["by"].startswith("2026-11-22T00:00:00+")
           and got["move"].key == "move:2026-11" and got["move"].data["saving"] == "bill:phone"
           and got["move"].event == "money.saving.suggested" and "Call them" in got["move"].text
           and got["price"].event == "money.price.changed" and got["price"].data["new_amount"] == 49.9
@@ -744,6 +747,15 @@ async def test_alerts() -> None:
                                                                      saving_items=[])),
           ([a.key for a in late], [a.key for a in soon]))
 
+    price, salary = got["price"], next(a for a in late if a.kind == "salary")
+    check("alerts: what waited is asked again: the price still new, the salary still missing, both only then",
+          alerts.holds(ROBIN, price.key, price.event_data(), TODAY)
+          and not alerts.holds(ROBIN, price.key, price.event_data(), D(2027, 3, 1))
+          and alerts.holds(ROBIN, salary.key, salary.event_data(), D(2026, 12, 4))
+          and not alerts.holds(ROBIN, salary.key, salary.event_data(), TODAY)
+          and not alerts.holds(ROBIN, "low_balance:2026-11-25", got["low_balance"].event_data(), TODAY)
+          and not alerts.holds(ROBIN, "move:2026-10", got["move"].event_data(), TODAY)
+          and not alerts.holds(BOB, price.key, price.event_data(), TODAY))
     emitted: List[Tuple[str, str]] = []
     noon = NOW.replace(hour=12)
     fake = [alerts.Notice(f"unusual:{n}", "unusual", f"T{n}", "x", {"transaction_id": str(n)}) for n in range(5)]

@@ -42,8 +42,8 @@ What closes them (the counter-events):
 A loop closed before it was shown is deleted (the user never saw it). Every
 other change is kept: done, dismissed and snoozed loops stay listed and can be
 restored (:func:`act`). The tick (:func:`tick`, every 5 minutes) brings back
-snoozed loops, emits ``phone.loop.opened`` when one shows, sends the one nudge
-at a loop's deadline (``LOOPS_NUDGE=0``: never) and moves loops left open past
+snoozed loops, emits ``phone.loop.opened`` when one shows, says once that a loop
+is due (``phone.loop_due``, docs/speak.md; ``LOOPS_NUDGE=0``: never) and moves loops left open past
 ``LOOPS_EXPIRE_DAYS`` (7; with a deadline, 3 days after it) to the dismissed
 list (``closed_by='expired'``). Every read and write is the given user's;
 another user's loop answers like one that does not exist.
@@ -57,10 +57,10 @@ import os
 import uuid
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
-from core import clock, events, undo
+from core import clock, events, speak, undo
 from core.db import get_db_connection
 from core.users import User
-from addons.phone import draft_block, parties, push
+from addons.phone import draft_block, parties
 from addons.phone.notifications import whatsapp as notif_whatsapp
 from addons.phone.parties import Party
 
@@ -86,6 +86,8 @@ def _hours(name: str, default: float) -> float:
 SHOW_AFTER_HOURS = _hours("LOOPS_SHOW_AFTER_HOURS", 2)
 EXPIRE_DAYS = _hours("LOOPS_EXPIRE_DAYS", 7)
 DEADLINE_GRACE_DAYS = 3
+# How long after a deadline with a time a word about it still helps.
+DUE_HELPS = datetime.timedelta(hours=2)
 NUDGE = os.getenv("LOOPS_NUDGE", "1").strip().lower() not in ("0", "false", "no", "off")
 # A source older than this when it arrives (a phone's first sync, a recording uploaded late) opens no loop.
 MAX_SOURCE_AGE_HOURS = _hours("LOOPS_MAX_SOURCE_AGE_HOURS", 12)
@@ -123,6 +125,15 @@ def deadline_moment(deadline: Optional[str]) -> Optional[datetime.datetime]:
         return None
     dt = _parse(deadline if len(deadline) > 10 else f"{deadline}T09:00:00")
     return dt
+
+
+def last_moment(deadline: str) -> Optional[datetime.datetime]:
+    """Until when saying that ``deadline`` is here helps: the end of a date without a time, else
+    :data:`DUE_HELPS` after its time."""
+    if len(deadline) > 10:
+        dt = _parse(deadline)
+        return dt + DUE_HELPS if dt else None
+    return _parse(f"{datetime.date.fromisoformat(deadline) + datetime.timedelta(days=1)}T00:00:00")
 
 
 def _now(now: Optional[datetime.datetime]) -> datetime.datetime:
@@ -610,8 +621,8 @@ def act(user: User, loop_id: str, action: str, args: Optional[Mapping[str, Any]]
 async def tick(user: User, now: Optional[datetime.datetime] = None,
                nudge: Optional[Any] = None) -> Dict[str, int]:
     """``user``'s loops over time: snoozed ones back, ``phone.loop.opened`` for those that
-    showed, the one nudge at a deadline (``nudge(user, row)``, awaited; default a push
-    notification), old open ones to the dismissed list. Returns what it did."""
+    showed, the one word at a deadline (``nudge(user, row)``, awaited; default :func:`_say_due`),
+    old open ones to the dismissed list. Returns what it did."""
     now = _now(now)
     stamp = _utc(now)
     out = {"woke": 0, "shown": 0, "nudged": 0, "expired": 0}
@@ -660,13 +671,26 @@ async def tick(user: User, now: Optional[datetime.datetime] = None,
     if NUDGE:
         for r in due:
             try:
-                await (nudge or _push_nudge)(user, r)
+                await (nudge or _say_due)(user, r)
                 out["nudged"] += 1
             except Exception as e:
                 logger.warning(f"Loop nudge failed for user {user.id}: {e}")
     return out
 
 
-async def _push_nudge(user: User, row: Mapping[str, Any]) -> None:
+FROM = {"notification": "From a message", "chat": "From a message", "call": "From a call", "missed_call": "A missed call"}
+
+
+async def _say_due(user: User, row: Mapping[str, Any]) -> None:
     head = "Waiting on you" if row["direction"] == "waiting_on_me" else f"Waiting on {row['who']}"
-    await push.notify(user, f"{head} · due now", row["title"], tag=f"loop:{row['id']}", channel="messages")
+    due = "due now" if len(row["deadline"]) > 10 else "due today"
+    await speak.say(user, speak.Say(
+        "phone.loop_due", key=f"{row['id']}:{row['deadline']}", title=row["title"], text=f"{head}, {due}",
+        why=FROM.get(row["source"], ""), by=last_moment(row["deadline"]), link="/loops", data={"id": row["id"]}))
+
+
+def still_open(user: User, loop_id: str) -> bool:
+    """Whether ``user``'s loop is open now (not answered, done, put off or gone)."""
+    with get_db_connection() as conn:
+        row = _row(conn, user, loop_id)
+    return row is not None and row["state"] == "open"

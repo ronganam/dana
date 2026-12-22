@@ -64,7 +64,7 @@ from core import actions_api, approval_text, briefing, checks, clock, now as now
 from core import weekly_review  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
-from addons.calendar import client as cal_client, today as cal_today  # noqa: E402
+from addons.calendar import client as cal_client, events as calendar_events, today as cal_today  # noqa: E402
 from addons.google_account import oauth as google_oauth  # noqa: E402
 from core.addons import registry, store  # noqa: E402
 
@@ -619,6 +619,11 @@ async def test_composers() -> None:
     check("briefing / weekly review: Bob's own calendar only",
           [e["title"] for e in brief_bob["events"]] == ["Bob dentist"] and brief_bob["calendar_ok"]
           and week_bob is not None and hit and all(r[0] == "bob" for r in hit), (brief_bob, hit))
+    with patch.object(calendar_events, "list_events", side_effect=RuntimeError("503")), users.acting_as(BOB):
+        broken = await briefing.gather(BOB)
+    check("briefing: a calendar that cannot be read is said to its user; having none is not",
+          broken["unread"] == {"events": "Your calendar"} and not broken["calendar_ok"] and brief_carl["unread"] == {}
+          and brief_bob["unread"] == {}, broken["unread"])
     check("briefing / weekly review: skipped without a calendar (no Google call)",
           not brief_carl["calendar_ok"] and brief_carl["events"] == [] and week_carl is None and not requests())
 

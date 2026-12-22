@@ -6,7 +6,8 @@ tasks only. No model is configured, so both are their plain versions; the
 phone's pushes are captured at ``core.notify``.
 
 Checks: who gets one composed on their own (``notify.has_device_channel``,
-``briefing.reachable``: Robin, not Gal or Maya); since yesterday (a section's
+``briefing.reachable``: Robin, not Gal or Maya); its own lines (what could not be read,
+once per outage; how many answers are ready, when it changed); since yesterday (a section's
 line said yesterday drops, a changed number stays, a section with only old
 lines is named unchanged and its data left out of the prompt; the plain
 version says only what changed); the evening edition (its setting, GET / PUT
@@ -28,6 +29,7 @@ import os
 import sys
 import uuid
 from typing import Any, Dict, List, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("briefing_review_test")
@@ -48,7 +50,7 @@ addons_bootstrap.bootstrap()
 from core import briefing, briefing_api, clock, devices, notify, undo, weekly_review  # noqa: E402
 from addons.phone import push as phone_push  # noqa: E402
 from addons.tasks import service  # noqa: E402
-from core.addons import store  # noqa: E402
+from core.addons import Addon, Unread, store  # noqa: E402
 from core.addons.hooks import Section  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
@@ -196,6 +198,51 @@ async def test_gather_twice() -> None:
           and b["edition"] == "morning", b["points"])
     gals = await briefing.gather(GAL)
     check("Gal's yesterday is not Robin's", gals["yesterday"] == [], gals["yesterday"])
+
+
+probe = Addon("probe", title="Probe", description="A calendar and answers")
+READ: Dict[str, Any] = {"unread": False, "answers": None}
+
+
+@probe.briefing("events", default=[], rank=20)
+def _events(user: Any, ctx: Any) -> Any:
+    if READ["unread"]:
+        raise Unread("Your calendar")
+    return Section([])
+
+
+@probe.provide("ready_answers")
+def _ready(user: Any) -> Any:
+    return READ["answers"]
+
+
+async def test_own_lines() -> None:
+    noa = users.create("Noa")
+    store.connect(noa, "probe")
+
+    async def morning(days: int, unread: bool, answers: Any, edition: str = "morning") -> Dict[str, Any]:
+        READ.update(unread=unread, answers=answers)
+        with patch.object(clock, "now", lambda: NOW + datetime.timedelta(days=days)):
+            return await briefing.build_and_store(noa, "wake", edition)
+
+    async def said(*args: Any) -> List[str]:
+        return (await morning(*args))["points"]
+
+    nothing, cal = ["Nothing new since yesterday"], "Your calendar could not be read"
+    check("own lines: an ordinary morning stays one line", await said(10, False, 0) == nothing)
+    b = await morning(11, True, 2)
+    check("own lines: what could not be read, and the answers that are ready, each about its section; no clear calendar",
+          b["points"] == [cal, "2 answers are ready"] and [a["section"] for a in b["about"]] == ["events", "loops"]
+          and "clear calendar" not in b["headline"], b)
+    check("own lines: made again the same morning they stay", await said(11, True, 2) == [cal, "2 answers are ready"])
+    check("own lines: said once per outage and while the number is the same, in either edition",
+          await said(11, True, 2, "evening") == nothing and await said(12, True, 2) == nothing)
+    check("own lines: read again, then not: said again; another number is said",
+          await said(13, False, 1) == ["1 answer is ready"] and await said(14, True, 1) == [cal])
+    d = await briefing.gather(noa)
+    check("own lines: the model gets neither", cal not in briefing.briefing_prompt(d, noa)
+          and "ready_answers" not in briefing.briefing_prompt(d, noa))
+    READ.update(unread=False, answers=None)
 
 
 async def test_points_and_live(client: Any) -> None:
@@ -447,6 +494,7 @@ async def main() -> None:
     test_reachable()
     test_since_yesterday()
     await test_gather_twice()
+    await test_own_lines()
     async with TestClient(TestServer(build_app())) as client:
         await test_points_and_live(client)
         await test_evening(client)

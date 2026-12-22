@@ -4,7 +4,7 @@ the HTTP routes share (docs/watches.md)."""
 import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core import authorship, clock, undo
+from core import authorship, clock, speak, undo
 from core.addons import may_see, registry
 from core.connector import apps as connector_apps, scope as connector_scope
 from core.users import User
@@ -125,8 +125,15 @@ async def _with_task(user: User, sp: Dict[str, Any], task_id: Optional[str]) -> 
     return await actions.create_task(user, sp.get("task_title") or sp["title"])
 
 
-async def save_new(user: User, sp: Dict[str, Any], request: str) -> Dict[str, Any]:
-    """Store a validated spec as a new active watch (a reminder gets its task now); returns the row."""
+async def save_new(user: User, sp: Dict[str, Any], request: str, say_kind: str = "") -> Dict[str, Any]:
+    """Store a validated spec as a new active watch (a reminder gets its task now); returns the row. ``say_kind``:
+    only from the ``watch_create`` provider (hooks.py); never kept on a watch a connected app made.
+
+    Raises:
+        Invalid: ``say_kind`` is not a kind of an add-on the user has.
+    """
+    if say_kind and say_kind not in speak.kinds(user):
+        raise Invalid([f"say_kind: {say_kind} is not something Dana says to this user"])
     task_id = await _with_task(user, sp, sp.get("task_id"))
     sp["task_id"] = task_id
     # Made in work for a connected app, or from its words (a turn that read them, the request not typed by the
@@ -134,7 +141,7 @@ async def save_new(user: User, sp: Dict[str, Any], request: str) -> Dict[str, An
     doing_for = registry.acting_for()
     app_id = doing_for.app_id if doing_for is not None else authorship.writer("", request)
     return store.create(user, title=sp["title"], kind=sp["kind"], request=request, spec=sp, task_id=task_id,
-                        next_time=_next(sp), app_id=app_id or None)
+                        next_time=_next(sp), app_id=app_id or None, say_kind=(say_kind or None) if not app_id else None)
 
 
 async def create_from_text(user: User, text: str) -> Tuple[Dict[str, Any], compiler.Compiled]:
@@ -171,14 +178,24 @@ def validate(user: User, raw: Any, budget: bool = True) -> Dict[str, Any]:
     return sp
 
 
+def _tells_the_same(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """Whether a changed spec still does the same on the same events (only its conditions, time or title differ)."""
+    def events(sp: Mapping[str, Any]) -> List[Tuple[Any, Any]]:
+        return sorted({(str(t.get("kind")), str(t.get("event_type"))) for t in sp.get("triggers") or []})
+    return (all((old.get(k) or []) == (new.get(k) or []) for k in ("on_match", "on_deadline"))
+            and events(old) == events(new) and old.get("kind") == new.get("kind"))
+
+
 async def set_spec(user: User, row: Mapping[str, Any], sp: Dict[str, Any]) -> Dict[str, Any]:
-    """Replace a watch's spec with a validated one (keeps its task, re-arms its times)."""
+    """Replace a watch's spec with a validated one (keeps its task, re-arms its times). One that Dana told as she
+    saw fit (``say_kind``) and does something else now is the user's own: from here it tells them every time."""
     task_id = await _with_task(user, sp, row.get("task_id"))
     sp["task_id"] = task_id
     status = row["status"] if row["status"] in (store.ACTIVE, store.PAUSED) else store.ACTIVE
     noise.reset(user, row["id"])  # a changed watch is counted afresh
     out = store.update(user, row["id"], spec=sp, title=sp["title"], kind=sp["kind"], task_id=task_id,
-                       next_time=_next(sp), status=status, closed_at=None)
+                       next_time=_next(sp), status=status, closed_at=None,
+                       say_kind=row.get("say_kind") if _tells_the_same(row["spec"], sp) else None)
     return out or dict(row)
 
 
@@ -261,6 +278,8 @@ def describe(row: Mapping[str, Any]) -> str:
                      "user's own watch does" if app is not None and app.as_user
                      else "  made by a connected app: it acts only with that app's tools and asks first")
     lines += [f"  - {d}" for d in S.describe(sp)]
+    if row.get("say_kind"):
+        lines.append("  set up by Dana: she picks when to tell it, or only shows it (the screen What Dana noticed)")
     acts = [a.get("type") for a in sp.get("on_match") or []]
     lines.append(f"  then: {', '.join(acts)}" + (f"; if nothing by the end: "
                                                     f"{', '.join(a.get('type') for a in sp['on_deadline'])}"

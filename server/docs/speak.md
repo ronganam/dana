@@ -10,7 +10,7 @@ Every message nobody asked for (a refund is late, a page changed, a door was lef
 | `core/speak_api.py` | `POST /api/says/{id}` |
 | `addons/essentials/noticed.py` | Everyone's hooks: the minute job, the wake, the end of a drive, the briefing section, the day's line, the offer card, the weekly line, the screen |
 
-Tests: `tests/test_speak.py`. What answers a question, a reminder the user set, and an approval are not said unasked and do not pass here.
+Tests: `tests/test_speak.py`. What answers a question, a reminder the user set, and an approval are not said unasked and do not pass here ("What passes here, and what does not").
 
 ## From an add-on
 
@@ -27,7 +27,7 @@ async def still_late(user, key: str, data: dict) -> bool:   # asked right before
     return not refunds.arrived(user, data["id"])
 ```
 
-- **`SayKind(name, label, level="quiet")`**: the full kind is `<addon>.<name>`; `label` (40 characters) names it on the user's page. `level` is where it starts: `now`, `moment` or `quiet`; the user may also choose `never`. A kind no add-on declares raises `ValueError`; one of an add-on that is off for the user is left out, with nothing kept.
+- **`SayKind(name, label, level="quiet")`**: the full kind is `<addon>.<name>`; `label` (40 characters) names it on the user's page. `level` is where it starts: `now`, `moment` or `quiet`; the user may also choose `never`. `own_entry=True`: the add-on's `@addon.day_past` already has an entry for the same thing on the day's line, with its own button, so Dana adds none there (it still waits, is said, is in the briefing and on the page as any other). A kind no add-on declares raises `ValueError`; one of an add-on that is off for the user is left out, with nothing kept.
 - **`Say`**: `key` says what it is about: the same kind and key is said once (for the 60 days a row is kept), so put in it what makes it new (`f"{plant}:{last_watered}"`). `by`: the last moment it still helps. `until`: after it, it is worth nothing. Both aware. `link`: a path inside Dana; anything with a scheme or a host raises. `data`: plain JSON for `still_true` (at most 8 kB). `message`: a ready `notify.Message`, for a kind that has a push of its own.
 - **Words** may be other people's (a shop's name). They are cleaned (one line, no control, invisible or bidi characters), cut (title 120, text 300, why 200) and shown as plain text everywhere. They are in no prompt Dana writes, tomorrow's briefing included; a chat that asks "what's going on?" reads the briefing as others' words (`whats_up` is `untrusted_result`).
 - **`@addon.still_true(name)`** is needed for every kind (the add-on does not load without it: anything may have to wait for the morning). By name, so what waits survives a restart. `False`: never said. An error, no answer in 20 seconds, or `None`: no message, only shown.
@@ -94,9 +94,50 @@ The page says why a kind was lowered. Dana never raises one herself: a quiet kin
 
 `open` only when there is a link. Several things in one message carry neither: it opens the day. A browser's notification has two buttons (`say:useful`, `say:less`) and `data.say.id`; room screens and Telegram get the words only.
 
+## What passes here, and what does not
+
+The kinds Dana's own add-ons declare, and where each starts:
+
+| Kind | Starts | Why | Until when it helps (`by`), and what makes it no longer true |
+|---|---|---|---|
+| `phone.loop_due` | now | It is about someone waiting for the user, on the day or at the hour they were promised | The end of the day for a date, 2 hours after a time; the loop was answered, done or put off |
+| `phone.call_suggestions` | now | The call just ended and is still in mind; the phone opens its review | Worth nothing 6 hours after the call (`until`); every suggestion was answered |
+| `money.low_balance` | now | Money can still be moved, and a payment that bounces costs | The start of that day; the forecast no longer goes below the line |
+| `money.unusual` | now | An unknown or a double charge is easiest to stop on the day | None; the user answered it, or something explains it |
+| `money.salary` | moment | Worth asking about, not worth stopping for | None; it arrived |
+| `money.renewal` | moment | Two weeks ahead: there is time to compare prices | The start of that day; it moved |
+| `money.card_bill` | moment | Days ahead, and nothing to do at once | The start of that day; it is no longer bigger than usual |
+| `money.price` | quiet | Good to know, rarely to act on | None; the price changed back, or it is no longer new |
+| `money.move` | quiet | An idea for the month; Now shows it too | None; the month ended, or the idea was answered |
+| `tasks.marked_done` | quiet | Dana did what the user would have done; the day's line has "Not done" (`own_entry`) | None; it was opened again |
+
+The money kinds are told by the default money watches (`docs/money.md`): a watch an add-on made with a `say_kind` hands its words here instead of sending them, until the user changes what it does (`docs/watches.md`).
+
+Every other sender goes straight to `core.notify.send` (or the phone's `push`), because the user asked for it or it is not a message:
+
+| Sender | What | Why not here |
+|---|---|---|
+| `addons/tasks/triggers.py`, `addons/phone/reminder_group.py` | Reminders | The user set the moment |
+| `addons/watches/actions.py` | The user's own watches; that a watch was paused because its app is gone | They asked to be told each time; a watch that stopped would be missed |
+| `core/followup.py` | Approvals and what became of them | Dana cannot go on without the answer |
+| `addons/jobs/runner.py`, `addons/browser/agent.py` | A job or a browser task that needs the user or ended | The user started it |
+| `core/briefing.py`, `core/weekly_review.py` | The briefing, the evening edition, the weekly review | They have times of their own, and the briefing says what waited here |
+| `core/briefing.py` | Meeting cards | Tied to the minute the meeting starts, and shown, not told |
+| `addons/phone/notifications/digest.py` | The digest of notifications | At the hours of its setting; it waits while the user sleeps |
+| `addons/phone/notifications/escalation.py` | Urgent notifications, said again when not seen | Someone else said it, and it is urgent now |
+| `addons/phone/notifications/actions.py`, `addons/phone/notifications/voice.py`, `addons/whatsapp/telegram.py` | A button pressed on a notification; the words of a voice note | The answer to a press; the message itself, readable |
+| `addons/money/otp.py` | A sign-in code is needed; signed in | The user is signing in, and the code runs out |
+| `core/connector/notices.py` | A connected app's first call, a new address, a limit reached, wrong keys, an end date a week away | Security: never held or lowered |
+| `core/live.py` | Live activities | A state that is shown while it lasts |
+| `addons/shopping/lists.py`, `addons/shopping/events.py` | An invitation to a list; a shared list that changed | From another person; the second is silent (the screens reload) |
+| `addons/tasks/hooks.py`, `addons/tasks/evidence.py` | `reminder_clear` | Silent: takes a reminder off the devices at once |
+| `addons/phone/hooks.py`, `addons/phone/api.py`, `core/notify_api.py` | Zones changed; a test message | Silent; the user pressed the button |
+
+A new message nobody asked for gets a kind, never a line in the second table.
+
 ## Where it shows
 
-- **The day's line** (`docs/day.md`): an `earlier` entry of kind `noticed` for each thing said or shown.
+- **The day's line** (`docs/day.md`): an `earlier` entry of kind `noticed` for each thing said or shown, but those of a kind with `own_entry`.
 - **What Dana noticed** (`/screens/essentials/noticed`, `docs/screens.md`): what waits, was told, shown quietly or left out in the last two weeks, each with why; the kinds whose level changed; how each kind is told; how many messages a day.
 - **The weekly review**: one line of its summary, "Dana told you 9 things: 6 useful, 2 you knew".
 
