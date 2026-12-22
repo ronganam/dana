@@ -1065,22 +1065,24 @@ class Addon:
     # --- Screens (core/screens.py, docs/screens.md) -------------------------------
 
     def screen(self, id: str, *, title: str, icon: str = "", description: str = "", order: int = 100,
-               nav: bool = True, refresh: int = 0) -> Callable[[F], F]:
+               nav: bool = True, web: bool = True, refresh: int = 0) -> Callable[[F], F]:
         """``def f(user, ctx: screens.ScreenContext) -> screens.Screen`` (or async):
-        a screen of this addon that Dana's phone app draws natively
+        a screen of this addon that Dana's phone app and web app draw
         (``from core import screens``; server/docs/screens.md): header, sections
         of rows, a small form, buttons calling its ``@addon.screen_action`` or
         its own tools. ``id``: unique within the addon. ``nav``: listed in the
-        phone's More and the web navigation (False: opened only from another of
-        its screens, ``screens.Open``), with ``title``, ``icon`` (one of
-        ``core.live.ICONS``), ``description`` (one line) and ``order``.
+        Library of both (False: opened only from another of its screens,
+        ``screens.Open``), with ``title``, ``icon`` (one of ``core.live.ICONS``),
+        ``description`` (one line) and ``order``. ``web=False``: the web's
+        Library leaves it out, because a page of the addon (``web=(Page(…),)``)
+        already shows the same thing there; its links still open it.
         ``refresh``: seconds between reloads while it is on screen (0: when
         opened and after an action). Only for users who have the addon active."""
         owner = f"{self.name}: @addon.screen({id!r})"
         from core import screens  # core.screens imports this module
         screens.check_screen_declaration(owner, id, title, icon, description, refresh)
         return self._hook("screen", id, title=title, icon=icon, description=description, order=int(order),
-                          nav=bool(nav), refresh=refresh)
+                          nav=bool(nav), web=bool(web), refresh=refresh)
 
     def screen_action(self, name: str) -> Callable[[F], F]:
         """``async def f(user, args) -> screens.Done | str | None``: a button of

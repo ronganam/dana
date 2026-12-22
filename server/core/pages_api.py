@@ -1,6 +1,7 @@
 """The web app's pages and the liveness probe.
 
 - ``GET /`` — the web app (an addon may serve it at its own path too: ``/shopping``)
+- ``GET /screens/<addon>/<id>?<params>`` — the web app on an add-on's screen (docs/screens.md)
 - ``GET /sw.js``, ``GET /manifest.json`` — the service worker (its ``RELEASE``: :func:`web_release`) and the PWA manifest
 - ``GET /calendar`` — the full-screen calendar TV view
 - ``GET /api/health`` — ``{ok, version, time}``; ``version`` is the ``VERSION`` file (CI writes the release name into it)
@@ -132,6 +133,7 @@ async def calendar_fullscreen_handler(request: web.Request) -> web.StreamRespons
 def setup(app: web.Application) -> None:
     """Register the pages and ``/api/health``."""
     app.router.add_get("/", index_handler)
+    app.router.add_get("/screens/{addon}/{id}", index_handler)
     app.router.add_get("/sw.js", service_worker_handler)
     app.router.add_get("/manifest.json", manifest_handler)
     app.router.add_get("/api/health", health_api)

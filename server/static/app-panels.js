@@ -7,8 +7,10 @@
  * <section id="panel-<id>"> and calls its mount; leaving calls unmount. `/<id>` and `#<id>…` open a page
  * when the app loads; `/<id>/<arg>` gives the page `arg` (a job's page opens job 12 for `/<its id>/12`). The Addons page announces changes with the `dana:addons-changed` event and the
  * navigation is built again.
+ * The add-ons' screens the server describes (GET /api/screens, `screenEntries`) are places beside the pages; the shell
+ * draws those itself (addon-screen.js).
  * A page may say which kinds of things it opens (Dana.panel `opens`); `panelOpening(type)` finds it.
- * The pure part (`panelEntries`, `routeOf`, `routeArgOf`, `badgeText`) is tested by tests/test_web_panels.mjs.
+ * The pure part (`panelEntries`, `screenEntries`, `routeOf`, `routeArgOf`, `badgeText`) is tested by tests/test_web_panels.mjs.
  */
 
 // ══════════════════════════════════════════════════════════════════════
@@ -40,6 +42,15 @@ function panelEntries(payload) {
     return out.sort((x, y) => x.order - y.order || x.label.localeCompare(y.label) || x.id.localeCompare(y.id));
 }
 
+/** The places of a GET /api/screens payload (the add-ons' screens the shell draws: addon-screen.js), in the shape of
+ *  panelEntries: one whose add-on has its own page for the same thing (`web: false`) is left out. */
+function screenEntries(payload) {
+    return ((payload && payload.screens) || []).filter(s => s && s.addon && s.id && s.title && s.web !== false).map(s => ({
+        addon: s.addon, id: `screens/${s.addon}/${s.id}`, label: s.title, icon: s.icon || "puzzle",
+        order: Number.isFinite(s.order) ? s.order : 100, nav: true, primary: false,
+    }));
+}
+
 /** The page a URL asks for: "/weather" → "weather", "/weather/12" → "weather", "#weather/week" → "weather", else null.
  *  A path's second part is the page's argument (`routeArgOf`); deeper paths name no page. */
 function routeOf(pathname, hash) {
@@ -60,6 +71,7 @@ function routeArgOf(pathname, hash) {
 const panelHost = {
     me: null,
     entries: [],            // panelEntries of the last /api/addons
+    screens: [],            // screenEntries of the last /api/screens
     current: null,          // the id of the page on screen
     styles: new Map(),      // style URL → Promise
     ready: null,            // every listed page's script has run (or failed)
@@ -169,13 +181,23 @@ function paintBadges() {
 }
 
 let appToastTimer = null;
-function showAppToast(text) {
+/** A short message at the foot, with one action when given ({label, run}); a `sticky` one stays until its action. */
+function showAppToast(text, action = null, sticky = false) {
     const el = document.getElementById("app-toast");
     if (!el) return;
-    window.Dana.text(el, text);
+    const hide = () => el.classList.add("hidden");
+    el.removeAttribute("dir");
+    el.replaceChildren(window.Dana.text(document.createElement("span"), text));
+    if (action) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = action.label;
+        b.addEventListener("click", () => { hide(); action.run(); });
+        el.appendChild(b);
+    }
     el.classList.remove("hidden");
     clearTimeout(appToastTimer);
-    appToastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
+    if (!sticky) appToastTimer = setTimeout(hide, action ? 8000 : 4000);
 }
 
 async function fetchJson(path) {
@@ -191,12 +213,13 @@ async function fetchJson(path) {
  *  `panelHost.ready` settles once that is done (openPanelById waits for it). */
 function refreshPanels() {
     panelHost.ready = (async () => {
-        const [me, addons] = await Promise.all([fetchJson("/api/me"), fetchJson("/api/addons")]);
+        const [me, addons, screens] = await Promise.all([fetchJson("/api/me"), fetchJson("/api/addons"), fetchJson("/api/screens")]);
         if (me) panelHost.me = me;
         if (addons) panelHost.entries = panelEntries(addons);
+        if (screens) panelHost.screens = screenEntries(screens);
         if (addons) DanaCards.setWatchScreens(panelHost.entries);   // "Watch" on a running step (app-chat.js)
         if (addons) panelHost.addonsOn = (addons.addons || []).filter(a => a && a.state === "on").map(a => a.name);
-        setNavPlaces(panelHost.entries, panelHost.me);   // the navigation's places (app-nav.js)
+        setNavPlaces([...panelHost.entries, ...panelHost.screens], panelHost.me);   // the navigation's places (app-nav.js)
         if (!addons) return;
         await Promise.all(panelHost.entries.map(loadPanel));
         // A page the user no longer has stays registered (scripts cannot be unloaded) but leaves the screen.

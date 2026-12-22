@@ -1,9 +1,9 @@
 """The ``showcase`` screens (a module the manifest names in ``modules=``): the Plants
-screen the phone's More and the web navigation list, a plant's own screen opened
-from a row, and the actions their buttons call.
+screen the phone's Library lists (``web=False``: the web's has the addon's own Plants
+page), a plant's own screen opened from a row, and the actions their buttons call.
 
-A screen is data: Dana draws it natively on every client (server/docs/screens.md).
-No code of the addon runs on a phone.
+A screen is data: Dana draws it, on the phone and on the web (server/docs/screens.md).
+No code of the addon runs there.
 """
 
 import datetime
@@ -25,7 +25,7 @@ def _last(p: Dict[str, Any], now: datetime.datetime) -> str:
 
 # --- reference: screen ---
 @addon.screen("plants", title="Plants", icon="sprout", description="What needs water, every plant, add one",
-              order=85)
+              order=85, web=False)
 def plants_screen(user: User, ctx: ScreenContext) -> Screen:
     """The user's plants: those that need water (a tool button each), all of them, and a form to add one."""
     plants, due = store.plants(user), store.due(user, ctx.now)

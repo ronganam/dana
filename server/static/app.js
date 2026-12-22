@@ -24,6 +24,7 @@
  *   app-live.js      the Day's live activities
  *   app-voice.js     the orb, voice messages, realtime calls
  *   app-settings.js, app-debug.js   one screen each
+ *   addon-screen.js  the screens add-ons describe as data, `/screens/<addon>/<id>` (tested by test_web_screens.mjs)
  *   app.js           this file, last
  * index.html loads them in this order, `defer`, before the self-contained core screens (moments.js with
  * moments-core.js, briefing.js, review.js,
@@ -38,6 +39,7 @@
 // INITIALIZATION
 // ══════════════════════════════════════════════════════════════════════
 if (routeOf(location.pathname, location.hash) === "chat") openScreen("chat", routeArgOf(location.pathname, location.hash));   // "/chat/<id>": that chat
+else if (window.DanaScreens?.here()) openScreen("screens", window.DanaScreens.here());   // "/screens/<addon>/<id>"
 else switchTab("now");
 refreshIcons();
 startPanels();

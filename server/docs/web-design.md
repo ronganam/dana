@@ -84,7 +84,8 @@ that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
 - **Dialogs** (`.modal-overlay` > `.modal-content`, `.ibx-modal` > `.ibx-modal-card`): `--surface-high`, 28 px
   corners over the scrim; below 600 px they are bottom sheets.
 - **Snackbars** (`.ibx-toast`, `.app-toast`, `showAppToast`): the inverse surface, an action (Undo) in the inverse
-  accent, above the bottom bar on a phone.
+  accent, above the bottom bar on a phone. `showAppToast(text, {label, run}, sticky)`; `sticky` stays until its
+  action is pressed (what went wrong).
 - **Empty state** (`.dn-empty`, `.ibx-empty`): one sentence in `--ink-soft`, optionally one action. No big words.
 - **Approval card** (`.dn-approval`: `-icon`, `-body`, `-q`, `-why`, `-quote`, `-facts`, `-acts`; drawn by
   `DanaCards.approvalHtml` on Now and in Chat): `--warm-surface`, the question, why, the exact words, the facts, the
@@ -113,7 +114,7 @@ Calls, Calendar…).
   browser in `Dana.store` under `dana_nav_places_v3_<user id>` (a JSON list of ids; unknown ids skipped; the key's
   number goes up when the defaults change). The ids stay `now`, the page's key and `more`, so links keep working.
 - **Phone** (below 840 px): the bottom bar holds the places and **Library**, a core screen (`more`): one list of every
-  other page by name, Settings last, and Edit.
+  other page by name, the add-ons' described screens among them (`/api/screens`), Settings last, and Edit.
 - **Wide**: the rail (88 px) holds the brand (opens the Day), the places, Library (a flyout beside the rail with the
   same rows), and Settings at its foot. A rail item is an icon in a 56 × 32 pill (accent container when current)
   over its label.
@@ -143,6 +144,13 @@ Calls, Calendar…).
 
 The pure part (places, defaults, a saved choice, what is under Library, the current place, its dot,
 pin / unpin / move) is `static/app-places.js`, tested by `tests/test_web_places.mjs`.
+
+## Add-on screens (`static/addon-screen.js`, `static/addon-screen.css`)
+
+What an add-on describes as data (`screens.md`) drawn from the kit: the page header with its one filled button, joined
+rows (`.dn-group` / `.dn-item`), tonal pills for a row's button, `.dn-seg` for a filter of up to four options, `.chip`
+for a filter's switch, `.ibx-modal` for a question and for choosing. Its own classes are `.ads-*`. An add-on never
+styles one.
 
 ## Shared cards (`static/app-cards-core.js`: `DanaCards`, `tests/test_web_cards.mjs`)
 

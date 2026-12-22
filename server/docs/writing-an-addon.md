@@ -402,9 +402,9 @@ async def act(user, current: live.Current, action: str, choice: str) -> live.Hoo
 
 Tests end-to-end without the phone: `await live.tick()` runs the loop once (expiry, due refreshes, pushes) with `core.clock.now` patched; `live.to_json(live.get(user, addon, key))` is what clients get.
 
-### Screens on the phone
+### Screens
 
-An addon's own screen in Dana's phone app (More → Add-ons), with no code on the phone: describe it as data, Dana validates it and the app draws it in its own look; buttons call the addon's screen actions or its tools (`docs/screens.md`; the showcase's Plants screen in the reference):
+An addon's own screen on the phone and the web, in each one's Library, with no client code: describe it as data, Dana validates it and each client draws it in its own look; forms take text, long text (`multiline`), numbers, choices, switches, dates and times; buttons call the addon's screen actions or its tools (`docs/screens.md`; the showcase's Plants screen in the reference):
 
 ```python
 from core import screens, undo
@@ -421,7 +421,9 @@ async def remind(user, args) -> Done:
     return Done("I'll remind you at 14:00", undo_id)
 ```
 
-Tests without the phone: `await screens.render(user, addon, "tides", {})` is what the app gets, `await screens.act(user, addon, action="remind", args={...})` an action's answer.
+Write a web page ("Pages" below) only for what a screen cannot show; when it shows the same thing as the screen, declare the screen with `web=False`, so the web's Library lists it once.
+
+Tests without a client: `await screens.render(user, addon, "tides", {})` is what a client gets, `await screens.act(user, addon, action="remind", args={...})` an action's answer.
 
 ### Data
 
@@ -450,7 +452,7 @@ While an admin has disabled the addon its routes answer 404 `addon_disabled` bef
 
 ### Pages
 
-`web=(Page(id, panel, style="", nav=None), …)`: any number of pages. The id names the screen (`#panel-<id>`; `/<id>` and `#<id>` open it), unique across addons and never a core screen's (`now`, `chat`, `settings`, `addons`, `usage`, `debug`, `review`). A page without `nav` has no button and opens from a link or `api.open(id)`. The shell loads each page's script when the app starts, the style the first time it opens, and gives it its own `<section>`.
+`web=(Page(id, panel, style="", nav=None), …)`: any number of pages. The id names the screen (`#panel-<id>`; `/<id>` and `#<id>` open it), unique across addons and never a core screen's (`now`, `chat`, `settings`, `addons`, `usage`, `debug`, `review`, `screens`). A page without `nav` has no button and opens from a link or `api.open(id)`. The shell loads each page's script when the app starts, the style the first time it opens, and gives it its own `<section>`.
 
 ```js
 Dana.panel({
@@ -474,7 +476,7 @@ With `opens`, the Now screen opens this page for a card or a day item that refer
 | `api.call(path, {method, body})` | a JSON request that throws `Error` (`.status`, `.body`) unless 2xx |
 | `api.fetch(path, init)` | `fetch`, signed in, never from a cache (uploads) |
 | `api.stream(path, {event: fn(data, ev)})` | Server-Sent Events; returns `{close()}` |
-| `api.open(id, arg)` | a core screen (`now`, `chat`, `settings`, `addons`, `review`, `usage`) or any page by its id |
+| `api.open(id, arg)` | a core screen (`now`, `chat`, `settings`, `addons`, `review`, `usage`), any page by its id, or a described screen (`screens/<addon>/<id>?<params>`) |
 | `api.openSession(sid)` | a chat session in Chat |
 | `api.piece(name, el)` | draws a core piece into an element of the page: `"today"` (the morning briefing and the weekly-review banner) |
 | `api.badge(value, tone)` | this page's navigation badge: a count (0 / null hides it) or a short text; tone `"quiet"` |

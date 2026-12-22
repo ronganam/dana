@@ -32,6 +32,7 @@
     <link rel="stylesheet" href="/static/zones.css">
     <link rel="stylesheet" href="/static/llm.css">
     <link rel="stylesheet" href="/static/backups.css">
+    <link rel="stylesheet" href="/static/addon-screen.css">
     <!-- Third-Party Libraries -->
     <!-- Vendored, exact versions (THIRD_PARTY.md): no script comes from a CDN -->
     <script src="/static/vendor/marked.min.js"></script>
@@ -57,6 +58,7 @@
     <script src="/static/app-live-core.js" defer></script>
     <script src="/static/app-live.js" defer></script>
     <script src="/static/notifications.js" defer></script>
+    <script src="/static/addon-screen.js" defer></script>
     <script src="/static/app.js" defer></script>
     <script src="/static/moments.js" defer></script>
     <script src="/static/briefing.js" defer></script>
@@ -541,6 +543,9 @@
                     <div id="more-body"></div>
                 </div>
             </section>
+
+            <!-- ════ AN ADD-ON'S SCREEN (static/addon-screen.js draws all of it): /screens/<addon>/<id> ════ -->
+            <section class="screen-panel" id="panel-screens"></section>
 
         </main>
 

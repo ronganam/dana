@@ -153,8 +153,13 @@ private fun ScreenBody(
                     )
                     SectionRows(section, si, screen.addon, busy, onPress, onOpen)
                     section.form?.let { form ->
-                        FormGroup(form.inputs, form.submit, key = "${ref}#$si#$done", busy = busy, onSubmit = { values ->
-                            form.submit?.let { onPress(it, form.inputs, values) }
+                        val inputs = ScreenForms.drawn(form.inputs)
+                        if (ScreenForms.needsUpdate(form.inputs)) Text(
+                            "Update the app to edit this", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .padding(horizontal = 16.dp, vertical = 18.dp)
+                        ) else FormGroup(inputs, form.submit, key = "${ref}#$si#$done", busy = busy, onSubmit = { values ->
+                            form.submit?.let { onPress(it, inputs, values) }
                         })
                     }
                 }
@@ -253,7 +258,10 @@ private fun toneColor(tone: String): Color {
     }
 }
 
-/** A form: its inputs as rows of one tonal group, the submit as a tonal button under it. */
+/**
+ * A form: its inputs as rows of one tonal group, the submit as a tonal button under it. One whose
+ * required input this app cannot draw is never drawn: its section says to update the app instead.
+ */
 @Composable
 private fun FormGroup(inputs: List<ScreenInput>, submit: ScreenAction?, key: String, busy: Boolean, onSubmit: (Map<String, String>) -> Unit) {
     // Kept across the screen's own refresh (a time input that follows the clock must not undo what was picked);
@@ -302,6 +310,21 @@ private fun InputRow(input: ScreenInput, value: String, onChange: (String) -> Un
                 else -> TimeDialog(value, onPick = { onChange(it); picking = false }, onDismiss = { picking = false })
             }
         }
+        // Long text (version 3): an outlined field that grows with what is written, each paragraph in its own direction.
+        "multiline" -> OutlinedTextField(
+            value = value,
+            onValueChange = { onChange(it.take(ScreenForms.MAX_LONG_TEXT)) },
+            label = { Text(input.label) },
+            placeholder = input.placeholder.takeIf { it.isNotBlank() }?.let { hint -> { Text(hint, color = c.mute) } },
+            supportingText = if (value.length >= ScreenForms.MAX_LONG_TEXT * 9 / 10) ({
+                Text("%,d of %,d characters".format(value.length, ScreenForms.MAX_LONG_TEXT))
+            }) else null,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink, textDirection = TextDirection.Content),
+            minLines = 4,
+            maxLines = 14,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+        )
         else -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(input.label, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
             Spacer(Modifier.height(6.dp))

@@ -17,6 +17,18 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object ScreenForms {
 
+    /** The input types the app draws; a newer server's other ones are left out of a form. */
+    val TYPES = setOf("text", "multiline", "number", "choice", "toggle", "date", "time")
+
+    /** The most characters a `multiline` input takes (server `core/screens.py`, MAX_LONG_TEXT). */
+    const val MAX_LONG_TEXT = 4000
+
+    /** The inputs of a form the app can draw. */
+    fun drawn(inputs: List<ScreenInput>): List<ScreenInput> = inputs.filter { it.name.isNotBlank() && it.type in TYPES }
+
+    /** Whether the form asks for something the app cannot draw: it cannot be sent from here ("Update the app to edit this"). */
+    fun needsUpdate(inputs: List<ScreenInput>): Boolean = inputs.any { it.required && it !in drawn(inputs) }
+
     /** Each input's starting text, by name (a toggle as "true" / "false"). */
     fun initialValues(inputs: List<ScreenInput>): Map<String, String> = inputs.associate { i ->
         i.name to when (i.type) {

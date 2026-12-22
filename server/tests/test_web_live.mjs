@@ -112,6 +112,8 @@ check("indeterminate is passed on; no progress is null", L.progress({ value: 0, 
 // --- Where a tap goes, replies ---------------------------------------------------------------------
 check("a Dana path opens its screen", eq(L.openTarget("/rail"), { type: "screen", id: "rail", arg: null })
       && eq(L.openTarget("/now"), { type: "screen", id: "now", arg: null }) && eq(L.openTarget("/rail/404"), { type: "screen", id: "rail", arg: "404" }));
+check("an add-on's screen opens with its params as written", eq(L.openTarget("/screens/garden/bed?id=1&name=a%26b"), { type: "screen", id: "screens", arg: "garden/bed?id=1&name=a%26b" })
+      && L.openTarget("/screens/garden/bed\" onx") === null, L.openTarget("/screens/garden/bed?id=1&name=a%26b"));
 check("an https address opens in a new tab", eq(L.openTarget("https://example.com/t?x=1"), { type: "url", url: "https://example.com/t?x=1" }));
 check("anything else goes nowhere", [null, "", "http://example.com", "javascript:alert(1)", "//evil.example", "rail"].every(o => L.openTarget(o) === null));
 const replaced = L.applyReply(acts, "rail:watch-12", { ...rail, rev: 5, selected: "406" });

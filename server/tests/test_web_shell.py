@@ -150,6 +150,8 @@ async def served() -> None:
         page = await r.text()
         check("GET /shopping (the shopping addon's route) serves the web app, which opens the page by its path",
               r.status == 200 and 'id="rail-places"' in page and "/static/app-panels.js" in page)
+        r = await client.get("/screens/garden/bed?id=1")
+        check("GET /screens/<addon>/<id> serves the web app too, which draws the screen", r.status == 200 and await r.text() == page)
 
 
 asyncio.run(served())

@@ -1,6 +1,6 @@
 {
   "list": {
-    "version": 2,
+    "version": 3,
     "screens": [
       {
         "addon": "garden",
@@ -8,12 +8,13 @@
         "title": "Garden",
         "icon": "sprout",
         "text": "Your beds",
-        "order": 20
+        "order": 20,
+        "web": true
       }
     ]
   },
   "screen": {
-    "version": 2,
+    "version": 3,
     "addon": "garden",
     "id": "beds",
     "title": "Garden",
@@ -150,6 +151,33 @@
             }
           }
         }
+      },
+      {
+        "title": "Write it down",
+        "rows": [],
+        "form": {
+          "inputs": [
+            {
+              "name": "bed",
+              "label": "Bed",
+              "type": "text",
+              "value": "",
+              "placeholder": "Which bed",
+              "required": true
+            },
+            {
+              "name": "notes",
+              "label": "Notes",
+              "type": "multiline",
+              "value": "Stake the tall ones.\nלהשקות לפני תשע",
+              "placeholder": "Anything to remember"
+            }
+          ],
+          "submit": {
+            "label": "Save",
+            "action": "note"
+          }
+        }
       }
     ],
     "filters": {
@@ -212,7 +240,7 @@
     }
   },
   "detail": {
-    "version": 2,
+    "version": 3,
     "addon": "garden",
     "id": "bed",
     "title": "ערוגת עגבניות",
