@@ -74,8 +74,8 @@ MAYA = users.create("Maya")
 for _u in (ROBIN, GAL):
     store.connect(_u, "probe")
     for _a in registry.all_addons():
-        if _a.says and _a.name != "probe" and store.is_connected(_u, _a.name):
-            store.disconnect(_u, _a.name)  # only the kinds of this test
+        if _a.says and _a.name not in ("probe", "phone") and store.is_connected(_u, _a.name):
+            store.disconnect(_u, _a.name)  # only the kinds of this test (and the phone, which the briefing reaches)
 phone_push.register(ROBIN, devices.create(ROBIN, "phone", "Robin's phone")[1], "unifiedpush", "https://push.invalid/up/robin")
 
 SENT: List[Tuple[str, notify.Message]] = []
