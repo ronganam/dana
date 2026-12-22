@@ -1,0 +1,59 @@
+"""What Leave on time does in the background and gives the rest of Dana (docs/travel.md): a job that looks and says, the
+check before something that waited is said, the point on the day's line, the self-check, and forgetting."""
+
+import datetime
+from typing import Any, Dict, List, Optional
+
+from core import clock
+from core.addons import Check, DayItem, NowContext, helpers, minutes
+from core.cards import clip
+from core.users import User
+from addons.travel import google, plan, store
+from addons.travel.addon import addon
+from addons.travel.places import local
+
+# How long Google may fail before the self-check says so (a refused key: at once).
+FAILS_FOR = datetime.timedelta(hours=3)
+
+
+@addon.job(every=minutes(1), delay=50, timeout=55.0)
+async def watch(user: User) -> None:
+    await plan.tick(user, clock.now())
+
+
+@addon.job(daily="04:20")
+async def forget(user: User) -> None:
+    store.prune(user, clock.now())
+
+
+@addon.on("core.zones.changed")
+async def zones_changed(user: User, data: Dict[str, Any]) -> None:
+    """An address may lie in another of their places now: it is looked up again."""
+    store.forget_places(user)
+
+
+@addon.still_true("leave")
+async def still_true(user: User, key: str, data: Dict[str, Any]) -> Optional[bool]:
+    return await plan.still_so(user, data, clock.now())
+
+
+@addon.day_items
+def leaving(user: User, ctx: NowContext) -> List[DayItem]:
+    """"Leave for Dentist", at the leaving time, for each event whose way is known."""
+    return [DayItem(f"Leave for {clip(t.event.title, 80)}", "leave", at=local(t.leave),
+                    fields={"event_id": t.event.id, "by": "dana", "note": f"{t.minutes} min from {clip(t.origin.name, 60)}"})
+            for t in plan.trips(user, ctx.events, ctx.now) if t.leave is not None and t.origin is not None and t.leave > ctx.now]
+
+
+@addon.selfcheck("travel", "Leave on time")
+def check(user: User, now: datetime.datetime) -> Check:
+    m = store.last_mark(user)
+    if not m or not plan.google_key():
+        return Check(True, "Google was not asked yet" if plan.google_key() else "uses your own drives only")
+    worked, failed = helpers.parse_time(m["last_ok_at"]), helpers.parse_time(m["last_fail_at"])
+    refused = m["detail"] == google.KEY_REFUSED
+    if m["ok"] or not (refused or worked is None or now - worked > FAILS_FOR):
+        return Check(True, f"Google answered {helpers.ago(worked, now)}" if worked else "Google answered", worked)
+    return Check(False, f"{m['detail']}, {helpers.ago(failed, now)}", failed, title="Travel times don't come",
+                 why="Dana can't tell when to leave for events, except where you often drive.",
+                 blocks=[{"type": "text", "label": "Error", "text": m["detail"]}])

@@ -2337,6 +2337,117 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Leave by 14:10 (35 min)",
+      "Leave now: 50 min to the dentist"
+     ],
+     "features": [
+      "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Knows the way from your own drives between places you saved",
+      "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
+      "Says nothing when it does not know: no guesses"
+     ],
+     "icon": "map-pin",
+     "name": "travel",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "calendar",
+       "why": "Your events and their addresses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Knowing where you are, and your own drives"
+      },
+      {
+       "kind": "account",
+       "optional": true,
+       "what": "a Google Maps key (a server setting)",
+       "why": "Travel times with traffic; without it only ways you drove yourself at least 4 times"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [
+      {
+       "description": "Google Maps key: travel times with traffic. The addresses of users' events, and where they leave from, are sent to Google",
+       "env": "GOOGLE_ROUTES_KEY",
+       "help": "Google Cloud console: turn on Routes API, then make a key allowed to use only it.",
+       "label": "Google Maps key",
+       "name": "google_key",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": "https://console.cloud.google.com/apis/library/routes.googleapis.com"
+      }
+     ],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "car",
+       "description": "How the user gets to events: car, transit or walking",
+       "help": "car, transit (public transport) or walking.",
+       "label": "How you travel",
+       "name": "mode",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "car",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": 5,
+       "description": "Minutes to spare before an event starts, 0 to 30",
+       "help": "How long before the event starts you want to be there.",
+       "label": "Minutes to spare",
+       "name": "buffer",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": 5,
+       "why_not": null
+      }
+     ],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Leave on time",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "routes.googleapis.com (gets your events' addresses and where you leave from)"
+      ],
+      "reads": [
+       "calendar",
+       "phone"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -4217,6 +4328,117 @@
        "money",
        "people",
        "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Leave by 14:10 (35 min)",
+      "Leave now: 50 min to the dentist"
+     ],
+     "features": [
+      "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Knows the way from your own drives between places you saved",
+      "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
+      "Says nothing when it does not know: no guesses"
+     ],
+     "icon": "map-pin",
+     "name": "travel",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "calendar",
+       "why": "Your events and their addresses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Knowing where you are, and your own drives"
+      },
+      {
+       "kind": "account",
+       "optional": true,
+       "what": "a Google Maps key (a server setting)",
+       "why": "Travel times with traffic; without it only ways you drove yourself at least 4 times"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [
+      {
+       "description": "Google Maps key: travel times with traffic. The addresses of users' events, and where they leave from, are sent to Google",
+       "env": "GOOGLE_ROUTES_KEY",
+       "help": "Google Cloud console: turn on Routes API, then make a key allowed to use only it.",
+       "label": "Google Maps key",
+       "name": "google_key",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": "https://console.cloud.google.com/apis/library/routes.googleapis.com"
+      }
+     ],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "car",
+       "description": "How the user gets to events: car, transit or walking",
+       "help": "car, transit (public transport) or walking.",
+       "label": "How you travel",
+       "name": "mode",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "car",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": 5,
+       "description": "Minutes to spare before an event starts, 0 to 30",
+       "help": "How long before the event starts you want to be there.",
+       "label": "Minutes to spare",
+       "name": "buffer",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": 5,
+       "why_not": null
+      }
+     ],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Leave on time",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "routes.googleapis.com (gets your events' addresses and where you leave from)"
+      ],
+      "reads": [
+       "calendar",
+       "phone"
       ],
       "stores_credentials": false
      },
@@ -6136,6 +6358,117 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Leave by 14:10 (35 min)",
+      "Leave now: 50 min to the dentist"
+     ],
+     "features": [
+      "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Knows the way from your own drives between places you saved",
+      "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
+      "Says nothing when it does not know: no guesses"
+     ],
+     "icon": "map-pin",
+     "name": "travel",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "calendar",
+       "why": "Your events and their addresses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Knowing where you are, and your own drives"
+      },
+      {
+       "kind": "account",
+       "optional": true,
+       "what": "a Google Maps key (a server setting)",
+       "why": "Travel times with traffic; without it only ways you drove yourself at least 4 times"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [
+      {
+       "description": "Google Maps key: travel times with traffic. The addresses of users' events, and where they leave from, are sent to Google",
+       "env": "GOOGLE_ROUTES_KEY",
+       "help": "Google Cloud console: turn on Routes API, then make a key allowed to use only it.",
+       "label": "Google Maps key",
+       "name": "google_key",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": "https://console.cloud.google.com/apis/library/routes.googleapis.com"
+      }
+     ],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "car",
+       "description": "How the user gets to events: car, transit or walking",
+       "help": "car, transit (public transport) or walking.",
+       "label": "How you travel",
+       "name": "mode",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "car",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": 5,
+       "description": "Minutes to spare before an event starts, 0 to 30",
+       "help": "How long before the event starts you want to be there.",
+       "label": "Minutes to spare",
+       "name": "buffer",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": 5,
+       "why_not": null
+      }
+     ],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Leave on time",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "routes.googleapis.com (gets your events' addresses and where you leave from)"
+      ],
+      "reads": [
+       "calendar",
+       "phone"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -7974,6 +8307,104 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Leave by 14:10 (35 min)",
+      "Leave now: 50 min to the dentist"
+     ],
+     "features": [
+      "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Knows the way from your own drives between places you saved",
+      "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
+      "Says nothing when it does not know: no guesses"
+     ],
+     "icon": "map-pin",
+     "name": "travel",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "calendar",
+       "why": "Your events and their addresses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Knowing where you are, and your own drives"
+      },
+      {
+       "kind": "account",
+       "optional": true,
+       "what": "a Google Maps key (a server setting)",
+       "why": "Travel times with traffic; without it only ways you drove yourself at least 4 times"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "car",
+       "description": "How the user gets to events: car, transit or walking",
+       "help": "car, transit (public transport) or walking.",
+       "label": "How you travel",
+       "name": "mode",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "car",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": 5,
+       "description": "Minutes to spare before an event starts, 0 to 30",
+       "help": "How long before the event starts you want to be there.",
+       "label": "Minutes to spare",
+       "name": "buffer",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": 5,
+       "why_not": null
+      }
+     ],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Leave on time",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "routes.googleapis.com (gets your events' addresses and where you leave from)"
+      ],
+      "reads": [
+       "calendar",
+       "phone"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -8119,6 +8550,7 @@
      "telegram_account",
      "money",
      "mcp",
+     "travel",
      "browser"
     ]
    }
@@ -9817,6 +10249,104 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Leave by 14:10 (35 min)",
+      "Leave now: 50 min to the dentist"
+     ],
+     "features": [
+      "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Knows the way from your own drives between places you saved",
+      "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
+      "Says nothing when it does not know: no guesses"
+     ],
+     "icon": "map-pin",
+     "name": "travel",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "calendar",
+       "why": "Your events and their addresses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Knowing where you are, and your own drives"
+      },
+      {
+       "kind": "account",
+       "optional": true,
+       "what": "a Google Maps key (a server setting)",
+       "why": "Travel times with traffic; without it only ways you drove yourself at least 4 times"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "car",
+       "description": "How the user gets to events: car, transit or walking",
+       "help": "car, transit (public transport) or walking.",
+       "label": "How you travel",
+       "name": "mode",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "car",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": 5,
+       "description": "Minutes to spare before an event starts, 0 to 30",
+       "help": "How long before the event starts you want to be there.",
+       "label": "Minutes to spare",
+       "name": "buffer",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": 5,
+       "why_not": null
+      }
+     ],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Leave on time",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "routes.googleapis.com (gets your events' addresses and where you leave from)"
+      ],
+      "reads": [
+       "calendar",
+       "phone"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -9962,6 +10492,7 @@
      "telegram_account",
      "money",
      "mcp",
+     "travel",
      "browser"
     ]
    }
@@ -11630,6 +12161,104 @@
        "money",
        "people",
        "contacts"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Leave by 14:10 (35 min)",
+      "Leave now: 50 min to the dentist"
+     ],
+     "features": [
+      "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Knows the way from your own drives between places you saved",
+      "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
+      "Says nothing when it does not know: no guesses"
+     ],
+     "icon": "map-pin",
+     "name": "travel",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "calendar",
+       "why": "Your events and their addresses"
+      },
+      {
+       "kind": "addon",
+       "optional": true,
+       "what": "phone",
+       "why": "Knowing where you are, and your own drives"
+      },
+      {
+       "kind": "account",
+       "optional": true,
+       "what": "a Google Maps key (a server setting)",
+       "why": "Travel times with traffic; without it only ways you drove yourself at least 4 times"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "car",
+       "description": "How the user gets to events: car, transit or walking",
+       "help": "car, transit (public transport) or walking.",
+       "label": "How you travel",
+       "name": "mode",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "car",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": 5,
+       "description": "Minutes to spare before an event starts, 0 to 30",
+       "help": "How long before the event starts you want to be there.",
+       "label": "Minutes to spare",
+       "name": "buffer",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": 5,
+       "why_not": null
+      }
+     ],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Leave on time",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "routes.googleapis.com (gets your events' addresses and where you leave from)"
+      ],
+      "reads": [
+       "calendar",
+       "phone"
       ],
       "stores_credentials": false
      },
