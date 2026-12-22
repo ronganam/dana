@@ -4,12 +4,16 @@ Raises :class:`JobError` with a code the routes answer (``too_many`` 409, ``acti
 ``gone`` 409, ``invalid`` 400, ``not_found`` 404)."""
 
 import datetime as dt
+import logging
 from typing import Any, Dict, List, Mapping, Optional
 
 from core import authorship, clock, undo
+from core.addons import registry
 from core.session import create_new_session_db, delete_session_from_db, get_session_state
 from core.users import User
 from addons.jobs import payloads, runner, store, waits
+
+logger = logging.getLogger(__name__)
 
 MAX_ACTIVE = 30
 TITLE_MAX = 60
@@ -167,6 +171,20 @@ def tell(user: User, job_id: Any, text: Any) -> Dict[str, Any]:
     return {"job": store.get(user, job["id"]) or job, "run": run}
 
 
+def _about_task(user: User, job: Mapping[str, Any], done: bool) -> None:
+    """A job made from one of the user's tasks: once it is done, the tasks add-on asks whether the task is too
+    (its "Done?" card, nothing is completed by itself); once it is open again, that question goes."""
+    task_id = store.task_of(user, job["id"])
+    hook = registry.provider("task_looks_done" if done else "task_not_done", user) if task_id else None
+    if hook is None:
+        return
+    try:
+        about = (user, task_id, "job", str(job["id"]))
+        hook.func(*about, one_line(job["outcome"], 160), f"your job “{job['title']}”") if done else hook.func(*about)
+    except Exception:
+        logger.warning(f"Asking about the task of job {job['id']} failed", exc_info=True)
+
+
 def close(user: User, job_id: Any, status: str, outcome: Any) -> Dict[str, Any]:
     """Close a job ``done`` or ``stopped`` with its outcome: a run going in its session is cancelled
     (unless it is the run closing it, ``update_job(close=…)``), its open waits pause, a step says so,
@@ -189,6 +207,8 @@ def close(user: User, job_id: Any, status: str, outcome: Any) -> Dict[str, Any]:
     out = store.update(user, job["id"], status=status, outcome=text, closed_at=store.utc(), waiting_on="", ask="",
                        check_at=None, check_why="", next_text="", next_when=None, wakes=[], needs_since=None, nudged_at=None, held_until=None)
     store.add_step(user, job["id"], "done" if status == store.DONE else "stopped", text)
+    if status == store.DONE:
+        _about_task(user, out or job, True)
     label = f"{'Finished' if status == store.DONE else 'Stopped'} the job “{job['title']}”"
     undo_id = undo.record(label, lambda: _undo_close(user, job["id"], before), source=f"jobs.{status}")
     return {"job": out or job, "undo_id": undo_id}
@@ -201,6 +221,7 @@ def _undo_close(user: User, job_id: int, before: Dict[str, Any]) -> None:
     if job["status"] == store.ACTIVE:
         return
     store.update(user, job_id, **before)
+    _about_task(user, job, False)
     store.add_step(user, job_id, "reopened", "Undone: the job is open again")
     waits.resume_all(user, job_id)
 
@@ -214,6 +235,7 @@ def reopen(user: User, job_id: Any, why: str = "You reopened it") -> Dict[str, A
     # The day's run counts stay: closing and reopening never resets the caps.
     out = store.update(user, job["id"], status=store.ACTIVE, closed_at=None, outcome="", held_until=None)
     store.add_step(user, job["id"], "reopened", why)
+    _about_task(user, job, False)
     waits.resume_all(user, job["id"])
     return out or job
 

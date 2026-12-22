@@ -2,7 +2,8 @@
  *
  *   The list:  the place header ("Jobs", "4 active · 2 need you"), a filled "New job" that opens one box ("What
  *              should Dana take care of?" and an optional "By when" date), the active jobs as joined rows (title,
- *              the state line, the chip as the server sends it), then "Closed" (title, outcome, when it closed).
+ *              the state line, the chip as the server sends it), then "Closed" (title, outcome, when it closed),
+ *              then the tasks Dana offered to take and the user said no to (Offer it again).
  *   A job:     a page header back to the list with the job's title; the chip and due, the state line large;
  *              Needs you (the approval card answered in place, a choice's options, or Dana's question with the
  *              box below focused); Next (the next step, when Dana looks again, each open wait, removable); Tell
@@ -13,6 +14,7 @@
  *   GET    /api/jobs · GET /api/jobs/{id} · POST /api/jobs {request, due} · PATCH /api/jobs/{id} {title?, goal?, due?}
  *   POST   /api/jobs/{id}/tell {text} → {job, run_id, session_id} · POST /api/jobs/{id}/answer {action, call_id, selected?}
  *   POST   /api/jobs/{id}/act {action} → {job, undo_id?} · DELETE /api/jobs/{id} · DELETE /api/jobs/{id}/waits/{wait_id}
+ *   POST   /api/jobs/offers {resume: true} | {again} → {offers}
  *   GET    /api/sessions/job-<id>/stream (the run a tell or an answer started) · POST /api/undo/{id}
  *
  * `/jobs/<id>` opens a job (app-panels.js routeOf passes the id as the page's argument). The pure part is
@@ -210,6 +212,23 @@
       </form>`;
   }
 
+  /** The tasks the user said no to, and the pause after three noes: both can be taken back. */
+  function offersHtml() {
+    const o = C.offersView(S.list);
+    if (!o) return "";
+    const row = (title, attr, label) => `<div class="dn-item"><span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(title)}</span></span>`
+      + `<span class="dn-item-trail"><button type="button" class="btn-text" ${attr}>${esc(label)}</button></span></div>`;
+    return `<section class="dn-section" aria-labelledby="jb-offers-h"><div class="dn-section-head"><h2 class="dn-section-title" id="jb-offers-h">${esc(o.title)}</h2></div>`
+      + `<div class="dn-group jb-list">${o.resume ? row(o.note, "data-offers-resume", "Offer again") : ""}`
+      + `${o.declined.map((d) => row(d.title, `data-offer-again="${esc(d.id)}"`, "Offer it again")).join("")}</div></section>`;
+  }
+
+  async function changeOffers(body, said) {
+    const r = await A.json("POST", "/api/jobs/offers", body);
+    if (ok(r) && r.body && r.body.offers) { S.list = { ...S.list, offers: r.body.offers }; render(); toast(said); }
+    else toast(C.errorText(r.status, r.body, "Couldn't change it."));
+  }
+
   function renderList() {
     const v = S.list ? C.listView(S.list) : null;
     $("jb-top").className = "top-bar jb-top";
@@ -239,6 +258,7 @@
           + `<div class="dn-group jb-list jb-closed">${v.closed.map(rowHtml).join("")}</div></section>`;
       }
     }
+    html += offersHtml();
     const hadDraft = $("jb-new-text") ? { text: $("jb-new-text").value, due: $("jb-new-due").value } : null;
     col.innerHTML = html;
     if (hadDraft && $("jb-new-text")) { $("jb-new-text").value = hadDraft.text; $("jb-new-due").value = hadDraft.due; }
@@ -625,6 +645,9 @@
       if (t.closest("[data-back-list]")) { showList(); return; }
       if (t.closest("[data-new]")) { S.composing = true; render(); $("jb-new-text")?.focus(); return; }
       if (t.closest("[data-new-cancel]")) { S.composing = false; render(); root.querySelector("[data-new]")?.focus(); return; }
+      if (t.closest("[data-offers-resume]")) { changeOffers({ resume: true }, "Dana may offer tasks again"); return; }
+      const again = t.closest("[data-offer-again]");
+      if (again) { changeOffers({ again: again.dataset.offerAgain }, "Dana may offer it again"); return; }
       const row = t.closest("[data-job]");
       if (row) { openJob(row.dataset.job); return; }
       const ans = t.closest("[data-answer]");

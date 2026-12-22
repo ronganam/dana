@@ -272,7 +272,12 @@ class EventType:
     (the id field the event carries: a notification's, a call's, a
     transaction's), as emitted, or None when it is not theirs or gone ("Watch
     this" builds follow-up watches from it); sync, one query. None: events of
-    this type cannot be looked up."""
+    this type cannot be looked up. ``measured``: every field is Dana's own
+    measurement (a time, a distance, in or out of the car) or the user's own
+    name for a place, so the user's own watch that fires on it is not a turn
+    that read others' words (docs/watches.md, "What Dana measured itself"). Core's and Dana's
+    own add-ons' only: an installed add-on that sets it is not loaded
+    (``core.addons.loader``)."""
     name: str
     about: str
     fields: Dict[str, str]
@@ -282,6 +287,7 @@ class EventType:
     values: Optional[Callable[[Any], Dict[str, List[str]]]] = None
     # lookup(user: core.users.User, event id) -> the event's data, or None.
     lookup: Optional[Callable[[Any, str], Optional[Dict[str, Any]]]] = None
+    measured: bool = False
 
     def __post_init__(self) -> None:
         owner = f"EventType({self.name!r})"

@@ -395,6 +395,16 @@
     };
   }
 
+  /** The calls a watch may stop asking about (payload ``standing``; docs/watches.md, "Without asking"): each
+   *  {id, title, note, button, on (what the button asks for)}. */
+  function standingRows(w) {
+    return ((w && w.standing) || []).map((s) => ({
+      id: s.id, title: s.words,
+      note: [s.on ? "Done without asking" : "Asks you first", s.detail].filter(Boolean).join(" · "),
+      button: s.on ? "Ask me again" : "Don't ask again", on: !s.on,
+    }));
+  }
+
   /** The circuit as labelled steps: When → Rule → AI check → Then (→ If nothing happens by the end). Each step
    *  {key, label, icon, lines: [text]}; Rule, AI check and the deadline step only when they say something. */
   function steps(spec, now = new Date()) {
@@ -1078,7 +1088,7 @@
     laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips, takeOverWords, saidWords,
     parseWhen, whenWords, agoWords, toInput, fromInput, splitDuring, joinDuring,
     matchesQuery, groupWatches, rowStatus, rowHue, kicker,
-    sourceWords, actionShort, rowLine, rowWhen, detailLine, noiseWords, steps, CHECK_GROUPS, checkGroups, dryWords,
+    sourceWords, actionShort, rowLine, rowWhen, detailLine, noiseWords, standingRows, steps, CHECK_GROUPS, checkGroups, dryWords,
     clone, same, nextTriggerId, fieldsOf, addTrigger, removeTrigger, setTrigger, addCondition, removeCondition, setCondition,
     addKeyword, removeKeyword, addAction, removeAction, setAction, setSpec,
     validate, normalizeErrors, errorsAt, errorsElsewhere, loadWords, eventSummary, money, fireActions,

@@ -4,6 +4,8 @@
   reconciled, the one nudge (``runner.tick``);
 - Now's "Needs you": a card per job that needs the user (``job:<id>``): an open approval (approve / deny /
   open), an open choice (open), or Dana's question (answer: opens the job); answered by ``now_action("job")``;
+- once a day, Dana's offer to take one of the user's tasks (``offers.py``): a card that waits
+  (``joboffer:<id>``: accept / dismiss "Not this one");
 - the morning briefing: one line per job that needs the user;
 - providers: ``jobs_summary`` (``whats_up``: the active jobs in a few words) and ``job_title`` (Watching's
   "Part of the job <title>").
@@ -16,7 +18,7 @@ from typing import Any, Dict, List, Optional
 from core import cards
 from core.addons import BriefingContext, Card, NowContext, Section
 from core.users import User
-from addons.jobs import payloads, runner, service, store
+from addons.jobs import offers, payloads, runner, service, store
 from addons.jobs.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -89,6 +91,46 @@ async def act_on_job(user: User, job_id: str, action: str, args: Dict[str, Any],
         raise cards.ActError(str(e))
     return cards.result("Approved" if action == "approve" else "Declined", run_id=run.run_id,
                         session_id=job["session_id"], open=f"/jobs/{job['id']}")
+
+
+# --- "I can take this one" (offers.py) ---------------------------------------------------------------------
+
+@addon.job(daily="10:30")
+async def offer_a_task(user: User) -> int:
+    return 1 if await offers.look(user) else 0
+
+
+@addon.now_cards(order=62)
+def offer_cards(user: User, ctx: NowContext) -> List[Card]:
+    """The task Dana offers to take: what she would do first and what she needs. It waits, it never asks."""
+    o = offers.waiting(user)
+    if o is None:
+        return []
+    why = f"Dana would first: {o['first_step']}" + (f" · She needs from you: {o['needs']}" if o["needs"] else "")
+    return [Card(id=f"joboffer:{o['id']}", kind="job_offer", source="Jobs",
+                 title=f"I can take this one: {cards.clip(o['title'], 130)}", why=why,
+                 primary=cards.action("accept", "Yes"), secondary=[cards.action("dismiss", "Not this one")],
+                 schedulable=False, can_wait=True, ref={"type": "task", "id": o["task_id"]})]
+
+
+@addon.now_action("joboffer")
+async def act_on_offer(user: User, offer_id: str, action: str, args: Dict[str, Any],
+                       now: datetime.datetime) -> Dict[str, Any]:
+    """``accept`` makes the job and starts it; ``dismiss``: never this task again."""
+    offer = offers.waiting(user)
+    if offer is None or str(offer["id"]) != str(offer_id):
+        raise cards.ActError("No such offer.", 404)
+    if action == "dismiss":
+        paused = offers.decline(user, offer)
+        return cards.result("Dana won't offer tasks for a month; you can change that in Jobs" if paused
+                            else "Not this one; you can change that in Jobs")
+    if action != "accept":
+        raise cards.ActError(f"'{action}' isn't an action for an offer")
+    try:
+        job = offers.accept(user, offer)
+    except service.JobError as e:
+        raise cards.ActError(str(e), e.status)
+    return cards.result("Dana is on it", open=f"/jobs/{job['id']}")
 
 
 # --- The briefing ---------------------------------------------------------------------------------------

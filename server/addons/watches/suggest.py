@@ -111,6 +111,7 @@ async def propose(user: User, event_type: str, event_id: str,
             continue
         sp[MARK] = batch
         sp["from_event"] = {"event_type": event_type, "id": event_id}
+        sp[S.WORDS_BY] = "others"
         words = str(item.get("request") or sp["title"]).strip()[:300]
         row = store.create(user, title=sp["title"], kind=sp["kind"], request=words, spec=sp, task_id=None,
                            next_time=None)

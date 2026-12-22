@@ -8,7 +8,7 @@ import json
 import uuid
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from core import clock
+from core import clock, standing
 from core.db import get_db_connection
 from core.users import User
 
@@ -82,12 +82,17 @@ def list_for(user: User, statuses: Optional[List[str]] = None) -> List[Dict[str,
 
 
 def update(user: User, watch_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
-    """Change some columns of ``user``'s watch (``spec`` as a dict); returns the row after, None when not theirs."""
+    """Change some columns of ``user``'s watch (``spec`` as a dict); returns the row after, None when not theirs.
+    A changed spec ends what the watch may do without asking (docs/watches.md, "Without asking")."""
     allowed = {"title", "kind", "status", "request", "spec", "task_id", "next_time", "closed_at", "app_id",
                "say_kind"}
     sets = {k: (json.dumps(v, ensure_ascii=False) if k == "spec" else v) for k, v in fields.items() if k in allowed}
     if not sets:
         return get(user, watch_id)
+    if "spec" in fields:
+        before = get(user, watch_id)
+        if before is not None and before["spec"] != fields["spec"]:
+            standing.edited(user, "watch", watch_id)
     sets["updated_at"] = _now()
     with get_db_connection() as conn:
         cur = conn.execute(f"UPDATE watches SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ? AND user_id = ?",
@@ -116,6 +121,7 @@ def delete(user: User, watch_id: str) -> Optional[Dict[str, Any]]:
         conn.execute("DELETE FROM watch_fires WHERE watch_id = ? AND user_id = ?", (watch_id, user.id))
         conn.execute("DELETE FROM watches WHERE id = ? AND user_id = ?", (watch_id, user.id))
         conn.commit()
+    standing.gone(user, "watch", watch_id)
     row["_fires"] = fires
     _changed(user)
     return row
