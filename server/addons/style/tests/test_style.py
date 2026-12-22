@@ -36,7 +36,7 @@ from core import action_log, budget, llm, screens
 from core.addons import DraftAsk, StyleItem, StyleSource, registry, store as addon_store
 from core.db import connection
 from core.text import carries_untrusted
-from addons.style import compose, learner, prompt, sources, store, tools, words
+from addons.style import compose, learner, measure, prompt, sources, store, tools, words
 
 ROBIN = users.first_admin()
 GAL = users.create("Gal", telegram_ids=[222])
@@ -201,6 +201,11 @@ def test_words() -> None:
     check("names, chats, numbers, addresses, links and mail are masked, the user's own name and plain words stay",
           not any(x in masked for x in ("Noa", "נועה", "crew", "Oak", "14/3", "example.com")) and "ו[name]" in masked
           and "will you come? Robin" in masked, masked)
+    check("a card keeps small counts, and no other number",
+          m.mask("About 10 words, 1-2 lines, call 0501234567", strict=True) == "About 10 words, 1-2 lines, call [number]",
+          m.mask("About 10 words, 1-2 lines, call 0501234567", strict=True))
+    check("a mail's closing lines are not where its last sentence ends",
+          [measure._said(t)[-1] for t in ("Hi,\nFine by me.\nBest,\nRobin", "ok, on my way")] == [".", "y"])
     check("an example a code is left in is dropped", m.example("use AB12CD34 at the door") == "")
 
 
@@ -364,6 +369,13 @@ async def test_writing() -> None:
     check("and then given up", d is None and len(MODEL.prompts) == 2)
     d = await write(ROBIN, ask(thread=(("Noa", "מתי אתה מגיע?"),)), one("coming soon"), one("עוד מעט"))
     check("it is in the chat's language", d and d.options[0].text == "עוד מעט", d)
+    p = MODEL.prompts[0][1]
+    check("with no card in it, the other language's gives the manner only",
+          "How Robin writes in English" in p and "none of its words" in p and "I say yo and that is it." in p, p)
+    a = DraftAsk("gmail", "Noa", "m-1", "Answer it", thread=(("Noa", "Can you send the note this week?"),))
+    long, laid = "Hi Noa, I will send the note before the end of the week. Best, Robin", "Hi Noa,\nI will send the note before the end of the week.\nBest,\nRobin"
+    d = await write(ROBIN, a, one(long), one(laid))
+    check("a mail all on one line is asked for again, with lines", d and d.options[0].text == laid and "on one line" in MODEL.prompts[1][1], d)
     check("the model failing gives none", await write(ROBIN, ask(), RuntimeError("no")) is None)
     with patch.object(budget, "paused", lambda *a: True):
         held = await write(ROBIN, ask(), one("yo"))

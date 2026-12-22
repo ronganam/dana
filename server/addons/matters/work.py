@@ -129,7 +129,10 @@ async def _read(user: User, w: store.Waiting) -> List[str]:
     try:
         found = await _asked(user, extract.READ, extract.read(user, m, at.astimezone(clock.get_timezone())))
         ignored = store.ignored_types(user, m.sender_key)
-        touched = [await _keep(user, r, m, at) for r in found if r.type not in ignored]
+        touched: List[str] = []
+        for r in found:
+            if r.type not in ignored:
+                touched.append(await _keep(user, r, m, at, touched))
     except _Later:
         raise
     except Exception as e:
@@ -174,9 +177,10 @@ async def _mail(user: User, m: Incoming) -> Optional[Incoming]:
                    service=m.service or prefilter.business_address(address), at=got["at"], to_key=got["thread_id"] or m.to_key)
 
 
-async def _keep(user: User, r: Record, m: Incoming, at: datetime.datetime) -> str:
-    """Join ``r`` to the matter it is about, or follow it as a new one; the matter's id ("" when it is neither)."""
-    how, matter = records.same_as(r, store.joinable(user))
+async def _keep(user: User, r: Record, m: Incoming, at: datetime.datetime, taken: Sequence[str] = ()) -> str:
+    """Join ``r`` to the matter it is about, or follow it as a new one; the matter's id ("" when it is neither).
+    ``taken``: the matters the same message told of already (a flight there is not the flight back)."""
+    how, matter = records.same_as(r, [x for x in store.joinable(user) if x.id not in taken])
     if how == records.ASK and matter is not None and not await _asked(user, extract.SAME, extract.same(user, matter, r)):
         matter = None
     if matter is None:

@@ -43,6 +43,23 @@ How to iterate on Dana quickly without losing quality. It covers the inner loop,
 - **Where it runs**: its own process (`tests/evals/run.py`) on a temporary database with a clean environment (no real Home Assistant, WAHA, Google or Telegram values reach it). The key comes from the environment / `server/.env` or the provider chosen in the app (read from the server's database, with its models as the catalog). Without the profile's key it prints `skipped` and exits 0, so CI without a key skips it. A profile the catalog lacks (`auto` until the catalog has one) is refused.
 - **Adding a case**: a YAML file beside the others (the format: the runner's docstring); keep people and data made up. `bin/test test_evals` checks every case file and the grading with a scripted model (no key, no cost).
 
+### Evals of proactive Dana
+
+`tests/proactive_eval/run.py` measures what is found in messages (`matters.md`) and the texts written as the user (`style.md`) with a real model. Run it before and after a change to their questions or word lists:
+
+```bash
+.venv/bin/python tests/proactive_eval/run.py matters --runs 2 --out m.json     # messages.yaml: records right, missed, made up; the alarms they raise
+.venv/bin/python tests/proactive_eval/run.py stories --out s.json              # stories.yaml: messages with a calendar and statements, and exactly which alarms must come
+.venv/bin/python tests/proactive_eval/run.py style --cards cards.json --out y.json   # people.yaml: two people's messages, what is learned, 12 drafts each
+```
+
+- **Read the drafts.** Code sees an invented number, a wrong language or a missing No; whether a person would send it, only a reader sees.
+- **False alarms count most** (aim for none), then missed ones. A record made up without an alarm still stands in the list of matters.
+- **Samples marked `aside: true`** are for the final number: only their totals are printed (`--show-aside` for more). Don't write a rule for one of them; once looked at and worked on, a sample belongs to the others (remove the mark) and new ones take its place. The last ones (`end_*`) were read only after the rules were settled.
+- **Money**: every call is counted in `--spent` (default `~/.cache/dana-proactive-eval/spent.json`, over all runs) and none is made past `--limit` (1.50 USD). Delete the file to start again. Everything once is about $0.25 on Gemini, most of it drafts.
+- **Where it runs**: its own process, a temporary database, a clean environment; only the model providers' keys are taken from the environment or `server/.env` of the main checkout, and only the chosen provider's address can be reached. `--provider`, `--fast` and `--balanced` choose other models.
+- `bin/test test_proactive_eval` checks the samples and the grading with a scripted model (no key, no cost). `results/` keeps the totals, the faults and the drafts before and after the first round (December 2026, Gemini).
+
 ## Shipping small
 
 - Production runs published releases (`docs/operations.md`, "Releasing"). Pushes to master are tested, not deployed; release often: several small releases beat one big one, each is easier to verify, and a problem points at fewer changes.

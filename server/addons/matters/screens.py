@@ -16,12 +16,12 @@ from addons.matters.addon import addon
 from addons.matters.checks import LATE, money
 from addons.matters.closing import Proof
 from addons.matters.moments import DAY, Moment
-from addons.matters.records import CANCELLED, CHANGED, DELIVERED, ON_THE_WAY, PAID, REFUNDED, Matter
+from addons.matters.records import CANCELLED, CHANGED, DELIVERED, ON_THE_WAY, PAID, READY, REFUNDED, Matter
 from addons.matters.store import Entry
 
 ICONS = {"booking": "utensils", "appointment": "clock", "visit": "house", "order": "package", "delivery": "truck",
          "refund": "package", "invoice": "package", "quote": "package", "renewal": "bell", "document": "bell", "warranty": "bell"}
-STATUS = {CHANGED: "Changed", CANCELLED: "Cancelled", ON_THE_WAY: "On the way", DELIVERED: "Delivered", REFUNDED: "Refunded", PAID: "Paid"}
+STATUS = {CHANGED: "Changed", CANCELLED: "Cancelled", ON_THE_WAY: "On the way", READY: "Ready to collect", DELIVERED: "Delivered", REFUNDED: "Refunded", PAID: "Paid"}
 SOURCES = {"gmail": "Mail", "whatsapp": "WhatsApp", "phone": "Phone", "call": "Call"}
 QUIET_AFTER = 30 * DAY      # nothing was heard for this long, and nothing is ahead
 CLOSED_SHOWN = 30

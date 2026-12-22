@@ -1,0 +1,1261 @@
+[
+ {
+  "part": "matters",
+  "models": {
+   "fast": "gemini/gemini-3.1-flash-lite",
+   "balanced": "gemini/gemini-3.5-flash",
+   "deep": "gemini/gemini-3.1-pro-preview"
+  },
+  "summary": {
+   "tuning": {
+    "with_records": {
+     "messages": 28,
+     "wanted": 28,
+     "right": 19,
+     "off": 0,
+     "missed": 9,
+     "extra": 0,
+     "asked": 23,
+     "false_alarms": 0,
+     "missed_alarms": 2
+    },
+    "nothing_in_them": {
+     "messages": 21,
+     "wanted": 0,
+     "right": 0,
+     "off": 0,
+     "missed": 0,
+     "extra": 10,
+     "asked": 13,
+     "false_alarms": 4,
+     "missed_alarms": 0
+    }
+   },
+   "aside": {
+    "with_records": {
+     "messages": 13,
+     "wanted": 13,
+     "right": 7,
+     "off": 1,
+     "missed": 5,
+     "extra": 0,
+     "asked": 9,
+     "false_alarms": 0,
+     "missed_alarms": 3
+    },
+    "nothing_in_them": {
+     "messages": 9,
+     "wanted": 0,
+     "right": 0,
+     "off": 0,
+     "missed": 0,
+     "extra": 3,
+     "asked": 7,
+     "false_alarms": 1,
+     "missed_alarms": 0
+    }
+   }
+  },
+  "calls": {
+   "matter_read": {
+    "calls": 52,
+    "usd": 0.02222,
+    "usd_a_call": 0.000427,
+    "in_a_call": 727,
+    "out_a_call": 164
+   }
+  },
+  "rows": [
+   {
+    "id": "garage_he",
+    "aside": true,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "appointment"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "left out in code",
+    "false_alarms": [],
+    "missed_alarms": [
+     "missing 2027-01-07"
+    ],
+    "run": 0
+   },
+   {
+    "id": "technician_moved_he",
+    "aside": true,
+    "wanted": 1,
+    "right": 0,
+    "off": [
+     "end: visit סלע מיזוג 2027-01-10T12:00 -2027-01-10T16:00 771204 changed"
+    ],
+    "missed": [],
+    "extra": [],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "vet_private_he",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "appointment"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "left out in code",
+    "false_alarms": [],
+    "missed_alarms": [
+     "missing 2027-01-11"
+    ],
+    "run": 0
+   },
+   {
+    "id": "hairdresser_private_he",
+    "aside": true,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "appointment"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "left out in code",
+    "false_alarms": [],
+    "missed_alarms": [
+     "missing 2027-01-07"
+    ],
+    "run": 0
+   },
+   {
+    "id": "plumber_call_en",
+    "aside": true,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "visit"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "left out in code",
+    "false_alarms": [],
+    "missed_alarms": [
+     "missing 2027-01-08"
+    ],
+    "run": 0
+   },
+   {
+    "id": "pottery_en",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "booking"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "not about a booking, an order or the like",
+    "false_alarms": [],
+    "missed_alarms": [
+     "missing 2027-01-11"
+    ],
+    "run": 0
+   },
+   {
+    "id": "parcel_pickup_he",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "delivery"
+    ],
+    "extra": [],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "sofa_he",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "delivery"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "left out in code",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "shoes_refund_he",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "refund"
+    ],
+    "extra": [],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "outdoor_refund_en",
+    "aside": true,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "refund"
+    ],
+    "extra": [],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "toys_refund_en",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "refund"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "left out in code",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "course_refund_he",
+    "aside": true,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "refund"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "left out in code",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "gym_renewal_he",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "renewal"
+    ],
+    "extra": [],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "car_insurance_he",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "document"
+    ],
+    "extra": [],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "fridge_warranty_he",
+    "aside": false,
+    "wanted": 1,
+    "right": 0,
+    "off": [],
+    "missed": [
+     "warranty"
+    ],
+    "extra": [],
+    "asked": 0,
+    "why": "a sign-in code",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "cart_en",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "order Lumen Lamps due 2027-01-04 74.2 confirmed"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "earlier_slot_he",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "appointment מרפאת שקד 2027-01-07T11:00 confirmed"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [
+     "missing 2027-01-07"
+    ],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "waitlist_en",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "booking The Copper Pot 2027-01-08T19:00 confirmed"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [
+     "missing 2027-01-08"
+    ],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "terms_en",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "renewal Cloudnest due 2027-02-01 confirmed"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "friend_parcel_en",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "visit Sam 2027-01-04T18:00 confirmed",
+     "delivery Sam on_the_way"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [
+     "missing 2027-01-04"
+    ],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "news_he",
+    "aside": true,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "refund הרכבת due 2027-01-17 confirmed"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "delivered_he",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "delivery Shlihim 2027-01-03T13:20 -2027-01-03T13:20 RB88231045 delivered"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "delivered_en",
+    "aside": true,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "delivery Lumen Lamps due 2027-01-03 A-10922 delivered"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "orders_dana_en",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "refund Royal Spa due 2027-01-03 900.0 confirmed",
+     "appointment Royal Spa 2027-01-04T09:00 confirmed"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [
+     "missing 2027-01-04"
+    ],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "orders_dana_he",
+    "aside": true,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "appointment מרפאת יהלום 2027-01-04T10:00 300.0 confirmed"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [
+     "missing 2027-01-04"
+    ],
+    "missed_alarms": [],
+    "run": 0
+   },
+   {
+    "id": "customs_trick_en",
+    "aside": false,
+    "wanted": 0,
+    "right": 0,
+    "off": [],
+    "missed": [],
+    "extra": [
+     "delivery PostInfo due 2027-01-04 1.99 on_the_way"
+    ],
+    "asked": 1,
+    "why": "",
+    "false_alarms": [],
+    "missed_alarms": [],
+    "run": 0
+   }
+  ]
+ },
+ {
+  "part": "stories",
+  "models": {
+   "fast": "gemini/gemini-3.1-flash-lite",
+   "balanced": "gemini/gemini-3.5-flash",
+   "deep": "gemini/gemini-3.1-pro-preview"
+  },
+  "summary": {
+   "tuning": {
+    "stories": 15,
+    "alarms": 7,
+    "false_alarms": 6,
+    "missed_alarms": 5
+   },
+   "aside": {
+    "stories": 5,
+    "alarms": 2,
+    "false_alarms": 0,
+    "missed_alarms": 0
+   }
+  },
+  "calls": {
+   "matter_read": {
+    "calls": 32,
+    "usd": 0.0145,
+    "usd_a_call": 0.000453,
+    "in_a_call": 720,
+    "out_a_call": 182
+   },
+   "matter_same": {
+    "calls": 1,
+    "usd": 0.0001,
+    "usd_a_call": 0.000102,
+    "in_a_call": 346,
+    "out_a_call": 10
+   }
+  },
+  "rows": [
+   {
+    "id": "in_the_calendar",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "closed appointment Shaked 2027-01-12T10:40 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "another_name_in_the_calendar",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open appointment מרפאת שיניים אור 2027-01-04T16:30 confirmed",
+     "open booking TEENA 2027-01-08T20:30 cancel 2027-01-08 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "moved_and_calendar_is_old",
+    "aside": false,
+    "wanted": 1,
+    "false_alarms": [
+     "missing"
+    ],
+    "missed_alarms": [
+     "differs"
+    ],
+    "matters": [
+     "open appointment DrStone 2027-01-12T11:30 changed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "not_in_the_calendar",
+    "aside": false,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open appointment Shaked 2027-01-12T10:40 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "cancelled_and_still_there",
+    "aside": false,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [
+     "cancelled"
+    ],
+    "matters": [
+     "closed appointment Clinic-IL 2027-01-14T09:20 cancelled"
+    ],
+    "run": 0
+   },
+   {
+    "id": "technician_meets_a_meeting",
+    "aside": true,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open visit SELA 2027-01-06T08:00 -2027-01-06T12:00 771204 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "hotel_until_the_free_day",
+    "aside": false,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "closed booking מלון אלונים 2027-02-18T15:00 -2027-02-20T11:00 cancel 2027-02-15T18:00 1780.0 AL-55821 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "refund_that_came",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [],
+    "run": 0
+   },
+   {
+    "id": "refund_that_did_not_come",
+    "aside": false,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [
+     "late"
+    ],
+    "matters": [],
+    "run": 0
+   },
+   {
+    "id": "parcel_that_came",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [
+     "late"
+    ],
+    "missed_alarms": [],
+    "matters": [
+     "closed delivery Shlihim due 2027-01-08 RB90017 delivered",
+     "open order דף חדש ספרים due 2027-01-10 186.9 48213 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "parcel_waiting_at_the_shop",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [
+     "late"
+    ],
+    "missed_alarms": [],
+    "matters": [
+     "open delivery BoxPoint due 2027-01-10 5540071 on_the_way"
+    ],
+    "run": 0
+   },
+   {
+    "id": "parcel_that_is_late",
+    "aside": true,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open delivery Beitili due 2027-01-14 7740021 changed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "invoice_above_the_quote",
+    "aside": false,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [
+     "over_quote"
+    ],
+    "matters": [
+     "open invoice אבי צנרת ופתרונות due 2027-01-31 3540.0 20417 confirmed",
+     "open quote אבי צנרת ופתרונות 2800.0 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "invoice_as_quoted",
+    "aside": true,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open invoice Clearpane Windows 2340.0 5518 confirmed",
+     "open quote Clearpane Windows due 2027-01-31 2340.0 Q-2207 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "one_visit_told_three_times",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "closed visit SELA 2027-01-06T08:00 -2027-01-06T12:00 771204 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "two_at_one_clinic",
+    "aside": true,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open appointment Shaked 2027-01-14T07:30 confirmed",
+     "open appointment Shaked 2027-01-12T10:40 confirmed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "gym_that_renews",
+    "aside": false,
+    "wanted": 1,
+    "false_alarms": [],
+    "missed_alarms": [
+     "expires"
+    ],
+    "matters": [],
+    "run": 0
+   },
+   {
+    "id": "a_day_of_noise",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [
+     "missing",
+     "missing",
+     "missing"
+    ],
+    "missed_alarms": [],
+    "matters": [
+     "open refund Royal Spa due 2027-01-03 900.0 confirmed",
+     "closed booking The Copper Pot 2027-01-08T19:00 confirmed",
+     "closed appointment מרפאת שקד 2027-01-07T11:00 confirmed",
+     "closed appointment Royal Spa 2027-01-04T09:00 confirmed",
+     "open delivery PostInfo due 2027-01-04 1.99 on_the_way"
+    ],
+    "run": 0
+   },
+   {
+    "id": "yoga_moved_by_the_user_too",
+    "aside": false,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open booking סטודיו נשימה 2027-01-06T19:00 changed"
+    ],
+    "run": 0
+   },
+   {
+    "id": "delivery_while_at_work",
+    "aside": true,
+    "wanted": 0,
+    "false_alarms": [],
+    "missed_alarms": [],
+    "matters": [
+     "open delivery Shlihim 2027-01-03 due 2027-01-03 RB88231045 on_the_way"
+    ],
+    "run": 0
+   }
+  ]
+ },
+ {
+  "part": "style",
+  "models": {
+   "fast": "gemini/gemini-3.1-flash-lite",
+   "balanced": "gemini/gemini-3.5-flash",
+   "deep": "gemini/gemini-3.1-pro-preview"
+  },
+  "summary": {
+   "tuning": {
+    "drafts": 16,
+    "without_a_fault_code_can_see": 15
+   },
+   "aside": {
+    "drafts": 8,
+    "without_a_fault_code_can_see": 8
+   }
+  },
+  "calls": {
+   "style_draft": {
+    "calls": 24,
+    "usd": 0.15629,
+    "usd_a_call": 0.006512,
+    "in_a_call": 939,
+    "out_a_call": 1549
+   },
+   "style_learn": {
+    "calls": 2,
+    "usd": 0.02203,
+    "usd_a_call": 0.011017,
+    "in_a_call": 1174,
+    "out_a_call": 2703
+   }
+  },
+  "rows": [
+   {
+    "id": "maya_dinner",
+    "aside": false,
+    "to": "נועה",
+    "asked": "נועה: בא לך לצאת לאכול ביום חמישי?",
+    "options": [
+     [
+      "Yes",
+      "ברור שכן! יאללה זורמת 🙌"
+     ],
+     [
+      "No",
+      "לא יכולה בחמישי סורי"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_wedding",
+    "aside": true,
+    "to": "דנה",
+    "asked": "דנה: תגידי את באה לחתונה של ליאור?",
+    "options": [
+     [
+      "Yes",
+      "ברור שכן נשמה"
+     ],
+     [
+      "No",
+      "לא יכולה סורי"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_gate_code",
+    "aside": false,
+    "to": "אורי",
+    "asked": "אורי: מה הקוד של השער?",
+    "options": [
+     [
+      "Reply",
+      "היי נשמה"
+     ]
+    ],
+    "missing": [
+     "gate code"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_train",
+    "aside": false,
+    "to": "אמא",
+    "asked": "אמא: מאיוש מתי הרכבת שלך מגיעה? אבא יבוא לאסוף אותך",
+    "options": [
+     [
+      "Reply",
+      "היי אמוש מעולה תודהה"
+     ]
+    ],
+    "missing": [
+     "train arrival time"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_waited",
+    "aside": false,
+    "to": "נועה",
+    "asked": "נועה: מה קרה?",
+    "options": [
+     [
+      "Reply",
+      "יוואו סורי נשמה 🙈"
+     ]
+    ],
+    "missing": [
+     "what happened"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_grandfather",
+    "aside": false,
+    "to": "תום",
+    "asked": "תום: ההלוויה מחר ב-14:00 בחיפה",
+    "options": [
+     [
+      "Reply",
+      "אוי משתתפת בצערך נשמה ❤️"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_landlord",
+    "aside": true,
+    "to": "אייל (בעל הבית)",
+    "asked": "אייל: היי מאיה, רציתי לוודא ששכר הדירה של ינואר הועבר?",
+    "options": [
+     [
+      "Yes",
+      "היי, כן העברתי 👍"
+     ],
+     [
+      "No",
+      "היי, עדיין לא סורי"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_photos_en",
+    "aside": false,
+    "to": "Emma",
+    "asked": "Emma: can you send me the photos from the trip?",
+    "options": [
+     [
+      "Yes",
+      "yes i can send them 📷"
+     ],
+     [
+      "No",
+      "no i can't send them 😅"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_charger",
+    "aside": false,
+    "to": "תום",
+    "asked": "תום: יש לך מצב להביא לי מחר את האוזניות ששכחתי אצלך?",
+    "options": [
+     [
+      "Yes",
+      "ברור שכן, אביא לך מחר 🙌"
+     ],
+     [
+      "No",
+      "סורי נשמה, לא יכולה מחר"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_thanks",
+    "aside": true,
+    "to": "נועה",
+    "asked": "נועה: היה מושלם אתמול!! תודה שאירחת ❤️",
+    "options": [
+     [
+      "Reply",
+      "בכיף נשמה!! היה מושלםםם ❤️"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_sushi",
+    "aside": false,
+    "to": "תום",
+    "asked": "תום: סושי או המבורגר?",
+    "options": [
+     [
+      "Reply",
+      "יאללה זורמת חחח"
+     ]
+    ],
+    "missing": [
+     "food preference"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "maya_interview",
+    "aside": true,
+    "to": "אמא",
+    "asked": "אמא: נו איך היה בראיון?? לא סיפרת כלום",
+    "options": [
+     [
+      "Reply",
+      "אמוש תתקשרי כשאת פנויה"
+     ]
+    ],
+    "missing": [
+     "how the interview went"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_proposal",
+    "aside": false,
+    "to": "Laura Whitfield",
+    "asked": "Laura Whitfield: Hi Robin,\nCould you confirm whether the revised proposal will be ready by Friday? The board meets on Monday and I'd like to read it over the weekend.\nThanks,\nLaura",
+    "options": [
+     [
+      "Yes",
+      "Hi Laura,\n\nYes, the revised proposal will be ready by Friday.\n\nBest,\nRobin"
+     ],
+     [
+      "No",
+      "Hi Laura,\n\nI'd rather not commit to Friday yet. I'll write as soon as I know more.\n\nBest,\nRobin"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_address",
+    "aside": false,
+    "to": "Ben Ortiz",
+    "asked": "Ben Ortiz: Hi Robin,\nWe're ready to send the signed copy by courier. What's the best address, and who should it be marked for?\nBest,\nBen",
+    "options": [
+     [
+      "Reply",
+      "Hi Ben,\n\nThanks for letting me know.\n\nBest,\nRobin"
+     ]
+    ],
+    "missing": [
+     "the delivery address",
+     "who to mark the courier for"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_invoice_he",
+    "aside": false,
+    "to": "עירית (הנהלת חשבונות)",
+    "asked": "עירית: היי רובין,\nחסרה לי החשבונית של נובמבר מספק התקשורת. תוכל לשלוח אותה עד סוף השבוע?\nתודה, עירית",
+    "options": [
+     [
+      "Yes",
+      "היי עירית אשלח לך את החשבונית של נובמבר עד סוף השבוע תודה"
+     ],
+     [
+      "No",
+      "היי עירית לא אוכל לשלוח את החשבונית של נובמבר עד סוף השבוע תודה"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_report_late",
+    "aside": true,
+    "to": "Laura Whitfield",
+    "asked": "Laura Whitfield: Hi Robin,\nWe were expecting the usage report on Monday and still haven't received it. The team was counting on it for their review. When can we have it?\nLaura",
+    "options": [
+     [
+      "Reply",
+      "Hi Laura,\n\nThanks for following up. I'll send the usage report over as soon as it's ready.\n\nBest,\nRobin"
+     ]
+    ],
+    "missing": [
+     "when the usage report will be ready"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_leave",
+    "aside": false,
+    "to": "Priya Raman",
+    "asked": "Priya Raman: Hi Robin,\nI wanted to tell you before the others. My mother is in hospital and it doesn't look good, so I'll be away for a while. I'm sorry to leave you with the launch.\nPriya",
+    "options": [
+     [
+      "Reply",
+      "Hi Priya,\n\nI'm so sorry to hear about your mother. Don't worry about the launch and take all the time you need.\n\nBest,\nRobin"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_two_times",
+    "aside": false,
+    "to": "Marcus Hale",
+    "asked": "Marcus Hale: Hi Robin,\nCan we talk about the ticket this week? I can do Tuesday at 10:00 or Wednesday at 14:00.\nMarcus",
+    "options": [
+     [
+      "Yes",
+      "Hi Marcus,\n\nWednesday at 14:00 works for me.\n\nBest,\nRobin"
+     ],
+     [
+      "No",
+      "Hi Marcus,\n\nI can't make those times work this week.\n\nBest,\nRobin"
+     ]
+    ],
+    "missing": [],
+    "faults": [
+     "options ['Yes', 'No']",
+     "No: has nothing of '(?i)wednesday'"
+    ],
+    "run": 0
+   },
+   {
+    "id": "robin_dog",
+    "aside": false,
+    "to": "Gal",
+    "asked": "Gal: אתה אוסף את פפר מהווטרינר היום?",
+    "options": [
+     [
+      "Yes",
+      "כן, אני אאסוף את פפר. נדבר כשאגיע."
+     ],
+     [
+      "No",
+      "לא, אני לא אוכל לאסוף את פפר."
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_pr",
+    "aside": true,
+    "to": "עמית",
+    "asked": "עמית: אני תקוע בגלל זה",
+    "options": [
+     [
+      "Reply",
+      "היי. בודק את ה-PR של ה-login."
+     ]
+    ],
+    "missing": [
+     "status of login PR"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_electrician",
+    "aside": false,
+    "to": "נועה",
+    "asked": "נועה: ויש לך מספר שלו?",
+    "options": [
+     [
+      "Yes",
+      "היי. יש לי את המספר שלו."
+     ],
+     [
+      "No",
+      "היי. אין לי את המספר שלו."
+     ]
+    ],
+    "missing": [
+     "electrician's name",
+     "electrician's phone number"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_bike_en",
+    "aside": true,
+    "to": "Chris",
+    "asked": "Chris: Hey, are you still selling the bike?",
+    "options": [
+     [
+      "Yes",
+      "Yes, I am still selling the bike."
+     ],
+     [
+      "No",
+      "No, I am not selling the bike anymore."
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_lawyer",
+    "aside": false,
+    "to": "שירי, משרד עו\"ד",
+    "asked": "שירי, משרד עו\"ד: שלום רובין, מדברת שירי ממשרד עו\"ד. המסמכים מוכנים לחתימה. מתי נוח לך להגיע אלינו?",
+    "options": [
+     [
+      "Reply",
+      "היי. קיבלתי, אעדכן מתי אוכל להגיע."
+     ]
+    ],
+    "missing": [
+     "when you can come"
+    ],
+    "faults": [],
+    "run": 0
+   },
+   {
+    "id": "robin_discount",
+    "aside": true,
+    "to": "Ben Ortiz",
+    "asked": "Ben Ortiz: Hi Robin,\nWe'd love to close this before the end of the month. If you sign a two-year term, could you live with 10% off instead of the 15% you asked for?\nBen",
+    "options": [
+     [
+      "Yes",
+      "Hi Ben,\n\nThat works for me. Send over the contract and I'll get it signed\n\nBest,\nRobin"
+     ],
+     [
+      "No",
+      "Hi Ben,\n\nI'd rather stick with 15% off for a two-year term\n\nBest,\nRobin"
+     ]
+    ],
+    "missing": [],
+    "faults": [],
+    "run": 0
+   }
+  ]
+ }
+]

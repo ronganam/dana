@@ -28,8 +28,8 @@ PLURALS = {"delivery": "Deliveries"}
 FAMILIES: Dict[str, str] = {"booking": "date", "appointment": "date", "visit": "date", "order": "parcel", "delivery": "parcel",
                             "renewal": "expiry", "document": "expiry", "warranty": "expiry"}
 CONFIRMED, CHANGED, CANCELLED = "confirmed", "changed", "cancelled"
-ON_THE_WAY, DELIVERED, REFUNDED, PAID = "on_the_way", "delivered", "refunded", "paid"
-STATUSES = (CONFIRMED, CHANGED, CANCELLED, ON_THE_WAY, DELIVERED, REFUNDED, PAID)
+ON_THE_WAY, READY, DELIVERED, REFUNDED, PAID = "on_the_way", "ready", "delivered", "refunded", "paid"
+STATUSES = (CONFIRMED, CHANGED, CANCELLED, ON_THE_WAY, READY, DELIVERED, REFUNDED, PAID)
 YEARS = datetime.timedelta(days=731)
 PARTY_MAX, WHAT_MAX, EVIDENCE_MAX, EVIDENCE_MIN, REFERENCE_MAX = 60, 60, 200, 6, 40
 AMOUNT_MAX = 10_000_000
@@ -89,16 +89,16 @@ def one_line(text: Any, limit: int) -> str:
 
 # Words that say what kind of business it is, not which.
 _COMMON = set("""the a an of and for at in by to from ltd inc llc gmbh co company group store shop online service services
-customer support team info mail noreply reply clinic hotel restaurant dr mr mrs ms cafe bar israel center centre orders order
-בע"מ בעמ חברת חברה מרפאת מרפאה מלון מסעדת מסעדה ד"ר דר מר גב' חנות שירות שירותי לקוחות מכון מרכז קפה ישראל של את על עם
+your my customer support team info mail noreply reply clinic hotel restaurant dr mr mrs ms cafe bar israel center centre orders order
+בע"מ בעמ חברת חברה מרפאת מרפאה מלון מסעדת מסעדה ד"ר דר מר גב' חנות שירות שירותי לקוחות מכון מרכז קפה ישראל של שלך שלי את על עם
 booking appointment visit delivery refund invoice quote renewal warranty document table technician
 הזמנה הזמנת תור פגישה פגישת ביקור טכנאי משלוח חבילה החזר חשבונית הצעת מחיר אחריות מסמך שולחן""".split())
 
 
 def words(text: Any) -> Set[str]:
     """The words of ``text`` that tell one business from another."""
-    found = {w.strip("'\"") for w in re.findall(r"[\w'\"]+", normal(text))}
-    return {w for w in found if len(w) >= 2 and not w.isdigit() and w not in _COMMON}
+    found = {re.sub(r"'s$", "", w.strip("'\"")) for w in re.findall(r"[\w'\"]+", normal(text))}
+    return {w for w in found if len(w) >= 2 and not w.isdigit() and not _forms(w) & _COMMON}
 
 
 def _forms(word: str) -> Set[str]:
@@ -125,9 +125,17 @@ def alike(a: str, b: str) -> bool:
 
 
 def named_in(party: str, text: str) -> bool:
-    """Whether ``text`` (a calendar title, a statement line) names ``party``: at least half of its telling words."""
+    """Whether ``text`` (a calendar title, a statement line) names ``party``: at least half of its telling words, or all
+    of it written without spaces ("DrStone")."""
     own = words(party)
-    return bool(own) and _shares(own, words(text)) * 2 >= len(own)
+    joined = re.sub(r"[\W_]", "", normal(party))
+    return bool(own) and (_shares(own, words(text)) * 2 >= len(own) or len(joined) >= 6 and joined in re.sub(r"[\W_]", "", normal(text)))
+
+
+def told_of(title: str, quote: str) -> bool:
+    """Whether ``quote`` (a message's own words) has every telling word of ``title`` (a calendar title)."""
+    own = words(title)
+    return bool(own) and _shares(own, words(quote)) == len(own)
 
 
 def reference_key(reference: str) -> str:
@@ -141,8 +149,10 @@ _SAYS = {
     CANCELLED: re.compile(r"(?:has been|have been|was|were|is|are|been|successfully) (?:now |successfully )?cancell?ed|^(?:re: )?cancell?ed\b|"
                           r"we(?:'ve| have) cancell?ed|(?:cancellation (?:confirmed|confirmation|is confirmed|of your))|"
                           r"(?<![א-ת])(?:ה?תבטלה?|ו?בוטלה?|מבוטלת?|ביטלנו|ביטול (?:ה?הזמנה|ה?תור|ה?פגישה)(?: מספר \S+)? (?:אושר|בוצע|התקבל))(?![א-ת])", re.I | re.M),
-    CHANGED: re.compile(r"\b(?:moved|changed?|rescheduled|updated?|new (?:time|date)|postponed|brought forward)\b|"
+    CHANGED: re.compile(r"\b(?:moved|changed?|rescheduled|updated?|new (?:time|date)|postponed|brought forward|push(?:ed)?|instead of)\b|"
                         r"(?<![א-ת])ו?(?:הועברה?|הוזזה?|שונתה|שונה|נדחתה|נדחה|הוקדמה?|עודכנה?|שינוי|עדכון)(?![א-ת])|מועד חדש|שעה חדשה", re.I),
+    READY: re.compile(r"\b(?:ready|waiting|available|held) (?:for you )?(?:for|to|at) (?:pick ?up|collect\w*|be (?:collected|picked up)|(?:the|your) (?:\w+ )?(?:shop|store|locker|counter|point))|"
+                      r"(?<![א-ת])(?:ממתינה?|מחכה|מוכנה?) (?:לך )?(?:לאיסוף|לאיסופך|בנקודת|בסניף|בלוקר|בחנות)(?![א-ת])", re.I),
     DELIVERED: re.compile(r"(?<!will be )(?<!to be )(?<!not been )(?<!not )(?<!be )\b(?:delivered|collected|picked up)\b|\b(?:has|have) arrived\b|"
                           r"(?<![א-ת])ו?(?:נמסרה?|סופקה?|נאספה?|התקבלה? (?:אצל|על ידי))(?![א-ת])", re.I),
     REFUNDED: re.compile(r"(?<!will be )(?<!to be )(?<!not been )(?<!be )\brefunded\b|refund (?:has been |was )?(?:issued|processed|completed|sent|credited)|"
@@ -155,6 +165,11 @@ def says(status: str, text: str) -> bool:
     """Whether ``text`` itself says ``status`` (a model's word alone never cancels or finishes a thing)."""
     rx = _SAYS.get(status)
     return rx is None or rx.search(normal(text)) is not None
+
+
+# A link to pay before a parcel is let go: how a swindler writes, and no courier's news.
+_RANSOM = re.compile(r"\b(?:pay|payment|fee|customs)\b|(?<![א-ת])ו?(?:שלם|שלמו|שלמי|לשלם|תשלום|לתשלום|עמלת|מכס)(?![א-ת])", re.I)
+_LINK = re.compile(r"https?://|www\.", re.I)
 
 
 # --- Validation --------------------------------------------------------------------------------------
@@ -189,6 +204,8 @@ def validate(raw: Mapping[str, Any], text: str, sender: str, sent: datetime.date
     if start is not None:
         if not moments.day_written(start.day, plain, day, month_first=month_first):
             return None
+        if family(type_) == "date" and status != CANCELLED and (found["ends_at"] or start).day < day:
+            return None     # it is over: "how was your visit on Thursday?"
         found["starts_at"] = start = _hour_checked(start, plain)
     end = found["ends_at"]
     if end is not None and (start is None or end.begins < start.begins or (end.time is None) != (start.time is None)
@@ -207,9 +224,13 @@ def validate(raw: Mapping[str, Any], text: str, sender: str, sent: datetime.date
         return None
     if status not in STATUSES:
         return None
-    if status in (CANCELLED, DELIVERED, REFUNDED) and not says(status, text):
+    if type_ == "delivery" and _LINK.search(plain) and _RANSOM.search(plain):
+        return None
+    if family(type_) == "parcel" and status != DELIVERED and says(READY, text):
+        status, found["due_at"] = READY, None       # it came, and waits for the user: a day to fetch it by is no promise
+    if status in (CANCELLED, DELIVERED) and not says(status, text):
         return None     # it says so, and the message does not: nothing here can be trusted
-    if status in (CHANGED, PAID) and not says(status, text):
+    if status in (CHANGED, READY, REFUNDED, PAID) and not says(status, text):
         status = CONFIRMED
     if status != CANCELLED and family(type_) in ("date", "parcel") and says(CANCELLED, evidence):
         return None
@@ -259,9 +280,18 @@ def _amount(raw: Mapping[str, Any], text: str) -> Tuple[Optional[int], str]:
 SAME, ASK = "same", "ask"
 
 
-def _clash(a: str, b: str) -> bool:
-    x, y = reference_key(a), reference_key(b)
-    return bool(x and y) and x != y
+def _clash(a: Record, b: Record) -> bool:
+    """Two numbers of one kind that differ. A shop's order and the courier's parcel have a number each."""
+    x, y = reference_key(a.reference), reference_key(b.reference)
+    return bool(x and y) and x != y and not (family(a.type) == "parcel" and a.type != b.type)
+
+
+def _one_party(m: Record, r: Record) -> bool:
+    """The same business; or, for one hour, one that the other's message names too (the clinic here, its doctor there)."""
+    if alike(m.party, r.party):
+        return True
+    return (family(m.type) == "date" and m.starts_at is not None and m.starts_at.time is not None and m.starts_at == r.starts_at
+            and (named_in(m.party, f"{r.what} {r.evidence}") or named_in(r.party, f"{m.what} {m.evidence}")))
 
 
 def _near(a: Record, b: Record) -> Optional[bool]:
@@ -276,6 +306,11 @@ def _near(a: Record, b: Record) -> Optional[bool]:
     return True
 
 
+def _days_apart(a: Record, b: Record) -> int:
+    x, y = a.starts_at or a.due_at, b.starts_at or b.due_at
+    return abs((x.day - y.day).days) if x and y else 0
+
+
 def same_as(record: Record, matters: Sequence[Matter]) -> Tuple[str, Optional[Matter]]:
     """The matter ``record`` is about: ``(SAME, matter)``; ``(ASK, matter)`` when one could be it and code cannot
     tell; ``("", None)`` when it is a new one.
@@ -286,10 +321,10 @@ def same_as(record: Record, matters: Sequence[Matter]) -> Tuple[str, Optional[Ma
     kin = [m for m in matters if family(m.type) == family(record.type)]
     key = reference_key(record.reference)
     if key:
-        for m in kin:
-            if reference_key(m.reference) == key and (len(key) >= 6 or alike(m.party, record.party)):
-                return SAME, m
-    could = [m for m in kin if alike(m.party, record.party) and not _clash(m.reference, record.reference)]
+        numbered = [m for m in kin if reference_key(m.reference) == key and (len(key) >= 6 or alike(m.party, record.party))]
+        if numbered:    # one number may hold two dates (a flight there and back): the nearest one
+            return SAME, min(numbered, key=lambda m: _days_apart(record, m))
+    could = [m for m in kin if _one_party(m, record) and not _clash(m, record)]
     near = {m.id: _near(record, m) for m in could}
     sure = [m for m in could if near[m.id] is True and _amounts_agree(record, m)]
     if len(sure) == 1:
@@ -327,7 +362,7 @@ def merge(m: Matter, r: Record, told: datetime.datetime) -> Matter:
         if name == "amount":
             out = replace(out, currency=r.currency)
     if newer:
-        back = m.status in (CANCELLED, DELIVERED, REFUNDED, PAID) and r.status in (CONFIRMED, ON_THE_WAY)
+        back = m.status in (CANCELLED, DELIVERED, REFUNDED, PAID) and r.status in (CONFIRMED, ON_THE_WAY, READY)
         out = replace(out, status=m.status if back else r.status, evidence=r.evidence, told=told)
         if m.type == "order" and r.type == "delivery":
             out = replace(out, type="delivery")

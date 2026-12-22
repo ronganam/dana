@@ -47,6 +47,14 @@ def _in_a_row(items: Sequence[Any]) -> float:
     return round(len(items) / runs, 1) if runs else 0.0
 
 
+def _said(text: str) -> str:
+    """``text`` without the closing lines of a mail ("Best," and the name): where its last sentence ends."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    while len(lines) > 1 and len(lines[-1].split()) <= 3 and lines[-1][-1] not in ".!?":
+        lines.pop()
+    return "\n".join(lines)
+
+
 def measure(items: Sequence[Any], masker: words.Masker) -> Dict[str, Any]:
     """The measures of ``items`` (``.text``, ``.at``, ``.to_key``, ``.answers``), all of one register and
     language. Every text kept in them (short answers) is masked and used at least twice."""
@@ -65,7 +73,7 @@ def measure(items: Sequence[Any], masker: words.Masker) -> Dict[str, Any]:
         found = words.EMOJI.findall(t)
         with_emoji += bool(found)
         emoji.update(found)
-        bare = words.EMOJI.sub("", t).replace("\ufe0f", "").strip()
+        bare = words.EMOJI.sub("", _said(t)).replace("\ufe0f", "").strip()
         if bare:
             ends[bare[-1] if bare[-1] in ".!?" else ""] += 1
         low = t.casefold()

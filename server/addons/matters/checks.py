@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from core import clock, user_locale
 from addons.matters import moments, records
 from addons.matters.moments import DAY, Moment
-from addons.matters.records import CANCELLED, DELIVERED, PAID, REFUNDED, Matter, family, label
+from addons.matters.records import CANCELLED, DELIVERED, PAID, READY, REFUNDED, Matter, family, label
 
 # The kinds these are said as (``Addon(says=)``).
 MISMATCH, CANCEL_BY, LATE, EXPIRES = "mismatch", "cancel_by", "late", "expires"
@@ -110,8 +110,8 @@ def dated(m: Matter) -> bool:
 # --- The calendar -----------------------------------------------------------------------------------
 
 def _about(m: Matter, e: Event) -> bool:
-    """Whether the event names the matter: its party, or what it is ("yoga class")."""
-    return records.named_in(m.party, f"{e.title}\n{e.text}") or len(records.words(m.what)) > 0 and records.named_in(m.what, e.title)
+    """Whether the event names the matter: its party, or what it is ("yoga class"), or the message has all of its title."""
+    return records.named_in(m.party, f"{e.title}\n{e.text}") or records.named_in(m.what, e.title) or records.told_of(e.title, m.evidence)
 
 
 def _at(e: Event, at: Moment) -> bool:
@@ -311,12 +311,19 @@ def promised(m: Matter) -> Tuple[Optional[datetime.date], bool]:
     return (m.first.astimezone(clock.get_timezone()).date() + days * DAY, False) if days and m.first else (None, False)
 
 
-def late(m: Matter, now: datetime.datetime, *, through: Optional[datetime.date] = None,
+def _came_another_way(m: Matter, others: Sequence[Matter]) -> bool:
+    """Whether a parcel told of later may be ``m``: couriers write with a number of their own, often without the shop's
+    name. An order may be any of them; a parcel, one of that business that came."""
+    return any(o.id != m.id and o.type == "delivery" and o.told is not None and m.first is not None and o.told >= m.first
+               and (m.type == "order" or o.status in (DELIVERED, READY) and records.alike(o.party, m.party)) for o in others)
+
+
+def late(m: Matter, now: datetime.datetime, *, others: Sequence[Matter] = (), through: Optional[datetime.date] = None,
          charges: Sequence[Move] = ()) -> Optional[Found]:
     """A refund or a parcel that did not come in time. A refund only when Dana saw the statements up to a later day
     and no sum like it came from anyone."""
     kind = family(m.type)
-    if not live(m) or kind not in GRACE or m.status in (DELIVERED, REFUNDED):
+    if not live(m) or kind not in GRACE or m.status in (READY, DELIVERED, REFUNDED) or kind == "parcel" and _came_another_way(m, others):
         return None
     day, said = promised(m)
     if day is None or now.date() <= day + GRACE[kind] * DAY:
@@ -364,7 +371,7 @@ def run(m: Matter, s: Seen) -> List[Found]:
     found = [against_calendar(m, s.events, s.known, s.now) if s.events is not None else None,
              booked_twice(m, s.others, s.now), over_quote(m, s.others), cancel_ends(m, s.now), expires(m, s.now),
              charged_twice(m, s.others, s.charges) if s.charges is not None else None,
-             late(m, s.now, through=s.through, charges=s.charges or ())]
+             late(m, s.now, others=s.others, through=s.through, charges=s.charges or ())]
     return [f for f in found if f is not None]
 
 
