@@ -144,7 +144,7 @@ def wallet(user, title: str, text: str, when: datetime.datetime, key: str) -> Li
 class FakeModel:
     """``llm.complete_json`` naming merchants from a table (category "other" otherwise)."""
 
-    NAMES = {"רמי לוי - יבנה": "רמי לוי"}
+    NAMES = {"רמי לוי - חולון": "רמי לוי"}
 
     def __init__(self) -> None:
         self.calls = 0
@@ -367,7 +367,7 @@ async def run_sync(user, source, accounts) -> Dict[str, List[str]]:
 async def test_reconcile(wallet_nid: str) -> None:
     cafe_time = (NOW - datetime.timedelta(minutes=1)).replace(second=0, microsecond=0)
     scraped = pull("8763", [
-        cal("90000000010", TODAY, -350.30, "רמי לוי - יבנה", "מזון ומשקאות"),  # no exact time from Cal here
+        cal("90000000010", TODAY, -350.30, "רמי לוי - חולון", "מזון ומשקאות"),  # no exact time from Cal here
         cal("90000000011", cafe_time.date(), -42.0, "קפה נואר", "מסעדות", at=cafe_time.time()),
     ])
     model = FakeModel()
@@ -389,7 +389,7 @@ async def test_reconcile(wallet_nid: str) -> None:
         alias = conn.execute("SELECT * FROM money_aliases WHERE user_id = ? AND alias_key = 'rami levi'",
                              (ADMIN.id,)).fetchone()
     check("reconcile: Wallet's spelling learned as an alias of the scraped merchant",
-          alias is not None and alias["merchant_key"] == "רמי לוי יבנה", dict(alias) if alias else None)
+          alias is not None and alias["merchant_key"] == "רמי לוי חולון", dict(alias) if alias else None)
     check("reconcile: then classified (Cal's category, the model's display name)",
           (r.get("category"), r.get("merchant")) == ("groceries", "רמי לוי") and wallet_sig["transaction_id"] == r.get("id"),
           r)

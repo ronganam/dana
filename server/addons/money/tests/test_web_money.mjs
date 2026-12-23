@@ -317,7 +317,7 @@ check("vs typical: on track against typical while the month runs; usually nothin
       && C.vsTypical(trends.groups.find((x) => x.key === "shopping"), true).dir === "none");
 check("isolate Hebrew: each Hebrew run in a server sentence is isolated, the amounts beside them left alone",
       C.isolateHebrew(body("insights").items[0].detail).startsWith(`Next: ${C.FSI}קצבת ילדים${C.PDI} ₪173.00 on 20 Nov; ${C.FSI}משכנתא לאומי${C.PDI} ₪4,500.00`)
-      && C.isolateHebrew("רמי לוי - יבנה ₪3") === `${C.FSI}רמי לוי - יבנה${C.PDI} ₪3` && C.isolateHebrew("NETFLIX.COM up") === "NETFLIX.COM up");
+      && C.isolateHebrew("רמי לוי - חולון ₪3") === `${C.FSI}רמי לוי - חולון${C.PDI} ₪3` && C.isolateHebrew("NETFLIX.COM up") === "NETFLIX.COM up");
 
 // --- recurring charges by their cadence -------------------------------------------------------------------
 const ca = (x) => plain(C.cadenceAmount(x));

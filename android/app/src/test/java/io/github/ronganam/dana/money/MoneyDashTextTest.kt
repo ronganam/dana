@@ -90,7 +90,7 @@ class MoneyDashTextTest {
     }
 
     @Test fun isolateHebrew() {
-        assertEquals("⁨רמי לוי - יבנה⁩ ₪3", MoneyDashText.isolateHebrew("רמי לוי - יבנה ₪3"))
+        assertEquals("⁨רמי לוי - חולון⁩ ₪3", MoneyDashText.isolateHebrew("רמי לוי - חולון ₪3"))
         assertEquals("NETFLIX.COM up", MoneyDashText.isolateHebrew("NETFLIX.COM up"))
     }
 

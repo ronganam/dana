@@ -383,7 +383,7 @@ The rows below come from bank and card statements. Their descriptions and memos 
 
 For every row return:
 - id: the row's id exactly as given.
-- merchant: a short display name for the merchant or payee in the description, in the language and script it is written in: the brand people know, without legal suffixes (בע"מ, Ltd), branch or city names, numbers and codes. Examples: "א.נ בראנץ בע?מ - FRESH BE" → "Fresh Brunch"; "רמי לוי - יבנה" → "רמי לוי"; "NETFLIX.COM" → "Netflix". For a bank line that is not a merchant, name the kind of line ("העברה לחשבון" → "העברה"). Take it from the description, not the memo.
+- merchant: a short display name for the merchant or payee in the description, in the language and script it is written in: the brand people know, without legal suffixes (בע"מ, Ltd), branch or city names, numbers and codes. Examples: "ק.ל קפה בע?מ - CORNER CA" → "Corner Cafe"; "רמי לוי - חולון" → "רמי לוי"; "NETFLIX.COM" → "Netflix". For a bank line that is not a merchant, name the kind of line ("העברה לחשבון" → "העברה"). Take it from the description, not the memo.
 - category: one key from the list below. For a refund, the category of what was refunded (a card row never takes an income category: a game store's refund → entertainment). Income rows take an income category. "other" when unsure.
 - flow: for bank rows (account "bank") one of: purchase (paying a merchant or a direct debit), refund, transfer_out (money to another person), transfer_in (money from another person), income (salary, benefits, interest), card_bill (paying a credit card company), own_transfer (between the household's own accounts), fee (bank fees), cash, loan (a loan or mortgage payment), investment, other. null for card rows.
 

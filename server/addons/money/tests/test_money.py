@@ -133,7 +133,7 @@ def cal_accounts(foreign_charged: float = -15.94, pending_desc: str = "קפה ק
                          "ביטוח רכב ישיר", original=-2836, purchase="2026-08-24T15:00:00", category="ביטוח",
                          installments={"number": 2, "total": 4}),
                  cal_txn("32580593500", "2026-11-17T10:58:17.000Z", "2026-12-14T22:00:00.000Z", -350.3,
-                         "רמי לוי - יבנה"),
+                         "רמי לוי - חולון"),
                  cal_txn("32580593511", "2026-11-12T09:00:00.000Z", "2026-12-14T22:00:00.000Z", -136.85,
                          "MUSEUM SHOP PARIS", original=-35, currency="€", category="פנאי"),
                  cal_txn("32580593522", "2026-11-12T10:00:00.000Z", "2026-12-14T22:00:00.000Z", -88.2,
@@ -218,9 +218,9 @@ def test_keys_and_dates() -> None:
     check("currencies: $ → USD with the original amount; the charge in shekels",
           foreign["orig_currency"] == "USD" and foreign["orig_amount"] == -500 and foreign["amount"] == -1594, foreign)
     check("currencies: € → EUR, ₪ → ILS, others kept",
-          cal["MUSEUM SHOP PARIS"]["orig_currency"] == "EUR" and cal["רמי לוי - יבנה"]["orig_currency"] == "ILS"
+          cal["MUSEUM SHOP PARIS"]["orig_currency"] == "EUR" and cal["רמי לוי - חולון"]["orig_currency"] == "ILS"
           and cal["LONDON BOOKS"]["orig_currency"] == "GBP")
-    rami = cal["רמי לוי - יבנה"]
+    rami = cal["רמי לוי - חולון"]
     check("card: 10:58:17Z is 12:58:17 local", rami["occurred_at"] == "2026-11-17T12:58:17+02:00"
           and rami["purchase_date"] == "2026-11-17", rami)
     inst = [r for r in rows(ADMIN, card["id"]) if r["installment_number"] == 3][0]
@@ -234,8 +234,8 @@ def test_keys_and_dates() -> None:
           all(r["category"] is None and r["category_source"] is None for r in cal.values())
           and json.loads(rami["raw"])["category"] == "מזון ומשקאות"
           and json.loads(rami["raw"])["rawTransaction"]["branchCodeDesc"] == "מזון ומשקאות")
-    check("merchant: the description until classification", rami["merchant"] == "רמי לוי - יבנה"
-          and rami["merchant_key"] == "רמי לוי יבנה", rami["merchant_key"])
+    check("merchant: the description until classification", rami["merchant"] == "רמי לוי - חולון"
+          and rami["merchant_key"] == "רמי לוי חולון", rami["merchant_key"])
     check("re-ingest: the card's pull again changes nothing", apply(ADMIN, CAL, cal_accounts()) ==
           {"new": [], "changed": [], "accounts": [card["id"]]})
 
@@ -294,7 +294,7 @@ def test_scrub_and_rules() -> None:
           {"a": "[id]", "b": 5, "c": True})
     check("merchant_key: lower case, punctuation and branch numbers out, quotes dropped",
           ingest.merchant_key("SHUFERSAL DEAL #123 - Tel-Aviv") == "shufersal deal tel aviv"
-          and ingest.merchant_key("א.נ בראנץ בע\"מ - FRESH BE") == "א נ בראנץ בעמ fresh be"
+          and ingest.merchant_key("ק.ל קפה בע\"מ - CORNER CA") == "ק ל קפה בעמ corner ca"
           and ingest.merchant_key("WOLT*  4412") == "wolt", ingest.merchant_key("SHUFERSAL DEAL #123 - Tel-Aviv"))
 
     with get_db_connection() as conn:
@@ -343,22 +343,22 @@ def test_categories() -> None:
 
 async def test_rules_and_undo() -> None:
     card = account(ADMIN, "8763")
-    rami = by_desc(ADMIN, "רמי לוי - יבנה")[0]
+    rami = by_desc(ADMIN, "רמי לוי - חולון")[0]
     accounts = cal_accounts(pending_desc="קפה אחר", foreign_charged=-15.95)
     accounts[0]["txns"].append(cal_txn("32580593600", "2026-11-10T10:00:00.000Z", "2026-12-14T22:00:00.000Z", -51.7,
-                                       "רמי לוי - יבנה 2"))
+                                       "רמי לוי - חולון 2"))
     accounts[0]["txns"].append(cal_txn("32580593601", "2026-11-11T10:00:00.000Z", "2026-12-14T22:00:00.000Z", -12,
-                                       "רמי לוי - יבנה"))
+                                       "רמי לוי - חולון"))
     apply(ADMIN, CAL, accounts)
-    same = [r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי יבנה"]
+    same = [r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי חולון"]
     by_hand = [r for r in same if r["id"] != rami["id"]][0]
     with users.acting_as(ADMIN):
         rules.set_category(ADMIN, by_hand["id"], "restaurants", for_merchant=False)
         out = rules.set_category(ADMIN, rami["id"], "groceries")
-    after = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי יבנה"}
+    after = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי חולון"}
     with get_db_connection() as conn:
         rule = conn.execute("SELECT * FROM money_rules WHERE user_id = ? AND merchant_key = ?",
-                            (ADMIN.id, "רמי לוי יבנה")).fetchone()
+                            (ADMIN.id, "רמי לוי חולון")).fetchone()
     check("set_category: three rows of the merchant (branch number ignored)", len(same) == 3, len(same))
     check("set_category: the row is the user's, the others follow the new rule, a hand-set one is kept",
           after[rami["id"]]["category"] == "groceries" and after[rami["id"]]["category_source"] == "user"
@@ -370,11 +370,11 @@ async def test_rules_and_undo() -> None:
     with users.acting_as(ADMIN):
         label = undo.describe(out["undo_id"], ADMIN.id)
         await undo.run(out["undo_id"])
-    restored = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי יבנה"}
+    restored = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי חולון"}
     with get_db_connection() as conn:
         gone = conn.execute("SELECT 1 FROM money_rules WHERE user_id = ? AND merchant_key = ?",
-                            (ADMIN.id, "רמי לוי יבנה")).fetchone()
-    check("undo: label names the merchant", label and "רמי לוי - יבנה" in label["label"], label)
+                            (ADMIN.id, "רמי לוי חולון")).fetchone()
+    check("undo: label names the merchant", label and "רמי לוי - חולון" in label["label"], label)
     check("undo: the rows and the rule are as before",
           gone is None and restored[rami["id"]]["category"] is None and restored[rami["id"]]["category_source"] is None
           and restored[by_hand["id"]]["category"] == "restaurants", restored)
@@ -389,10 +389,10 @@ async def test_rules_and_undo() -> None:
             check(f"set_category: another user's / a missing row is unknown ({who.name})", False)
         except LookupError:
             check(f"set_category: another user's / a missing row is unknown ({who.name})", True)
-    check("set_category: Bob's attempt changed nothing", by_desc(ADMIN, "רמי לוי - יבנה")[0]["category"] is None)
+    check("set_category: Bob's attempt changed nothing", by_desc(ADMIN, "רמי לוי - חולון")[0]["category"] is None)
     with users.acting_as(ADMIN):
         note = rules.set_note(ADMIN, rami["id"], "  weekly shop  ")
-    check("set_note: stored trimmed", by_desc(ADMIN, "רמי לוי - יבנה")[0]["note"] == "weekly shop")
+    check("set_note: stored trimmed", by_desc(ADMIN, "רמי לוי - חולון")[0]["note"] == "weekly shop")
     with users.acting_as(BOB):
         try:
             await undo.run(note["undo_id"])
@@ -401,7 +401,7 @@ async def test_rules_and_undo() -> None:
             check("undo: another user's undo id does not exist", True)
     with users.acting_as(ADMIN):
         await undo.run(note["undo_id"])
-    check("set_note: undo restores the previous note", by_desc(ADMIN, "רמי לוי - יבנה")[0]["note"] is None)
+    check("set_note: undo restores the previous note", by_desc(ADMIN, "רמי לוי - חולון")[0]["note"] is None)
     try:
         rules.set_note(BOB, rami["id"], "x")
         check("set_note: another user's row is unknown", False)

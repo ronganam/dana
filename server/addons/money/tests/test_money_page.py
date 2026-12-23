@@ -160,7 +160,7 @@ txn(ROBIN, C1, "2026-10-04", -10_000, "סופר פארם", category="health", fl
 txn(ROBIN, C1, "2026-10-22", -12_000, "סופר פארם", category="health", flow="purchase")
 txn(ROBIN, C1, "2026-09-08", -55_000, "שופרסל דיל", category="groceries", flow="purchase")
 txn(ROBIN, C1, "2026-10-06", -60_000, "שופרסל דיל", category="groceries", flow="purchase")
-txn(ROBIN, C1, "2026-10-15", -45_000, "רמי לוי - יבנה", category="groceries", flow="purchase")
+txn(ROBIN, C1, "2026-10-15", -45_000, "רמי לוי - חולון", category="groceries", flow="purchase")
 txn(ROBIN, C1, "2026-10-12", -30_000, "מסעדת הדג", category="restaurants", flow="purchase")
 txn(ROBIN, C1, "2026-10-25", -20_000, "מסעדת הדג", category="restaurants", flow="purchase")
 # A laptop in 3 payments bought on 15 Sep: every payment counts on the purchase date.
@@ -171,7 +171,7 @@ txn(ROBIN, C2, "2026-09-15", -40_000, "KSP מחשבים", category="electronics"
 # November so far.
 T["netflix_nov"] = txn(ROBIN, C1, "2026-11-03", -4_990, "NETFLIX.COM", category="subscriptions", flow="purchase",
                        occurred="2026-11-03T10:00:00+02:00")
-T["rami"] = txn(ROBIN, C1, "2026-11-05", -32_000, "רמי לוי - יבנה", category="groceries")  # flow NULL → purchase
+T["rami"] = txn(ROBIN, C1, "2026-11-05", -32_000, "רמי לוי - חולון", category="groceries")  # flow NULL → purchase
 T["shufersal"] = txn(ROBIN, C1, "2026-11-10", -50_000, "שופרסל דיל", category="groceries", flow="purchase",
                      occurred="2026-11-10T10:00:00+00:00")  # after the salary row of the same day: a fixed order
 T["fish"] = txn(ROBIN, C1, "2026-11-12", -82_000, "מסעדת הדג", category="restaurants", flow="purchase")
@@ -203,7 +203,7 @@ T["cash"] = txn(ROBIN, BANK, "2026-11-11", -30_000, "משיכת מזומן")  # 
 
 S_BOB = source(BOB, "samplecard")
 BOB_CARD = account(BOB, S_BOB, "samplecard", "card", "1111", next_charge=10_000, next_charge_date="2026-12-02")
-T["bob_rami"] = txn(BOB, BOB_CARD, "2026-11-05", -10_000, "רמי לוי - יבנה", category="groceries", flow="purchase")
+T["bob_rami"] = txn(BOB, BOB_CARD, "2026-11-05", -10_000, "רמי לוי - חולון", category="groceries", flow="purchase")
 
 # November 1–18 spending (agorot): every counted row of Robin's.
 NOV_SPENT = (4_990 + 32_000 + 50_000 + 82_000 - 5_000 + 1_594 + 70_900 + 150_000 + 2_500 + 4_500 + 20_000 + 20_000
@@ -791,7 +791,7 @@ async def test_web_fixture(client: TestClient) -> None:
     every = await grab("explore", "GET", "/api/money/explore?mode=everything")
     food = await grab("explore_group", "GET", "/api/money/explore?group=food")
     groc = await grab("explore_category", "GET", "/api/money/explore?category=groceries")
-    rami_key = ingest.merchant_key("רמי לוי - יבנה")
+    rami_key = ingest.merchant_key("רמי לוי - חולון")
     rami = await grab("explore_merchant", "GET", f"/api/money/explore?category=groceries&merchant={rami_key}")
     _, health = await call(client, "GET", "/api/money/explore?group=health&month=2026-10", ROBIN)
     bad_cat, _ = await call(client, "GET", "/api/money/explore?group=food&category=fuel", ROBIN)
@@ -807,7 +807,7 @@ async def test_web_fixture(client: TestClient) -> None:
           and [x["label"] for x in groc["path"]] == ["Food", "Groceries"] and groc["parts_level"] == "merchant"
           and {p["key"]: p["total"] for p in groc["parts"]} == {ingest.merchant_key("שופרסל דיל"): 45_000, rami_key: 32_000}
           and rami["level"] == "merchant" and [t["id"] for t in rami["charges"]] == [T["rami"]]
-          and rami["path"][-1]["label"] == "רמי לוי - יבנה" and rami["parts"] == [] and rami["series"][-2] == 45_000
+          and rami["path"][-1]["label"] == "רמי לוי - חולון" and rami["parts"] == [] and rami["series"][-2] == 45_000
           and health["level"] == "category" and [x["key"] for x in health["path"]] == ["health"]
           and health["total"] == 22_000 and health["series"][-3:] == [20_000, 22_000, 150_000]
           and (bad_cat, bad_mode) == (400, 400),

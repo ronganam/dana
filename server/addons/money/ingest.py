@@ -91,7 +91,7 @@ _PUNCT = re.compile(r"[^\w\s]")
 def merchant_key(text: str) -> str:
     """A description reduced for matching: lower case, quotes dropped, other
     punctuation as spaces, number-only tokens (branch numbers) removed,
-    spaces collapsed ("רמי לוי - יבנה 123" → "רמי לוי יבנה")."""
+    spaces collapsed ("רמי לוי - חולון 123" → "רמי לוי חולון")."""
     s = unicodedata.normalize("NFKC", text or "").casefold()
     s = _QUOTES.sub("", s)
     s = _PUNCT.sub(" ", s).replace("_", " ")
