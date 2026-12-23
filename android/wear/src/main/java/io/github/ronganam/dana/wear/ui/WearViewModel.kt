@@ -560,6 +560,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
             it.endPath = WearPaths.VOICE_CANCEL
             it.stopRequested = true
         }
+        _chatMessages.value = HeardWords.drop(_chatMessages.value)
         _statusText.value = status
     }
 
@@ -673,6 +674,14 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
                             }
                             return@launch
                         }
+                        // The words so far, only while the user talks: a late one never touches the message.
+                        json.heard?.let {
+                            if (_isRecording.value) {
+                                WearPerf.mark("first words shown")
+                                _chatMessages.value = HeardWords.show(_chatMessages.value, it)
+                            }
+                            return@launch
+                        }
                         // Something came back for the turn: the phone has it (and follows the run to its end).
                         replyWatchdog?.cancel()
                         // Live frames from the phone bridge: the transcript as
@@ -734,6 +743,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
 
         // The live transcription (voice)
         val transcription = reply.transcription.orEmpty()
+        if (transcription.isNotEmpty() || reply.status != null) _chatMessages.value = HeardWords.drop(_chatMessages.value)
         if (transcription.isNotEmpty()) {
             val currentList = _chatMessages.value
             // Only add if user's last message is not already matching this transcription

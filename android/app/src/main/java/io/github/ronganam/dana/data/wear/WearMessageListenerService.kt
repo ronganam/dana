@@ -75,6 +75,9 @@ class WearMessageListenerService : WearableListenerService() {
         /** At most one partial-reply update to the watch per this interval. */
         const val PARTIAL_INTERVAL_MS = 400L
 
+        /** The same for the words so far while the user talks. */
+        const val HEARD_INTERVAL_MS = 250L
+
         /** A dropped run stream is followed again this many times. */
         const val FOLLOW_ATTEMPTS = 3
         /** How long a voice turn whose socket dropped while transcribing waits for its run to show up. */
@@ -258,7 +261,8 @@ class WearMessageListenerService : WearableListenerService() {
 
     /**
      * Pushes a run's progress to the watch while it streams, ahead of the
-     * folded final reply: the transcript the moment the server has it
+     * folded final reply: the words so far while the user talks (`{"heard"}`, at
+     * most every [HEARD_INTERVAL_MS]), the transcript the moment the server has it
      * (`{"transcription"}`), then the reply text so far
      * (`{"partial_response"}`, at most every [PARTIAL_INTERVAL_MS]). Watches
      * that predate this ignore both frames until the final one.
@@ -267,9 +271,18 @@ class WearMessageListenerService : WearableListenerService() {
         private val text = StringBuilder()
         private var lastSentAt = 0L
         private var sentLength = 0
+        private var heardSentAt = 0L
 
         fun onEvent(event: RunEvent) {
             when (event.type) {
+                "transcription_partial" -> {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (event.text.isNotBlank() && now - heardSentAt >= HEARD_INTERVAL_MS) {
+                        heardSentAt = now
+                        // The newest words are the ones to see.
+                        send(WearReply(heard = event.text.takeLast(MAX_RESPONSE_CHARS)))
+                    }
+                }
                 "transcription" -> event.text.takeIf { it.isNotEmpty() }?.let {
                     send(WearReply(transcription = it))
                 }
