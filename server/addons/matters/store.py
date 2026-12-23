@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from core import clock
+from core.addons import store as connections
 from core.db import connection
 from core.users import User
 from addons.matters import moments
@@ -168,6 +169,13 @@ def latest_sources(user: User) -> Dict[str, Row]:
             "SELECT * FROM matter_sources WHERE user_id = ? ORDER BY at, id", (user.id,))}
 
 
+def beginnings(user: User) -> Dict[str, Row]:
+    """matter id → the message it began with: whose matter it is."""
+    with connection() as conn:
+        return {r["matter_id"]: dict(r) for r in conn.execute(
+            "SELECT * FROM matter_sources WHERE user_id = ? ORDER BY id DESC", (user.id,))}
+
+
 def from_message(user: User, source: str, ref: str) -> List[str]:
     """The matters a message made or told about."""
     with connection() as conn:
@@ -217,6 +225,14 @@ def settle(user: User, queue_id: int, state: str, reason: str = "", print_: str 
         conn.commit()
 
 
+def turned_off(user: User) -> None:
+    """The add-on is off: the messages that waited to be read go, words and all. The matters stay for when it is on again."""
+    if not connections.is_connected(user, ADDON):
+        with connection() as conn:
+            conn.execute("DELETE FROM matter_queue WHERE user_id = ? AND state = 'waiting'", (user.id,))
+            conn.commit()
+
+
 def copy_of(user: User, source: str, print_: str) -> Optional[Tuple[str, str]]:
     """``(source, ref)`` of a message already read that this one is a copy of: the same words, or, through another
     app, the same start."""
@@ -238,6 +254,14 @@ def take_call(user: User) -> bool:
                          (user.id, clock.now().date().isoformat(), CALLS_A_DAY)).rowcount
         conn.commit()
     return n > 0
+
+
+def calls_left(user: User) -> bool:
+    """Whether a model may still be asked today."""
+    with connection() as conn:
+        r = conn.execute("SELECT count FROM matter_calls WHERE user_id = ? AND day = ?",
+                         (user.id, clock.now().date().isoformat())).fetchone()
+    return r is None or r["count"] < CALLS_A_DAY
 
 
 def give_call_back(user: User) -> None:

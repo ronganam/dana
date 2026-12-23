@@ -442,7 +442,8 @@ async def test_due_is_said() -> None:
             conn.commit()
         third = loop("Send Gal the bill", date)
         await tick("11:00")
-        check("due with the day's messages used up: only shown", state(third)[0] == "quiet" and len(sent) == 2, state(third))
+        check("due with the day's messages used up: it waits for the next moment, for it has a last one",
+              state(third) == ("held", "next") and len(sent) == 2, state(third))
     with get_db_connection() as conn:
         conn.execute("DELETE FROM phone_loops WHERE user_id = ? AND source_key LIKE 'due:%'", (ANN.id,))
         conn.commit()

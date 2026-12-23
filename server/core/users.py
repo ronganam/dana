@@ -471,7 +471,7 @@ def _admin_count() -> int:
 def remove(user_id: str) -> None:
     """Delete a user and, through the database's cascades, everything they
     own (sessions, addons, tasks, calls, … ; ``bin/dana users remove``
-    says what first), and their app icons folder. Usage rows are kept
+    says what first), their ``system_marks`` and their app icons folder. Usage rows are kept
     (server cost history).
 
     Raises:
@@ -486,6 +486,8 @@ def remove(user_id: str) -> None:
     try:
         with connection() as conn:
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            # Marks have no user column: theirs are those with their id in the key ("speak:<id>:evening", "travel:<id>").
+            conn.execute("DELETE FROM system_marks WHERE instr(':' || key || ':', ':' || ? || ':') > 0", (user_id,))
             conn.commit()
     finally:
         invalidate()

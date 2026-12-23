@@ -1,7 +1,8 @@
 """The ``style`` addon (How you write): learns how the user writes from the places they turn on, and writes
 messages that sound like them (docs/style.md)."""
 
-from core.addons import Addon, LlmJob, Need, PromptPart, Touches
+from core.addons import Addon, LlmJob, Need, PromptPart, Touches, store as connections
+from core.users import User
 from addons.style import prompt, store
 
 GUIDE = (
@@ -10,6 +11,14 @@ GUIDE = (
     "{user} pick. Something not known: ask {user}, never guess. When {user} dictated the words, send those and don't "
     "call it. "
 )
+
+
+def _changed(user: User) -> None:
+    """Turned off, the texts of drafts go; what was learned stays until "Forget everything"."""
+    if not connections.is_connected(user, store.ADDON):
+        store.forget_texts(user)
+    prompt.refresh(user)
+
 
 addon = Addon(
     store.ADDON, order=178, default_on=True, title="How you write", icon="sparkles",
@@ -25,7 +34,7 @@ addon = Addon(
     llm_jobs={"style_learn": LlmJob("balanced", "Learning how you write", background=True),
               "style_draft": LlmJob("balanced", "Drafts in your words", background=True)},
     modules=("screens",),
-    on_change=prompt.refresh, prompt_section=prompt.section,
+    on_change=_changed, prompt_section=prompt.section,
     prompt_parts=(PromptPart("tools", "writing messages the way {user} writes", rank=38),
                   PromptPart("guides", GUIDE, rank=46)),
 )

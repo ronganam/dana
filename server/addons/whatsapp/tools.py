@@ -86,6 +86,18 @@ def _known_chat(user: Optional[User], value: str) -> Optional[str]:
     return saved_contacts.preferred(user, low)
 
 
+def known_as(user: User, chat_id: str) -> str:
+    """The chat ``chat_id`` as the user knows it: their own name for the person, else the name on WhatsApp with the
+    number beside it, else the number alone."""
+    conn, digits = store.get(user, "whatsapp"), chat_id.split("@")[0]
+    own = _person_name(user, digits) or saved_contacts.saved_name(user, chat_id)
+    number = f"+{digits}" if chat_id.endswith(("@c.us", "@s.whatsapp.net")) and digits.isdigit() else ""
+    named = waha.cached_name(conn, chat_id) if conn is not None else None
+    if own or not named or named in (chat_id, digits, number):
+        return isolate(own, 120) if own else number or "someone"
+    return f"{isolate(named, 120)} ({number})" if number else isolate(named, 120)
+
+
 def _who(user: Optional[User], chat_id: Any) -> str:
     """Exactly where a message goes, for the card's sentence (names isolated, FSI…PDI): a person by
     the user's own name for them (their person in People, or a saved contact) with their number (or

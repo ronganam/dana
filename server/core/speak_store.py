@@ -149,6 +149,13 @@ def held(conn: sqlite3.Connection, user: User) -> List[Row]:
                                           (user.id, HELD)).fetchall()]
 
 
+def drop_waiting(user: User, kinds: Sequence[str]) -> int:
+    """Delete what waits for ``user`` of these kinds: their add-on was turned off. How many went."""
+    with write() as conn:
+        return conn.execute(f"DELETE FROM says WHERE user_id = ? AND state = ? AND kind IN ({','.join('?' * len(kinds))})",
+                            (user.id, HELD, *kinds)).rowcount
+
+
 def move(conn: sqlite3.Connection, user: User, ids: Sequence[str], state: str, reason: str, moment: str,
          now: datetime.datetime, *, only: str = HELD) -> int:
     """Give rows still in state ``only`` a new one; said and quiet ones get ``said_at``. Returns how many changed."""

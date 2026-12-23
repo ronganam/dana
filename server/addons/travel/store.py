@@ -165,6 +165,15 @@ def last_mark(user: User) -> Dict[str, Any]:
         return dict(conn.execute("SELECT * FROM system_marks WHERE key = ?", (mark_key(user.id),)).fetchone() or {})
 
 
+def turned_off(user: User) -> None:
+    """The add-on is off: what was looked up of the user's events and addresses goes."""
+    if not connections.is_connected(user, ADDON):
+        with connection() as conn:
+            conn.execute("DELETE FROM travel_events WHERE user_id = ?", (user.id,))
+            conn.execute("DELETE FROM travel_places WHERE user_id = ?", (user.id,))
+            conn.commit()
+
+
 def prune(user: User, now: Moment) -> None:
     """Forget events long past, addresses looked up too long ago and old counts."""
     with connection() as conn:

@@ -124,7 +124,7 @@ async def main_screen(user: User, ctx: ScreenContext) -> Screen:
     else:
         sections += [sources_part, try_it]
     if active or cards or examples or store.samples(user):
-        sections.append(Section(rows=[Row("Forget everything", "Turns everything off and deletes all that was learned",
+        sections.append(Section(rows=[Row("Forget everything", "Turns everything off and deletes all that was learned; it stays when you turn this off in Add-ons",
                                           action=Action("Forget", action="forget", destructive=True,
                                                         confirm="Delete everything Dana learned about how you write? "
                                                                 "This can't be undone."))]))

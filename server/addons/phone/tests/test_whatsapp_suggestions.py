@@ -11,7 +11,7 @@ import asyncio
 import json
 import os
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
@@ -169,6 +169,14 @@ async def test_burst() -> None:
 
 async def test_phone_path() -> None:
     PROMPTS.clear()
+    announced: List[Tuple[str, str]] = []
+    emit = processing.events.emit
+
+    def heard(name: str, user: Any, **data: Any) -> Any:
+        if name == "phone.notification.sorted":
+            announced.extend((user.name, n["id"]) for n in data["items"])
+        return emit(name, user, **data)
+    processing.events.emit = heard
     nid = phone_whatsapp(ANN, "Can you bring the blue folder on Sunday?")
     await settle()
     with get_db_connection() as conn:
@@ -182,6 +190,8 @@ async def test_phone_path() -> None:
     await settle()
     check("Bob (no WAHA): his phone's WhatsApp notification still makes the suggestion",
           len(suggestions_of(BOB, nid)) == 1 and len(PROMPTS) == 1, suggestions_of(BOB, nid))
+    processing.events.emit = emit
+    check("other add-ons hear of Bob's only: Ann's chat comes to them whole from WhatsApp", announced == [(BOB.name, nid)], announced)
 
     FakeJudge.answers = URGENT
     escalated: List[str] = []

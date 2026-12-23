@@ -18,6 +18,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses
 from typing import Any, List, Mapping, Optional, Sequence, Tuple
 
+from core import mail_address
 from addons.gmail import content
 from addons.gmail.config import MAX_RECIPIENTS, OUTGOING_BODY_MAX_CHARS, SUBJECT_MAX_CHARS
 from addons.gmail.content import Recipient
@@ -163,6 +164,23 @@ def reply_subject(original_subject: str) -> str:
     if content.REPLY.match(subject):
         return subject
     return f"Re: {subject}" if subject else "Re:"
+
+
+def one_address(original: Mapping[str, str], own_address: str) -> Optional[Recipient]:
+    """The one address an answer sent with a tap goes to: the page that shows it asks nothing more, so a mail cannot send
+    it anywhere its reader would not expect. Its ``Reply-To`` when that is one address of the sender's own domain; else
+    the sender alone, unless nobody reads there; for the user's own mail, its one recipient. None: nobody."""
+    me = (own_address or "").strip().lower()
+    sender = content.addresses(original.get("from", ""))
+    if len(sender) != 1:
+        return None
+    if me and sender[0][1].lower() == me:
+        to = [r for r in content.addresses(original.get("to", "")) if r[1].lower() != me]
+        return to[0] if len(to) == 1 else None
+    asked = content.addresses(original.get("reply-to", ""))
+    if len(asked) == 1 and mail_address.one_business(asked[0][1], sender[0][1]) and not mail_address.unanswerable(asked[0][1]):
+        return asked[0]
+    return None if mail_address.unanswerable(sender[0][1]) else sender[0]
 
 
 def reply(original: Mapping[str, str], own_address: str, body: Any, reply_all: bool = False, *,

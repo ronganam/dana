@@ -141,6 +141,8 @@ def decide(say: Say, f: Facts) -> Decision:
         return Decision(SAID, "Said as it happened", NOW)
     if f.level == MOMENT:
         return Decision(HELD, "Waits for a good moment", NEXT)
+    if say.by is not None:  # it helps only until then: held, it is one of the few that cannot wait when the time comes
+        return Decision(HELD, "You had enough messages, so it waits until it can't", NEXT)
     return Decision(QUIET, "You had enough messages today")
 
 
@@ -452,7 +454,8 @@ async def _sift(user: User, rows: Sequence[Row], now: datetime.datetime) -> List
 
 async def _release(user: User, rows: Sequence[Row], moment: str, hard: set, now: datetime.datetime) -> int:
     """Say ``rows`` together at ``moment``: all of them while the day's number allows one more message, else only
-    what cannot wait and what the user asked for again. The rest gets one more moment, then is only shown."""
+    what cannot wait and what the user asked for again. The rest gets one more moment, then is only shown; what helps only
+    until some time (``by``) goes on waiting instead: it is said when it cannot wait any more."""
     good = await _sift(user, rows, now) if rows else []
     if not good:
         return 0
@@ -464,11 +467,11 @@ async def _release(user: User, rows: Sequence[Row], moment: str, hard: set, now:
         room = said < speak_store.per_day(conn, user) and moment != DEADLINE
         go = [r for r in fresh if room or r["moment"] == LATER or (r["id"] in hard and may_hard)]
         stay = [r for r in fresh if r not in go]
+        ends = [r for r in stay if r["id"] in hard or r["moment"] == LAST and not r["by_at"]]
         now = speak_store.stamp(conn, user, now)
-        speak_store.move(conn, user, [r["id"] for r in stay if r["moment"] != LAST and r["id"] not in hard], HELD,
+        speak_store.move(conn, user, [r["id"] for r in stay if r["moment"] != LAST and r not in ends], HELD,
                          "You had enough messages, so it waits for one more moment", LAST, now)
-        speak_store.move(conn, user, [r["id"] for r in stay if r["moment"] == LAST or r["id"] in hard], QUIET,
-                         "You had enough messages today", "", now)
+        speak_store.move(conn, user, [r["id"] for r in ends], QUIET, "You had enough messages today", "", now)
         speak_store.move(conn, user, [r["id"] for r in go], SAID, SAID_AT.get(moment, ""), moment, now)
     if not go:
         return 0

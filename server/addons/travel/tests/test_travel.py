@@ -38,7 +38,7 @@ db.migrate()
 users.bootstrap()
 import addons  # noqa: F401 — registers every addon
 
-from core import clock, day, notify, screens, signal_history, speak, undo, zones
+from core import clock, day, notify, screens, signal_history, speak, undo, wake_window, zones
 from core.addons import Addon, NowContext, registry, store as addon_store
 from core.db import connection
 from addons.calendar.events import _online
@@ -129,7 +129,7 @@ def fresh(*events: Dict[str, Any], user: Any = ROBIN, now: datetime.datetime = a
             conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user.id,))
         conn.commit()
     EVENTS[user.id] = list(events)
-    TOLD.clear(), ASKED.clear(), plan._ways.clear()
+    TOLD.clear(), ASKED.clear(), plan._ways.clear(), plan._told_early.clear()
     WAY.update(minutes=35, geo={}, status=200, error=None, end=(32.1, 34.9), routes=None)
     _now[0] = now
     if home:
@@ -423,6 +423,69 @@ async def test_said() -> None:
           and "\u202e" not in TOLD[0][1]["title"], TOLD)
 
 
+async def test_early() -> None:
+    key("test-key")
+    next_day = DAY + datetime.timedelta(days=1)
+    flight = event("Flight", at(6, 20, next_day), "Terminal 3, Rivertown Airport")
+    lunch = event("Lunch", at(12, 0, next_day), "3 Elm Road, Rivertown")
+    said = lambda: [(s["kind"], s["title"]) for s in _says(ROBIN)]  # noqa: E731
+    fresh(flight, lunch, now=at(17))
+    await run(at(17, 59))
+    check("early: nothing before the evening", not said() and not ASKED)
+    await run(at(18, 5))
+    s = _says(ROBIN)
+    check("early: the evening before, when to leave for the early one", said() == [("travel.early", "Tomorrow: leave by about 05:40 for Flight")]
+          and s[0]["text"] == "It starts at 06:20, 35 min from Home" and len(ASKED) == 1, (said(), len(ASKED)))
+    check("early: it waits for a good moment of this evening", s[0]["state"] == "held" and store.when(s[0]["by_at"]) == at(21, 45)
+          and store.when(s[0]["until_at"]) == at(5, 40, next_day), s)
+    data = json.loads(s[0]["data"])
+    ask = lambda: hooks.still_tomorrow(ROBIN, "", data)  # noqa: E731
+    moved(ROBIN, "location", "leave", at(18, 6), "Home")
+    check("early: still so while they are out", await ask() is True)
+    moved(ROBIN, "location", "arrive", at(18, 20), "Home")
+    for name, other in (("moved", [event("Flight", at(9, 0, next_day), flight["location"])]), ("deleted", [])):
+        EVENTS[ROBIN.id] = other
+        check(f"early: {name}: no longer", await ask() is False)
+    EVENTS[ROBIN.id] = [flight, lunch]
+    await run(at(18, 30))
+    await speak.tick(ROBIN)
+    check("early: said in the evening", titles() == ["Tomorrow: leave by about 05:40 for Flight"], titles())
+    plan._told_early.clear()   # a restart
+    await run(at(23, 55))
+    check("early: once, also after a restart", len(said()) == 1 and len(ASKED) == 1, (said(), len(ASKED)))
+    _now[0] = at(2, 0, next_day)
+    await run(at(5, 40, next_day))
+    s = _says(ROBIN)
+    check("early: the morning's own word stays as it is", [x["kind"] for x in s] == ["travel.early", "travel.leave"] and s[1]["title"] == "Leave by 05:40 (35 min)", s)
+
+    fresh(flight, now=at(18), home=False)
+    moved(ROBIN, "location", "arrive", at(17), "Office")
+    await run(at(19))
+    check("early: not from somewhere else than Home", not said() and not ASKED)
+    moved(ROBIN, "location", "leave", at(19), "Office")
+    moved(ROBIN, "location", "arrive", at(19, 30), "Home")
+    await run(at(19, 35))
+    check("early: once they are at Home", [k for k, _ in said()] == ["travel.early"] and len(titles()) == 1, said())
+    fresh(flight, now=at(18))
+    WAY["status"] = 500
+    await run(at(18, 20))
+    check("early: a way that is not known: nothing is said, and Google is not asked every minute", not said() and len(ASKED) == 1, (said(), len(ASKED)))
+    WAY["status"] = 200
+    await run(at(18, 35))
+    check("early: it is asked about again the same evening", [k for k, _ in said()] == ["travel.early"], said())
+    fresh(lunch, event("Visit", at(9, 0, next_day)), now=at(18))
+    await run(at(21))
+    check("early: leaving at 08:20 is not early", not said(), said())
+    wake_window.set_window(ROBIN, {"start": "09:00", "end": "12:00"})
+    fresh(event("Visit", at(9, 0, next_day)), now=at(18))
+    await run(at(18, 5))
+    check("early: for who wakes later it is", said() == [("travel.early", "Tomorrow: leave by about 08:20 for Visit")], said())
+    wake_window.set_window(ROBIN, None)
+    fresh(event("Train", at(3, 0, next_day), "1 Station Road, Rivertown"), now=at(18))
+    await run(at(18, 5))
+    check("early: in the small hours it is still tonight", said() == [("travel.early", "Tonight: leave by about 02:20 for Train")], said())
+
+
 async def test_still_true() -> None:
     key("test-key")
     fresh(event("Dentist", at(12)))
@@ -575,16 +638,22 @@ async def test_users() -> None:
             check(f"settings: {bad} refused", True)
     check("off until it is turned on, and nothing for who lacks it", not addon.default_on and "travel" not in registry.active_addons(MAYA)
           and not any(h.addon == "travel" for h in registry.hooks("day_items", MAYA)) and "travel.leave" not in speak.kinds(MAYA))
+    addon_store.disconnect(ROBIN, "travel")
+    check("turned off: what was looked up of events and addresses goes, for this user only", not store.known(ROBIN) and not store.places(ROBIN, _now[0])
+          and store.known(GAL) and store.places(GAL, _now[0]))
+    addon_store.connect(ROBIN, "travel")
+    store.mark(ROBIN, "", _now[0])
+    store.mark(GAL, "", _now[0])
     users.remove(GAL.id)
     with connection() as conn:
         left = [conn.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = ?", (GAL.id,)).fetchone()[0]
                 for t in ("travel_events", "travel_places", "travel_calls")]
-    check("a user's rows go with them", left == [0, 0, 0], left)
+    check("a user's rows go with them", left == [0, 0, 0] and not store.last_mark(GAL) and store.last_mark(ROBIN), left)
 
 
 async def main() -> None:
     setup()
-    for test in (test_which, test_origin, test_google, test_transit, test_drives, test_said, test_still_true, test_failures,
+    for test in (test_which, test_origin, test_google, test_transit, test_drives, test_said, test_early, test_still_true, test_failures,
                  test_limit, test_restart, test_clock_change, test_users):
         await test()
 

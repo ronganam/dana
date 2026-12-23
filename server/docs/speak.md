@@ -27,7 +27,7 @@ async def still_late(user, key: str, data: dict) -> bool:   # asked right before
     return not refunds.arrived(user, data["id"])
 ```
 
-- **`SayKind(name, label, level="quiet")`**: the full kind is `<addon>.<name>`; `label` (40 characters) names it on the user's page. `level` is where it starts: `now`, `moment` or `quiet`; the user may also choose `never`. `own_entry=True`: the add-on's `@addon.day_past` already has an entry for the same thing on the day's line, with its own button, so Dana adds none there (it still waits, is said, is in the briefing and on the page as any other). A kind no add-on declares raises `ValueError`; one of an add-on that is off for the user is left out, with nothing kept.
+- **`SayKind(name, label, level="quiet")`**: the full kind is `<addon>.<name>`; `label` (40 characters) names it on the user's page. `level` is where it starts: `now`, `moment` or `quiet`; the user may also choose `never`. `own_entry=True`: the add-on's `@addon.day_past` already has an entry for the same thing on the day's line, with its own button, so Dana adds none there (it still waits, is said, is in the briefing and on the page as any other). A kind no add-on declares raises `ValueError`; one of an add-on that is off for the user is left out, with nothing kept; what waited is deleted when the user turns the add-on off.
 - **`Say`**: `key` says what it is about: the same kind and key is said once (for the 60 days a row is kept), so put in it what makes it new (`f"{plant}:{last_watered}"`). `by`: the last moment it still helps. `until`: after it, it is worth nothing. Both aware. `link`: a path inside Dana; anything with a scheme or a host raises. `data`: plain JSON for `still_true` (at most 8 kB). `message`: a ready `notify.Message`, for a kind that has a push of its own.
 - **Words** may be other people's (a shop's name). They are cleaned (one line, no control, invisible or bidi characters), cut (title 120, text 300, why 200) and shown as plain text everywhere. They are in no prompt Dana writes, tomorrow's briefing included; a chat that asks "what's going on?" reads the briefing as others' words (`whats_up` is `untrusted_result`).
 - **`@addon.still_true(name)`** is needed for every kind (the add-on does not load without it: anything may have to wait for the morning). By name, so what waits survives a restart. `False`: never said. An error, no answer in 20 seconds, or `None`: no message, only shown.
@@ -49,7 +49,8 @@ The first that matches wins (`speak.decide`):
 | 8 | `by` comes before the next moment | said now; at most 3 a day, then shown quietly |
 | 9 | The kind is `now`, and the day's number is not used up | said now |
 | 10 | The kind is `moment` | waits for the next moment |
-| 11 | Otherwise | shown quietly |
+| 11 | The kind is `now`, the number is used up, and it has a `by` | waits for the next moment: a thing with a deadline is never lost to the number without its chance under rule 8 |
+| 12 | Otherwise | shown quietly |
 
 - **Asleep**: `wake.presence`; when nothing tells, 22:00 to 08:00 counts as asleep until a wake is confirmed.
 - **Driving**: the last car signal is "enter", under 3 hours ago.
@@ -65,7 +66,7 @@ The first that matches wins (`speak.decide`):
 | The end of a drive | At once |
 | 12:30 and 18:30 | For whoever had none of the above (each up to 2 hours late: asleep, driving, a restart) |
 
-At a moment everything that waits is asked `still_true`, and what holds goes out as **one** message ("3 things"). When the day's number is used up it waits for one more moment, then is only shown. Each moment is used once, also across a restart (`system_marks`, `speak:<user id>:<moment>`). `speak.tick(user)` does this every minute.
+At a moment everything that waits is asked `still_true`, and what holds goes out as **one** message ("3 things"). When the day's number is used up it waits for one more moment, then is only shown; one whose `by` is still ahead goes on waiting, and is said as one that cannot wait (rule 8) when its last moment before `by` has come. Each moment is used once, also across a restart (`system_marks`, `speak:<user id>:<moment>`; they go with the user). `speak.tick(user)` does this every minute.
 
 A **briefing** that was never delivered told nothing: what waited is then said at the first moment. The briefing's section is `noticed`: up to 6 things that waited, each its own point before those the model writes, and one last point, "Also noticed: …", with the quiet ones of the last 2 days the user has not seen (the evening edition has only that one). *Seen* means told in a delivered briefing, answered or opened.
 
@@ -105,6 +106,7 @@ The kinds Dana's own add-ons declare, and where each starts:
 | `money.low_balance` | now | Money can still be moved, and a payment that bounces costs | The start of that day; the forecast no longer goes below the line |
 | `money.unusual` | now | An unknown or a double charge is easiest to stop on the day | None; the user answered it, or something explains it |
 | `travel.leave` | now | Missed the same day: said about 15 minutes before leaving | The leaving time (the start, when it is late already); the event moved or is gone, or they left (`docs/travel.md`) |
+| `travel.early` | moment | Leaving before 08:00 is of no use at 05:25 to who sleeps: said the evening before, once | 21:45 that evening; the event moved or is gone (`docs/travel.md`) |
 | `money.salary` | moment | Worth asking about, not worth stopping for | None; it arrived |
 | `money.renewal` | moment | Two weeks ahead: there is time to compare prices | The start of that day; it moved |
 | `money.card_bill` | moment | Days ahead, and nothing to do at once | The start of that day; it is no longer bigger than usual |

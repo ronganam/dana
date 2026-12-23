@@ -68,7 +68,7 @@ async def leave_screen(user: User, ctx: ScreenContext) -> Screen:
         if plan.google_key() else
         "Nothing now. With a key, the addresses of your events and the place you leave from are sent to Google Maps; "
         "titles, names and notes are not.")))
-    return Screen("Leave on time", "Said once, about 15 minutes before you need to leave", sections)
+    return Screen("Leave on time", "Said once, about 15 minutes before you need to leave. An early start is also said the evening before", sections)
 
 
 @addon.screen_action("save")

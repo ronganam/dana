@@ -8,7 +8,7 @@ names a page.
 Code: `addons/pages/`: `event_types.py` (the event, and how a watch on it is set up), `fetch.py` (going to look),
 `robots.py`, `readable.py` (what a page says, and its price), `compare.py` (what is new), `work.py` (the rounds),
 `store.py`, `hooks.py`. Shared: `core/outbound.py` (which addresses may be opened), `core/html_text.py` (HTML to text,
-also Gmail's), `core/web_address.py` (addresses in a text). Tests: `bin/test test_pages` (`test_pages_rules.py`: reading,
+also Gmail's), `core/charset.py` (bytes to text), `core/web_address.py` (addresses in a text). Tests: `bin/test test_pages` (`test_pages_rules.py`: reading,
 prices, comparing, robots.txt, addresses, as plain values; `test_pages.py`: from the words to the notification, on a
 small site of its own).
 
@@ -52,7 +52,7 @@ For every user, the admin too:
   about)` and nothing about the user or the server.
 - `robots.txt` is read (kept a day in memory) and followed: the group for `dana`, else the one for `*`. When the site
   has none, all is allowed; when it can't be read (a fault, no answer) Dana doesn't look.
-- HTML, text, JSON and XML, at most 2 MB unpacked, 15 seconds in all. One request at a time per host.
+- HTML, text, JSON and XML, at most 2 MB unpacked, 15 seconds in all. A page of more than 150,000 tags is "too big" too. One request at a time per host.
 - A look is kept 29 minutes in memory, so two users who follow one page (and the watch just made) share it.
 - The page's `ETag` and `Last-Modified` are sent back from the fourth look on; a 304 is a look at which nothing changed.
 
@@ -65,8 +65,13 @@ site's `Retry-After` asks (at most a week).
 The words of the page, a block a line, without scripts, menus and footers (`nav`, `footer`, `menu`, their roles), hidden
 parts, link addresses and invisible characters; cut at 200 kB. JSON is one value a line.
 
+**A page can be made to take long**, and Python's patterns and codecs keep every other user waiting. So the encoding a page
+names counts only when it is one pages are written in (`core/charset.py`: UTF-8, UTF-16, ISO-8859, Windows, the common
+East Asian ones), else it is read as UTF-8; the patterns begin at one place of a run and are bounded; reading runs in a
+thread. `tests/test_hostile_text.py` holds every new reader of others' words to a time limit; a new one is added there.
+
 **The price**: the one the page states for programs (JSON-LD `offers`; with several products, of the one the page is
-named after), else the only amount of money in the 30 lines from the main heading (`h1`), lines about delivery,
+named after), else the only amount of money in the 30 lines from the main heading (`h1`; the first 300 characters of each), lines about delivery,
 discounts and instalments left out. Two different amounts, or a range, are no clear price.
 
 ## The first three looks

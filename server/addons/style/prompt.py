@@ -1,6 +1,7 @@
 """How you write reaches Dana's own prompt (docs/style.md, "In Dana's prompt"): one line of at most
 :data:`MAX_CHARS` characters saying how the user writes, so Dana reads their short forms right. Made in code
-from what was counted in their own messages and their own words; never a card, an example or others' text.
+from what was counted in their own messages and the short words code found in :data:`OFTEN` of them or more. Nothing a
+model wrote is in it, a word's meaning neither: this line is read as Dana's own rules are.
 :func:`section` only reads the cache; :func:`refresh` rebuilds it after every change and at start.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ from core.users import User
 from addons.style import store, words
 
 MAX_CHARS = 400
+OFTEN, FEW_WORDS = 3, 3     # a word of theirs is in the line when this many of their messages have it, and is this short
 _ORDER = {"dana": 0, "chat": 1, "group": 2}  # what they type to Dana first; mail says nothing about it
 
 _cache: Dict[str, str] = {}
@@ -46,8 +48,9 @@ def render(user: User) -> str:
     own: List[str] = []
     for card in sorted(store.cards(user), key=lambda c: _ORDER.get(c["register"], 9)):
         for w in card["words"]:
-            entry = f'"{clean(w.get("word"), 30)}" = {clean(w.get("meaning"), 50)}'
-            if entry not in own and not words.unsafe(entry):
+            word = clean(w.get("word"), 30)
+            entry = f'"{word}"'
+            if word and w.get("count", 0) >= OFTEN and len(word.split()) <= FEW_WORDS and entry not in own and not words.unsafe(word):
                 own.append(entry)
     head, body = " Their words: ", ""
     for entry in own:

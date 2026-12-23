@@ -71,13 +71,22 @@ class HtmlText(HTMLParser):
             return
         if tag == "a" and self.links:
             link = self.links.pop().strip()
-            written = "".join(self.line)
             if (self.SHOW_LINKS and link.lower().startswith(("http://", "https://")) and len(link) <= LINK_MAX_CHARS
-                    and link not in written):
+                    and link not in self._end_of_line(2 * LINK_MAX_CHARS)):
                 self.handle_data(f" <{link}>")
         self._block(tag)
         if tag == "blockquote":
             self.quote_depth = max(0, self.quote_depth - 1)
+
+    def _end_of_line(self, chars: int) -> str:
+        """The last ``chars`` or so characters of the line so far (all of it at every link would take long)."""
+        out: List[str] = []
+        for piece in reversed(self.line):
+            out.append(piece[-chars:])
+            chars -= len(piece)
+            if chars <= 0:
+                break
+        return "".join(reversed(out))
 
     def handle_data(self, data: str) -> None:
         if self.skipping:

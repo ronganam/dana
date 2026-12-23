@@ -181,9 +181,11 @@ def _split(block: Block, b: Sequence[str]) -> List[Block]:
     return [*out, (i1, i2, start, end)]
 
 
-def _of_price(line: str, others: Sequence[str], price: float, keys: Keys) -> bool:
-    """The line changed only in its price, which is told on its own."""
-    return {a for a, _ in amounts(line)} == {price} and _shape(keys.of(line)) in {_shape(keys.of(x)) for x in others}
+def _without_price(lines: List[str], others: Sequence[str], price: float, keys: Keys) -> List[str]:
+    """``lines`` without those that changed only in their price, which is told on its own."""
+    priced = [{a for a, _ in amounts(line)} == {price} for line in lines]
+    shapes = {_shape(keys.of(x)) for x in others} if any(priced) else set()
+    return [line for line, only in zip(lines, priced) if not only or _shape(keys.of(line)) not in shapes]
 
 
 def changes(old: str, old_at: dt.datetime, new: str, new_at: dt.datetime, noise: Noise, *, cut: bool = False,
@@ -206,8 +208,7 @@ def changes(old: str, old_at: dt.datetime, new: str, new_at: dt.datetime, noise:
             gone = [a_lines[i] for i in range(i1, i2) if had[a[i]] > has[a[i]] and _shape(a[i]) not in noise.shapes]
             come = [b_lines[j] for j in range(j1, j2) if has[b[j]] > had[b[j]] and _shape(b[j]) not in noise.shapes]
             if prices:
-                gone, come = ([x for x in gone if not _of_price(x, come, prices[0], a_keys)],
-                              [x for x in come if not _of_price(x, gone, prices[1], b_keys)])
+                gone, come = _without_price(gone, come, prices[0], a_keys), _without_price(come, gone, prices[1], b_keys)
             if not gone and not come:
                 continue
             last = found[-1] if found else None

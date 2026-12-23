@@ -22,7 +22,7 @@ from email.header import decode_header, make_header
 from email.utils import getaddresses, parsedate_to_datetime
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
-from core import clock, user_profile
+from core import charset, clock, user_profile
 from core.html_text import html_to_text
 from core.text import untrusted
 from core.users import User
@@ -103,10 +103,13 @@ def raw_header(payload: Optional[Mapping[str, Any]], name: str) -> str:
     return ""
 
 
+_ENCODED = re.compile(r"=\?([^?\s*]{1,60})(?:\*[^?\s]{0,20})?\?(?=[bq]\?)", re.I)   # =?utf-8?B?…?=
+
+
 def decoded(value: str) -> str:
-    """A header value with its RFC 2047 encoded words decoded."""
+    """A header value with its RFC 2047 encoded words decoded, each in an encoding mail is written in (``core.charset``)."""
     try:
-        return str(make_header(decode_header(value)))
+        return str(make_header(decode_header(_ENCODED.sub(lambda m: f"=?{charset.name(m.group(1))}?", value))))
     except Exception:
         return value
 
@@ -234,10 +237,10 @@ def _text_of(part: Mapping[str, Any]) -> str:
     except (ValueError, TypeError):
         return ""
     m = re.search(r"charset\s*=\s*\"?([\w.:-]+)", raw_header(part, "Content-Type"), re.I)
-    for charset in ((m.group(1),) if m else ()) + ("utf-8",):
+    for name in (charset.name(m.group(1) if m else ""), "utf-8"):
         try:
-            return raw.decode(charset)
-        except (LookupError, UnicodeDecodeError):
+            return raw.decode(name)
+        except UnicodeDecodeError:
             continue
     return raw.decode("utf-8", errors="replace")
 

@@ -100,6 +100,8 @@ async def _read(user: User, w: store.Waiting) -> List[str]:
     """One message: the ids of the matters it made or changed."""
     m = w.message
     if m.source == GMAIL:
+        if budget.holds(extract.READ) or not store.calls_left(user):
+            raise _Later()      # before the mail is fetched: this is tried again every minute
         try:
             whole = await _mail(user, m)
         except Exception as e:      # Gmail did not answer: nothing was asked of a model yet
@@ -179,9 +181,35 @@ async def _mail(user: User, m: Incoming) -> Optional[Incoming]:
 
 async def _keep(user: User, r: Record, m: Incoming, at: datetime.datetime, taken: Sequence[str] = ()) -> str:
     """Join ``r`` to the matter it is about, or follow it as a new one; the matter's id ("" when it is neither).
-    ``taken``: the matters the same message told of already (a flight there is not the flight back)."""
-    how, matter = records.same_as(r, [x for x in store.joinable(user) if x.id not in taken])
-    if how == records.ASK and matter is not None and not await _asked(user, extract.SAME, extract.same(user, matter, r)):
+    ``taken``: the matters the same message told of already (a flight there is not the flight back).
+
+    Only the sender a matter began with changes it (:func:`prefilter.one_sender`). Anybody else's message about it is
+    listed with it; a courier's also says when the parcel comes and that it came, under the parcel's own number
+    (:func:`records.carrier_news`)."""
+    began = store.beginnings(user)
+
+    def its_own(x: Matter) -> bool:
+        first = began.get(x.id)
+        return first is not None and prefilter.one_sender(first["source"], first["sender_key"], m.source, m.sender_key)
+
+    could = [x for x in store.joinable(user) if x.id not in taken]
+    how, matter = records.same_as(r, could)
+    if matter is None or not records.reference_key(r.reference) or records.reference_key(r.reference) != records.reference_key(matter.reference):
+        # No number says which: one of this sender's own comes before anybody else's.
+        own = records.same_as(r, [x for x in could if its_own(x)])
+        how, matter = own if own[1] is not None else (how, matter)
+    if matter is not None and not its_own(matter):
+        news = records.carrier_news(matter, r)
+        if news is None and r.type == "delivery":
+            matter = None       # a courier's parcel under a number of its own
+        elif news is None:
+            if how == records.SAME or await _asked(user, extract.SAME, extract.same(user, matter, r)):
+                store.add_source(user, matter.id, m, at)     # somebody else says so: listed, and nothing of it is taken
+                return matter.id
+            matter = None
+        else:
+            r = news
+    elif how == records.ASK and matter is not None and not await _asked(user, extract.SAME, extract.same(user, matter, r)):
         matter = None
     if matter is None:
         if not records.stands_alone(r):
@@ -335,7 +363,9 @@ async def review_all(user: User) -> None:
 
 async def tell(user: User, m: Matter, f: Found) -> None:
     """Hand one new finding to the place that decides whether it is said."""
-    latest = next(iter(store.sources(user, m.id)), None)
+    came = store.sources(user, m.id)
+    first = min(came, key=lambda s: s["id"], default=None)
+    latest = next((s for s in came if first and prefilter.one_sender(first["source"], first["sender_key"], s["source"], s["sender_key"])), first)
     at = store.when(latest["at"]) if latest else None
     why = f"From {m.party}'s {FROM.get(latest['source'], 'message')}" + (
         f" of {Moment(at.astimezone(clock.get_timezone()).date()).words()}" if at else "") if latest else ""

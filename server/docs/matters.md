@@ -40,9 +40,9 @@ The queue is a table, so a restart loses nothing: a message leaves it only when 
 
 | From | Which | An answer goes to |
 |---|---|---|
-| Mail (`gmail.email.received`, then the provider `mail_text`) | not sent by the user, not what Gmail sorts under promotions, social or forums (unless it has an order's or a booking's number) | the thread, unless the address is a no-reply one |
+| Mail (`gmail.email.received`, then the provider `mail_text`) | not sent by the user, not what Gmail sorts under promotions, social or forums (unless it has an order's or a booking's number) | the mail, at the one address `answer_address` gives (`gmail.md`); nowhere when there is none |
 | WhatsApp (`whatsapp.message.received`) | one-to-one chats, not the user's own messages | the chat |
-| SMS and app notifications (`phone.notification.sorted`) | not groups, not what the phone's sorting calls a promotion, social media, news, smart home, the device or security; not mail apps while Gmail is connected | nowhere: the text to copy |
+| SMS and app notifications (`phone.notification.sorted`) | not groups, not what the phone's sorting calls a promotion, social media, news, smart home, the device or security; not mail apps while Gmail is connected, not WhatsApp while WAHA brings its chats (the event leaves those out) | nowhere: the text to copy |
 | Calls (`phone.call.ended`): title, summary and what was agreed | only with someone who is not among the user's people or contacts | nowhere |
 
 **Personal chats are not matters.** `prefilter.left_out` decides in code, and says why:
@@ -60,10 +60,13 @@ The queue is a table, so a restart loses nothing: a message leaves it only when 
   ("20% off", "מבצע"), notices of banks and cards, and what is said to everybody ("dear residents", an app's notification
   that speaks of nothing of the user's).
 
+Only the first 6,000 characters of a message are looked at, and its patterns are linear, so no text can hold the server.
+
 Nothing older than 3 days is read, so an account just connected does not bring its past.
 
 **Limits**: at most 40 questions to a model a day per user (`matter_calls`; the rest waits for the next day), one second
-try after 10 minutes, and while the month's budget is spent (`usage.md`) messages wait. What waited a week is let go.
+try after 10 minutes, and while the month's budget is spent (`usage.md`) messages wait. Both are looked at before a mail
+is fetched, so one that waits is not fetched every minute. What waited a week is let go.
 
 ## What counts as written
 
@@ -109,6 +112,20 @@ and visit; order and delivery; renewal, document and warranty; the others alone)
 - else, when exactly one could be it (the same place that day at another hour, or no dates to compare), one yes/no
   question (`matter_same`), joined at 0.8 or more;
 - else it is a new one. Two records of one message are never joined to each other.
+
+**Who may change a matter.** Joining says what a message is about; it does not make its sender the business. A matter is
+its first message's: only a message of the **same business** (`prefilter.one_sender`: the same channel and sender, or a
+mail address at the same domain or one under it, unless that domain is a public mail provider) changes its dates, amount
+or status, closes it, or opens it again. Among several that fit, one of the sender's own comes first. A message of
+anybody else is listed with the matter and changes nothing, so a stranger who knows an order's number can neither move
+an appointment, nor cancel it, nor become who an answer goes to. Money needs no sender: a transaction closes a matter as
+before ("Closing").
+
+One exception, for **carriers** (`records.carrier_news`): a delivery's record in another sender's message may set when an
+order or a delivery comes and that it is on its way, ready or delivered, and nothing else (no amount, no party, no
+cancelling), when both name the same reference of at least 6 characters. A shop's parcel is brought by somebody else, its
+number is long, and the worst a false one does is a wrong day for a parcel. A delivery under a number the matter does not
+have is a matter of its own.
 
 A copy of a message (the same words again, or through another app the same start: WhatsApp by WAHA and by the phone's
 notification) is known by hashes and adds only its source. A later message changes the matter; an older one fills only
@@ -170,8 +187,12 @@ opens it again. A matter with no news for 30 days and nothing ahead is listed un
 - **Not a matter**: that sender's records of that type are not followed; listed under "Not followed", with "Follow again".
 - **Write to them**: a draft in the user's words (`write_as_user`, `style.md`; a plain one in Hebrew or English when none
   can be written), in a field to edit, and Send. It goes through `@addon.provide("send_text", source="whatsapp" | "gmail")`
-  (`async f(user, to_key, text, *, reply_to="")`) to the address or chat its latest message came from, kept by the server
-  and never taken from the client; the same text within half an hour goes once. With no way to send, the text to copy.
+  (`async f(user, to_key, text, *, reply_to="")`) to the chat or mail of the latest message **of the sender the matter
+  began with**, never of anybody who joined later. The page shows where: the name with the number or the mail address.
+  What is shown is what is sent to: Send carries a mark of it (`write.Target.pin`, a hash the server made), which can only
+  match. When it does not (they wrote again, the mail would go to another address), nothing is sent, the page is drawn
+  again with where it goes now, and the text the user wrote is still in the field. The same text within half an hour goes
+  once. With no way to send, or when the mail can't be read, the text to copy.
 
 ## What is kept
 
@@ -180,6 +201,9 @@ characters), `matter_sources` (which messages, who, where an answer goes), `matt
 once read, its words are deleted and only hashes stay, for 30 days), `matter_calls`, `matter_flags` (what did not add up:
 `current`, `gone`, or `fine` when the user left it), `matter_ignored`. Whole messages are not kept. Closed matters are
 deleted after a year.
+
+Turned off, the messages that waited to be read are deleted at once, and what waited to be said; the matters stay for when
+it is on again.
 
 ## Not here
 

@@ -1,10 +1,18 @@
 """The ``jobs`` addon (Jobs): something Dana takes care of for the user over days, until it is done
 — a repair, a refund, a gift by Thursday (docs/jobs.md)."""
 
-from core.addons import Addon, Field, LlmJob, Nav, Need, Page, PromptPart, Touches
+from core.addons import Addon, Field, LlmJob, Nav, Need, Page, PromptPart, Touches, store as connections
+from core.users import User
+from addons.jobs import store
 
 ADDON = "jobs"
 OFFER_TASKS = "offer_tasks"  # the setting "Offer to take tasks" (offers.py)
+
+
+def _turned_off(user: User) -> None:
+    if not connections.is_connected(user, ADDON):
+        store.drop_offer(user)
+
 
 addon = Addon(
     ADDON, order=175, default_on=True, title="Jobs", icon="briefcase",
@@ -25,6 +33,7 @@ addon = Addon(
     llm_jobs={"job_work": LlmJob("balanced", "Jobs", background=True),
               "job_offer": LlmJob("fast", "A task Dana could take", background=True)},
     web=(Page("jobs", panel="jobs.js", style="jobs.css", nav=Nav("Jobs", icon="briefcase", order=22, text="What Dana takes care of for you")),),
+    on_change=_turned_off,
     modules=("runner", "waits", "context"),
     prompt_parts=(
         PromptPart("tools", "jobs (things Dana takes care of over days)", rank=36),

@@ -316,6 +316,13 @@ def edits(user: User, register: str, language: str, limit: int = 8) -> List[Tupl
     return out[:limit]
 
 
+def forget_texts(user: User) -> None:
+    """Empty the texts of every draft and of what was sent instead; that Dana wrote them stays known (their hashes)."""
+    with connection() as conn:
+        conn.execute("UPDATE style_drafts SET options = '[]', sent = '' WHERE user_id = ?", (user.id,))
+        conn.commit()
+
+
 def prune(user: User) -> int:
     """Empty the texts of drafts older than :data:`DRAFT_DAYS`; drop their hashes after :data:`HASH_DAYS`."""
     now = datetime.datetime.now(datetime.timezone.utc)

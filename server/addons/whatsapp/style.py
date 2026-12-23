@@ -16,7 +16,7 @@ import httpx
 from core import action_log
 from core.addons import Connection, StyleItem, StyleSource, store
 from core.users import User
-from addons.whatsapp import accounts, client as waha, config, messages, resolve
+from addons.whatsapp import accounts, client as waha, config, messages, resolve, tools
 
 logger = logging.getLogger(__name__)
 
@@ -195,4 +195,5 @@ async def send(user: User, chat_id: str, text: str, reply_to: str = "") -> str:
     async def call() -> str:
         return await messages.send_text(conn, chat_id, text, reply_to)
     return await action_log.tapped(user, "send_whatsapp_message",
-                                   {"chat_id": chat_id, "text": text, **({"reply_to": reply_to} if reply_to else {})}, call)
+                                   {"chat_id": chat_id, "text": text, **({"reply_to": reply_to} if reply_to else {})}, call,
+                                   said=lambda: f"You sent a WhatsApp message to {tools.known_as(user, chat_id)}")

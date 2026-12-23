@@ -336,6 +336,12 @@ kubectl -n "$NS" logs "$POD" --tail 200 | grep -v aiohttp.access   # the access 
 kubectl -n "$NS" exec "$POD" -- python3 -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8080/api/health').read())"
 ```
 
+### What the background asks of others
+
+- **Matters** asks a model at most 40 times a day for each user (`matter_calls`, `store.CALLS_A_DAY`) and nothing while the month's budget is spent; the rest waits in `matter_queue`, at most a week. A queue that only grows says one of the two (`docs/matters.md`, "Limits").
+- **Web pages** sends requests to the pages the users' watches name, and to those sites' `robots.txt`: at most 20 pages a user, each every 30 minutes to 6 hours, as `Dana/1.0 (personal assistant; …)`, straight from the server's own address. A network that lets the pod out only to known hosts must let it reach these, else each such watch is paused with the reason (`docs/pages.md`).
+- **Leave on time** asks `routes.googleapis.com` only with a key (`GOOGLE_ROUTES_KEY`, or the add-on's server setting), at most 30 times a day for each user (`travel_calls`). A refused key fails the add-on's self-check (`docs/travel.md`).
+
 ### Debug session data in DB
 
 `sqlite3` is **not** available in the container. Use Python instead:
@@ -465,6 +471,8 @@ The web server listens on port 8080. Every path but the public ones (`docs/acces
 | `GET /api/people/lookup?phone=` | The incoming-call card for a number |
 | `POST /api/signals` | The caller's phone events (unlock, screen, car, zone, sleep) → `{accepted, rejected}` (phone addon; `docs/signals.md`) |
 | `GET /api/signals` | The caller's signals and their sources, the wake window (`core/signals_api.py`) |
+| `POST /api/says/{id}` | The caller's answer to something Dana said unasked: `{answer: useful \| knew \| later \| less \| open}` → `{ok, message, undo_id?}`; another user's id → 404 (`docs/speak.md`) |
+| `GET /api/screens` · `GET /api/screens/{addon}/{id}` · `POST /api/screens/{addon}/act` | The add-ons' screens, for the phone and the web / one of them / a tap on it (`docs/screens.md`) |
 | `POST /api/checks/{key}/fix {fix}` | Run a failing self-check's server fix for the caller → `{ok, message}` (`core/now_api.py`, `docs/now.md`) |
 | `GET` / `PUT /api/backups`, `POST /api/backups/run`, `GET /api/backups/download`, `GET /api/backups/files/{name}` | Backups: settings, the list, back up now, a fresh archive to the browser, a stored archive (admin; `core/backups_api.py`, `docs/backups.md`) |
 | `GET /api/briefing/today` | Today's wake briefing (`?generate=1` makes it) |

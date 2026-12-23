@@ -186,7 +186,7 @@ def _insert(user: User, kind: str, *, tool: str, title: str, detail: str, why: W
     return entry_id
 
 
-def _failed(result: Any) -> bool:
+def failed(result: Any) -> bool:
     return str(result).lstrip().lower().startswith("error")
 
 
@@ -204,7 +204,7 @@ async def logged(user: User, tool: str, args: Mapping[str, Any], call: Callable[
         with undo.collect() as undos:
             value = await call()
         ids += [u["id"] for u in undos]
-        outcome, result = ("failed" if _failed(value) else "done"), str(value)
+        outcome, result = ("failed" if failed(value) else "done"), str(value)
         return value
     except BaseException as e:
         outcome, result = "failed", f"Error: {e}" if str(e) else f"Error: {type(e).__name__}"
@@ -250,10 +250,12 @@ def approval_answered(user: User, entry_id: Optional[str], outcome: str, *, resu
     return bool(changed)
 
 
-async def tapped(user: User, tool: str, args: Mapping[str, Any], call: Callable[[], Awaitable[Any]]) -> Any:
+async def tapped(user: User, tool: str, args: Mapping[str, Any], call: Callable[[], Awaitable[Any]], *,
+                 said: Callable[[], str]) -> Any:
     """Run ``call``, which the user just asked for with a tap on its whole text (a prepared answer's Send): logged as
     an approval of theirs (why ``tap``), in the words of ``tool`` with ``args``, asked before it runs, so one that never
-    came back is listed too. A failure is its result."""
+    came back is listed too. A failure is its result. Once it left, the row is named what the user did (``said``:
+    "You sent a mail to Gal"): it was not Dana's doing, here nor on the day's line (core/day.py)."""
     entry = approval_asked(user, tool, args, Why("tap"))
     try:
         with answering():
@@ -262,6 +264,12 @@ async def tapped(user: User, tool: str, args: Mapping[str, Any], call: Callable[
         approval_answered(user, entry, "approved", result=f"Error: {e}" if str(e) else f"Error: {type(e).__name__}")
         raise
     approval_answered(user, entry, "approved", result="Sent")
+    try:
+        with connection() as conn:
+            conn.execute("UPDATE action_log SET title = ? WHERE id = ? AND user_id = ?", (_cut(said(), TITLE_MAX), entry, user.id))
+            conn.commit()
+    except Exception:  # it was sent: nothing here may say it was not
+        logger.exception(f"Action log: could not name what user {user.id} sent")
     return value
 
 

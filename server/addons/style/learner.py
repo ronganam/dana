@@ -232,18 +232,23 @@ def _card_text(raw: Any, mask: words.Masker) -> str:
     return "\n".join(out)
 
 
-def _own_list(raw: Any, texts: Sequence[str], mask: words.Masker) -> List[Dict[str, str]]:
-    """The user's own words with their meaning: only ones that are really in the messages, on one clean line."""
+def _own_list(raw: Any, texts: Sequence[str], items: Sequence[Item], mask: words.Masker) -> List[Dict[str, Any]]:
+    """The user's own words with their meaning: only ones that are really in the messages (``texts``), on one clean line.
+    ``count``: how many different messages the user wrote themself have it (of ``items``; what they pasted does not
+    count), which is what lets a word into Dana's own prompt."""
     everything = "\n".join(texts).casefold()
-    out: List[Dict[str, str]] = []
+    written = {i.hash: i.text.casefold() for i in items if i.source != sources.SAMPLES}
+    out: List[Dict[str, Any]] = []
     for w in raw if isinstance(raw, list) else []:
         word = prompt.clean((w or {}).get("word") if isinstance(w, dict) else "", 30)
         meaning = prompt.clean((w or {}).get("meaning") if isinstance(w, dict) else "", 50)
-        if not word or not meaning or not re.search(r"(?<!\w)" + re.escape(word.casefold()) + r"(?!\w)", everything):
+        found = re.compile(r"(?<!\w)" + re.escape(word.casefold()) + r"(?!\w)")
+        if not word or not meaning or not found.search(everything):
             continue
         if mask.example(word) != word or words.unsafe(meaning) or word in {o["word"] for o in out}:
             continue
-        out.append({"word": word, "meaning": mask.mask(meaning, strict=True)})
+        out.append({"word": word, "meaning": mask.mask(meaning, strict=True),
+                    "count": sum(1 for text in written.values() if found.search(text))})
     return out[:OWN_WORDS]
 
 
@@ -266,7 +271,7 @@ async def _write_card(user: User, register: str, language: str, items: Sequence[
     for ref in dict.fromkeys(str(r).strip("[] ") for r in (picked if isinstance(picked, list) else [])):
         if ref in shown and len(examples) < EXAMPLES:
             examples += _example(shown[ref][0], mask)
-    return {"card": card, "examples": examples, "words": _own_list(got.get("words"), [t for _, t in shown.values()], mask)}
+    return {"card": card, "examples": examples, "words": _own_list(got.get("words"), [t for _, t in shown.values()], items, mask)}
 
 
 def _example(i: Item, mask: words.Masker) -> List[Dict[str, str]]:

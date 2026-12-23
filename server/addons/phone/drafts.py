@@ -5,7 +5,8 @@ user's own style, which they can change and send with one tap.
   :data:`PER_DAY` a day: for an open loop of one person's chat that Dana can write in (``channel``, ``chat_id``), once
   for each newest message. It reads the chat first; the user answered there → the loop closes instead.
 - :func:`send` is the only way one leaves: the recipient is the loop's own chat and nothing else, the text is the one
-  the user tapped Send on, and the chat is read again right before: an answer of theirs or a newer message stops it.
+  the user tapped Send on, and the chat is read again right before: an answer of theirs, a newer message, or (of a
+  mail) another address than the one shown with it stops it.
   ``sent_at`` is set before anything leaves, so a second tap sends nothing, and cleared when it was not sent.
 - :func:`redraft` writes another one.
 
@@ -263,7 +264,7 @@ async def _write(user: User, row: Mapping[str, Any], found: Mapping[str, Any], n
         own=tuple(m["text"] for m in messages if m["from_me"])[-OWN:], facts=tuple(await facts(user, row, asked, now))))
     if draft is None or not draft.options:
         return None
-    text = json.dumps({"id": draft.id, "to": to, "options": [{"label": o.label, "text": o.text} for o in draft.options],
+    text = json.dumps({"id": draft.id, "to": to, "address": found.get("address") or "", "options": [{"label": o.label, "text": o.text} for o in draft.options],
                        "missing": list(draft.missing)}, ensure_ascii=False)
     # Only while the loop is as it was when this began: a newer question gets an answer of its own.
     with get_db_connection() as conn:
@@ -296,10 +297,7 @@ async def prepare(user: User, now: Optional[datetime.datetime] = None) -> int:
                      "AND closed_at IS NULL", (user.id, loops._utc(now - STUCK)))
         conn.commit()
     if not enabled(user):
-        with get_db_connection() as conn:
-            conn.execute("UPDATE phone_loops SET draft = '', draft_for = NULL WHERE user_id = ? AND draft_for IS NOT NULL "
-                         "AND state IN ('open', 'snoozed')", (user.id,))
-            conn.commit()
+        draft_block.forget_all(user)
         return 0
     made = 0
     for row in _waiting(user, now):
@@ -394,6 +392,15 @@ async def _moved_on(user: User, row: Mapping[str, Any], found: Mapping[str, Any]
     return cards.ActError(f"{to} wrote more. Read it before you send.", 409, "moved_on", block=block)
 
 
+def _elsewhere(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime) -> cards.ActError:
+    """The answer would go to another address than the one shown with it: the same answer again, with the one it goes to."""
+    draft = {**cards.loads(row["draft"], {}), "to": _to(row, found), "address": found.get("address") or ""}
+    _set(user, row["id"], draft=json.dumps(draft, ensure_ascii=False), draft_at=loops._utc(now), draft_count=_count(row, now))
+    with get_db_connection() as conn:
+        block = draft_block.block(loops._row(conn, user, row["id"]))
+    return cards.ActError(f"Nothing was sent: the answer goes to {draft['to']} now. Look, then send.", 409, "moved_on", block=block)
+
+
 async def send(user: User, loop_id: str, text: Any, *, made_at: str = "",
                now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
     """Send ``text``, which the user read whole and tapped Send on, to the chat of their loop (module docstring).
@@ -423,7 +430,8 @@ async def send(user: User, loop_id: str, text: Any, *, made_at: str = "",
         moved = row["draft_for"] != row["message_id"] or bool(_after(found["messages"], row["draft_for"], row["draft_at"]))
         current = draft_block.block(row)
         other = bool(made_at and current and helpers.parse_time(made_at) != helpers.parse_time(current["made_at"]))
-        if not moved and not other:
+        elsewhere = cards.loads(row["draft"], {}).get("address", "") != (found.get("address") or "")
+        if not (moved or other or elsewhere):
             await deliver(user, row["chat_id"], text, reply_to="")
     except cards.ActError:
         _release(user, loop_id)
@@ -435,10 +443,12 @@ async def send(user: User, loop_id: str, text: Any, *, made_at: str = "",
         _release(user, loop_id)
         logger.exception(f"Prepared answers: one of user {user.id} not sent")
         raise cards.ActError("It could not be sent. Look at the chat before you try again.", 503) from e
-    if moved or other:
+    if moved or other or elsewhere:
         _release(user, loop_id)
         if moved:
             raise await _moved_on(user, row, found, now)
+        if elsewhere:
+            raise _elsewhere(user, row, found, now)
         raise cards.ActError("There is a newer answer here. Read it before you send.", 409, "moved_on", block=current)
     return _done(user, row, text, now)
 

@@ -6,11 +6,13 @@ reads at most :data:`MAX_TASKS` open tasks, framed (a task may come from someone
 list made here of what Dana can do for this user, and names at most one with its first step. Code checks the
 answer (:func:`_checked`): a task it was shown, sure enough, nothing only physical, private or to pay for, a
 plain first step. In doubt, nothing. The offer is a card that waits. Yes makes the job; closing that job done
-proposes the task done. No is for good for that task, and :data:`NOES` in a row pause the offers for
+proposes the task done. A yes counts only while the task says what Dana read (:func:`_changed`): words a connected app
+wrote since would be taken for the user's own. No is for good for that task, and :data:`NOES` in a row pause the offers for
 :data:`PAUSE_DAYS` days; both are on the Jobs page, to change.
 """
 
 import datetime as dt
+import hashlib
 import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional
@@ -35,7 +37,7 @@ AGAIN_DAYS = 30   # …and its task may be offered again after this long
 NOES, PAUSE_DAYS = 3, 30
 TITLE_CHARS, NOTE_CHARS, STEP_CHARS = 160, 200, 160
 OPEN, ACCEPTED, DECLINED, LAPSED = "open", "accepted", "declined", "lapsed"
-_COLUMNS = "id, task_id, title, first_step, needs, confidence, state, job_id, created_at, answered_at"
+_COLUMNS = "id, task_id, title, first_step, needs, confidence, state, job_id, created_at, answered_at, task_text"
 # Where a first step could send the user: it is Dana's own words for what she would do, never an address.
 _ADDRESS = re.compile(r"https?:|www\.|\S@\S|\d{7,}", re.IGNORECASE)
 
@@ -116,6 +118,19 @@ def candidates(user: User) -> List[Dict[str, Any]]:
     return [t for t in _tasks(user) if t["id"] not in used and not t["written_by"]][:MAX_TASKS]
 
 
+def _text(task: Mapping[str, Any]) -> str:
+    """A hash of the task's title and notes: what the offer was made from."""
+    return hashlib.sha256(f"{task['title']}\0{task['description']}".encode()).hexdigest()[:16]
+
+
+def _changed(offer: Mapping[str, Any], task: Mapping[str, Any]) -> str:
+    """Why the task is not the one that was offered ("" when it is): its title or notes say something else now, or an
+    app (or others) wrote in it."""
+    if task["written_by"]:
+        return "Something other than you wrote in this task"
+    return "" if offer["task_text"] == _text(task) else "This task's words changed"
+
+
 def abilities(user: User) -> List[str]:
     """What Dana can do for this user, one line per add-on that gives her a tool, in the add-on's own words."""
     names = dict.fromkeys(t.addon for t in registry.tools_for(user))
@@ -179,16 +194,17 @@ async def look(user: User) -> Optional[Dict[str, Any]]:
     if not is_on(user) or paused_until(user) is not None:
         return None
     limit = store.utc(clock.now() - dt.timedelta(days=OPEN_DAYS))
+    tasks = {t["id"]: t for t in _tasks(user)}
     for old in _rows(user, " AND state = ?", OPEN):
-        if old["created_at"] > limit:
+        if old["created_at"] > limit and old["task_id"] in tasks and not _changed(old, tasks[old["task_id"]]):
             return None
         _set(user, old["id"], LAPSED)
     if store.count_active(user) >= service.MAX_ACTIVE or budget.holds(PURPOSE):
         return None
-    tasks = candidates(user)
-    if not tasks or await _asking(user) >= BUSY:
+    could = candidates(user)
+    if not could or await _asking(user) >= BUSY:
         return None
-    refs = {f"t{n}": t for n, t in enumerate(tasks, 1)}
+    refs = {f"t{n}": t for n, t in enumerate(could, 1)}
     try:
         got = await llm.complete_json(_prompt(user, refs), SCHEMA, purpose=PURPOSE, attempts=1, temperature=0.0,
                                       timeout=45.0, source=ADDON)
@@ -205,9 +221,10 @@ def add(user: User, task: Mapping[str, Any], first_step: str, needs: str, confid
     """Keep the offer to take ``task``; returns it."""
     with get_db_connection() as conn:
         conn.execute("DELETE FROM job_offers WHERE user_id = ? AND task_id = ? AND state = ?", (user.id, task["id"], LAPSED))
-        conn.execute("INSERT INTO job_offers (user_id, task_id, title, first_step, needs, confidence, created_at) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                     (user.id, task["id"], str(task["title"])[:TITLE_CHARS], first_step, needs, confidence, store.utc()))
+        conn.execute("INSERT INTO job_offers (user_id, task_id, title, first_step, needs, confidence, created_at, task_text) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (user.id, task["id"], str(task["title"])[:TITLE_CHARS], first_step, needs, confidence, store.utc(),
+                      _text(task)))
         conn.commit()
     return _rows(user, " AND state = ?", OPEN)[0]
 
@@ -215,20 +232,28 @@ def add(user: User, task: Mapping[str, Any], first_step: str, needs: str, confid
 # --- Answers ----------------------------------------------------------------------------------------------
 
 def waiting(user: User) -> Optional[Dict[str, Any]]:
-    """The offer to show: open, the setting on, its task still open."""
-    found = _rows(user, " AND state = ?", OPEN) if is_on(user) else []
-    return found[0] if found and found[0]["task_id"] in _open_ids(user) else None
+    """The offer to show: open, the setting on, its task still open and as it was."""
+    for offer in _rows(user, " AND state = ?", OPEN) if is_on(user) else []:
+        task = next((t for t in _tasks(user) if t["id"] == offer["task_id"]), None)
+        return offer if task is not None and not _changed(offer, task) else None
+    return None
 
 
 def accept(user: User, offer: Mapping[str, Any]) -> Dict[str, Any]:
     """Yes: the job, made from the task, takes its first step; returns the job.
 
     Raises:
-        service.JobError: the task is no longer open, or there are too many active jobs.
+        service.JobError: the task is no longer open, is not what was offered any more (the offer is taken back), or
+            there are too many active jobs.
     """
     task = next((t for t in _tasks(user) if t["id"] == offer["task_id"]), None)
     if task is None:
+        _set(user, offer["id"], LAPSED)
         raise service.JobError("That task is not open any more.", "gone")
+    changed = _changed(offer, task)
+    if changed:
+        _set(user, offer["id"], LAPSED)
+        raise service.JobError(f"{changed} since Dana offered to take it, so she took the offer back.", "gone")
     goal = "\n".join(x for x in (f"Get this task of the user done: {task['title']}", str(task["description"] or ""),
                                  f"First step offered: {offer['first_step']}",
                                  f"Needed from the user: {offer['needs']}" if offer["needs"] else "") if x)

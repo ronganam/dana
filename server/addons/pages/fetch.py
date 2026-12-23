@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 
-from core import clock, outbound, web_address
+from core import charset, clock, outbound, web_address
 from addons.pages import readable, robots
 
 AGENT = "Dana/1.0 (personal assistant; looks at a page its user asked about)"
@@ -131,11 +131,12 @@ async def _open(url: str, since: Mapping[str, str]) -> Look:
     budget = _Time()
     at = url
     for _ in range(MAX_REDIRECTS + 1):
-        if not robots.allowed(await _rules(at), at):
+        if not await asyncio.to_thread(robots.allowed, await _rules(at), at):
             raise Unreadable(ROBOTS)
         reply = await _request(at, since, MAX_BYTES, budget)
         if reply.status not in REDIRECTS:
-            return _taken(reply, bool(since))
+            # In a thread: a page can be made to take a second to read, and the server has other people.
+            return await asyncio.to_thread(_taken, reply, bool(since))
         at = _next(at, reply)
     raise Unreadable(LOOP)
 
@@ -164,7 +165,10 @@ def _taken(reply: _Reply, asked_since: bool) -> Look:
     kind = given.split(";")[0].strip().lower() or _sniffed(reply.body)
     if not _is_text(kind):
         raise Unreadable(KIND)
-    reading = readable.read(_decoded(reply.body, given), kind)
+    try:
+        reading = readable.read(_decoded(reply.body, given), kind)
+    except readable.TooMuch:
+        raise Unreadable(BIG) from None
     if reading.scripted:
         raise Unreadable(SCRIPTS)
     if not reading.text:
@@ -183,20 +187,11 @@ def _sniffed(body: bytes) -> str:
 
 
 def _decoded(body: bytes, content_type: str) -> str:
-    named = re.search(r"charset\s*=\s*[\"']?([\w.:-]+)", content_type, re.I)
-    if body.startswith(b"\xef\xbb\xbf"):
-        charset = "utf-8-sig"
-    elif body.startswith((b"\xff\xfe", b"\xfe\xff")):
-        charset = "utf-16"
-    elif named:
-        charset = named.group(1)
-    else:
-        meta = re.search(rb"<meta[^>]{0,200}charset\s*=\s*[\"']?([\w.:-]+)", body[:4096], re.I)
-        charset = meta.group(1).decode("ascii") if meta else "utf-8"
-    try:
-        return body.decode(charset, "replace")
-    except (LookupError, ValueError):
-        return body.decode("utf-8", "replace")
+    named = re.search(r"charset\s*=\s*[\"']?([\w.:-]+)", content_type[:500], re.I)
+    if named:
+        return charset.decode(body, named.group(1))
+    meta = re.search(rb"<meta[^>]{0,200}charset\s*=\s*[\"']?([\w.:-]+)", body[:4096], re.I)
+    return charset.decode(body, meta.group(1).decode("ascii") if meta else "")
 
 
 def _retry_after(value: str, now: dt.datetime) -> Optional[dt.timedelta]:
@@ -231,7 +226,7 @@ async def _rules(url: str) -> List[robots.Rule]:
     if reply.status == 429 or reply.status >= 500:  # it may ask not to: no look until it can be read
         raise Unreadable(FAULT, _retry_after(reply.headers.get("Retry-After", ""), now))
     if reply.status == 200:
-        rules = robots.rules_for(reply.body.decode("utf-8", "replace"))
+        rules = await asyncio.to_thread(robots.rules_for, reply.body.decode("utf-8", "replace"))
     _robots[origin] = (now, rules)
     return rules
 

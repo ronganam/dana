@@ -2,8 +2,9 @@
 
 from typing import Any, Mapping, Optional
 
-from core.addons import Addon, Field, Fix, InvalidValue, PromptPart, LlmJob, Page, Nav, Need, SayKind, Touches
+from core.addons import Addon, Field, Fix, InvalidValue, PromptPart, LlmJob, Page, Nav, Need, SayKind, Touches, store as connections
 from core.users import User
+from addons.phone import draft_block
 from addons.phone.config import PREPARE_ANSWERS
 from addons.phone.event_types import PHONE_EVENTS
 
@@ -25,6 +26,13 @@ def check_values(user: User, given: Mapping[str, Any], credentials: Mapping[str,
         raise InvalidValue(PREPARE_ANSWERS, "Prepare answers is on (true) or off (false).")
 
 
+def _changed(user: User) -> None:
+    """Off, or without prepared answers: those that wait go."""
+    conn = connections.get(user, "phone")
+    if conn is None or conn.settings.get(PREPARE_ANSWERS) is False:
+        draft_block.forget_all(user)
+
+
 addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", nav=Nav("Messages", icon="messages-square", order=30, primary=True)),
                    Page("board", panel="board.js", style="board.css"),
                    Page("loops", panel="loops.js", style="loops.css"),
@@ -39,6 +47,7 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
                     required=False, default=True, label="Prepare answers",
                     help="A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write."),),
     validate=check_values,
+    on_change=_changed,
     server_settings=(Field("typesafe_api_key", "TypeSafe's key: notifications in the Inbox are sorted by TypeSafe (without it, by the LLM)",
                            required=False, env="TYPESAFE_API_KEY", label="TypeSafe key", url="https://typesafe.ai",
                            help="From your TypeSafe account's API keys page"),
