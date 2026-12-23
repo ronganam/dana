@@ -285,6 +285,8 @@ async def main():
         check(f"decide: no extraction for {why}", d["bucket"] == "needs_you" and not d["extract"], d)
     d = triage.decide(dict(answers_for("milk"), addressed_to_owner=noul(0.1)))
     check("decide: no extraction for a group message to someone else", not d["extract"], d)
+    check("decide: in a chat of one person with the user it is to them, whoever it speaks to",
+          triage.decide(dict(answers_for("milk"), addressed_to_owner=noul(0.1)), direct=True)["extract"])
     d = triage.decide(dict(answers_for("milk"), addressed_to_owner=noul(0.5), tracked_elsewhere=noul(0.5)))
     check("decide: unsettled gates don't block extraction", d["extract"], d)
     cal = dict(answers_for("milk"), category={"type": "choice", "choice": "calendar_reminder", "confidence": 0.9,

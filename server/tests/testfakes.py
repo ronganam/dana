@@ -222,6 +222,8 @@ class FakeWAHA:
         # A chat's longer history (any WAHA message dicts): when set, the messages endpoint pages it
         # newest first and honours limit / offset / filter.timestamp.gte / lte like WAHA.
         self.history: Optional[List[Dict[str, Any]]] = None
+        self.last_at = 1792271419  # when the contact's chat had its last message
+        self.group_last: Optional[Dict[str, Any]] = None  # the groups' last message
         self.down = False
         app = web.Application()
         r = app.router
@@ -296,9 +298,9 @@ class FakeWAHA:
     async def chats(self, request):
         return await self._auth(request) or web.json_response([{
             "id": self.contact_id, "name": self.chat_name,
-            "lastMessage": {"body": f"hello from {self.name}", "fromMe": False, "ack": 3, "timestamp": 1792271419,
+            "lastMessage": {"body": f"hello from {self.name}", "fromMe": False, "ack": 3, "timestamp": self.last_at,
                             "_data": {"pushName": self.contact_name}}}]
-            + [{"id": gid, "name": gname} for gid, gname in self.groups.items()])
+            + [{"id": gid, "name": gname, **({"lastMessage": self.group_last} if self.group_last else {})} for gid, gname in self.groups.items()])
 
     async def messages(self, request):
         """A text, an image and a PDF with a caption (listed by name only:

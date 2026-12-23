@@ -27,7 +27,8 @@ from core.addons import store  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.phone.notifications import ingest, judges, processing, store as notif_store  # noqa: E402
 from addons.phone.notifications import whatsapp as notif_wa  # noqa: E402
-from addons.whatsapp import client as wa_client, events as wa_events  # noqa: E402
+from addons.phone import hooks as phone_hooks  # noqa: E402
+from addons.whatsapp import client as wa_client, events as wa_events, messages as wa_messages  # noqa: E402
 from testfakes import FakeWAHA  # noqa: E402
 
 db.migrate()
@@ -209,6 +210,67 @@ async def test_phone_path() -> None:
     check("urgent: only the phone's notification is announced, never the WAHA row", escalated == ["phone"], escalated)
 
 
+async def test_restart() -> None:
+    """What waited in memory when Dana stopped, and what came while it was down, is read once it is up."""
+    now, group = int(time.time()), "120363000000000009@g.us"
+
+    def said(mid: str, text: str, ago: int, chat: str = NOA, **more: Any) -> Dict[str, Any]:
+        return {"id": f"false_{chat}_{mid}", "body": text, "timestamp": now - ago, "fromMe": False, "hasMedia": False,
+                "from": chat, "_data": {"pushName": "Noa Example"}, **more}
+    await wa_events.handle_webhook(body(id=f"false_{NOA}_R1", body="Morning!"))
+    await asyncio.sleep(0.5)
+    await settle()
+    before = len(rows(ANN, "whatsapp"))
+    # The voice note waited for the chat to go quiet when Dana stopped; the text came while it was down.
+    WA_A.history = [
+        said("R0", "from long ago", 90000), said("R1", "Morning!", 30),
+        {**said("R2", "", 20), "id": "false_777@lid_R2", "hasMedia": True,
+         "media": {"url": f"{WA_A.root}/api/files/note.oga", "mimetype": "audio/ogg; codecs=opus"}},
+        said("R3", "Dana, remind her to bring the blue folder", 10),
+        {**said("R4", "ok", 5), "id": f"true_{NOA}_R4", "fromMe": True}]
+    WA_A.last_at = now
+    own: List[Any] = []
+    calls: List[Any] = []
+
+    async def transcribe(audio: bytes, mimetype: str, **kw: Any) -> str:
+        calls.append(mimetype)
+        return "it is on your desk"
+    unsure = {**ACTION, "addressed_to_owner": {"noul": 0.1}}
+    seen: List[Any] = []
+    events_seen = patch.object(events, "emit", lambda name, *a, _emit=events.emit, **k: (seen.append(name), _emit(name, *a, **k))[1])
+    with patch.object(phone_hooks.loops, "on_own_message", lambda *a, **k: own.append((a[2], k["at"]))), \
+            patch.object(wa_messages.llm, "transcribe", transcribe), patch.object(FakeJudge, "answers", unsure), events_seen:
+        live = asyncio.create_task(notif_wa.on_message(ANN, {  # WhatsApp's server delivers one of them again meanwhile
+            "message_id": f"false_{NOA}_R3", "chat_id": NOA, "chat": "Noa Example", "sender": "Noa Example",
+            "chat_kind": "person", "text": "Dana, remind her to bring the blue folder", "at": "2999"}))
+        read = await phone_hooks.read_missed_whatsapp(ANN)
+        await live
+        await settle()
+        got = rows(ANN, "whatsapp")
+        new = [r["text"].split("\n\n---")[0] for r in got if "_R1" not in r["message_id"]][before - 1:]
+        check("restart: what no row has is read, a voice note in words, each once", read == 2 and len(got) == before + 1
+              and new == ['[voice note]: "it is on your desk"\nDana, remind her to bring the blue folder'], (read, new))
+        check("restart: the user's own message counts as their answer", len(own) == 1 and own[0][0] == NOA, own)
+        check("restart: a watch is not told again", "whatsapp.message.received" not in seen, seen)
+        check("in the chat of one person, words to Dana are read for something to do", [r["action_status"] for r in got
+              if r["message_id"].endswith("_R3")] == ["done"], got)
+        check("restart again: nothing twice", await phone_hooks.read_missed_whatsapp(ANN) == 0
+              and len(rows(ANN, "whatsapp")) == before + 1 and len(calls) == 1)
+    check("restart: Bob, without WhatsApp, has nothing to read", await notif_wa.missed(BOB) == [])
+    # Two people in one group: an id there also names who wrote it.
+    WA_A.history = [said(f"G1_{NOA}", "who is coming?", 9, group), said(f"G2_{NOA}", "and when?", 8, group)]
+    WA_A.groups = {group: "Trip"}
+    WA_A.last_at = now - 9999
+    WA_A.group_last = {"timestamp": now, "body": "x", "fromMe": False}
+    found = await wa_messages.since(store.get(ANN, "whatsapp"), now - 100, known=[f"false_{group}_G1_{NOA}"])
+    check("a group: only what came after the last one known", [m["text"] for c in found for m in c if m["chat_kind"] == "group"]
+          == ["and when?"], found)
+    WA_A.history, WA_A.groups, WA_A.down = None, {}, True
+    with patch.object(phone_hooks.asyncio, "sleep", lambda s, _sleep=asyncio.sleep: _sleep(0)):
+        check("WhatsApp's server away: given up after a few tries", await phone_hooks.read_missed_whatsapp(ANN) == 0)
+    WA_A.down = False
+
+
 async def test_isolation() -> None:
     before = len(rows(CARL, "whatsapp"))
     carl_body = body(id=f"false_{NOA}_C1", body="Please send me the invoice")
@@ -242,6 +304,7 @@ async def main() -> None:
             await test_covered()
             await test_burst()
             await test_phone_path()
+            await test_restart()
             await test_isolation()
     finally:
         await WA_A.server.close()

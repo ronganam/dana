@@ -587,9 +587,12 @@ async def main() -> None:
                       and ask_loop(GAL, "1", "Are you there?", hours=0.1) is not None)
                 unsure = {"bucket": "now", "signals": {**ASKS["signals"], "addressed_to_owner": 0.5}}
                 known = {"sender": "Noa", "is_group": False, "source": "whatsapp", "chat_id": NOA, "message_id": "1"}
-                check("in a one-to-one chat a question is to the user; elsewhere, or surely to others, it is not", loops.is_question(known, unsure)
+                check("in a one-to-one chat a question is to the user, whoever it names; elsewhere only when it is", loops.is_question(known, unsure)
                       and not loops.is_question({**known, "chat_id": ""}, unsure)
-                      and not loops.is_question(known, {"bucket": "now", "signals": {**ASKS["signals"], "addressed_to_owner": 0.1}}))
+                      and loops.is_question(known, {"bucket": "now", "signals": {**ASKS["signals"], "addressed_to_owner": 0.1}}))
+                passed_on = {"bucket": "now", "signals": {**ASKS["signals"], "from_person": 0.3}}
+                check("a shop's message passed on by one of the user's people is theirs; a company's own is not",
+                      loops.is_question(known, passed_on, person=True) and not loops.is_question(known, passed_on))
                 minutes = [loops._show_after({**known, "triage": t}) for t in ('{"time_sensitive": 0.9}', '{"time_sensitive": 0.2}', None)]
                 check("five minutes when it can't wait, else fifteen", [m.total_seconds() / 60 for m in minutes] == [5, 15, 15], minutes)
 

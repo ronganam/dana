@@ -77,7 +77,7 @@ ACTIONS = ("done", "dismiss", "snooze", "restore", "reopen", "keep")
 # Sources a chat's one open waiting_on_me loop is shared by.
 CHAT_SOURCES = ("notification", "chat")
 
-YES, NO = 0.7, 0.3  # the triage's Noul bands (notifications/triage.py)
+YES = 0.7  # the triage's Noul bands (notifications/triage.py)
 
 
 def _hours(name: str, default: float) -> float:
@@ -344,10 +344,10 @@ def _chat_party(user: User, n: Mapping[str, Any]) -> Party:
     return parties.party(user, (n.get("sender") or n.get("title") or "").strip(), person_id=n.get("person_id") or "")
 
 
-def is_question(n: Mapping[str, Any], decision: Mapping[str, Any]) -> bool:
+def is_question(n: Mapping[str, Any], decision: Mapping[str, Any], person: bool = False) -> bool:
     """A person asking the user for something in a one-to-one chat (from the triage's answers). In a chat Dana knows to
-    be one person's, what is written is to the user: "are you free tomorrow?" names nobody, and the judge is unsure. Only a
-    judge sure of the opposite (a forwarded announcement) counts there."""
+    be one person's, what is written is to the user, whoever it names. ``person``: it is the chat of one of the user's
+    people, who wrote it also when it carries a shop's message they passed on."""
     s = decision.get("signals") or {}
 
     def v(name: str) -> float:
@@ -356,8 +356,8 @@ def is_question(n: Mapping[str, Any], decision: Mapping[str, Any]) -> bool:
         except (TypeError, ValueError):
             return 0.5
     return (not n.get("is_group") and bool((n.get("sender") or "").strip()) and decision.get("bucket") != "dismiss"
-            and v("needs_action") >= YES and v("from_person") >= YES
-            and (v("addressed_to_owner") > NO if draft_block.chat_of(n)["chat_id"] else v("addressed_to_owner") >= YES)
+            and v("needs_action") >= YES and (person or v("from_person") >= YES)
+            and (bool(draft_block.chat_of(n)["chat_id"]) or v("addressed_to_owner") >= YES)
             and v("owner_wrote_it") < YES and v("promotional") < YES and v("tracked_elsewhere") < YES)
 
 
@@ -405,7 +405,7 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
         person = 0.5
     if person >= YES:
         propose_matching(user, who, f"{who.who} wrote after this", after=when, now=now)
-    if not is_question(n, decision) or not _fresh(when, now):
+    if not is_question(n, decision, bool(who.chat_id and who.person_id)) or not _fresh(when, now):
         return None
     if notif_whatsapp.suppresses(user, n):
         return None  # WAHA's burst of the same message opens the loop

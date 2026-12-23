@@ -21,13 +21,13 @@ import logging
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Collection, Dict, List, Optional, Tuple
 
 import httpx
 
 from core import clock, llm
 from core.addons import Connection, MaybeSent, shown_to_app
-from addons.whatsapp import client as waha
+from addons.whatsapp import client as waha, event_types
 
 logger = logging.getLogger(__name__)
 
@@ -182,25 +182,36 @@ def _kind_of(mimetype: str) -> str:
     return {"video": "Video", "audio": "Audio", "image": "Image"}.get(major, "File")
 
 
+async def transcript(conn: Connection, msg: Dict[str, Any]) -> str:
+    """The words of a voice note WAHA downloaded (transcribed once, then remembered); "" when there are none.
+
+    Raises:
+        llm.TranscriptionUnavailable: the server has no transcription model.
+    """
+    media = msg.get("media") or {}
+    mimetype, url = str(media.get("mimetype") or ""), media.get("url")
+    if not mimetype.startswith("audio/") or not url:
+        return ""
+    mid = _id_of(msg) or str(url)
+    said = _said(conn, mid)
+    if not said:
+        audio = await waha.download_media_bytes(conn, url)
+        said = (await llm.transcribe(audio, mimetype, source="whatsapp") if audio else "") or ""
+        remember_transcript(conn, mid, said, _ts(msg))
+    return said
+
+
 async def _media(conn: Connection, msg: Dict[str, Any]) -> str:
     """What a media message carries, in words (downloads voice notes to
     transcribe them)."""
     media = msg.get("media") or {}
     mimetype = str(media.get("mimetype") or "")
     filename = str(media.get("filename") or "").strip()
-    url = media.get("url")
-    if mimetype.startswith("audio/") and url:
-        mid = _id_of(msg) or str(url)
-        said = _said(conn, mid)
-        if said:
-            return f'[Voice message transcript]: "{said}"'
+    if mimetype.startswith("audio/") and media.get("url"):
         try:
-            audio = await waha.download_media_bytes(conn, url)
-            if audio:
-                transcript = await llm.transcribe(audio, mimetype, source="whatsapp")
-                if transcript:
-                    remember_transcript(conn, mid, transcript, _ts(msg))
-                    return f'[Voice message transcript]: "{transcript}"'
+            said = await transcript(conn, msg)
+            if said:
+                return f'[Voice message transcript]: "{said}"'
         except llm.TranscriptionUnavailable:
             return f"[Voice message ({mimetype}); not transcribed: the server needs a transcription model]"
         except Exception as e:
@@ -322,4 +333,52 @@ async def recent(conn: Connection, chat_id: str, limit: int = 12) -> List[Dict[s
         at = datetime.datetime.fromtimestamp(_ts(msg), datetime.timezone.utc).isoformat(timespec="seconds") if ts else ""
         out.append({"id": mid, "at": at, "time": when, "from_me": bool(msg.get("fromMe")),
                     "sender": waha.get_message_sender_name(msg, names) or "", "text": text})
+    return out
+
+
+SINCE_CHATS = 50     # chats looked at, those with the newest messages
+SINCE_MESSAGES = 50  # the newest messages read of each
+
+
+def _bare(message_id: str) -> str:
+    """The message's own id in ``false_<chat>_<id>[_<who wrote it in a group>]``: one chat can be written in two ways."""
+    parts = message_id.split("_")
+    return parts[2] if len(parts) >= 3 else message_id
+
+
+async def since(conn: Connection, after: float, known: Collection[str] = ()) -> List[List[Dict[str, Any]]]:
+    """What was written in the user's one-to-one and group chats at or after ``after`` (a Unix time), a list per chat,
+    oldest first, each message as ``whatsapp.message.received``'s data (incoming one-to-one voice notes transcribed).
+    ``known``: message ids; a chat's messages up to its last known one are left out.
+
+    Raises:
+        httpx.HTTPError: WAHA could not be read.
+    """
+    _, headers, session = waha.config(conn)
+    async with httpx.AsyncClient() as client:
+        r = await client.get(waha.api_url(conn, session, "chats", "overview"), headers=headers,
+                             params={"limit": SINCE_CHATS}, timeout=20.0)
+    r.raise_for_status()
+    names = await waha.get_chat_id_to_name_map(conn)
+    seen = {_bare(i) for i in known} - {""}
+    out = []
+    for chat in r.json() or []:
+        jid = _id_of(chat)
+        kind = event_types.chat_kind(jid)
+        if kind not in ("person", "group") or _ts(chat.get("lastMessage") or {}) < after:
+            continue
+        rows = (await history(conn, jid, limit=SINCE_MESSAGES, after=after, media=kind == "person")).messages
+        last = max((i for i, m in enumerate(rows) if _bare(_id_of(m)) in seen), default=-1)
+        found = []
+        for m in rows[last + 1:]:
+            said = ""
+            if kind == "person" and not m.get("fromMe"):
+                try:
+                    said = await transcript(conn, m)
+                except Exception as e:
+                    logger.warning(f"A WhatsApp voice message was not transcribed: {e}")
+            # A chat's list names no recipient of the user's own messages: it is the chat.
+            found.append(event_types.message_data({**m, "to": m.get("to") or jid}, names, said))
+        if found:
+            out.append(found)
     return out

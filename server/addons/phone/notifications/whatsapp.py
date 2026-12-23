@@ -11,7 +11,8 @@ source instead:
 * :func:`on_message` collects a chat's incoming messages into a **burst**
   (people write "hey" / "can you…" / "tomorrow at 5" as three messages) and
   waits until the chat has been quiet for ``WHATSAPP_SUGGEST_QUIET_SECONDS``
-  (or a burst is ``WHATSAPP_SUGGEST_MAX_HOLD_SECONDS`` old);
+  (or a burst is ``WHATSAPP_SUGGEST_MAX_HOLD_SECONDS`` old). Bursts wait in memory: after a
+  restart :func:`missed` reads from WAHA what was never stored;
 * :func:`flush` stores the burst as one notification row (``source='whatsapp'``,
   package ``com.whatsapp``, so the user's WhatsApp rules apply; with the chat's id
   and the last message's, so an open loop knows where its answer goes): the new
@@ -54,6 +55,10 @@ ADDON = "whatsapp"
 # The whatsapp addon's server setting holding WAHA's webhook key.
 WEBHOOK_SECRET = "webhook_secret"
 MAX_BURST = 20
+# After a restart: how far before the newest stored row a burst may have been waiting (beyond the longest hold:
+# transcribing a voice note), and how far back at most.
+MISSED_MARGIN_SECONDS = 300
+MISSED_MAX_HOURS = 12
 NEW_LIMIT = 3000
 CONTEXT_LIMIT = 2500
 
@@ -121,6 +126,8 @@ async def on_message(user: User, data: Dict[str, Any]) -> None:
     key = (user.id, chat_id)
     mark = str(data.get("message_id") or "") or uuid.uuid4().hex
     burst = _bursts.setdefault(key, {"messages": [], "first": time.monotonic()})
+    if any(m.get("message_id") == mark for m in burst["messages"]):
+        return  # delivered again, or by WAHA and by missed()
     if len(burst["messages"]) < MAX_BURST:
         burst["messages"].append(dict(data))
     burst["last"] = mark
@@ -134,6 +141,24 @@ async def on_message(user: User, data: Dict[str, Any]) -> None:
         return  # a newer message's handler stores it
     _bursts.pop(key, None)
     await flush(user, chat_id, burst["messages"])
+
+
+async def missed(user: User) -> List[Dict[str, Any]]:
+    """The messages of ``user``'s one-to-one and group chats that no stored burst has: those that waited in memory when
+    Dana stopped, or came while it was down. As the event's data, oldest first in each chat, the user's own too (what
+    they answered meanwhile). Raises on a WAHA error."""
+    conn = store.get(user, ADDON) if covered(user) else None
+    if conn is None:
+        return []
+    with get_db_connection() as db:
+        rows = db.execute("SELECT message_id, strftime('%s', created_at) AS at FROM notifications WHERE user_id = ? AND "
+                          "source = ? ORDER BY created_at DESC LIMIT 1000", (user.id, SOURCE)).fetchall()
+    if not rows:
+        return []  # nothing was ever read here: no old chats either
+    after = max(int(rows[0]["at"]) - max_hold_seconds() - MISSED_MARGIN_SECONDS, time.time() - MISSED_MAX_HOURS * 3600)
+    from addons.whatsapp import messages as wa_messages  # the WAHA side; imported only when covered
+    chats = await wa_messages.since(conn, after, known=[r["message_id"] or "" for r in rows])
+    return [m for chat in chats for m in chat]
 
 
 def _line(m: Mapping[str, Any], group: bool) -> str:
@@ -194,7 +219,7 @@ def compose(user: User, burst: List[Mapping[str, Any]], history: List[Mapping[st
 async def flush(user: User, chat_id: str, burst: List[Mapping[str, Any]]) -> Optional[str]:
     """Store ``user``'s burst of messages in ``chat_id`` as a WhatsApp notification row and
     queue it for triage. Returns the row's id (None when nothing was stored)."""
-    burst = [m for m in burst if _has_content(m)]
+    burst = sorted((m for m in burst if _has_content(m)), key=lambda m: str(m.get("at") or ""))
     if not burst or not covered(user):
         return None
     from addons.phone.notifications import processing
