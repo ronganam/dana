@@ -274,7 +274,7 @@ A connected app's request is approved only on its card, read whole: a held call,
 | Live activity of an app-made watch's run (phone, watch, web strip, Omarchy) | "‹title› · open it to read all and answer" | Deny; a tap opens the run's chat |
 | Web push | the question and text | Deny, Open |
 | The watch (Waiting on you, a conversation's card) | the card's words, "‹app› asks — read it all and approve it on your phone." | its no, Open on phone |
-| The car | the question and words, "Approve it in Dana on your phone, where you can read it all." | its no |
+| The car | the question and words, "You can say no here. Approve it on your phone when you've parked." | its no |
 
 **The server enforces it**, whatever a client shows or sends (an old app's button, a forged action):
 

@@ -76,6 +76,9 @@ class HomeApi(private val http: ApiClient) {
     /** `GET /api/ha/pinned`. */
     suspend fun pinned(): HomeControls = parse(http.text(http.request("/api/ha/pinned"), "Couldn't load your home controls", "{}"))
 
+    /** `GET /api/ha/car` as sent: the controls of the car's Home tab, the way in first; read with [parse]. */
+    suspend fun carText(): String = http.text(http.request("/api/ha/car"), "Couldn't load your home controls", "{}")
+
     /** Pin exactly [entityIds] in that order (null: back to the defaults); the new payload. */
     suspend fun setPinned(entityIds: List<String>?): HomeControls {
         val body = buildJsonObject {
@@ -88,11 +91,11 @@ class HomeApi(private val http: ApiClient) {
     }
 
     /**
-     * Switch [entityId] on / off; its tile afterwards. Home Assistant down or
+     * Switch [entityId] on / off ([on]: to exactly that, whatever it is by now); its tile afterwards. Home Assistant down or
      * refusing (502) throws [HomeException] with the server's plain sentence.
      */
-    suspend fun toggle(entityId: String): HomeTile? {
-        val r = http.call("POST", "/api/ha/pinned/toggle", buildJsonObject { put("entity_id", entityId) })
+    suspend fun toggle(entityId: String, on: Boolean? = null): HomeTile? {
+        val r = http.call("POST", "/api/ha/pinned/toggle", buildJsonObject { put("entity_id", entityId); on?.let { put("on", it) } })
         if (!r.ok) throw HomeException(failure(r))
         return parseToggle(r.body)
     }

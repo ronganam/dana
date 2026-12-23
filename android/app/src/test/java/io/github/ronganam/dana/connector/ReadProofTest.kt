@@ -109,6 +109,7 @@ class ReadProofTest {
         assertEquals(AnswerRefusedException.CARD_ONLY, AnswerRefusedException.of(403, """{"error": "card_only", "message": "A connected app asks for this."}""")?.reason)
         assertEquals(AnswerRefusedException.NOT_OFFERED, AnswerRefusedException.of(403, """{"error": "not_offered", "message": "No more steps."}""")?.reason)
         // A busy session's 409 and other errors stay what they were.
+        assertEquals(AnswerRefusedException.ANSWERED, AnswerRefusedException.of(409, """{"error": "answered", "message": "That was already answered."}""")?.reason)
         assertNull(AnswerRefusedException.of(409, """{"error": "session_busy", "active_run": {"run_id": "r1"}}"""))
         assertNull(AnswerRefusedException.of(500, """{"error": "card_only"}"""))
     }
@@ -134,7 +135,7 @@ class ReadProofTest {
         val byHand = files.filter { f -> Regex("""put\(\s*"read"""").containsMatchIn(f.readText()) }.map { it.name }
         assertEquals(emptyList<String>(), byHand)
         // The screens that are not the card answer a held call with its no only.
-        val notTheCard = files.filter { it.name in setOf("WatchLiveBridge.kt", "CarNowScreen.kt", "ConversationReceiver.kt", "WearMessageListenerService.kt", "CarAskEngine.kt") }
+        val notTheCard = files.filter { it.name in setOf("WatchLiveBridge.kt", "CarRootScreen.kt", "ConversationReceiver.kt", "WearMessageListenerService.kt", "CarTalk.kt") }
         assertEquals(5, notTheCard.size)
         notTheCard.forEach { f -> assertFalse("${f.name} approves a held call", f.readText().contains("held.approve(")) }
     }

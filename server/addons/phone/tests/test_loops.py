@@ -259,6 +259,10 @@ async def test_actions_api(client: TestClient) -> None:
     everything = await r.json()
     check("GET /api/loops: both directions by default (open)",
           {l["direction"] for l in everything["loops"]} == {"waiting_on_me", "waiting_on_them"}, everything)
+    phones = {l["who"]: l["phone"] for l in everything["loops"]}
+    check("GET /api/loops: the number to call back on, the WhatsApp chat's or the person's own",
+          phones.get("Dor Example", "").replace("-", "").endswith("500000011")
+          and phones.get("Noa Example", "").replace("-", "").endswith("500000301"), phones)
     card = loops_hooks.section_card(ANN, clock.now())
     now_card = card.to_json() if card else None
     r = await client.get("/api/loops?direction=waiting_on_them", headers=auth(ANN))

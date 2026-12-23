@@ -14,7 +14,7 @@ P = phone, K = kiosk, T = TV, W = watch.
 |---|---|---|
 | `INTERNET` | P K T W | The server's REST / SSE / WebSocket APIs (`ApiService`, `HttpClients`). The watch declares it but reaches the server only through the phone (Data Layer). |
 | `ACCESS_NETWORK_STATE` | P K T (*library*: WorkManager) | WorkManager's network constraints; `ServerStatusMonitor` re-probes the server on network changes (VPN up / down). |
-| `RECORD_AUDIO` | P K T W | Push-to-talk and realtime voice (`MicHub`, `RealtimeCallEngine`), the system assistant session (phone), Android Auto Ask Dana (`CarAudioRecord` / `DeviceSpeech`, phone), "Hey Dana" (kiosk, TV), the watch's push-to-talk (streamed to the phone). |
+| `RECORD_AUDIO` | P K T W | Push-to-talk and realtime voice (`MicHub`, `RealtimeCallEngine`), the system assistant session (phone), talking in Android Auto (`CarAudioRecord` / `DeviceSpeech`, phone), "Hey Dana" (kiosk, TV), the watch's push-to-talk (streamed to the phone). |
 | `MODIFY_AUDIO_SETTINGS` | P K T | Realtime voice calls route audio (speaker / communication device: `RealtimeCallController`). |
 | `POST_NOTIFICATIONS` | P K T W | Reminders, suggestions, urgent alerts, call results, the "Dana" conversation notification and car brief (`DanaConversation`, `CarBrief`), the foreground-service notifications; on the watch, reminder alarms, cards, and the local-only Ongoing Activity for live activities. Asked at first launch on Android 13+. |
 | `FOREGROUND_SERVICE` | P K T | Every foreground service below. |

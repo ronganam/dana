@@ -64,6 +64,8 @@ object Surface {
     const val TABLET = "tablet"
     const val TV = "tv"
     const val WATCH = "watch"
+    /** Android Auto (phone flavor `car/`): the server answers for someone who is driving. */
+    const val CAR = "car"
 }
 
 /** The chat model catalog (`GET /api/assistant/models`). */
@@ -106,7 +108,10 @@ data class SessionState(
     val error: String?,
     /** What the conversation has cost so far (the thread: its current topic); null when the payload says nothing. */
     val cost: ConversationCost? = null
-)
+) {
+    /** The approval it waits on: [pendingApproval] also carries an open question or a step limit. */
+    val waitingApproval: PendingApprovalState? get() = pendingApproval?.takeIf { selection == null && (status == "waiting_approval" || status == "pending_approval") }
+}
 
 @Serializable
 data class RunModel(val id: String = "", val label: OptString = null)
@@ -145,6 +150,10 @@ data class RunEvent(
     val messageSeq: Int? = null,
     /** `approval_required`: the call in words for the card (absent from older servers). */
     val card: io.github.ronganam.dana.data.models.ApprovalWords? = null,
+    /** `car`: what to open on the car's screen: `navigate` (a `geo:` [uri]) or `call` (a `tel:` one), [label] its name. */
+    val action: String = "",
+    val uri: String = "",
+    val label: String = "",
     @Transient val undos: List<UndoAction> = emptyList(),
     @Transient val selection: SelectionRequest? = null,
     /** `final`: the answer's UI under the reply (null for text only, or one this app can't draw). */
@@ -240,6 +249,8 @@ private data class MessageBody(
     val surface: String? = null,
     /** Words sent again after the speech check passed on them (an ordinary session's "Run it anyway"). */
     val confirmed: Boolean? = null,
+    /** The approval read aloud just before: these words may be its spoken yes / no (server `core/spoken_answer.py`). */
+    val answering: String? = null,
     /** An answer's `ask` button: the message is its label (server `docs/answer-ui.md`, "Taps"). */
     val tap: AnswerTap? = null
 )
@@ -256,7 +267,9 @@ private data class VoiceStop(
     val sessionId: String,
     val sampleRate: Int,
     val screen: ScreenBody? = null,
-    val deviceScreen: JsonObject? = null
+    val deviceScreen: JsonObject? = null,
+    val confirmed: Boolean? = null,
+    val answering: String? = null
 )
 
 @Serializable
@@ -288,9 +301,10 @@ class ChatApi(private val http: ApiClient) {
         deviceScreen: DeviceScreen? = null,
         origin: MessageOrigin? = null,
         confirmed: Boolean = false,
-        tap: AnswerTap? = null
+        tap: AnswerTap? = null,
+        answering: String? = null
     ) {
-        val body = messageBody(message, sessionId, model, device, screen, deviceScreen, origin, confirmed, tap)
+        val body = messageBody(message, sessionId, model, device, screen, deviceScreen, origin, confirmed, tap, answering)
         follow(http.request("/api/assistant/message") { post(jsonBody(body)) }, onEvent)
     }
 
@@ -451,13 +465,15 @@ class ChatApi(private val http: ApiClient) {
             deviceScreen: DeviceScreen? = null,
             origin: MessageOrigin? = null,
             confirmed: Boolean = false,
-            tap: AnswerTap? = null
+            tap: AnswerTap? = null,
+            answering: String? = null
         ): JsonObject = ApiJson.encodeToJsonElement(
             MessageBody.serializer(),
             MessageBody(
                 message, sessionId, model?.ifEmpty { null }, device?.ifEmpty { null },
                 screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen?.toJson(),
-                origin?.input?.takeIf { tap == null }, origin?.surface, confirmed.takeIf { it }, tap
+                origin?.input?.takeIf { tap == null }, origin?.surface, confirmed.takeIf { it },
+                answering?.ifEmpty { null }, tap
             )
         ).jsonObject
 
@@ -527,11 +543,15 @@ class ChatApi(private val http: ApiClient) {
             )
         }
 
-        /** The `stop` frame that ends an utterance on the voice socket. */
-        fun voiceStop(sessionId: String, sampleRate: Int, screen: ScreenRef?, deviceScreen: DeviceScreen?): String =
+        /**
+         * The `stop` frame that ends an utterance on the voice socket. [confirmed]: the user pressed the button to
+         * say it (no speech check); [answering]: the approval read aloud just before it.
+         */
+        fun voiceStop(sessionId: String, sampleRate: Int, screen: ScreenRef?, deviceScreen: DeviceScreen?, confirmed: Boolean = false, answering: String? = null): String =
             ApiJson.encodeToString(
                 VoiceStop.serializer(),
-                VoiceStop(sessionId = sessionId, sampleRate = sampleRate, screen = screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen = deviceScreen?.toJson())
+                VoiceStop(sessionId = sessionId, sampleRate = sampleRate, screen = screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen = deviceScreen?.toJson(),
+                    confirmed = if (confirmed) true else null, answering = answering?.ifEmpty { null })
             )
 
         /**

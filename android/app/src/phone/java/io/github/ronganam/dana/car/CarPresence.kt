@@ -19,6 +19,9 @@ object CarPresence {
     /** Dana's car session is running ([DanaCarSession]). */
     @Volatile var sessionOpen = false
 
+    /** A talk with Dana is going on in the car ([CarTalk]): nothing else speaks over it. */
+    @Volatile var talking = false
+
     suspend fun projecting(context: Context): Boolean {
         if (sessionOpen) return true
         return withContext(Dispatchers.Main) {

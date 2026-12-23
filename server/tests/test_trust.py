@@ -512,6 +512,8 @@ ENTRY_POINTS = {
     "core/session_runner.py:resume_selection_background": "the run's body, inside the start's context",
     "core/session_runner.py:run_shortcut_background": "a learned phrase, never in an app's or untrusted chat",
     "core/assistant_api.py:assistant_message_api": "the chat (web, phone, TV, watch, car): start_agent_task",
+    "core/assistant_api.py:_spoken_answer": "a yes or no said in the car to the approval read aloud: start_resume_task "
+                                            "(a connected app's request never: only on its card)",
     "core/assistant_api.py:assistant_message_with_image_api": "the chat with images: start_agent_task",
     "core/assistant_api.py:assistant_voice_api": "a voice message: start_agent_task",
     "core/assistant_api.py:assistant_voice_stream_api": "a streamed voice message: start_agent_task",

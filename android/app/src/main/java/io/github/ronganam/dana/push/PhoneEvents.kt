@@ -186,8 +186,8 @@ object PhoneEvents {
                     SuggestionsReceiver.show(context, ids, s("heading"), "${s("source_type")}:${s("source_id") ?: ids.first()}")
                 }
             }
-            // Every reminder that rang at that moment, on the one reminder screen.
-            "reminder" -> ReminderReceiver.show(context, io.github.ronganam.dana.RingingReminder.fromEvent(d))
+            // Every reminder that rang at that moment: on the car's screen while driving, else on the one reminder screen.
+            "reminder" -> io.github.ronganam.dana.RingingReminder.fromEvent(d).let { if (!CarReminders.show(context, it)) ReminderReceiver.show(context, it) }
             "reminder_clear" -> s("task_id")?.let { ReminderReceiver.clear(context, it) }
             "notification_action" -> s("request_id")?.let { NotificationActionReceiver.handle(context, it) }
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).

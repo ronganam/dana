@@ -6,7 +6,7 @@ Phone flavor only (`src/phone/.../car/`, `src/phone/.../push/DanaConversation.kt
 
 When a run ends without an attached client stream, the server pushes `dana_reply` (`server/docs/live.md`, "Follow-up push"; wire contract `server/tests/fixtures/reply_push_web.json`). `PhoneEvents` dispatches it to `DanaConversation.show`, which maintains one `MessagingStyle` conversation per session (`ConversationModel`, persisted in `filesDir/conversations.json` by `ConversationStore`):
 
-- **Tap**: opens the conversation, unless the reply's `open` is another Dana path (a job's run: `/jobs/<id>`), which opens that screen (`ConversationModel.openPath`, `LiveActivities.openIntent`).
+- **Tap**: in the car, opens the talk page, which says it whole and takes the answer (`CarLinks`); on the phone, opens the conversation, unless the reply's `open` is another Dana path (a job's run: `/jobs/<id>`), which opens that screen (`ConversationModel.openPath`, `LiveActivities.openIntent`).
 - **Auto & watch ready**: `Person` for Dana (with the app icon), user as self, a long-lived conversation shortcut (`dana_conversation`), `CATEGORY_MESSAGE`, `CarAppExtender` (so Android Auto projects the conversation without declaring `<uses name="notification" />`), not local-only (so Wear OS and Android Auto bridge it).
 - **Actions** (`ConversationReceiver`, non-exported, main process, `goAsync` with 9 s timeout):
   - **Reply**: `RemoteInput` with `SEMANTIC_ACTION_REPLY`, `showsUserInterface = false`, generated replies off — Android Auto reads Dana's message aloud and takes a spoken reply; the watch offers voice and keyboard. Posts `POST /api/followup/reply` with `input = "spoken"` and `surface = "car"` when Android Auto is projecting (`CarPresence`), else `input = "typed"` and `surface = "app"`. Dana's answer arrives as the next `dana_reply` push and appends to the same conversation.
@@ -17,22 +17,41 @@ When a run ends without an attached client stream, the server pushes `dana_reply
 
 ## Android Auto app (`DanaCarService`)
 
-Declared in `src/phone/AndroidManifest.xml` under `androidx.car.app.category.IOT` with `minCarApiLevel = 1` and `res/xml/automotive_app_desc.xml` (`uses template` only — adding `uses notification` causes Android Auto to open its built-in notification-only viewer instead of `DanaCarService`). Uses `androidx.car.app:app` and `androidx.car.app:app-projected`. Lists are capped to `min(ConstraintManager limit, 6)` rows and single-line short text (`CarModels.kt`), and template headers fall back from `Header` (Car API 7+) to `setTitle` / `setHeaderAction` / `ActionStrip` on older hosts.
+Declared in `src/phone/AndroidManifest.xml` under `androidx.car.app.category.IOT` with `minCarApiLevel = 8` (tabs, sectioned lists, the floating button), the theme `CarTheme` (Dana's violet for what is on), and `res/xml/automotive_app_desc.xml` (`uses template` only: adding `uses notification` makes Android Auto open its built-in notification viewer instead of `DanaCarService`). Uses `androidx.car.app:app` and `androidx.car.app:app-projected` 1.8.0.
 
-- **Home (`CarHomeScreen`)**: 5-tile `GridTemplate` — **Ask Dana**, **Home**, **Today** (how many things can be answered from the car in the tile title, only when > 0), **On the way**, **Live**.
-- **Ask Dana (`CarAskScreen`, `CarAskEngine`, `CarSpeaker`)**:
-  - On Car API level 5+ hosts, records 16 kHz mono PCM from the car microphone (`CarAudioRecord`, transient exclusive audio focus) with `Endpointer` silence detection and streams over `/api/assistant/voice_stream?session_id=main&device=phone&surface=car` (which adds the server's concise driving context).
-  - Falls back to the phone's `DeviceSpeech` (`SpeechRecognizer`) → `POST /api/assistant/message` (`input = "spoken"`, `surface = "car"`) when `CarAudioRecord` is unavailable.
-  - Displays short answers in `MessageTemplate` and reads them aloud via `TextToSpeech` (`USAGE_ASSISTANT`, `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, Hebrew/default locale detection). Offers **Reply**, the approval when the run waits for confirmation (`CarApprovals`, the words of every surface: the header is the question naming the target from the server's `card`, the body the exact words and facts, the actions the card's `yes` / `no`, e.g. **Send** / **Don't send**; only the no, with "answer on the phone when it's safe", when the words are longer than 240 characters or cut), and **Ask anyway** (`POST /api/assistant/run_anyway`) when the speech check ignores an utterance.
-- **Home (`CarHomeControlsScreen`)**: a `ListTemplate` of two sections. **Controls**: the pinned home controls (`GET /api/ha/pinned`, server `docs/access.md` "Pinned home controls"; the same tiles as the Day on the phone and the web, in the owner's order): a row toggle switches what can switch (`POST /api/ha/pinned/toggle`, shown at once as "Turning on…"; a refusal puts it back and toasts "Couldn't switch Kitchen: Home Assistant didn't answer."), the rest show their state in words (`CarHome.controls`); toggles only in list rows, as the IoT category allows while driving. Without Home Assistant (403) or with it down the section is left out. **Phrases**: `GET /api/car/home` (contract `server/tests/fixtures/car_home_web.json`), the rows that fit under the controls. Tapping a learned phrase runs `POST /api/shortcuts/{id}/run`, toasts the reply, and shows an **Undo** header action (`POST /api/undo/{id}`) when returned.
-- **Today (`CarNowScreen`, `CarNowDetailScreen`)**: `GET /api/now`: first what can be answered from here (a connected app's held calls first, `CarNow.heldRow`, answered with its no only, `POST /api/connector/held/<id>` through `HeldApi.deny` (approving takes the card's proof it was read, which the car never has: `docs/phone.md` → "Approve only on the card"); then approvals and the cards of `line.queue.first`, server actions only, with the server's words: an approval's actions are its card's `yes` / `no`; a card that takes a keyboard and everything that can wait stay on the phone) → `POST /api/now/act`; then what is still ahead today (`DayModel.ahead`: the title and its time or moment), as rows without actions. "Nothing needs you, and nothing more today." when both are empty. Tests: `CarModelsTest`.
-- **Words**: sentence case; a failed load reads "Couldn't load this: …", a failed action "Couldn't <the button's verb>: …" (`CarWords.failedVerb`: "Couldn't send: …", "Couldn't answer: …" for a no). Every task is within five templates of the launcher (Home → a toggle: 2; Ask Dana → an approval: 2; Today → an item → its action: 3). No animation.
-- **On the way (`CarWayScreen`)**: next timed calendar event (tapping launches `CarContext.ACTION_NAVIGATE` when it has a location), car-trigger reminders, place-trigger reminders, and waiting-on-me open loops (`GET /api/loops?state=open`).
-- **Live (`CarLiveScreen`, `CarPermissionScreen`)**: `GET /api/live` (countdowns, server actions). Coding-agent permission prompts open a `MessageTemplate` showing the exact command verbatim before **Allow**; commands longer than 240 characters or marked `(cut:…)` offer **Deny** only.
+What it is for: a drive is short (often five to ten minutes) and the eyes are on the road. So everything is **said**, the screen only repeats it; every row is one tap or one sentence; anything that needs reading waits for the phone, and the app says so.
 
-## Car connection brief (`CarBrief`)
+- **Three tabs (`CarRootScreen`)**, with the microphone button on each:
+  - **Drive** (`CarDrive.rows`): Catch me up (an approval waiting in the thread first, else Dana says what matters most now, one thing at a time); what waits for a yes or no; what is due; the next event within 12 hours, with when to leave, and a tap starts the navigation there; reminders for the car, for a place on the way (with "Take me there") and for getting home; the shopping list, read aloud. Nothing Dana does by herself.
+  - **People** (`CarPeople.rows`): who waits for an answer, those with an answer ready first. A person's page says what they wrote and Dana's prepared answer; Send says who it goes to and leaves 2.5 seconds to cancel, then `send_draft` (server `docs/notifications.md`, "Prepared answers"); Say something else (a message to Dana with that person's open loop on screen), Call (the loop's `phone`, in the car's dialer), No answer needed.
+  - **Home** (`CarHome.tiles`): `GET /api/ha/car` as large buttons: what the user pinned, else the gate and the garage first, then the air conditioning. A tap asks for what the button said when it was drawn (`on`), never "the other one", so a button showing an old state can't do the opposite; a button can't be tapped again while it moves; without a connection nothing is switched and it says so.
+- **Data (`CarData`)**: now, loops, home and places, each on its own, kept in memory and in the cache folder for a start without reception (Drive then says "this is from earlier"). What was answered or done leaves its list at once, and a read that was already on its way does not bring it back.
+- **Reminder page (`CarReminderScreen`)**: Done, When I park (a snooze to getting out of the car), Take me there.
 
-`PhoneSignals.watch` observes `CarConnection(context).type` (and `DanaCarSession` triggers it on open). On transition to `CONNECTION_TYPE_PROJECTION`, Dana checks for waiting approvals, car reminders, a calendar event within 2 hours, and due open loops. If any exist — and at least one hour has passed since the last brief (`CarBriefRules.INTERVAL_MS`) — it posts a short local "Dana" conversation notification; otherwise it stays quiet.
+### Talking
+
+One talk (`CarTalk`, drawn by `CarTalkScreen`) serves every way in: the microphone, a row, a person, a notification.
+
+1. **Listening**: the car's microphone (`CarAudioRecord`), streamed to `/api/assistant/voice_stream?…&surface=car`. The app hears itself when the user stops talking (`Endpointer`: the level against the road's noise); Done ends it by hand. A car that lends no microphone: the phone's recognizer.
+2. **The answer** is said sentence by sentence as it is written (`SentenceStream`, `CarSpeaker`, each part in its language) and shown. When it ends with a question, the car listens by itself, only while the page is in front.
+3. **A yes or no**: the card's whole words are said (`CarWords.exact`: a link too, as "a link to shop.example"), then "Should I?", and the car listens. The answer names the call it is for (`answering`; server `docs/agent-actions.md`, "Answering by voice"). Heard without a tap, only a plain yes counts; an "ok" that may be a passenger's leaves the question on the screen. A card too long to say (`CarApprovals.SPOKEN_MAX`), or a connected app's, can only be refused here. Tapped buttons send `tool_call_id`, so an old card can't approve a newer call.
+4. **What Dana opens**: the run event `car` starts the navigation at once, or the dialer after her last word (`geo:` and `tel:` only, `carUri`).
+
+It holds the audio focus from the tap to her last word, so music pauses once. A phone call, or switching to the map while it listens, ends the turn: a question that was open comes back, and what was already asked of the server goes on ("I'm still on it"). **What the user said is not lost**: a recording that never reached the server is sent again (by itself once, then with a tap), one that may have reached it is not; a run that lost its line is picked up, else its answer comes as a notification. A message on its way out (`send`) finishes whatever happens to the screen, and how it ended is told (after the drive, as a notification).
+
+### Steps
+
+Android Auto allows five new pages per task and doesn't count a refresh. So every page is one template with one section and fixed titles (`CarUi.page`), and only its rows change: listening, thinking, an answer and an approval are one step together.
+
+## Reminders while driving (`push/CarReminders.kt`)
+
+A reminder that rings while Android Auto is on (`PhoneEvents`, `reminder`) is said once over lowered music and shown as a card in the car with Done and When I park, instead of the alarm and the full screen on the phone. It stays in the phone's notifications, and the watch rings as always. It is not said over a talk with Dana, and stops when the user starts one. What the server refuses stays where it was. No-op twin in `src/nopush`.
+
+## The start of a drive (`CarBrief`)
+
+When Android Auto connects (`CarConnection`, `PhoneSignals.watch`), one card on the car's screen: the next event within two hours, how many approvals wait, who has waited since today. A tap opens Drive. Quiet when there is nothing, when Dana is already open there, and at most once an hour (`CarBriefRules`); it tries again after 20 seconds and after a minute, because a car park has no reception.
+
+Tests: `CarModelsTest` (rows, words, the endpointer, sentences), `CarContractTest` (the wire).
 
 ## Showing Dana in Android Auto (it is not on Google Play)
 
@@ -59,3 +78,5 @@ Debug builds use `HostValidator.ALLOW_ALL_HOSTS_VALIDATOR`; release builds trust
    adb -s <serial> forward tcp:5277 tcp:5277
    ```
 4. Launch `$ANDROID_HOME/extras/google/auto/desktop-head-unit` (and use the DHU mic / notification controls to test voice turns, conversation replies, and car brief projection).
+
+**Without a phone or a head unit**: the same screens run on an Android Automotive emulator image, whose template host is Google's. In a debug build only, swap `app-projected` for `androidx.car.app:app-automotive` and declare `androidx.car.app.activity.CarAppActivity`; never commit it. The host's microphone takes audio over the emulator's gRPC (`-grpc`, `injectAudio`).

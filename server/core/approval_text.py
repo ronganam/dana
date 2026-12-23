@@ -146,6 +146,17 @@ def approve_outside(desc: Optional[Dict[str, Any]], by_app: bool = False) -> boo
     return not by_app and not (isinstance(desc, dict) and desc.get("asker")) and fits(desc)
 
 
+SPOKEN_MAX_CHARS = 600  # about 40 seconds of speech; keep in step with the car's CarApprovals (CarModels.kt)
+
+
+def approve_by_voice(desc: Optional[Dict[str, Any]]) -> bool:
+    """A spoken yes may approve the card (core/spoken_answer.py): only Dana's own call whose whole card the car
+    reads aloud first, :func:`shown_text` at most :data:`SPOKEN_MAX_CHARS`. A longer one, and a connected app's,
+    is answered on its card."""
+    return (isinstance(desc, dict) and bool(desc.get("title") or desc.get("question")) and not desc.get("asker")
+            and len(shown_text(desc)) <= SPOKEN_MAX_CHARS)
+
+
 def _no_secrets(desc: Dict[str, Any]) -> Dict[str, Any]:
     """A tool's own card with the value of any fact (or body) whose label looks like a secret hidden."""
     facts = [(k, HIDDEN if secret_key(k) else v) for k, v in desc.get("facts") or []]

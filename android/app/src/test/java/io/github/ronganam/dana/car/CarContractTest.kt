@@ -6,6 +6,11 @@ import io.github.ronganam.dana.data.network.CarApi
 import io.github.ronganam.dana.data.network.FollowupAnswerBody
 import io.github.ronganam.dana.data.network.FollowupApi
 import io.github.ronganam.dana.data.network.FollowupReplyBody
+import io.github.ronganam.dana.data.network.ChatApi
+import io.github.ronganam.dana.data.network.LoopsApi
+import io.github.ronganam.dana.data.network.MessageOrigin
+import io.github.ronganam.dana.data.network.Surface
+import io.github.ronganam.dana.ui.viewmodels.ScreenRef
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -15,13 +20,14 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 /**
  * Contract tests against the server's captured fixtures (`server/tests/fixtures/reply_push_web.json`,
- * `car_home_web.json`, `loops_web.json`), plus the HTTP request bodies of [FollowupApi] and [CarApi].
+ * `loops_web.json`), plus the HTTP request bodies of [FollowupApi] and [CarApi].
  */
 class CarContractTest {
 
@@ -56,38 +62,12 @@ class CarContractTest {
     }
 
     @Test
-    fun carHomeFixtureDecodesPhrasesAndRun() {
-        val text = javaClass.classLoader!!.getResource("car_home_web.json")!!.readText()
-        val root = ApiJson.parseToJsonElement(text).jsonObject
-
-        val phrases = CarApi.parseHome(root.getValue("home").toString())
-        assertEquals(1, phrases.size)
-        val p = phrases.single()
-        assertEquals("a1b2c3d4e5f6", p.id)
-        assertEquals("open the garage", p.phrase)
-        assertEquals("Open cover cover.garage", p.does)
-        assertEquals("call_ha_service", p.tool)
-        assertEquals("Garage opening.", p.reply)
-        assertEquals(0, p.timesUsed)
-
-        val run = CarApi.parseRun(root.getValue("run").toString())
-        assertTrue(run.ok)
-        assertEquals("Garage opening.", run.reply)
-        assertEquals(1, run.undos.size)
-        assertEquals("u_example", run.undos.single().id)
-        assertEquals("Close the garage", run.undos.single().label)
-    }
-
-    @Test
-    fun loopsFixtureDecodesOpenLoops() {
+    fun loopsFixtureDecodesWhoWaitsWithTheirNumber() {
         val text = javaClass.classLoader!!.getResource("loops_web.json")!!.readText()
-        val list = ApiJson.parseToJsonElement(text).jsonObject.getValue("list").toString()
-        val loops = CarApi.parseLoops(list)
-        assertEquals(3, loops.size)
-        val mine = loops.filter { it.waitingOnMe }
-        assertEquals(1, mine.size)
+        val loops = LoopsApi.parse(ApiJson.parseToJsonElement(text).jsonObject.getValue("list").toString()).loops
+        val mine = loops.filter { it.onMe }
         assertEquals("Dor Example", mine.single().who)
-        assertEquals("Reply to Dor Example", mine.single().title)
+        assertTrue("a loop with a known number carries it", loops.any { !it.phone.isNullOrBlank() })
     }
 
     @Test
@@ -128,32 +108,38 @@ class CarContractTest {
     }
 
     @Test
-    fun carVoiceRequestAndSpokenFallbackCarryCarSurface() {
+    fun theCarSaysWhereItSpeaksFromAndWhatItAnswers() {
         val wsReq = CarApi.voiceRequest("https://dana.example", "secret", "main")
-        assertEquals("https://dana.example/api/assistant/voice_stream?session_id=main&device=phone&surface=car",
-            wsReq.url.toString())
+        assertEquals("https://dana.example/api/assistant/voice_stream?session_id=main&device=phone&surface=car", wsReq.url.toString())
         assertEquals("Bearer secret", wsReq.header("Authorization"))
 
-        val parsed = CarApi.parseCarEvent("""{"type":"ignored","text":"pass the salt","message_seq":42}""")
-        assertNotNull(parsed)
-        assertEquals("ignored", parsed!!.first.type)
-        assertEquals(42, parsed.second)
+        val stop = ApiJson.parseToJsonElement(ChatApi.voiceStop("main", 16_000, ScreenRef("loop", "l1"), null, confirmed = true, answering = "call_1")).jsonObject
+        assertEquals("true", stop["confirmed"]!!.jsonPrimitive.content)
+        assertEquals("call_1", stop["answering"]!!.jsonPrimitive.content)
+        assertEquals("loop", stop["screen"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+        val plain = ApiJson.parseToJsonElement(ChatApi.voiceStop("main", 16_000, null, null, answering = "")).jsonObject
+        assertFalse("confirmed" in plain || "answering" in plain)
 
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody("data: {\"type\":\"final\",\"content\":\"Eight.\"}\n\ndata: {\"type\":\"state\",\"state\":{\"status\":\"idle\"}}\n\n"))
-            server.start()
-            val api = ApiService(server.url("").toString().trimEnd('/'), "tok")
-            val types = mutableListOf<String>()
-            runBlocking {
-                api.car.sendSpoken("when does it close?", "main") { ev, _ -> types += ev.type }
-            }
-            assertEquals(listOf("final", "state"), types)
-            val req = server.takeRequest(5, TimeUnit.SECONDS)!!
-            assertEquals("/api/assistant/message", req.path)
-            val body = ApiJson.parseToJsonElement(req.body.readUtf8()) as JsonObject
-            assertEquals("spoken", body["input"]!!.jsonPrimitive.content)
-            assertEquals("car", body["surface"]!!.jsonPrimitive.content)
-            assertEquals("phone", body["device"]!!.jsonPrimitive.content)
-        }
+        val body = ChatApi.messageBody("yes", "main", null, "phone", origin = MessageOrigin(MessageOrigin.SPOKEN, Surface.CAR), answering = "call_1")
+        assertEquals("spoken", body["input"]!!.jsonPrimitive.content)
+        assertEquals("car", body["surface"]!!.jsonPrimitive.content)
+        assertEquals("call_1", body["answering"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun onlyAWaitingApprovalIsOne() {
+        fun state(status: String, more: String = "") = ChatApi.parseState("""{"status": "$status", "pending_approval": {"tool_name": "x", "tool_call_id": "c1"}$more}""")
+        assertEquals("c1", state("waiting_approval").waitingApproval!!.toolCallId)
+        assertNull("a step limit", state("iterations_exceeded").waitingApproval)
+        assertNull("a question with choices", state("awaiting_selection", """, "selection_request": {"prompt": "Which?", "options": [{"label": "A"}]}""").waitingApproval)
+        assertEquals("a yes left open", "left_open", ChatApi.parseEvent("""{"type":"ignored","text":"ok","message_seq":null,"reason":"left_open"}""")!!.reason)
+    }
+
+    @Test
+    fun aCarEventCarriesWhatToOpen() {
+        val e = ChatApi.parseEvent("""{"type":"car","action":"navigate","uri":"geo:32.1,34.8","label":"Home","seq":7}""")!!
+        assertEquals("navigate" to "geo:32.1,34.8", e.action to e.uri)
+        assertEquals("Home", e.label)
+        assertEquals(42, ChatApi.parseEvent("""{"type":"ignored","text":"pass the salt","message_seq":42}""")!!.messageSeq)
     }
 }

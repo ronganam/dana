@@ -1,362 +1,283 @@
 package io.github.ronganam.dana.car
 
-import io.github.ronganam.dana.data.models.CalendarEvent
-import io.github.ronganam.dana.data.models.LiveAction
-import io.github.ronganam.dana.data.models.LiveActivity
-import io.github.ronganam.dana.data.models.LiveCountdown
-import io.github.ronganam.dana.data.models.LocationTrigger
-import io.github.ronganam.dana.data.models.NowAction
+import io.github.ronganam.dana.data.connector.HeldCall
+import io.github.ronganam.dana.data.models.ApprovalWords
+import io.github.ronganam.dana.data.models.HomeControls
+import io.github.ronganam.dana.data.models.HomeTile
+import io.github.ronganam.dana.data.models.Loop
 import io.github.ronganam.dana.data.models.NowBlock
-import io.github.ronganam.dana.data.models.NowItem
-import io.github.ronganam.dana.data.models.NowNotificationCounts
 import io.github.ronganam.dana.data.models.NowPayload
-import io.github.ronganam.dana.data.models.OpenLoop
-import io.github.ronganam.dana.data.models.Task
-import io.github.ronganam.dana.data.models.Triggers
-import io.github.ronganam.dana.data.network.RunEvent
-import kotlinx.serialization.json.JsonObject
+import io.github.ronganam.dana.data.models.ZoneItem
+import io.github.ronganam.dana.data.network.NowApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
 
-/** Unit tests for the car screens' pure models ([CarNow], [CarWay], [CarLive], [CarBriefRules], [Endpointer], [CarSpeaker]). */
+/** The car's pure rules: what Drive, People and Home show, what may be approved, when a sentence ended, how it is said. */
 class CarModelsTest {
     private val utc = ZoneId.of("UTC")
+    private val nowMs = Instant.parse("2026-12-23T15:00:00Z").toEpochMilli()
+    private val three = LocalTime.of(15, 0)
+    private val zones = listOf(ZoneItem(name = "Home", latitude = 32.1, longitude = 34.8, isHome = true), ZoneItem(name = "Pharmacy", latitude = 32.2, longitude = 34.9))
 
-    private fun nowItem(
-        id: String,
-        kind: String,
-        title: String,
-        why: String = "",
-        primary: NowAction? = null,
-        secondary: List<NowAction> = emptyList(),
-        blocks: List<NowBlock> = emptyList(),
-    ) = NowItem(
-        id = id,
-        kind = kind,
-        source = "Test",
-        title = title,
-        why = why,
-        primary = primary,
-        secondary = secondary,
-        schedulable = false,
-        ref = null,
-        notification = null,
-        blocks = blocks,
-    )
+    private fun payload(ahead: String = "", items: String = "", happening: String = ""): NowPayload = NowApi.parse(
+        """{"items":[$items],"line":{"queue":{"first":[],"rest":[]},"happening":[$happening],"ahead":[$ahead],"calendar_ok":true}}""")
 
-    private fun nowPayload(items: List<NowItem> = emptyList()) = NowPayload(
-        now = null,
-        lede = null,
-        items = items,
-        quiet = emptyList(),
-        quietTotal = 0,
-        notifications = NowNotificationCounts(),
-        daySlots = emptyList(),
-        calendarOk = true,
-    )
+    private fun draft(vararg texts: String, missing: List<String> = emptyList()) = NowBlock.Draft(null, "l1", "Noa", "WhatsApp",
+        texts.map { NowBlock.Draft.Option("", it) }, missing, "2026-12-23T14:50:00+00:00")
+
+    private fun loop(id: String, who: String, opened: String = "2026-12-23T14:40:00+00:00", direction: String = "waiting_on_me", state: String = "open",
+        source: String = "chat", count: Int = 1, proposal: String? = null, draft: NowBlock.Draft? = null, detail: String = "Are you coming?") =
+        Loop(id, direction, state, source, null, who, null, "WhatsApp", "Reply to $who", detail, null, count, proposal, null, opened, null, null, draft)
+
+    // --- Drive ---
 
     @Test
-    fun carNowPutsApprovalsFirstAndFiltersClientActions() {
-        val approval = nowItem(
-            id = "a1",
-            kind = "approval",
-            title = "Send message",
-            why = "Needs OK",
-            primary = NowAction("approve", "Approve", JsonObject(emptyMap()), client = false),
-            secondary = listOf(
-                NowAction("deny", "Deny", JsonObject(emptyMap()), client = false),
-                NowAction("open", "Open", JsonObject(emptyMap()), client = true),
-            ),
-            blocks = listOf(NowBlock.Facts("Details", listOf("To: Noa", "Text: on my way"))),
-        )
-        val longApproval = nowItem(
-            id = "a2",
-            kind = "approval",
-            title = "Send long email",
-            primary = NowAction("approve", "Approve", JsonObject(emptyMap()), client = false),
-            secondary = listOf(NowAction("deny", "Deny", JsonObject(emptyMap()), client = false)),
-            blocks = listOf(NowBlock.Text("Body", "x".repeat(CarLive.MAX_COMMAND + 10))),
-        )
-        assertEquals(listOf("deny"), CarNow.row(longApproval).actions.map { it.action })
-        val textApproval = nowItem(
-            id = "a3",
-            kind = "approval",
-            title = "Send WhatsApp",
-            primary = NowAction("approve", "Approve", JsonObject(emptyMap()), client = false),
-            secondary = listOf(NowAction("deny", "Deny", JsonObject(emptyMap()), client = false)),
-            blocks = listOf(NowBlock.Facts("To", listOf("To: Gal")), NowBlock.Text("Message", "See you at 8")),
-        )
-        assertTrue(CarNow.row(textApproval).fullDetail.contains("See you at 8"))
-        val suggestion = nowItem(
-            id = "s1",
-            kind = "suggestion",
-            title = "Call back Maya",
-            why = "Missed call",
-            primary = NowAction("accept", "Add reminder", JsonObject(emptyMap()), client = false),
-            secondary = listOf(
-                NowAction("schedule", "Schedule", JsonObject(emptyMap()), client = false),
-                NowAction("dismiss", "Dismiss", JsonObject(emptyMap()), client = false),
-            ),
-        )
-        val payload = nowPayload(listOf(suggestion, approval))
-        assertEquals(2, CarNow.count(payload))
-
-        val rows = CarNow.rows(payload)
-        assertEquals(listOf("a1", "s1"), rows.map { it.id })
-        assertEquals("To: Noa · Text: on my way", rows[0].detail)
-        assertEquals(listOf("approve", "deny"), rows[0].actions.map { it.action })
-        assertEquals(listOf("accept", "dismiss"), rows[1].actions.map { it.action })
-
-        // A connected app's held call comes first, in the card's words, answered on its own route; expired, it goes.
-        val held = io.github.ronganam.dana.data.connector.HeldCall(
-            id = "h1", source = "Claude · just now", app = "Claude", answer = "/api/connector/held/h1",
-            expiresAt = "2026-12-05T10:10:00Z",
-            card = io.github.ronganam.dana.data.models.ApprovalWords(
-                title = "Claude asks to send a note to Maya", question = "Let Claude send a note to Maya?", body = "hello",
-                yes = "Send", no = "Don't send", asker = "Claude", action = "Send a note to Maya"
-            )
-        )
-        val before = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
-        val withHeld = payload.copy(held = listOf(held))
-        assertEquals(3, CarNow.count(withHeld, before))
-        val first = CarNow.rows(withHeld, nowMs = before).first()
-        assertEquals("held:h1", first.id)
-        assertEquals("Let Claude send a note to Maya?", first.title)
-        assertEquals("hello", first.fullDetail)
-        // A connected app's request: only its no in the car; its yes on its card in the app.
-        assertEquals(listOf("Don't send"), first.actions.map { it.label })
-        assertTrue(first.cardOnly)
-        assertEquals(2, CarNow.count(withHeld, Instant.parse("2026-12-05T10:10:00Z").toEpochMilli()))
+    fun driveShowsWhatThisDriveCanUseInOrder() {
+        val p = payload(
+            items = """{"id":"approval:s9","kind":"approval","title":"Send a WhatsApp to Gal?","source":"Dana","why":""},
+                {"id":"task:t1","kind":"reminder","title":"Pay the plumber","why":"Due 14:00","source":"Reminder","ref":{"type":"task","id":"t1"}}""",
+            ahead = """{"key":"t:1500","time":"16:20","items":[{"title":"Leave for Dentist","kind":"leave","by":"dana","note":"25 min from here","ref":{"type":"event","id":"e1"}}]},
+                {"key":"t:1645","time":"16:45","items":[{"title":"Dentist","kind":"event","note":"Example St 5, Exampleville","ref":{"type":"event","id":"e1"}}]},
+                {"key":"arrive:Pharmacy","label":"When you get to Pharmacy","items":[{"title":"Pick up the parcel","kind":"task","ref":{"type":"task","id":"t2"}}]},
+                {"key":"t:1700","time":"17:00","items":[{"title":"Water the plants","kind":"task","by":"dana","ref":{"type":"task","id":"t3"}}]},
+                {"key":"wake","label":"When you wake up","items":[{"title":"Stretch","kind":"task","ref":{"type":"task","id":"t4"}}]}""")
+        val rows = CarDrive.rows(p, listOf(loop("1", "Noa")), zones, three, nowMs)
+        assertEquals(listOf(DriveKind.CATCH_UP, DriveKind.APPROVAL, DriveKind.REMINDER, DriveKind.EVENT, DriveKind.PLACE), rows.map { it.kind })
+        assertEquals("1 to approve · 1 person waits for an answer", rows[0].detail)
+        assertEquals(DriveTap.Approve("s9"), rows[1].tap)
+        assertEquals(DriveTap.Reminder("t1", "Pay the plumber", null), rows[2].tap)
+        assertEquals("16:45 · leave at 16:20 · Example St 5, Exampleville", rows[3].detail)
+        assertEquals(DriveTap.Navigate("geo:0,0?q=Example%20St%205%2C%20Exampleville"), rows[3].tap)
+        assertEquals(DriveTap.Reminder("t2", "Pick up the parcel", "geo:32.2,34.9"), rows[4].tap)
     }
 
     @Test
-    fun theDayInTheCarIsWhatCanBeAnsweredThenWhatIsAhead() {
-        val fixture = javaClass.classLoader!!.getResource("day_web.json")!!.readText().trimEnd().dropLast(1)
-        val p = io.github.ronganam.dana.data.network.NowApi.parse(fixture + """,
-            "items":[{"id":"notif:n-gal","kind":"notification","title":"Are you coming?","primary":{"action":"reply","label":"Reply","client":true}},
-                     {"id":"task:t-fired","kind":"reminder","title":"Send the form","primary":{"action":"done","label":"Done"}},
-                     {"id":"notif:n-ha","kind":"notification","title":"Update ready","primary":{"action":"dismiss","label":"Clear"}}]}""")
-        // A message that takes a keyboard and what can wait stay on the phone.
-        assertEquals(1, CarNow.count(p))
-        val rows = CarNow.rows(p, max = 4)
-        assertEquals(listOf("Send the form", "1:1 with Noa", "Call the garage", "Take the parcel from the desk"), rows.map { it.title })
-        assertEquals(listOf("17:30", "18:00", "When you leave Work · about 18:30"), rows.drop(1).map { it.detail })
-        assertTrue(rows.drop(1).all { it.actions.isEmpty() })
+    fun aMeetingLinkIsNoPlaceAndFarThingsStayOut() {
+        val p = payload(ahead = """{"key":"t:1600","time":"16:00","items":[{"title":"Call with Maya","kind":"event","note":"https://meet.example/abc","ref":{"type":"event","id":"e1"}}]},
+            {"key":"t:2100","time":"21:00","items":[{"title":"Take the bins out","kind":"task","ref":{"type":"task","id":"t1"}}]}""")
+        val rows = CarDrive.rows(p, emptyList(), zones, three, nowMs)
+        assertEquals(listOf("Catch me up", "Call with Maya"), rows.map { it.title })
+        assertNull(rows[1].tap)
+        assertEquals("16:00", rows[1].detail)
     }
 
     @Test
-    fun carWayOrdersEventRemindersAndWaitingLoops() {
-        val now = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
-        val events = listOf(
-            CalendarEvent("e1", "Dentist", "2026-12-05T11:30:00Z", "2026-12-05T12:00:00Z", false, "12 Main St"),
-            CalendarEvent("e2", "All day", "2026-12-05", "2026-12-06", true, null),
-        )
-        val tasks = listOf(
-            Task(id = "t1", title = "Drop off package", status = "needs_action", triggers = Triggers(car = "enter")),
-            Task(id = "t2", title = "Buy milk", status = "needs_action", triggers = Triggers(location = LocationTrigger("Supermarket", "arrive"))),
-            Task(id = "t3", title = "Done one", status = "completed", triggers = Triggers(car = "enter")),
-        )
-        val loops = listOf(
-            OpenLoop("l1", waitingOnMe = true, who = "Noa", title = "Call back about dinner", deadline = "2026-12-05", count = 1, nudged = false),
-            OpenLoop("l2", waitingOnMe = false, who = "Gal", title = "Waiting on Gal", deadline = "", count = 1, nudged = true),
-        )
-
-        val items = CarWay.items(tasks, events, loops, now, utc)
-        assertEquals(listOf(WayKind.EVENT, WayKind.CAR, WayKind.PLACE, WayKind.LOOP), items.map { it.kind })
-        assertEquals("12 Main St", items[0].navigateTo)
-        assertEquals("Drop off package", items[1].title)
-        assertEquals("Supermarket", items[2].detail)
-        assertEquals("Noa", items[3].title)
+    fun shoppingIsReadOutAndNothingLoadedStillOffersCatchUp() {
+        val p = payload(ahead = """{"key":"way_home","label":"On the way home","items":[{"title":"Shopping: 2 things to buy","kind":"shopping","note":"Milk, Bread"}]}""")
+        assertEquals(DriveTap.Say("Shopping: 2 things to buy. Milk, Bread"), CarDrive.rows(p, emptyList(), zones, three, nowMs)[1].tap)
+        assertEquals(listOf("Catch me up"), CarDrive.rows(null, emptyList(), emptyList(), three, nowMs).map { it.title })
     }
 
     @Test
-    fun carLiveHandlesCountdownsAndPermissionSafety() {
-        val now = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
-        val train = LiveActivity(
-            id = "rail:1",
-            title = "Departs 10:07",
-            text = "Platform 3",
-            icon = "train-front",
-            countdown = LiveCountdown("2026-12-05T10:07:00Z", "Departs"),
-        )
-        val shortPerm = LiveActivity(
-            id = "phone:agent1",
-            title = "Needs you · dana",
-            text = "Bash: bin/test followup",
-            icon = "terminal",
-            actions = listOf(
-                LiveAction("allow.abc", "Allow", "server"),
-                LiveAction("deny.abc", "Deny", "server"),
-            ),
-        )
-        val longPerm = shortPerm.copy(
-            id = "phone:agent2",
-            text = "Bash: " + "a".repeat(CarLive.MAX_COMMAND + 10),
-        )
-        val cutPerm = shortPerm.copy(
-            id = "phone:agent3",
-            text = "Bash: echo hello (cut: allow it at the computer)",
-        )
-        val ended = train.copy(id = "rail:old", ended = true)
-
-        val rows = CarLive.rows(listOf(train, shortPerm, longPerm, cutPerm, ended), now)
-        assertEquals(4, rows.size)
-        assertEquals(7L, rows[0].endsInMinutes)
-
-        val pShort = rows[1].permission!!
-        assertTrue(pShort.checkable)
-        assertEquals("Bash: bin/test followup", pShort.command)
-        assertEquals("allow.abc", pShort.allow)
-        assertEquals("deny.abc", pShort.deny)
-
-        val pLong = rows[2].permission!!
-        assertFalse(pLong.checkable)
-        assertNull(pLong.allow)
-        assertEquals("deny.abc", pLong.deny)
-
-        val pCut = rows[3].permission!!
-        assertFalse(pCut.checkable)
-        assertNull(pCut.allow)
-        assertEquals("deny.abc", pCut.deny)
+    fun rowsNeverExceedTheHostsLimit() {
+        val items = (1..9).joinToString(",") { """{"id":"task:t$it","kind":"reminder","title":"Thing $it","source":"","why":"","ref":{"type":"task","id":"t$it"}}""" }
+        assertEquals(4, CarDrive.rows(payload(items = items), emptyList(), zones, three, nowMs, max = 4).size)
     }
 
     @Test
-    fun carBriefRulesRespectHourlyGateAndTwoHourWindow() {
-        val now = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
-        assertTrue(CarBriefRules.due(0L, now))
-        assertFalse(CarBriefRules.due(now - 30 * 60_000L, now))
-        assertTrue(CarBriefRules.due(now - 60 * 60_000L, now))
+    fun placesGoToTheNavigationByNameOrSearch() {
+        assertEquals("geo:32.1,34.8", CarGeo.uri("home", zones))
+        assertEquals("geo:0,0?q=%D7%94%D7%A8%D7%A6%D7%9C%201", CarGeo.uri("הרצל  1", zones))
+        assertNull(CarGeo.uri("  ", zones))
+        assertNull(CarGeo.uri("https://zoom.example/j/1", zones))
+        assertEquals("geo:1,2", carUri("navigate", "geo:1,2"))
+        assertNull(carUri("navigate", "https://example.com"))
+        assertNull(carUri("call", "geo:1,2"))
+        assertNull(carUri("open", "tel:1"))
+    }
 
-        val empty = CarBriefRules.facts(
-            now = nowPayload(),
-            tasks = emptyList(),
-            events = listOf(CalendarEvent("e1", "Far", "2026-12-05T15:00:00Z", null, false, null)),
-            loops = listOf(OpenLoop("l1", true, "Noa", "Not due", "2026-12-10", 1, nudged = false)),
-            nowMs = now,
-            zone = utc,
-        )
-        assertTrue(empty.isEmpty)
+    // --- People ---
 
-        val full = CarBriefRules.facts(
-            now = nowPayload(listOf(nowItem("a1", "approval", "Send?"))),
-            tasks = listOf(Task(id = "t1", title = "Fuel up", status = "needs_action", triggers = Triggers(car = "enter"))),
-            events = listOf(CalendarEvent("e1", "Sync", "2026-12-05T11:00:00Z", null, false, null)),
-            loops = listOf(OpenLoop("l1", true, "Noa", "Call back", "2026-12-05", 1, nudged = false)),
-            nowMs = now,
-            zone = utc,
-        )
-        assertFalse(full.isEmpty)
-        assertEquals(1, full.approvals)
-        assertEquals(listOf("Fuel up"), full.carReminders)
-        assertNotNull(full.event)
-        assertEquals("Sync", full.event!!.first)
-        assertEquals(listOf("Noa"), full.waiting)
+    @Test
+    fun peopleWithAnAnswerReadyComeFirstThenTheNewest() {
+        val rows = CarPeople.rows(listOf(
+            loop("1", "Maya", opened = "2026-12-23T10:00:00+00:00"),
+            loop("2", "Gal", opened = "2026-12-23T14:58:30+00:00", source = "missed_call", count = 2),
+            loop("3", "Noa", opened = "2026-12-22T09:00:00+00:00", draft = draft("On my way.")),
+            loop("4", "Robin", direction = "waiting_on_them"),
+            loop("5", "Tal", state = "snoozed"),
+            loop("6", "Dor", proposal = "Dor wrote after this"),
+        ), nowMs, utc)
+        assertEquals(listOf("Noa", "Gal", "Maya"), rows.map { it.name })
+        assertEquals("WhatsApp · yesterday · answer ready", rows[0].detail)
+        assertEquals("Called 2 times · just now", rows[1].detail)
+        assertEquals("WhatsApp · 5 hours ago", rows[2].detail)
     }
 
     @Test
-    fun endpointerDetectsSpeechThenSilenceAndNoSpeechTimeout() {
-        fun pcmChunk(amplitude: Short, ms: Int): ByteArray {
-            val samples = 16_000 * ms / 1000
-            val buf = ByteBuffer.allocate(samples * 2).order(ByteOrder.LITTLE_ENDIAN)
-            repeat(samples) { buf.putShort(amplitude) }
-            return buf.array()
-        }
-
-        val ep1 = Endpointer(sampleRate = 16_000, speechRms = 500.0, speechMs = 100, silenceMs = 300, waitMs = 500, maxMs = 2000)
-        assertEquals(Endpointer.State.WAITING, ep1.feed(pcmChunk(0, 50)))
-        assertEquals(Endpointer.State.SPEAKING, ep1.feed(pcmChunk(2000, 150)))
-        assertTrue(ep1.heardSpeech)
-        assertEquals(Endpointer.State.DONE, ep1.feed(pcmChunk(0, 350)))
-
-        val ep2 = Endpointer(sampleRate = 16_000, speechRms = 500.0, speechMs = 100, silenceMs = 300, waitMs = 400, maxMs = 2000)
-        assertEquals(Endpointer.State.NO_SPEECH, ep2.feed(pcmChunk(0, 450)))
-        assertFalse(ep2.heardSpeech)
+    fun anAnswerWithSomethingMissingIsNotReady() {
+        assertTrue(CarPeople.ready(loop("1", "Noa", draft = draft("We are at ___", missing = listOf("the address")))).isEmpty())
+        assertTrue(CarPeople.ready(loop("1", "Noa", draft = draft("x".repeat(700)))).isEmpty())
+        assertEquals(2, CarPeople.ready(loop("1", "Noa", draft = draft("Yes", "No", "Maybe"))).size)
     }
 
     @Test
-    fun speakerStripsMarkdownAndCollectorCapturesRunOutcomes() {
-        assertEquals("Check the pharmacy at 20:00.", CarSpeaker.spoken("Check [the pharmacy](https://example.com) **at 20:00**. https://foo.bar"))
-        assertEquals("Hello world…", short("Hello world this is a much longer sentence", max = 15))
-
-        val col = RunCollector()
-        col.onEvent(RunEvent(type = "transcription", text = "open garage"), null)
-        col.onEvent(RunEvent(type = "final", content = "**Garage** opening."), null)
-        assertTrue(col.hasOutcome)
-        assertEquals("open garage", col.heard)
+    fun aPersonIsSaidWithTheirWordsAndTheWholeAnswer() {
+        val one = CarPeople.words(loop("1", "Noa", draft = draft("Yes, at eight.")), nowMs, utc)
+        assertEquals("Noa on WhatsApp, 20 min ago:\nAre you coming?\nYour answer would be:\nYes, at eight.", one.said)
+        val two = CarPeople.words(loop("1", "Noa", draft = draft("Yes.", "No.")), nowMs, utc)
+        assertTrue(two.said.endsWith("Answer 1:\nYes.\nAnswer 2:\nNo."))
+        assertEquals("Gal called, 20 min ago.", CarPeople.words(loop("2", "Gal", source = "missed_call"), nowMs, utc).said)
     }
 
+    // --- Approvals ---
+
     @Test
-    fun approvalsUseTheCardsWordsAndOfferOnlyNoWhenCut() {
-        val card = io.github.ronganam.dana.data.models.ApprovalWords(
-            title = "Send a WhatsApp to Gal", question = "Go ahead?", body = "On my way, 10 minutes",
-            facts = listOf(listOf("To", "Gal")), yes = "Send", no = "Don't send",
-        )
-        val a = CarApprovals.from("send_whatsapp", "{}", card)
-        assertEquals("Send a WhatsApp to Gal?", a.title)
-        assertEquals("On my way, 10 minutes\nTo: Gal", a.message)
-        assertEquals("Send" to "Don't send", a.yes to a.no)
+    fun onlyWhatIsSaidWholeCanBeApproved() {
+        val send = ApprovalWords(title = "Send a WhatsApp to Gal", body = "On my way", yes = "Send", no = "Don't send")
+        val a = CarApprovals.from("send_whatsapp_message", "{}", send)
         assertTrue(a.checkable)
-        assertEquals("Send a WhatsApp to Gal? On my way, 10 minutes\nTo: Gal", a.spoken)
-
-        // Words too long to read whole while driving (or cut by the server): no only.
-        assertFalse(CarApprovals.from("send_whatsapp", "{}", card.copy(body = "x".repeat(300))).checkable)
-        assertFalse(CarApprovals.from("send_whatsapp", "{}", card.copy(body = "See you at…")).checkable)
-
-        // A connected app asks (the card's asker, also on a chat session's pending approval): no only, however short.
-        val byApp = CarApprovals.from("send_whatsapp", "{}", card.copy(question = "Let Helper send a WhatsApp to Gal?", asker = "Helper"))
-        assertTrue(byApp.byApp)
-        assertFalse(byApp.checkable)
-        assertFalse(a.byApp)
-
-        // An older server without a card: words from the tool's name and arguments.
-        val old = CarApprovals.from("delete_reminder", "{}", null)
-        assertEquals("Delete" to "Keep it", old.yes to old.no)
-
-        // Through the collector: the approval state carries the same words.
-        val col = RunCollector()
-        col.onEvent(RunEvent(type = "approval_required", id = "call_1", name = "send_whatsapp", card = card), null)
-        val state = col.pendingApproval()
-        assertTrue(state is CarAskState.Approval)
-        assertEquals("Send", (state as CarAskState.Approval).words.yes)
-        assertEquals("call_1", state.callId)
+        assertEquals("Send", a.yes)
+        assertEquals("Don't send", a.no)
+        assertEquals("Send a WhatsApp to Gal?\nOn my way", a.spoken)
+        assertFalse(CarApprovals.from("send_whatsapp_message", "{}", send.copy(body = "a".repeat(700))).checkable)
+        assertFalse(CarApprovals.from("send_whatsapp_message", "{}", send.copy(body = "The start of it…")).checkable)
+        assertFalse("a connected app's is approved on its card", CarApprovals.from("", "", send.copy(asker = "Claude")).checkable)
+        assertFalse("no card, no words to vouch for", CarApprovals.from("send_whatsapp_message", """{"text":"hi"}""", null).checkable)
     }
 
     @Test
-    fun failedStepsSayCouldntWithTheButtonsVerb() {
-        assertEquals("send", CarWords.failedVerb("Send"))
-        assertEquals("turn on", CarWords.failedVerb("Turn on"))
-        assertEquals("answer", CarWords.failedVerb("Don't send"))
-        assertEquals("answer", CarWords.failedVerb("Keep it"))
-        assertEquals("answer", CarWords.failedVerb("Deny"))
-        assertEquals("answer", CarWords.failedVerb(""))
+    fun aConnectedAppsRequestIsARowThatOnlyRefuses() {
+        val p = payload().copy(held = listOf(HeldCall("7", "Claude", ApprovalWords(title = "Claude asks to delete Milk", question = "Let Claude delete Milk?", asker = "Claude"), "Claude", "/api/connector/held/7", null)))
+        val row = CarDrive.rows(p, emptyList(), zones, three, nowMs)[1]
+        assertEquals(DriveKind.APPROVAL, row.kind)
+        assertTrue(row.tap is DriveTap.Held)
+    }
+
+    // --- Home ---
+
+    @Test
+    fun homeButtonsSayTheirStateAndOnlyWhatCanSwitchIsTapped() {
+        fun tile(id: String, state: String, on: Boolean?, toggle: Boolean) = HomeTile(id, id, id.substringBefore('.'), state, on, toggle)
+        val home = HomeControls(listOf(tile("cover.gate", "closed", false, true), tile("sensor.hall", "21", null, false), tile("light.porch", "unavailable", null, true)), custom = false, reachable = true)
+        val tiles = CarHome.tiles(home)
+        assertEquals(listOf(true, false, false), tiles.map { it.canTap })
+        assertEquals("Closed", tiles[0].state)
+        assertEquals("Opening…", CarHome.doing("cover.gate", on = true))
+        assertTrue(CarHome.tiles(home.copy(reachable = false)).none { it.canTap })
+        assertTrue(CarHome.tiles(null).isEmpty())
+    }
+
+    // --- The brief ---
+
+    @Test
+    fun theBriefSaysWhatTheDriveCanUseAndIsQuietOtherwise() {
+        assertTrue(CarBriefRules.due(0, nowMs))
+        assertFalse(CarBriefRules.due(nowMs - 30 * 60_000, nowMs))
+        assertTrue(CarBriefRules.facts(payload(), emptyList(), three, nowMs, utc).isEmpty)
+        assertTrue(CarBriefRules.facts(null, listOf(loop("1", "Noa", opened = "2026-12-20T10:00:00+00:00")), three, nowMs, utc).isEmpty)
+        val f = CarBriefRules.facts(
+            payload(items = """{"id":"approval:s1","kind":"approval","title":"Send?","source":"","why":""}""",
+                ahead = """{"key":"t:1","time":"16:45","items":[{"title":"Dentist","kind":"event"}]},{"key":"t:2","time":"19:00","items":[{"title":"Dinner","kind":"event"}]}"""),
+            listOf(loop("1", "Noa")), three, nowMs, utc)
+        assertEquals(BriefFacts(1, "Dentist" to "16:45", listOf("Noa")), f)
+    }
+
+    // --- Listening ---
+
+    private val rate = 16_000
+
+    /** [ms] of road noise at [noise] RMS with speech-like bursts at [speech] RMS over it (0: none). */
+    private fun sound(ms: Int, noise: Double, speech: Double = 0.0, seed: Int = 1): ByteArray {
+        val r = Random(seed)
+        val n = rate * ms / 1000
+        val out = ByteArray(n * 2)
+        for (i in 0 until n) {
+            // Syllables: about four a second, never fully silent between them.
+            val syllable = 0.35 + 0.65 * maxOf(0.0, sin(2 * PI * 4 * i / rate))
+            val v = (r.nextDouble(-1.0, 1.0) * noise * 1.73 + sin(2 * PI * 180 * i / rate) * speech * 1.6 * syllable).toInt().coerceIn(-32768, 32767)
+            out[2 * i] = v.toByte(); out[2 * i + 1] = (v shr 8).toByte()
+        }
+        return out
+    }
+
+    /** Feed [pcm] in 40 ms frames; the ms at which it ended, null when it did not. */
+    private fun Endpointer.run(pcm: ByteArray): Int? {
+        val frame = rate / 25 * 2
+        for (at in 0 until pcm.size step frame) {
+            val s = feed(pcm.copyOfRange(at, minOf(at + frame, pcm.size)))
+            if (s == Endpointer.State.DONE || s == Endpointer.State.NO_SPEECH) return (at / frame + 1) * 40
+        }
+        return null
     }
 
     @Test
-    fun homeControlsArePinnedTilesWithToggleOnlyWhenTheyCanSwitch() {
-        fun tile(id: String, name: String, state: String, on: Boolean?, toggle: Boolean) =
-            io.github.ronganam.dana.data.models.HomeTile(id, name, id.substringBefore('.'), state, on, toggle)
-        val home = io.github.ronganam.dana.data.models.HomeControls(
-            listOf(
-                tile("light.kitchen", "Kitchen", "on", true, true),
-                tile("climate.ac", "AC", "cool", null, false),
-                tile("cover.garage", "Garage", "closed", false, true),
-            ),
-            custom = true, reachable = true,
-        )
-        val rows = CarHome.controls(home, max = 2)
-        assertEquals(listOf("Kitchen", "AC"), rows.map { it.name })
-        assertTrue(rows[0].toggle && rows[0].on)
-        assertFalse(rows[1].toggle)
-        // Home Assistant not answering: the last states show, nothing toggles.
-        assertTrue(CarHome.controls(home.copy(reachable = false)).none { it.toggle })
-        assertTrue(CarHome.controls(null).isEmpty())
+    fun aSentenceEndsInAParkedCarAndOnTheMotorway() {
+        for ((noise, speech) in listOf(60.0 to 1500.0, 300.0 to 2000.0, 900.0 to 4000.0)) {
+            val e = Endpointer()
+            assertNull("lead-in at $noise", e.run(sound(600, noise)))
+            assertNull("speech over $noise", e.run(sound(4_000, noise, speech, seed = 2)))
+            assertTrue(e.heardSpeech)
+            val end = e.run(sound(3_000, noise, seed = 3))
+            assertTrue("ended at $end over $noise", end != null && end in 900..1_700)
+            assertEquals(Endpointer.State.DONE, e.state)
+        }
+    }
+
+    @Test
+    fun steadyNoiseIsNotSpeech() {
+        for (noise in listOf(60.0, 500.0, 1_500.0)) {
+            val e = Endpointer(waitMs = 5_000)
+            assertEquals("noise $noise", 5_000, e.run(sound(8_000, noise)))
+            assertFalse(e.heardSpeech)
+        }
+    }
+
+    // --- Speaking ---
+
+    @Test
+    fun answersAreSaidWithoutTheirMarks() {
+        assertEquals("The pharmacy closes at 20:00.", CarWords.spoken("**The [pharmacy](https://p.example) closes** at `20:00`. 🙂"))
+        assertEquals("Milk\nBread", CarWords.spoken("- Milk\n- Bread"))
+        assertTrue(CarWords.asksBack("Noa asked about Friday. Shall I say yes?"))
+        assertTrue(CarWords.asksBack("לשלוח לה? 🙂"))
+        assertFalse(CarWords.asksBack("Is it open? Yes, until eight."))
+    }
+
+    @Test
+    fun eachSentenceGetsAVoiceThatCanSayIt() {
+        assertEquals(listOf(CarWords.Segment("Noa on WhatsApp:", ""), CarWords.Segment("אתה בא?", "he-IL"), CarWords.Segment("Your answer would be:", ""), CarWords.Segment("כן, בשמונה.", "he-IL")),
+            CarWords.segments("Noa on WhatsApp:\nאתה בא?\nYour answer would be:\nכן, בשמונה."))
+        assertEquals(1, CarWords.segments("שלחתי לנועה ב-WhatsApp. 20:00.").size)
+        assertTrue(CarWords.segments("🙂").isEmpty())
+        // What the user says yes to: nothing in it goes unheard.
+        assertEquals("See this: a link to shop.example 👍", CarWords.exact("See *this*: https://www.shop.example/a?b=1 👍"))
+        assertEquals("the form, a link to forms.example", CarWords.exact("[the form](https://forms.example/x)"))
+        assertEquals(listOf(CarWords.Segment("a link to shop.example", "")), CarWords.segments("https://shop.example/1", exact = true))
+    }
+
+    @Test
+    fun aStreamedAnswerIsSaidOnceSentenceBySentence() {
+        val s = SentenceStream()
+        val said = mutableListOf<String>()
+        for (d in listOf("The pharm", "acy closes at 20.30 today", ". It ope", "ns at 9", ". Shall I remind you?")) said += s.delta(d)
+        said += s.finish("The pharmacy closes at 20.30 today. It opens at 9. Shall I remind you?")
+        assertEquals(listOf("The pharmacy closes at 20.30 today.", "It opens at 9.", "Shall I remind you?"), said.filter { it.isNotEmpty() })
+    }
+
+    @Test
+    fun wordsBeforeAToolAreSaidAndAnAnswerThatWasNotStreamedToo() {
+        val s = SentenceStream()
+        s.delta("Let me check")
+        assertEquals("Let me check", s.stepEnd())
+        assertEquals("Eight.", s.finish("Eight."))
+        val other = SentenceStream()
+        other.delta("One. Two")
+        assertEquals("Something else.", other.finish("Something else."))
+    }
+
+    @Test
+    fun longLinesAreCutAtAWord() {
+        assertEquals("one two…", short("one two three", 9))
+        assertEquals("one two", short("one\n  two"))
     }
 }

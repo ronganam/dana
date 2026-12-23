@@ -17,61 +17,87 @@
     <string name="conversation_held_gone">That was already answered, or it expired.</string>
     <string name="conversation_failed">Couldn\'t send that: %1$s</string>
     <string name="conversation_card_only">Not approved. An app asks for this: open it in Dana and read it all to approve it.</string>
-    <string name="car_card_only">Approve it in Dana on your phone, where you can read it all.</string>
     <string name="conversation_offline">the server can\'t be reached</string>
     <string name="conversation_shortcut">Dana</string>
 
     <string name="car_app_name">Dana</string>
-    <string name="car_ask">Ask Dana</string>
-    <string name="car_home">Home</string>
-    <string name="car_now">Today</string>
-    <string name="car_now_count">Today (%1$d)</string>
-    <string name="car_on_the_way">On the way</string>
-    <string name="car_live">Live</string>
+    <string name="car_tab_drive">Drive</string>
+    <string name="car_tab_people">People</string>
+    <string name="car_tab_home">Home</string>
+    <string name="car_catch_me_up">Catch me up</string>
+    <string name="car_loading">One moment…</string>
+    <string name="car_offline">No connection. Try again in a moment.</string>
+    <string name="car_from_earlier">No connection: this is from earlier</string>
+    <string name="car_not_paired">Set up Dana on your phone first.</string>
+    <string name="car_people_empty">Nobody waits for an answer.</string>
+    <string name="car_home_empty">No home controls yet. Pin some in Dana on your phone.</string>
+    <string name="car_couldnt_switch">Couldn\'t tell whether %1$s changed. Look before you try again.</string>
+    <string name="car_couldnt_open">Couldn\'t open that here.</string>
+
     <string name="car_listening">Listening…</string>
-    <string name="car_thinking">Thinking…</string>
     <string name="car_done_speaking">Done</string>
-    <string name="car_ask_again">Ask again</string>
-    <string name="car_reply">Reply</string>
-    <string name="car_deny">Deny</string>
-    <string name="car_allow">Allow</string>
+    <string name="car_thinking">Thinking…</string>
+    <string name="car_still_on_it">Still on it.</string>
     <string name="car_undo">Undo</string>
-    <string name="car_undone">Undone</string>
-    <string name="car_done">Done</string>
+    <string name="car_undone">Undone.</string>
+    <string name="car_undo_late">It\'s too late to undo that.</string>
+    <string name="car_cancel">Cancel</string>
+    <string name="car_try_again">Try again</string>
+    <string name="car_run_anyway">Ask anyway</string>
     <string name="car_nothing_heard">I didn\'t catch that.</string>
     <string name="car_not_meant">That didn\'t sound meant for me.</string>
-    <string name="car_run_anyway">Ask anyway</string>
-    <string name="car_failed">Couldn\'t get an answer: %1$s</string>
-    <string name="car_couldnt_load">Couldn\'t load this: %1$s</string>
-    <!-- %1$s: a verb phrase in lower case ("send", "run “open the garage”", "undo"); %2$s: why. -->
-    <string name="car_couldnt_act">Couldn\'t %1$s: %2$s</string>
-    <string name="car_couldnt_switch">Couldn\'t switch %1$s: %2$s</string>
-    <string name="car_approval_too_long">Too long to check while driving: answer on the phone when it\'s safe.</string>
-    <string name="car_home_controls">Controls</string>
-    <string name="car_home_phrases">Phrases</string>
-    <string name="car_home_empty">Nothing here yet. Pin home controls in Dana on the phone, or say the same home command to Dana a few times.</string>
-    <string name="car_turning_on">Turning on…</string>
-    <string name="car_turning_off">Turning off…</string>
-    <string name="car_busy">Dana is still working on the last request.</string>
-    <string name="car_not_paired">Pair Dana on the phone first.</string>
-    <string name="car_phone_mic">Using the phone\'s microphone: this car can\'t lend its own to apps.</string>
-    <string name="car_mic_permission">Allow the microphone for Dana on the phone, then try again.</string>
-    <string name="car_now_empty">Nothing needs you, and nothing more today.</string>
-    <string name="car_way_empty">Nothing for this drive.</string>
-    <string name="car_live_empty">Nothing live right now.</string>
-    <string name="car_command">Allow this?</string>
-    <string name="car_command_too_long">Too long to check here: deny it, or answer at the computer.</string>
-    <string name="car_way_reminder">Reminder for the car</string>
-    <string name="car_way_place">Reminder at a place</string>
-    <string name="car_way_next">Next</string>
-    <string name="car_way_call_back">Call back</string>
-    <string name="car_way_waiting">waiting on you</string>
-    <string name="car_live_ends">%1$s in %2$s</string>
+    <string name="car_busy">I\'m still working on the last one. Try again in a moment.</string>
+    <string name="car_failed">That didn\'t work: %1$s</string>
+    <string name="car_done">Done</string>
+    <string name="car_answer_later">The connection dropped. If I heard you, the answer comes as a notification.</string>
+    <string name="car_interrupted">Stopped.</string>
+    <string name="car_goes_on">I\'m still on it. How it ends comes as a notification.</string>
+    <string name="car_on_a_call">Something else has the sound right now, so I did nothing. Try again after it.</string>
+    <string name="car_no_mic">This car doesn\'t lend me its microphone, and your phone has no speech recognition.</string>
+    <string name="car_mic_permission">Dana needs the microphone. When you\'ve parked, allow it on your phone.</string>
+    <string name="car_allow">Allow</string>
+    <string name="car_too_long">That needs more time than I gave it. Go on with it on your phone later.</string>
+    <string name="car_pick_on_phone">Pick that one on your phone, when you\'ve parked.</string>
+
+    <!-- The last words before the car listens by itself: heard back as an echo they must not be a yes. -->
+    <string name="car_should_i">Should I?</string>
+    <string name="car_say_yes_or_no">Say yes or no, or tap.</string>
+    <string name="car_approval_too_long">It\'s too long to check while driving. It waits on your phone.</string>
+    <string name="car_held_note">You can say no here. Approve it on your phone when you\'ve parked.</string>
+    <string name="car_said_no">OK, I won\'t.</string>
+
+    <string name="car_send">Send</string>
+    <string name="car_send_nth">Send answer %1$d</string>
+    <string name="car_answer_them">Answer</string>
+    <string name="car_message_them">Send a message</string>
+    <string name="car_say_else">Say something else</string>
+    <string name="car_call">Call</string>
+    <string name="car_no_answer_needed">No answer needed</string>
+    <string name="car_handled">OK, taken off the list.</string>
+    <string name="car_sending_to">Sending to %1$s.</string>
+    <string name="car_sent_to">Sent to %1$s.</string>
+    <string name="car_not_sent">It wasn\'t sent.</string>
+    <string name="car_maybe_sent">I couldn\'t tell whether it was sent. Check the chat when you\'ve parked.</string>
+
+    <string name="car_reminder">Reminder</string>
+    <string name="car_when_parked">When I park</string>
+    <string name="car_take_me_there">Take me there</string>
+    <string name="car_parked_set">I\'ll remind you when you get out of the car.</string>
+    <string name="car_queued">No connection. I\'ll do it as soon as there is one.</string>
+    <string name="car_reminder_refused">That didn\'t work. The reminder is still there.</string>
+
     <plurals name="car_brief_approvals">
-        <item quantity="one">%d approval waits for you.</item>
-        <item quantity="other">%d approvals wait for you.</item>
+        <item quantity="one">%d thing waits for your yes.</item>
+        <item quantity="other">%d things wait for your yes.</item>
     </plurals>
-    <string name="car_brief_car">For the car: %1$s.</string>
+    <!-- %1$s: the event, %2$s: its time ("17:00"). -->
     <string name="car_brief_event">%1$s at %2$s.</string>
-    <string name="car_brief_loops">%1$s waits for you.</string>
+    <!-- %1$s: one name or several, separated by commas. -->
+    <string name="car_brief_people">Waiting for an answer: %1$s.</string>
+
+    <!-- The host takes only these from the app's theme (minCarApiLevel 8, docs/car.md): Dana's violet on the microphone button and on what is on. -->
+    <style name="CarTheme">
+        <item name="carColorPrimary">#5F45C2</item>
+        <item name="carColorPrimaryDark">#B9A5FF</item>
+    </style>
 </resources>

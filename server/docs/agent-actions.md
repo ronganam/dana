@@ -133,6 +133,21 @@ Every message says how it was said and where it was sent from, so voice share an
 - `surface`: `app` (the phone app's chat), `overlay` (the long-press assistant), `call_card` (the incoming-call card), `widget`, `watch`, `tv`, `tablet`, `web`, `desktop` (the Omarchy plugin), `raycast`, `telegram`, `car` (Android Auto); anything else is stored as `""` (`thread.SURFACES`). `device` stays what it was (the hardware).
 - Accepted in the JSON body of `POST /api/assistant/message`, the form fields or query of `message_with_image`, the query of `voice` / `voice_stream`, and `POST /api/followup/reply`; Telegram sets `surface: "telegram"` itself. Stored on the thread's user message (above) and shown in its state payload; the run is filed in Usage under `source` = the surface (else the device, else `app`), with `/spoken` for voice (`overlay/spoken`; `core/session_runner.usage_source`, docs/usage.md). When `surface == "car"`, that turn also gets `session_runner.DRIVING` in its extra system context (one or two short spoken sentences, no lists or links, ask before anything that needs reading; never stored).
 
+### Answering by voice
+
+In the car an approval is said and answered aloud (`core/spoken_answer.py`; tests: `tests/test_agent_actions.py`). The client names the call it said with the user's next words: `answering: "<tool_call_id>"` on the voice socket's `stop` frame or in the body of `POST /api/assistant/message`. No model takes part:
+
+- **A yes or a no and nothing else** ("yes, send it", "כן, תשלחי", "no, don't") approves or denies that call, if it still waits (`run_start.kind` `approve` / `deny`). The action's own word counts only for that action: "delete it" is not a yes to a card that says Send.
+- **`confirmed: true`** says the user tapped the microphone. Without it (the car listened by itself) a loose yes ("ok", "sure", "נכון") or the button's word alone may be a passenger or an echo: nothing runs and the call still waits. The same for any yes to a card approved only where it is read (longer than `approval_text.SPOKEN_MAX_CHARS`, or a connected app's). The client gets `ignored {text, message_seq: null, reason: "left_open"}` and the `state`.
+- **A yes or no to a call that no longer waits** (answered on the watch meanwhile) runs nothing and closes nothing: `ignored` with reason `answered`.
+- **Anything more** ("yes, but at eight") is an ordinary message. From the car it closes the open prompt in any chat, not only in the thread.
+
+`POST /api/assistant/approve` takes `tool_call_id` too: when another call waits by now it answers 409 `answered` and nothing happens.
+
+### The car's own tools
+
+`start_navigation(destination)` and `start_call(number, name)` (`addons/essentials/drive.py`) are offered only in a run from the car (`core.runs.in_car`). They emit the run event `car {action: "navigate" | "call", uri, label}` (`geo:` or `tel:`) and the car app opens it; a call only opens the dialer.
+
 ## Speech not meant for Dana
 
 A microphone also hears the TV, a conversation in the room and garbled fragments. Every `spoken` message (not Telegram's voice notes, which are sent on purpose; not one with images; not the realtime call) is first checked by the fast model (`core/speech.py`, purpose `speech_check`): "is this an instruction or question to the assistant?", with the previous exchange as context (none in the thread once its quiet gap ran out), so a short follow-up the previous turn makes meaningful ("again", "off", "louder", "the second one") passes.
@@ -145,7 +160,7 @@ A microphone also hears the TV, a conversation in the room and garbled fragments
 
 ## On-screen context
 
-- A message may carry `screen: {kind, id}` — `kind` ∈ `suggestion | call | task | person | notification | review | transaction` — "I'm looking at this while asking". That turn's system message gets an `## ON SCREEN NOW (this message only)` section built with the context-chat prompt builders (`core/context_chats.context_prompt(user, …)` from `session_runner.screen_context_prompt`, through a throwaway context that is never stored; another user's item gives nothing), so "move this to nine" works.
+- A message may carry `screen: {kind, id}` — `kind` ∈ `suggestion | call | task | person | notification | loop | review | transaction | saving` — "I'm looking at this while asking". That turn's system message gets an `## ON SCREEN NOW (this message only)` section built with the context-chat prompt builders (`core/context_chats.context_prompt(user, …)` from `session_runner.screen_context_prompt`, through a throwaway context that is never stored; another user's item gives nothing), so "move this to nine" works.
 - It applies to that turn only (and to its continuation after an approval); it is not stored as the session's `context`. Invalid kinds/ids are ignored. `POST /api/chat/context` (a new chat with the item attached) is unchanged.
 
 ## The shared phone screen (`device_screen`, untrusted)
@@ -184,7 +199,7 @@ A realtime voice call (`GET /api/assistant/realtime`) is a turn of Dana's own ag
 - **Only tools the user has**: a phrase is learned only for a tool the user has, and matches only while they still have it; when its addon is gone the message goes to the model as if no phrase matched (the model's different answer then clears the phrase, like any different outcome).
 - **Never**: a turn that answered with UI (`show()`) is not counted, and a tap on a reply's button is neither answered by a phrase nor teaches one (`docs/answer-ui.md`).
 - **Use**: a new text message (no images, `screen` or `device_screen`, no frame of others' text in it or in the chat's context) whose phrase is active for the sender, in a session with no pending approval/selection, runs the tool without the model. Events: `run_start`, `step_start{shortcut: true}`, `tool_call`, `tool_start`, `tool_end{shortcut: true, undos}`, `text_delta` (the whole reply), `final{content, shortcut: true}`, `run_end`; the state frame has `shortcut: true`. The turn is stored as a normal tool call + the stored reply, so follow-ups make sense. If the tool fails (raises or returns `Error…`), the phrase is deactivated and the model answers in the same run (the failed tool card stays in the stream; the final state has the model's turn).
-- **API**: `GET /api/shortcuts` → `{enabled, learn_after, shortcuts: [{id, phrase, does, tool, args, reply, active, times_used, last_used, seen, learn_after, learned_at}]}` (`does` is in words, e.g. "Open cover Gate"; times are epoch seconds). `DELETE /api/shortcuts/{id}` → `{ok: true}` | 404. For Android Auto's Home screen: `GET /api/car/home` → `{phrases: [{id, phrase, does, tool, reply, times_used}]}` (the user's 8 most-used active runnable phrases) and `POST /api/shortcuts/{id}/run` → `{ok, reply, result, undos: [{id, label}]}` | 404 (runs the stored call directly without the model, logged in "What Dana did" as `shortcut`; contract fixture `tests/fixtures/car_home_web.json`).
+- **API**: `GET /api/shortcuts` → `{enabled, learn_after, shortcuts: [{id, phrase, does, tool, args, reply, active, times_used, last_used, seen, learn_after, learned_at}]}` (`does` is in words, e.g. "Open cover Gate"; times are epoch seconds). `DELETE /api/shortcuts/{id}` → `{ok: true}` | 404. For the Android Auto screen of app builds before the three tabs: `GET /api/car/home` → `{phrases: [{id, phrase, does, tool, reply, times_used}]}` (the user's 8 most-used active runnable phrases) and `POST /api/shortcuts/{id}/run` → `{ok, reply, result, undos: [{id, label}]}` | 404 (runs the stored call directly without the model, logged in "What Dana did" as `shortcut`; contract fixture `tests/fixtures/car_home_web.json`).
 - **Switch**: `SHORTCUTS=0` turns learning and use off. Table `shortcuts` (phrase unique per user; core's `m0001_baseline`).
 
 ## Configuration

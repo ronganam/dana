@@ -131,9 +131,15 @@ class TasksApi(private val http: ApiClient) {
         return decodeListLenient(ApiJson.parseToJsonElement(text), CalendarEventWire.serializer()).map { it.toModel() }
     }
 
-    suspend fun zones(): List<ZoneItem> =
-        http.decode(ListSerializer(ZoneItem.serializer()), http.text(http.request("/api/zones"), "Failed to fetch zones", "[]"), "[]")
+    suspend fun zones(): List<ZoneItem> = parseZones(zonesText())
+
+    /** [zones] as sent (the car keeps the text for a start without reception). */
+    suspend fun zonesText(): String = http.text(http.request("/api/zones"), "Failed to fetch zones", "[]")
 
     /** A create always sends `triggers` (`{}` = none), like the server's other clients. */
     private fun TaskChanges.withTriggers() = if (triggers == null) copy(triggers = Triggers()) else this
+
+    companion object {
+        fun parseZones(text: String): List<ZoneItem> = ApiJson.decodeFromString(ListSerializer(ZoneItem.serializer()), text.ifBlank { "[]" })
+    }
 }

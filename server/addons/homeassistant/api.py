@@ -8,7 +8,9 @@ Assistant for the web UI, the tablet and the TV (docs/dashboard.md).
 - ``GET /api/ha/pinned`` → ``{pinned: [tile], custom, reachable}`` (the caller's pinned home
   controls, or the defaults: addons/homeassistant/pinned.py); ``PUT /api/ha/pinned
   {entity_ids: [...]}`` pins exactly those, in that order (``{entity_ids: null}`` back to the
-  defaults) → the same payload; ``POST /api/ha/pinned/toggle {entity_id}`` → ``{ok, tile}``
+  defaults) → the same payload; ``POST /api/ha/pinned/toggle {entity_id, on?}`` → ``{ok, tile}``
+- ``GET /api/ha/car`` → the same payload for the car's Home tab: until the user pinned their own,
+  the gate and the garage first, then the air conditioning, which a tap switches there
 
 403 ``not_connected`` without ``homeassistant``. Camera proxies are the cameras
 addon's (addons/cameras/api.py).
@@ -170,6 +172,12 @@ async def pinned_get_api(request: web.Request) -> web.Response:
     return web.json_response(await ha_pinned.pinned(conn.user, conn))
 
 
+async def car_api(request: web.Request) -> web.Response:
+    """GET /api/ha/car — the controls of the car's Home tab with their states (the shape of GET /api/ha/pinned)."""
+    conn = _ha_conn(request)
+    return web.json_response(await ha_pinned.car(conn.user, conn))
+
+
 async def pinned_put_api(request: web.Request) -> web.Response:
     """PUT /api/ha/pinned {entity_ids: [...] | null} — pin exactly these, in this order (null: the defaults)."""
     conn = _ha_conn(request)
@@ -191,15 +199,19 @@ async def pinned_put_api(request: web.Request) -> web.Response:
 
 
 async def pinned_toggle_api(request: web.Request) -> web.Response:
-    """POST /api/ha/pinned/toggle {entity_id} — switch it on / off; its tile afterwards."""
+    """POST /api/ha/pinned/toggle {entity_id, on?} — switch it on / off (``on``: to that, else to the other); its tile
+    afterwards."""
     conn = _ha_conn(request)
     try:
         data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON body"}, status=400)
     entity_id = str((data or {}).get("entity_id") or "").strip() if isinstance(data, dict) else ""
+    on = data.get("on") if isinstance(data, dict) else None
+    if on is not None and not isinstance(on, bool):
+        return web.json_response({"error": "on must be true or false", "field": "on"}, status=400)
     try:
-        tile = await ha_pinned.toggle(conn.user, conn, entity_id)
+        tile = await ha_pinned.toggle(conn.user, conn, entity_id, on)
     except ValueError as e:
         return web.json_response({"error": str(e), "field": "entity_id"}, status=400)
     except RuntimeError as e:
@@ -214,5 +226,6 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/ha/states", ha_states_api)
     app.router.add_post("/api/ha/service", ha_call_service_api)
     app.router.add_get("/api/ha/pinned", pinned_get_api)
+    app.router.add_get("/api/ha/car", car_api)
     app.router.add_put("/api/ha/pinned", pinned_put_api)
     app.router.add_post("/api/ha/pinned/toggle", pinned_toggle_api)

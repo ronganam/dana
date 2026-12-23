@@ -196,13 +196,14 @@ async def relay_run(
     *,
     after_seq: int = 0,
     transcription: Optional[str] = None,
+    first: Optional[Dict[str, Any]] = None,
 ) -> web.StreamResponse:
     """Stream a run's events to the client as Server-Sent Events.
 
     Replays every event with ``seq > after_seq`` and then follows the run live
     until its ``run_end``. The stream always closes with a ``state`` frame
     (no ``seq``) carrying the authoritative session state. With ``run=None``
-    only the ``state`` frame is sent.
+    only the ``state`` frame is sent, after ``first`` (an event that belongs to no run) when given.
 
     A client disconnect never cancels the run: it keeps going, persists its
     result, and the client can reattach via ``GET /api/sessions/{id}/stream``.
@@ -211,6 +212,8 @@ async def relay_run(
     await response.prepare(request)
 
     try:
+        if first is not None:
+            await response.write(sse_frame(first))
         with run.attach() if run is not None else contextlib.nullcontext():
             await _follow(response, session_id, run, after_seq)
 
