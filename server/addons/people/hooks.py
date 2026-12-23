@@ -6,7 +6,8 @@
 - context chat for ``person``;
 - global search over the user's people;
 - morning briefing (birthdays, reach out) and weekly review (drifting people + ``reach_out``);
-- providers: ``person_cards_for_text`` (meeting context cards), ``known_names`` (names to mask: docs/style.md).
+- providers: ``person_cards_for_text`` (meeting context cards), ``known_names`` (names to mask: docs/style.md),
+  ``spoken_words`` (names the user says: core/spoken_words.py).
 """
 
 import datetime
@@ -238,3 +239,9 @@ def known_names(user: User) -> List[str]:
     """Every name the user's people go by (How you write takes them out of what it keeps)."""
     with get_db_connection() as conn:
         return [n for r in people_store.rows(conn, user) for n in people_store.names_of(r)]
+
+
+@addon.provide("spoken_words")
+def spoken_words(user: User) -> List[str]:
+    """The user's people as they name them, the ones they were last in touch with first."""
+    return [n for p in cadence.list_people(user, sort="pinned", limit=60) for n in (p["name"], *p["aliases"])]

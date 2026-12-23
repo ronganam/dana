@@ -44,9 +44,14 @@ internal class MicCapture(
      * turn (a fixed threshold heard nothing at arm's length, or never stopped
      * over a running TV). A [VoiceInput.source] (the kiosk's wake-word mic)
      * sets its own [VoiceInput.silenceRms].
+     *
+     * [talking]: words are being understood right now. It keeps the turn open for a voice too quiet
+     * for the phone's own microphone to count as speech; once the voice was loud enough its loudness
+     * decides, so a TV or people talking behind the user don't hold the turn open.
      */
     @SuppressLint("MissingPermission")
-    suspend fun capture(keepGoing: () -> Boolean, onChunk: (ByteArray) -> Unit, onLevel: (Float) -> Unit = {}): Boolean {
+    suspend fun capture(keepGoing: () -> Boolean, onChunk: (ByteArray) -> Unit, onLevel: (Float) -> Unit = {},
+                        talking: () -> Boolean = { false }): Boolean {
         val custom = VoiceInput.source
         val stream = custom?.invoke() ?: openMic?.invoke() ?: openAudioRecordStream()
         val adaptive = custom == null
@@ -96,6 +101,10 @@ internal class MicCapture(
                         heardSpeech = true
                         speechLevels += rms
                     }
+                } else if (adaptive && speechLevels.size < 3 && talking()) {
+                    loudRun = 0
+                    lastSpokenTime = now
+                    heardSpeech = true
                 } else {
                     loudRun = 0
                     val limit = if (heardSpeech) maxSilenceDuration else VoiceInput.noSpeechTimeoutMs

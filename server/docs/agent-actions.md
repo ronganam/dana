@@ -98,7 +98,7 @@ An entry: `id`, `at` (ISO in the server's zone), `kind` (`action` / `approval`),
 - **Send** — any device, same endpoints as ordinary sessions:
   - `POST /api/assistant/message {session_id: "main", message, device, input?, surface?, confirmed?, model?, images?, screen?, device_screen?, tap?}` → SSE (`tap {ui, button}`: the message is an `ask` button's label of a reply's surface: `docs/answer-ui.md`, "Taps")
   - `POST /api/assistant/voice?session_id=main&device=watch&surface=watch&model=&screen_kind=&screen_id=` (multipart `audio`, optional `device_screen` JSON part) → SSE
-  - `GET /api/assistant/voice_stream?session_id=main&device=watch&surface=watch&model=` (WebSocket; the `stop` frame may carry `screen` and `device_screen`)
+  - `GET /api/assistant/voice_stream?session_id=main&device=watch&surface=watch&model=&partial=1` (WebSocket; the `stop` frame may carry `screen` and `device_screen`; `partial=1`: the words come back while the user talks, `configuration.md` → Transcription)
   - `POST /api/assistant/message_with_image?session_id=main&device=phone&input=&surface=` (multipart `message`, `image`…, optional `device`, `input`, `surface`, `screen`, `device_screen` JSON fields)
   - `POST /api/assistant/approve {session_id: "main", action, device?}`
   - `POST /api/assistant/run_anyway {session_id: "main", seq, model?}` → SSE (below, "Speech not meant for Dana")
@@ -129,7 +129,7 @@ An entry: `id`, `at` (ISO in the server's zone), `kind` (`action` / `approval`),
 
 Every message says how it was said and where it was sent from, so voice share and entry points can be measured:
 
-- `input`: `spoken` (voice: transcribed by the server on the voice routes, which are always `spoken`, or on the device and sent as text) | `typed` (the default).
+- `input`: `spoken` (voice: transcribed by the server on the voice routes, which are always `spoken`, or, on a phone set to it, on the device and sent as text) | `typed` (the default).
 - `surface`: `app` (the phone app's chat), `overlay` (the long-press assistant), `call_card` (the incoming-call card), `widget`, `watch`, `tv`, `tablet`, `web`, `desktop` (the Omarchy plugin), `raycast`, `telegram`, `car` (Android Auto); anything else is stored as `""` (`thread.SURFACES`). `device` stays what it was (the hardware).
 - Accepted in the JSON body of `POST /api/assistant/message`, the form fields or query of `message_with_image`, the query of `voice` / `voice_stream`, and `POST /api/followup/reply`; Telegram sets `surface: "telegram"` itself. Stored on the thread's user message (above) and shown in its state payload; the run is filed in Usage under `source` = the surface (else the device, else `app`), with `/spoken` for voice (`overlay/spoken`; `core/session_runner.usage_source`, docs/usage.md). When `surface == "car"`, that turn also gets `session_runner.DRIVING` in its extra system context (one or two short spoken sentences, no lists or links, ask before anything that needs reading; never stored).
 

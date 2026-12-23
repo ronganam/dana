@@ -35,11 +35,12 @@ the answer with the pages it was grounded on and raises :class:`NoSearch` when
 the model answered without searching.
 
 ``transcribe`` needs a model that hears audio: a chat model with audio input
-(Gemini) or a speech-to-text model (``openai/gpt-4o-transcribe``, ``deepgram/nova-3``,
-a local Whisper server). :func:`transcriber` picks it on every call, first that
+(Gemini) or a speech-to-text model (``gemini/gemini-transcribe-1``, ``openai/gpt-4o-transcribe``,
+``deepgram/nova-3``, a local Whisper server). :func:`transcriber` picks it on every call, first that
 applies: ``MODEL_<PURPOSE>``, ``TRANSCRIBE_MODEL``; the chosen provider's own audio
 model when it hears audio and its key is set (Gemini, OpenAI; Claude does not);
-``OPENAI_API_KEY`` → ``openai/gpt-4o-transcribe``; ``WHISPER_URL`` (an
+``GEMINI_API_KEY`` → Gemini's (one model for speech, :data:`VOICE_PURPOSES`, another for
+recordings); ``OPENAI_API_KEY`` → ``openai/gpt-4o-transcribe``; ``WHISPER_URL`` (an
 OpenAI-compatible speech-to-text server such as speaches, the root compose.yaml's
 ``whisper`` profile) with ``WHISPER_MODEL``. With none of them,
 :class:`TranscriptionUnavailable` (``code`` ``no_transcription_model``): each
@@ -594,6 +595,9 @@ async def search(prompt: str, *, purpose: str, ref: str = "", source: str = "",
 
 
 OPENAI_TRANSCRIBE = "openai/gpt-4o-transcribe"
+# Speech said to Dana and voice notes: short, in the user's languages and full of their own names. The rest
+# (call recordings, saved media) are recordings of other people, minutes to hours long.
+VOICE_PURPOSES = ("voice_transcript",)
 WHISPER_DEFAULT_MODEL = "Systran/faster-whisper-small"
 WHISPER_INSTALL_TIMEOUT = 900.0
 UNAVAILABLE_CODE = "no_transcription_model"
@@ -637,8 +641,8 @@ def transcriber(purpose: str = "voice_transcript") -> Optional[Transcriber]:
     first that applies: ``MODEL_<PURPOSE>``; ``TRANSCRIBE_MODEL``; the chosen
     provider's own audio model when it hears audio and its key is set (with no
     choice, the provider of the chat model); another key that hears audio:
-    ``GEMINI_API_KEY`` → Gemini's audio model (a chat model: it follows the
-    language instructions), then ``OPENAI_API_KEY`` → ``openai/gpt-4o-transcribe``;
+    ``GEMINI_API_KEY`` → Gemini's audio model (for speech, :data:`VOICE_PURPOSES`,
+    its speech-to-text model; for recordings a chat model), then ``OPENAI_API_KEY`` → ``openai/gpt-4o-transcribe``;
     ``WHISPER_URL`` → its ``WHISPER_MODEL``.
     None when nothing can transcribe.
 
@@ -650,10 +654,11 @@ def transcriber(purpose: str = "voice_transcript") -> Optional[Transcriber]:
         value = _env(var)
         if value:
             return Transcriber(value, var)
-    own = llm_provider.audio_model(provider(model("chat")))
+    voice = purpose in VOICE_PURPOSES
+    own = llm_provider.audio_model(provider(model("chat")), voice=voice)
     if own and not _missing_keys(own):
         return Transcriber(own, "provider")
-    gemini = llm_provider.PROVIDERS["gemini"].transcribe
+    gemini = (voice and llm_provider.PROVIDERS["gemini"].voice) or llm_provider.PROVIDERS["gemini"].transcribe
     if not _missing_keys(gemini):
         return Transcriber(gemini, "GEMINI_API_KEY")
     if _env("OPENAI_API_KEY"):
@@ -663,6 +668,30 @@ def transcriber(purpose: str = "voice_transcript") -> Optional[Transcriber]:
         return Transcriber(f"openai/{_env('WHISPER_MODEL') or WHISPER_DEFAULT_MODEL}", "WHISPER_URL",
                            _whisper_base(url))
     return None
+
+
+def live_model() -> Optional[str]:
+    """The model that gives the words while the user still talks
+    (core/live_transcript.py): the live partner of the speech model in use;
+    None when that one has none (another provider, one set in env)."""
+    t = transcriber()
+    if t is None:
+        return None
+    return next((p.live for p in llm_provider.PROVIDERS.values() if p.live and p.voice == t.model), None)
+
+
+def _is_gemini_speech(name: str) -> bool:
+    """Gemini's speech-to-text models: they take the languages and the user's words as settings, no prompt."""
+    return name.startswith("gemini/") and "transcribe" in name
+
+
+def speech_config(user: Optional[users.User], words: List[str]) -> Dict[str, Any]:
+    """What Gemini's speech-to-text models are told: the languages ``user``
+    speaks and the names they say (core/spoken_words.py)."""
+    config: Dict[str, Any] = {"languageCodes": list(user_locale.languages(user))}
+    if words:
+        config["customVocabulary"] = list(words)
+    return config
 
 
 def transcription_refused() -> Optional[Dict[str, Any]]:
@@ -713,7 +742,9 @@ async def transcribe(audio: bytes, mime_type: str, *, timeout: float = 30.0, not
 
     ``timeout`` defaults to the voice-turn budget; long recordings pass more.
     ``note`` is appended to the prompt (e.g. "This is part 2 of 5 of a longer call").
-    The prompt names the acting user's languages (:func:`transcription_prompt`).
+    The prompt names the acting user's languages (:func:`transcription_prompt`);
+    Gemini's speech-to-text models get those and the user's own words instead
+    (:func:`speech_config`), and no prompt or note.
 
     Raises:
         TranscriptionUnavailable: no model can transcribe (``code`` ``no_transcription_model``).
@@ -730,7 +761,18 @@ async def transcribe(audio: bytes, mime_type: str, *, timeout: float = 30.0, not
     prompt = transcription_prompt(user_locale.languages(users.current())) + (f" {note}" if note else "")
     started = time.perf_counter()
     tag = usage.meta(purpose, ref, source, kind="transcribe")
-    if t.api_base or _is_speech_to_text(t.model):
+    data_uri = "" if t.api_base else f"data:{mime_type};base64,{base64.b64encode(audio).decode()}"
+    if _is_gemini_speech(t.model):
+        from core import spoken_words  # it reads the add-ons, which use this module
+
+        user = users.current()
+        config = speech_config(user, await spoken_words.for_user(user))
+        response = await litellm.acompletion(
+            model=t.model, timeout=timeout, litellm_metadata=tag,
+            messages=[{"role": "user", "content": [{"type": "file", "file": {"file_data": data_uri}}]}],
+            extra_body={"generationConfig": {"audioTranscriptionConfig": config}})
+        transcript = _text(response).strip()
+    elif t.api_base or _is_speech_to_text(t.model):
         # Speech-to-text endpoints take no instructions (their `prompt` is
         # vocabulary/preceding text), so the prompt and note apply to chat models only.
         ext = mime_type.split("/")[-1].split(";")[0] or "bin"
@@ -741,7 +783,6 @@ async def transcribe(audio: bytes, mime_type: str, *, timeout: float = 30.0, not
             result = await litellm.atranscription(model=t.model, file=file, timeout=timeout, litellm_metadata=tag)
         transcript = (result.text or "").strip()
     else:
-        data_uri = f"data:{mime_type};base64,{base64.b64encode(audio).decode()}"
         response = await litellm.acompletion(
             model=t.model, timeout=timeout, litellm_metadata=tag,
             messages=[{"role": "user", "content": [

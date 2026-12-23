@@ -374,7 +374,7 @@ private fun PushRows(s: io.github.ronganam.dana.push.PushStatus) {
 internal fun AssistantPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = ServerConfig.prefs(context)
-    var liveTranscription by remember { mutableStateOf(prefs.getBoolean(DeviceSpeech.PREF_KEY, true)) }
+    var onPhone by remember { mutableStateOf(DeviceSpeech.isEnabled(context)) }
     SettingsPageFrame("Assistant & voice", onBack) {
         SettingsGroup {
             item {
@@ -394,9 +394,9 @@ internal fun AssistantPage(onBack: () -> Unit) {
             }
             item {
                 SwitchRow(
-                    "Live transcription", liveTranscription,
-                    { liveTranscription = it; prefs.edit { putBoolean(DeviceSpeech.PREF_KEY, it) } },
-                    supporting = "See your words as you speak. Off: your server transcribes after you stop."
+                    "Recognize speech on this phone", onPhone,
+                    { onPhone = it; prefs.edit { putBoolean(DeviceSpeech.PREF_KEY, it) } },
+                    supporting = "Off: your server turns speech into text. It handles mixed languages better and knows your people, rooms and projects."
                 )
             }
         }

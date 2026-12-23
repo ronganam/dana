@@ -1,7 +1,8 @@
 """Who the caller is, their addons, and running the addons of the server
 (docs/access.md, "Managing users"; ../docs/addons.md).
 
-    GET    /api/me                       → {id, name, access, capabilities: [..], addons: [..], languages: [..], currency}
+    GET    /api/me                       → {id, name, access, capabilities: [..], addons: [..], languages: [..], currency,
+                                              speech: {server, live}}
                                            (``addons``: the ones they have; ``languages`` / ``currency``: theirs,
                                            else the server's: core/user_locale.py; changed with PUT /api/profile)
     GET    /api/users                    → {users: [{id, name, access}]} (``manage_users`` only)
@@ -146,7 +147,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 from aiohttp import BodyPartReader, web
 
-from core import addon_dirs, cards, lifecycle, now_hidden, user_locale, users
+from core import addon_dirs, cards, lifecycle, llm, now_hidden, user_locale, users
 from core.access import CAPABILITIES
 from core.auth import request_user, requires
 from core.users import User
@@ -205,6 +206,9 @@ def me_payload(user: User) -> Dict[str, Any]:
         "kinds": addons_on,
         "languages": list(user_locale.languages(user)),
         "currency": user_locale.currency(user),
+        # What the server does with speech: "server": it can turn it into text; "live": with the words
+        # while the user talks (the phone then uses it instead of its own recognizer).
+        "speech": {"server": llm.transcriber() is not None, "live": llm.live_model() is not None},
     }
 
 

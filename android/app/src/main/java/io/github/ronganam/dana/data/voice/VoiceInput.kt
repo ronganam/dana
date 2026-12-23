@@ -34,7 +34,7 @@ object VoiceInput {
 
     /** How long to wait for the first words before giving up quietly. */
     @Volatile
-    var noSpeechTimeoutMs: Long = 3500L
+    var noSpeechTimeoutMs: Long = 6000L
 
     /** The longest utterance: it is sent when this long, even if the room never went quiet. */
     @Volatile

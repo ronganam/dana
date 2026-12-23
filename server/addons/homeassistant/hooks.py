@@ -1,9 +1,10 @@
 """The Home Assistant addon's background work (../docs/addons.md, "The
 manifest"): at start, every user's home map fetched in the background for
 their prompt; and the service that follows each user's Home Assistant state
-changes as ``homeassistant.state.changed`` events (:mod:`.states`)."""
+changes as ``homeassistant.state.changed`` events (:mod:`.states`); and the rooms
+and devices as words the user says (``spoken_words``: core/spoken_words.py)."""
 
-from typing import Any
+from typing import Any, List
 
 from core.addons import store
 from core.users import User
@@ -35,3 +36,11 @@ async def now_home(user: User) -> Any:
     if conn is None:
         return None
     return await pinned.pinned(user, conn, wait=pinned.NOW_WAIT_SECONDS)
+
+
+@addon.provide("spoken_words")
+def spoken_words(user: User) -> List[str]:
+    """The rooms, then the devices the user turns on and opens (a sensor is seldom asked for by name)."""
+    known = home_map.known_devices(user)
+    named = [name for eid, (name, _) in known.items() if eid.split(".")[0] in home_map.SPOKEN_DOMAINS]
+    return [*dict.fromkeys(area for _, area in known.values()), *named]

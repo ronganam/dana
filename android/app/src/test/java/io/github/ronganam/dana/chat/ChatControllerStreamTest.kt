@@ -73,6 +73,12 @@ class ChatControllerStreamTest {
     @Volatile private var runAnywayResponse: MockResponse = MockResponse()
     /** WebSocket upgrade paths (to inspect query params like `surface`). */
     @Volatile private var voicePaths = mutableListOf<String>()
+    /** What the server sends while the phone talks (one frame per chunk of audio), and after the `stop`. */
+    @Volatile private var voiceWords = listOf<String>()
+    @Volatile private var voiceAnswer = listOf(
+        JSONObject().put("type", "transcription").put("text", "remind me about this tomorrow"),
+        JSONObject().put("type", "state").put("state", JSONObject().put("status", "idle"))
+    )
     /** Text frames the phone sent on the voice socket (the `stop` frame). */
     @Volatile private var voiceFrames = mutableListOf<String>()
     /** What GET /api/sessions/{id} answers. */
@@ -91,11 +97,15 @@ class ChatControllerStreamTest {
                 return when {
                     path.contains("/api/assistant/voice_stream") -> {
                         voicePaths.add(path)
+                        val words = voiceWords.iterator()
                         MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                            override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                                if (words.hasNext()) webSocket.send(JSONObject().put("type", "transcription_partial").put("text", words.next()).toString())
+                            }
+
                             override fun onMessage(webSocket: WebSocket, text: String) {
                                 voiceFrames.add(text)
-                                webSocket.send(JSONObject().put("type", "transcription").put("text", "remind me about this tomorrow").toString())
-                                webSocket.send(JSONObject().put("type", "state").put("state", JSONObject().put("status", "idle")).toString())
+                                voiceAnswer.forEach { webSocket.send(it.toString()) }
                             }
 
                             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -552,18 +562,16 @@ class ChatControllerStreamTest {
         assertNotNull("included again for the next try", screens.armed)
     }
 
-    @Test
-    fun voiceSocketCarriesTheScreenTurnedOnWhileListening() {
-        // The server-transcribed path: PCM over the socket, then the stop frame.
+    /** The server is reachable and the microphone hears a steady loud voice. */
+    private fun someoneTalks() {
         ServerStatusMonitor.configure(FakeContext(tmp.newFolder("probe")), server.url("").toString())
         waitUntil(what = "server online") { ServerStatusMonitor.status.value.reachability == io.github.ronganam.dana.data.network.Reachability.ONLINE }
         VoiceInput.source = {
             object : PcmStream {
                 override fun read(buffer: ByteArray): Int {
                     Thread.sleep(40)
-                    val loud = true
                     for (i in buffer.indices step 2) {
-                        val v = if (loud) (if ((i / 2) % 2 == 0) 6000 else -6000) else 0
+                        val v = if ((i / 2) % 2 == 0) 6000 else -6000
                         buffer[i] = (v and 0xFF).toByte()
                         buffer[i + 1] = (v shr 8).toByte()
                     }
@@ -572,6 +580,68 @@ class ChatControllerStreamTest {
                 override fun close() {}
             }
         }
+    }
+
+    private fun quietAgain() {
+        VoiceInput.source = null
+        chat.release()
+        resetServerStatus()
+    }
+
+    @Test
+    fun theWordsShowWhileTheUserTalksAndBecomeTheMessage() {
+        someoneTalks()
+        voiceWords = listOf("remind", "remind me about these")
+        try {
+            chat.startVoiceRecording()
+            waitUntil(what = "live words") { chat.heard.value == "remind me about these" }
+            assertTrue("asks for them", voicePaths.single().contains("partial=1"))
+            val live = chat.chatMessages.value.single { it.isUser }
+            assertEquals("remind me about these", live.message)
+            assertTrue(live.isStreaming)
+            chat.stopVoiceRecording()
+            assertEquals("", chat.heard.value)
+            waitUntil(what = "the final text") { chat.chatMessages.value.any { it.isUser && it.message == "remind me about this tomorrow" } }
+            val said = chat.chatMessages.value.single { it.isUser }
+            assertEquals("one bubble, corrected in place", live.id, said.id)
+            assertFalse(said.isStreaming)
+        } finally {
+            quietAgain()
+        }
+    }
+
+    @Test
+    fun wordsThatBecameNoMessageDoNotStay() {
+        someoneTalks()
+        voiceWords = listOf("mm")
+        voiceAnswer = listOf(JSONObject().put("type", "no_speech"))
+        try {
+            chat.startVoiceRecording()
+            waitUntil(what = "live words") { chat.chatMessages.value.any { it.isUser } }
+            chat.stopVoiceRecording()
+            waitUntil(what = "the bubble gone") { chat.chatMessages.value.none { it.isUser } }
+        } finally {
+            quietAgain()
+        }
+    }
+
+    @Test
+    fun aRoomThatNeverGoesQuietEndsWhenTheWordsDo() {
+        someoneTalks()
+        voiceWords = listOf("open the gate")
+        try {
+            chat.startVoiceRecording()
+            waitUntil(timeoutMs = 8_000, what = "ended by itself") { voiceFrames.isNotEmpty() }
+            assertFalse(chat.isRecording.value)
+        } finally {
+            quietAgain()
+        }
+    }
+
+    @Test
+    fun voiceSocketCarriesTheScreenTurnedOnWhileListening() {
+        // PCM over the socket, then the stop frame.
+        someoneTalks()
         try {
             val screens = FakeScreens()
             chat.screenAttachments = screens
@@ -593,9 +663,7 @@ class ChatControllerStreamTest {
             assertTrue("text only on this path", bubble.images.isEmpty())
             assertEquals(null, screens.armed)
         } finally {
-            VoiceInput.source = null
-            chat.release()
-            resetServerStatus()
+            quietAgain()
         }
     }
 

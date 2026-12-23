@@ -937,8 +937,8 @@
       {
        "can_change": true,
        "default": true,
-       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
-       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -3266,8 +3266,8 @@
       {
        "can_change": true,
        "default": true,
-       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
-       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -5472,8 +5472,8 @@
       {
        "can_change": true,
        "default": true,
-       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
-       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -7600,8 +7600,8 @@
       {
        "can_change": true,
        "default": true,
-       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
-       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -9721,8 +9721,8 @@
       {
        "can_change": true,
        "default": true,
-       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
-       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -11842,8 +11842,8 @@
       {
        "can_change": true,
        "default": true,
-       "description": "Prepare an answer to a question that waited two hours, for the user to change and send themselves",
-       "help": "A question that waited two hours gets an answer written the way you write. Nothing is sent until you tap Send. It needs the add-on How you write.",
+       "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -13557,7 +13557,11 @@
     "he",
     "en"
    ],
-   "name": "Robin Levi"
+   "name": "Robin Levi",
+   "speech": {
+    "live": false,
+    "server": false
+   }
   },
   "status": 200
  },
@@ -13584,7 +13588,11 @@
    "languages": [
     "en"
    ],
-   "name": "Bob Builder"
+   "name": "Bob Builder",
+   "speech": {
+    "live": false,
+    "server": false
+   }
   },
   "status": 200
  },

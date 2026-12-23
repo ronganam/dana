@@ -131,7 +131,7 @@ class ChatController(
     val pendingExtension: StateFlow<PendingExtension?> = prompts.extension
 
     val isRecording: StateFlow<Boolean> = voice.isRecording
-    /** The words heard so far while listening (on-device recognition): the ask fields show them in place of "Listening…". */
+    /** The words heard so far while listening: the ask fields show them in place of "Listening…". */
     val heard: StateFlow<String> = voice.heard
     /** The mic's loudness while listening (0..1), null while it isn't hearing yet: the ask fields' level bars. */
     val voiceLevel: StateFlow<Float?> = voice.level
@@ -845,10 +845,18 @@ class ChatController(
     /** The server transcribed an utterance from the voice socket: the user's bubble (with the screen sent with it). */
     private fun showUtterance(text: String) {
         val sentScreen = voice.takeSentScreen()
-        if (sentScreen != null) {
-            transcript.appendSoon(screenBubble(text, sentScreen, spoken = true))
-        } else {
-            appendAndGetId(ChatTranscript.YOU, text, true, spoken = true)
+        // The words shown while the user talked become the message, corrected.
+        val live = voice.takeLiveBubble()
+        when {
+            live != null -> transcript.settleUser(live, if (sentScreen != null) screenBubble(text, sentScreen, spoken = true) else {
+                val o = origin(spoken = true)
+                ChatMessage(
+                    sender = ChatTranscript.YOU, message = text, isUser = true, timestamp = System.currentTimeMillis(),
+                    device = deviceParam().orEmpty(), input = o.input, surface = o.surface
+                )
+            })
+            sentScreen != null -> transcript.appendSoon(screenBubble(text, sentScreen, spoken = true))
+            else -> appendAndGetId(ChatTranscript.YOU, text, true, spoken = true)
         }
     }
 

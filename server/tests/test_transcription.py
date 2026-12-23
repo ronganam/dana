@@ -4,7 +4,8 @@ a local Whisper server (an OpenAI-compatible fake: the model downloaded once on 
 transcript), and the unavailable path: a typed error before anything is sent, the admins'
 `transcription` self-check, and each caller saying it needs a transcription model (the web voice
 upload's 503, the voice stream's error frame, the Telegram reply, a call recording marked failed,
-a WhatsApp voice note skipped or read as not transcribed); `llm.read_file`: a PDF and a photo sent
+a WhatsApp voice note skipped or read as not transcribed); Gemini's speech-to-text model given the
+user's languages and own words and no prompt; `llm.read_file`: a PDF and a photo sent
 to the chat model as a file / image part, text decoded, unknown kinds and oversized files refused,
 audio without a transcription model raising the typed error.
 
@@ -34,7 +35,7 @@ from addons import bootstrap as addons_bootstrap
 db.migrate()
 users.bootstrap()
 addons_bootstrap.bootstrap()
-from core import assistant_api, checks, llm, llm_provider, paths
+from core import assistant_api, checks, llm, llm_provider, paths, spoken_words, user_locale
 from core.auth import setup_auth
 from core.addons import store
 from core.telegram_bot import TelegramBot
@@ -90,7 +91,10 @@ def test_order():
     env(GEMINI_API_KEY="test-key", OPENAI_API_KEY="test-key", WHISPER_URL="http://whisper.test:8000")
     choose("gemini")
     check("order: the chosen provider's own audio model next (Gemini, its key set)",
-          llm.transcriber() == llm.Transcriber("gemini/gemini-3.1-flash-lite", "provider"))
+          llm.transcriber() == llm.Transcriber("gemini/gemini-transcribe-1", "provider"))
+    check("order: call recordings and saved media keep Gemini's audio chat model",
+          llm.transcriber("call_transcript") == llm.Transcriber("gemini/gemini-3.1-flash-lite", "provider"))
+    check("live: Gemini's speech model has a live partner", llm.live_model() == "gemini/gemini-transcribe-live-1")
     env(OPENAI_API_KEY="test-key")
     choose("gemini")
     check("order: the chosen provider without its key is passed over (→ OPENAI_API_KEY)",
@@ -100,13 +104,17 @@ def test_order():
     check("order: Claude chosen hears no audio (→ WHISPER_URL)", llm.transcriber().why == "WHISPER_URL")
     env(MODEL="gemini/gemini-3.5-flash", GEMINI_API_KEY="test-key")
     check("order: no choice: the chat model's provider when it hears audio",
-          llm.transcriber() == llm.Transcriber("gemini/gemini-3.1-flash-lite", "provider"))
+          llm.transcriber() == llm.Transcriber("gemini/gemini-transcribe-1", "provider"))
     env(GEMINI_API_KEY="test-key", OPENAI_API_KEY="test-key")
     choose("claude")
     check("order: Claude chosen, a Gemini key → Gemini's audio model, before an OpenAI key",
-          llm.transcriber() == llm.Transcriber("gemini/gemini-3.1-flash-lite", "GEMINI_API_KEY"))
+          llm.transcriber() == llm.Transcriber("gemini/gemini-transcribe-1", "GEMINI_API_KEY")
+          and llm.transcriber("call_transcript").model == "gemini/gemini-3.1-flash-lite")
+    env(GEMINI_API_KEY="test-key", TRANSCRIBE_MODEL="openai/gpt-4o-transcribe")
+    check("live: none for a model set in env that has no live partner", llm.live_model() is None)
     env(OPENAI_API_KEY="test-key", WHISPER_URL="http://whisper.test:8000")
-    check("order: OPENAI_API_KEY before a Whisper server", llm.transcriber().model == "openai/gpt-4o-transcribe")
+    check("order: OPENAI_API_KEY before a Whisper server", llm.transcriber().model == "openai/gpt-4o-transcribe"
+          and llm.live_model() is None)
     env(WHISPER_URL="http://whisper.test:8000/")
     check("order: WHISPER_URL → the default Whisper model on its /v1", llm.transcriber() == llm.Transcriber(
         "openai/Systran/faster-whisper-small", "WHISPER_URL", "http://whisper.test:8000/v1"))
@@ -151,6 +159,31 @@ async def test_whisper():
     finally:
         await server.close()
         env()
+
+
+async def test_gemini_speech():
+    """Gemini's speech-to-text model: the languages and the user's words as settings, no prompt."""
+    env(GEMINI_API_KEY="test-key")
+    sent = []
+
+    async def fake(**kwargs):
+        sent.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=" turn off the lamp "))])
+
+    with patch.object(llm.litellm, "acompletion", new=fake), users.acting_as(ROBIN), \
+            patch.object(spoken_words, "for_user", new=AsyncMock(return_value=["Maya", "Desk lamp"])):
+        text = await llm.transcribe(b"\x00" * 100, "audio/ogg", note="ignored here")
+        await llm.transcribe(b"\x00" * 100, "audio/ogg", purpose="call_transcript", note="Part 1 of 2.")
+    speech, call = sent
+    config = speech["extra_body"]["generationConfig"]["audioTranscriptionConfig"]
+    check("gemini speech: the text, trimmed", text == "turn off the lamp", text)
+    check("gemini speech: the audio alone, with the languages and the user's words",
+          speech["model"] == "gemini/gemini-transcribe-1" and [p["type"] for p in speech["messages"][0]["content"]] == ["file"]
+          and config == {"languageCodes": list(user_locale.languages(ROBIN)), "customVocabulary": ["Maya", "Desk lamp"]}, speech)
+    check("gemini speech: a call recording is still asked with the prompt and its note",
+          call["model"] == "gemini/gemini-3.1-flash-lite" and "extra_body" not in call
+          and call["messages"][0]["content"][0]["text"].endswith("Part 1 of 2."), call)
+    env()
 
 
 async def test_unavailable():
@@ -296,6 +329,7 @@ async def main():
     test_order()
     await test_read_file()
     await test_whisper()
+    await test_gemini_speech()
     await test_unavailable()
     await test_voice_endpoints()
     await test_telegram()

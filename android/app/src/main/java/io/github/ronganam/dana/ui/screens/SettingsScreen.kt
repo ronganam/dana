@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import io.github.ronganam.dana.BuildConfig
-import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.notifications.NotificationSettings
 import io.github.ronganam.dana.data.pairing.PairedDevice
 import io.github.ronganam.dana.data.sync.CallUploadSettings
@@ -80,7 +79,7 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
     val pairAgain = remember(config) { PairAgain.needed(context) }
     // Re-read when coming back from a sub-page.
     val page = shell.settingsPage
-    val live = remember(page) { ServerConfig.prefs(context).getBoolean(DeviceSpeech.PREF_KEY, true) }
+    val speechOnPhone = remember(page) { DeviceSpeech.isEnabled(context) }
     val recordings = remember(page) { CallUploadSettings.enabled(context) }
     val captured = remember(page) { NotificationSettings.enabled(context) }
     val phone = !BuildConfig.KIOSK && !BuildConfig.TV
@@ -113,7 +112,7 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
                 ) { shell.openSettingsPage(SettingsPage.NOTIFICATIONS) }
             }
             item {
-                LinkRow(SettingsPage.ASSISTANT.title, "Live transcription ${if (live) "on" else "off"}", Icons.Outlined.Mic) {
+                LinkRow(SettingsPage.ASSISTANT.title, if (speechOnPhone) "Speech recognized on this phone" else "Speech recognized by your server", Icons.Outlined.Mic) {
                     shell.openSettingsPage(SettingsPage.ASSISTANT)
                 }
             }

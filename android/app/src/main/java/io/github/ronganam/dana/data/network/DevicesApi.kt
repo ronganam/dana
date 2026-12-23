@@ -19,8 +19,13 @@ data class MeAnswer(
     val name: String = "",
     val addons: TextList = emptyList(),
     val languages: TextList = emptyList(),
-    val currency: OptString = null
+    val currency: OptString = null,
+    val speech: SpeechAnswer? = null
 )
+
+/** What the server does with speech: [server] it can turn it into text, [live] with the words while the user talks. */
+@Serializable
+data class SpeechAnswer(val server: Boolean = false, val live: Boolean = false)
 
 /** One event of the phone's outbox: its number, type and data (read per type by `PhoneEvents`). */
 @Serializable

@@ -39,8 +39,12 @@ class Provider:
     key_env: str
     # Model per profile (core/purposes.py): fast = background jobs, balanced = chat, deep.
     models: Dict[str, str]
-    # Its own audio → text model, with the same key ("": it hears no audio; core/llm.py transcriber).
+    # Its own audio → text model for recordings, with the same key ("": it hears no audio; core/llm.py transcriber).
     transcribe: str = ""
+    # Its speech-to-text model for what is said to Dana and voice notes ("": the one above does both), and the
+    # one that gives the words while the user still talks ("": none).
+    voice: str = ""
+    live: str = ""
     # Where to get a key (shown next to the field).
     key_url: str = ""
     # Tool use is not dependable yet (a local model).
@@ -50,7 +54,7 @@ class Provider:
 
     def public(self) -> Dict[str, Any]:
         return {"id": self.id, "label": self.label, "key_env": self.key_env, "models": dict(self.models),
-                "transcribe": self.transcribe, "key_url": self.key_url, "experimental": self.experimental,
+                "transcribe": self.voice or self.transcribe, "key_url": self.key_url, "experimental": self.experimental,
                 "local": self.local}
 
 
@@ -71,7 +75,8 @@ PROVIDERS: Dict[str, Provider] = {
     "gemini": Provider("gemini", "Gemini", "GEMINI_API_KEY",
                        {"fast": "gemini/gemini-3.1-flash-lite", "balanced": "gemini/gemini-3.5-flash",
                         "deep": "gemini/gemini-3.1-pro-preview"},
-                       transcribe="gemini/gemini-3.1-flash-lite", key_url="https://aistudio.google.com/apikey"),
+                       transcribe="gemini/gemini-3.1-flash-lite", voice="gemini/gemini-transcribe-1",
+                       live="gemini/gemini-transcribe-live-1", key_url="https://aistudio.google.com/apikey"),
     OLLAMA: Provider(OLLAMA, "Local model (Ollama)", "", {}, experimental=True, local=True),
 }
 
@@ -140,14 +145,15 @@ def job_model(job: str) -> Optional[str]:
     return profile_model(JOB_PROFILES.get(job, "fast"))
 
 
-def audio_model(chat_provider: str = "") -> Optional[str]:
+def audio_model(chat_provider: str = "", *, voice: bool = False) -> Optional[str]:
     """The audio → text model of the chosen provider; with no choice, of the
     provider whose LiteLLM name is ``chat_provider`` (the chat model's). None
-    when that provider hears no audio (Claude, a local model)."""
+    when that provider hears no audio (Claude, a local model). ``voice``: its
+    model for speech (what is said to Dana, voice notes), not for recordings."""
     p = chosen()
     if p is None:
         p = PROVIDERS.get(chat_provider)
-    return (p.transcribe or None) if p is not None else None
+    return ((voice and p.voice) or p.transcribe or None) if p is not None else None
 
 
 def catalog() -> Optional[List[Dict[str, Any]]]:
