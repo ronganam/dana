@@ -7,8 +7,10 @@ import { access, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 // Patchright: Playwright with the page-visible automation leaks (Runtime.enable, console hooks) removed.
 import { chromium } from 'patchright-core';
+import { restoreCookies, saveCookies } from './cookies.js';
 import { log, logError } from './log.js';
 import { Invalid } from './messages.js';
+import { Passkeys } from './passkeys.js';
 import { resolveProfileDir, safeFileName } from './paths.js';
 import { View } from './view.js';
 
@@ -28,6 +30,16 @@ const ARGS = ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_p
 // Playwright's --enable-automation sets navigator.webdriver and the "controlled by automated software"
 // bar; its --disable-extensions would turn the ad blocker off.
 const IGNORE_ARGS = ['--enable-automation', '--disable-extensions'];
+// The payment sheet and the site sign-in sheet (FedCM) are windows of the browser itself: the live view cannot
+// show them and they swallow the page's clicks (docs/browser.md, "Passkeys and other windows of the browser").
+// Without them sites use their own pages. Added to Playwright's own list: Chromium reads only the last switch.
+// BackForwardCache: a page brought back from it never loads again, so every step after "back" waited 15 s.
+const NO_FEATURES = ['WebPayments', 'FedCm', 'BackForwardCache'];
+const PLAYWRIGHT_NO_FEATURES = ['AvoidUnnecessaryBeforeUnloadCheckSync', 'DestroyProfileOnBrowserClose',
+  'DialMediaRouteProvider', 'GlobalMediaControls', 'HttpsUpgrades', 'LensOverlay', 'PaintHolding',
+  'ThirdPartyStoragePartitioning', 'BlockOriginHeaderModificationOnRedirect', 'AvoidCorsURLLoaderRestartOnRedirect',
+  'Translate', 'AutoDeElevate', 'OptimizationHints', 'NetworkTimeServiceQuerying', 'AimEnabled'];
+const COOKIES_EVERY = 60_000;
 
 /**
  * The languages a browser of `locale` sends, as a real one does: he-IL → he-IL,he,en-US,en.
@@ -44,7 +56,8 @@ export function acceptLanguages(locale) {
  * @param {string[]} extensions unpacked extension folders to load
  */
 export function launchArgs(spec, extensions) {
-  const args = [...ARGS, `--lang=${spec.locale}`, `--accept-lang=${acceptLanguages(spec.locale)}`];
+  const args = [...ARGS, `--disable-features=${[...PLAYWRIGHT_NO_FEATURES, ...NO_FEATURES].join(',')}`,
+    `--lang=${spec.locale}`, `--accept-lang=${acceptLanguages(spec.locale)}`];
   if (extensions.length) {
     args.push(`--disable-extensions-except=${extensions.join(',')}`, `--load-extension=${extensions.join(',')}`);
   } else {
@@ -90,6 +103,10 @@ export class Session extends EventEmitter {
     this.tmpDir = dirs.tmpDir;
     this.downloadsDir = dirs.downloadsDir;
     this.lan = spec.lan;
+    /** @type {Set<import('node:net').Socket>} open connections to the home network */
+    this.lanSockets = new Set();
+    /** What stood in password fields: no snapshot tells it (actions.js, notePasswords). @type {Set<string>} */
+    this.passwords = new Set();
     this.viewport = spec.viewport;
     this.locale = spec.locale;
     this.timezone = spec.timezone;
@@ -100,7 +117,7 @@ export class Session extends EventEmitter {
     this.context = null;
     /** @type {Map<string, import('patchright-core').Page>} */
     this.tabs = new Map();
-    /** @type {Map<import('patchright-core').Page, {id: string, inflight: number, loading: boolean, title: string}>} */
+    /** @type {Map<import('patchright-core').Page, {id: string, inflight: number, loading: boolean, title: string, passkeys: Passkeys, ready: Promise<void>}>} */
     this.pages = new Map();
     /** @type {string[]} tab ids, the most recently shown last */
     this.order = [];
@@ -111,6 +128,7 @@ export class Session extends EventEmitter {
     /** @type {Promise<{name: string, size: number} | null>[]} */
     this.downloads = [];
     this.closing = false;
+    this.cookieTimer = null;
     this.queue = Promise.resolve();
     this.view = new View(this);
     this.setMaxListeners(50);
@@ -149,6 +167,12 @@ export class Session extends EventEmitter {
     });
     for (const page of context.pages()) this.activate(this.attach(page));
     if (!this.tabs.size) await context.newPage();
+    await Promise.all([...this.pages.values()].map((p) => p.ready));
+    if (this.profileAbs) {
+      const folder = this.profileAbs;
+      this.cookieTimer = setInterval(() => { saveCookies(context, folder); }, COOKIES_EVERY);
+      this.cookieTimer.unref();
+    }
   }
 
   /**
@@ -159,7 +183,9 @@ export class Session extends EventEmitter {
   attach(page) {
     const known = this.pages.get(page);
     if (known) return known.id;
-    const state = { id: `t${this.nextTab++}`, inflight: 0, loading: false, title: '' };
+    const passkeys = new Passkeys();
+    const state = { id: `t${this.nextTab++}`, inflight: 0, loading: false, title: '', passkeys,
+      ready: passkeys.attach(/** @type {any} */ (this.context), page) };
     this.tabs.set(state.id, page);
     this.pages.set(page, state);
     const done = () => { state.inflight = Math.max(0, state.inflight - 1); };
@@ -226,6 +252,20 @@ export class Session extends EventEmitter {
     const page = this.tabs.get(this.activeId) ?? [...this.tabs.values()].at(-1);
     if (!page) throw new HttpError(409, 'no_page', 'The session has no open tab');
     return page;
+  }
+
+  /**
+   * Let the browser reach the home network, or not any more (its open connections there are cut).
+   * @param {boolean} on
+   */
+  setLan(on) {
+    this.lan = on;                                   // the proxy asks the session for every connection
+    if (!on) for (const socket of this.lanSockets) socket.destroy();
+  }
+
+  /** The virtual security keys of the active tab. */
+  passkeys() {
+    return this.pages.get(this.activePage())?.passkeys;
   }
 
   /**
@@ -366,6 +406,8 @@ export class Session extends EventEmitter {
     this.closing = true;
     if (this.dialog) clearTimeout(this.dialog.timer);
     this.view.close(reason);
+    clearInterval(this.cookieTimer);
+    if (this.profileAbs && this.context) await within(saveCookies(this.context, this.profileAbs), 5_000, undefined);
     await within(this.context?.close() ?? Promise.resolve(), 15_000, undefined);
     if (this.tmpDir) await rm(this.tmpDir, { recursive: true, force: true }).catch(() => {});
     this.emit('closed', reason);
@@ -453,6 +495,7 @@ export class SessionManager {
         args: launchArgs(spec, this.extensions),
         ignoreDefaultArgs: IGNORE_ARGS,
       });
+      if (profileAbs) await restoreCookies(context, profileAbs);
       this.sessions.set(spec.id, session);
       await session.adopt(context);
     } catch (e) {

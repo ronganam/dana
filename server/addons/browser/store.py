@@ -15,10 +15,13 @@ from core.users import User
 MAX_PROFILES = 10
 MAX_NAME = 40
 KEEP_TASKS = 50
-DEFAULT_PROFILE = "Default"
+MAX_ACCOUNTS = 40
+# The profile that carries the user's own sign-ins (docs/browser.md, "Staying signed in").
+DEFAULT_PROFILE = "Personal"
 
 profiles = UserTable("browser_profiles")
 tasks = UserTable("browser_tasks")
+accounts = UserTable("browser_accounts")
 
 
 class StoreError(ValueError):
@@ -98,6 +101,7 @@ def delete_profile(user: User, profile_id: str) -> bool:
     """Forget the profile and remove its folder (its session must be closed first)."""
     if not profiles.delete(user, profile_id):
         return False
+    accounts.delete_where(user, "profile_id = ?", (profile_id,))
     shutil.rmtree(profile_dir(user, profile_id), ignore_errors=True)
     return True
 
@@ -107,13 +111,32 @@ def touch_profile(user: User, profile_id: str) -> None:
 
 
 def ensure_default_profile(user: User) -> Dict[str, Any]:
-    """The user's first profile, made ("Default") when they have none."""
+    """The user's first profile, made (:data:`DEFAULT_PROFILE`) when they have none."""
     found = list_profiles(user)
     return found[0] if found else add_profile(user, DEFAULT_PROFILE)
 
 
+def signed_in(user: User, profile_id: str) -> List[Dict[str, str]]:
+    """Where the profile is signed in, as far as Dana saw: ``[{site, account, at}]``, newest first."""
+    return [{"site": r["site"], "account": r["account"], "at": r["at"]}
+            for r in accounts.list(user, where="profile_id = ?", params=(profile_id,), order="at DESC, site")]
+
+
+def set_signed_in(user: User, profile_id: str, site: str, account: str, on: bool = True) -> None:
+    """Remember that the profile is signed in to ``site`` (as ``account``, "" = not known), or no longer is."""
+    known = {a["site"]: a["account"] for a in signed_in(user, profile_id)}
+    accounts.delete_where(user, "profile_id = ? AND site = ?", (profile_id, site))
+    if not on:
+        return
+    accounts.insert(user, {"id": new_id("i"), "profile_id": profile_id, "site": site,
+                           "account": account or known.get(site, ""), "at": stamp()})
+    accounts.delete_where(user, "profile_id = ? AND id NOT IN (SELECT id FROM browser_accounts WHERE user_id = ? AND "
+                          "profile_id = ? ORDER BY at DESC LIMIT ?)", (profile_id, user.id, profile_id, MAX_ACCOUNTS))
+
+
 def forget_user(user: User) -> None:
     """Everything of the user's browser: rows and profile folders (the addon was turned off)."""
+    accounts.delete_where(user)
     profiles.delete_where(user)
     tasks.delete_where(user)
     shutil.rmtree(paths.BROWSER_DIR / "profiles" / user.id, ignore_errors=True)

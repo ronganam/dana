@@ -1,6 +1,6 @@
 # The browser
 
-Dana can use a real web browser: open sites, read them, click, type and fill in forms, in a **persistent profile** (cookies and sign-ins kept, like the user's own browser) or a **fresh sandbox** (nothing kept, removed when it closes). The user can watch any session live, take over (to sign in, solve a captcha, help), hand it back, and decide how often Dana asks before it acts.
+Dana can use a real web browser: open sites, read them, click, type and fill in forms, in a **persistent profile** (cookies and sign-ins kept, like the user's own browser; the first one, **Personal**, is where Dana works unless told otherwise) or a **fresh sandbox** (nothing kept, removed when it closes). The user can watch any session live, take over (to sign in, solve a captcha, help), hand it back, and decide how often Dana asks before it acts.
 
 Code: the official `browser` add-on (`addons/browser/`) and its worker (`addons/browser/worker/`, Node + Patchright (Playwright) + Chromium, published as `ghcr.io/ronganam/dana-browser-worker:<Dana version>`). Tests: `addons/browser/tests/test_browser.py` (the add-on against a fake worker and a scripted model), `addons/browser/worker/test/test_*.mjs` (the worker's own; the ones needing Chromium skip without it). The wire contract is `tests/fixtures/browser_web.json` (read by the Android contract tests and `tests/test_web_browser.mjs`).
 
@@ -32,7 +32,7 @@ How often Dana asks before a step in the browser. The user's default is the add-
 | Mode | Asks before |
 |---|---|
 | `never` | nothing: every step runs |
-| `auto` (default) | steps that commit something: the sub-agent marks a step `commits` when it buys or pays, sends or posts, books, signs up, deletes, changes an account or a setting, or accepts terms. Typing a password or a payment card number is never done by the sub-agent at all: it asks the user to take over |
+| `auto` (default) | steps that commit something: the sub-agent marks a step `commits` when it buys or pays, sends or posts, books, signs up, deletes, changes an account or a setting, or accepts terms. The sub-agent never types a password or a payment card number itself: a password comes from the user's password manager ("Signing in with a saved login": asked in every mode) or the user takes over |
 | `always` | every step that acts: navigate, click, type, select, press a key, a dialog, a tab |
 
 Reading (looking at the page, reading its text, scrolling, waiting) never asks. A step that asks is not run until it is answered: **Allow** runs it and the task goes on, **Deny** tells the sub-agent "the user said no to this step" and it goes on without it. Where it can be answered (any one answers it, the others follow):
@@ -42,18 +42,38 @@ Reading (looking at the page, reading its text, scrolling, waiting) never asks. 
 
 ## Needs you
 
-The sub-agent hands the browser to the user when only a person can go on: signing in, a password or card number, a captcha, two-factor codes, anything it is unsure the user wants. The task becomes `needs_user` with the reason, the session's control becomes `user`, the live activity says "Needs you · <reason>" (alerting once) and opens the Browser screen. When the user is done they press **Continue** (the screen or the live activity: `POST /api/browser/tasks/{id}/resume`), or tell Dana in chat (`browser_continue(task_id, note=…)`); the sub-agent then looks at the page again and goes on.
+The sub-agent hands the browser to the user when only a person can go on: signing in without a saved login, a card number, a captcha, two-factor codes, anything it is unsure the user wants. The task becomes `needs_user` with the reason, the session's control becomes `user`, the live activity says "Needs you · <reason>" (alerting once) and opens the Browser screen. When the user is done they press **Continue** (the screen or the live activity: `POST /api/browser/tasks/{id}/resume`), or tell Dana in chat (`browser_continue(task_id, note=…)`); the sub-agent then looks at the page again and goes on.
+
+## Staying signed in
+
+- **Personal** (`store.DEFAULT_PROFILE`) is each user's first profile and the default place of a browse (the `default_session` setting changes that). Signing in to a site there once, by hand or with a saved login, is meant to last: Chromium keeps the cookies on disk, and the worker also keeps **session cookies**, which Chromium drops when it closes and many sites sign in with (`worker/src/cookies.js`: `session-cookies.json` in the profile's folder, mode 600, saved every minute and when the browser closes, given back when it opens, dropped after 30 days). A site can still end a sign-in by its own rules.
+- A name the model gives that no profile has (usually the site's: "claude-console") means the default profile, and the answer says so: it is never an error that costs the user a sign-in.
+- **Where each profile is signed in** (`browser_accounts`: site, account, when): the sub-agent notes it when a page shows it (its `account` tool; the site is the page's own host, the account only what looks like an email or a user name: a page's words never get into Dana's prompt). The Browser screen lists it under the profile, and Dana's prompt names the profiles with their sites. What the list says is what Dana last saw, not a promise.
+- An open profile's browser is switched to the home-network setting of whoever uses it next (`POST /sessions/{id}/lan`), never while a task works in it; switching it off cuts the open connections.
+
+## Signing in with a saved login
+
+With a password manager connected (an add-on that provides `site_logins`: Bitwarden, `docs/bitwarden.md`), the sub-agent has one more tool, `sign_in(field, ref, account, submit)` (`addons/browser/signin.py`): `field` is `username`, `password`, `code` (an authenticator app's) or `passkey`.
+
+1. **Which site** is the worker's word, never the model's: the origin of the document that holds the field (a frame's own, not the page's). Only `https`.
+2. **Which login**: those saved for that origin. Several: the sub-agent is told their user names and picks the one the task or the page names, or asks the user. One the password manager protects with the master password is left to the user.
+3. **The user is asked, whatever the ask mode**: "Sign in to accounts.example.com as robin@example.com", where every other question is answered (the chat's card, the live activity, the Browser screen); lowering the ask mode does not answer it. One yes covers that login on that site for 15 minutes of that run of the task (user name, password, code); a no is final for the run.
+4. **Filling in**: only then is the secret read and handed to the worker, which checks the origin again on the very element it fills, and types a password only into a password field. A saved password is tried twice at most.
+
+What was typed reaches no model, step, stored row or log: errors of the fill never name it; the worker takes the values of password fields out of every snapshot, typed by whomever, also after a page's own "show password"; Dana takes what she typed out of every text, address and title of that browser (`signin.redact`), and takes no screenshot for the model while the page may show it. The user watching the live view sees the page as it is.
+
+A task from a conversation that read others' words and that no one approved on a card is not offered saved logins.
 
 ## What the main agent gets
 
 | Tool | What |
 |---|---|
-| `browse(task="", tasks=None, session="", ask="")` | starts a task. `session`: a profile's name (persistent), `"fresh"` (a sandbox), or "" for the user's default (`default_session` setting: a profile, else the first profile). A profile's open session is reused, page and all, when it runs no task (else: "busy"). `ask`: "" for the user's default, else `never` / `auto` / `always` (only when the user asked in their own words). Waits up to `BROWSE_WAIT` (120 s) for the task to finish, ask or need the user, then returns where it stands; a task still running goes on by itself and its end is pushed. **`tasks`**: several independent tasks (up to 8, `task` counts as one more) started side by side, each its own task in its own session: a fresh sandbox each, or with `session` naming a profile the first in it and the others in sandboxes (a profile opens in one browser only). One call, so one approval card when it asks (it lists the tasks: `describe=`). It waits (the same 120 s) until none of them simply runs or waits for a browser, and answers with one short entry per task (`N. Task <id> (<request>): <status>.`, what it waits on, `Result: …`; `Queued (…)` for one waiting for a free browser; `Not started (…)` with why); the unfinished go on by themselves, each told to the user as it ends, and stay continuable by id. `acts_outside` (an untrusted turn asks first) and `wary` (so does a turn after others' or an app's words were read earlier in the conversation); its result is untrusted (it comes from web pages). **From such a conversation** (`core.authorship.taint`: it read others' or a connected app's words) a browse always runs in fresh sandboxes, signed in nowhere, that cannot reach the home network whatever the `lan` setting (`open_session(lan=False)`), with the stricter of the user's `ask` and `auto`: the model's `ask` and `session` are ignored there |
+| `browse(task="", tasks=None, session="", ask="")` | starts a task. `session`: a profile's name (persistent), `"fresh"` (a sandbox), or "" for the user's default (`default_session` setting: a profile, else the first profile, Personal); an unknown name is the default too, and the answer says so. A profile's open session is reused, page and all, when it runs no task (else: "busy"). `ask`: "" for the user's default, else `never` / `auto` / `always` (only when the user asked in their own words). Waits up to `BROWSE_WAIT` (120 s) for the task to finish, ask or need the user, then returns where it stands; a task still running goes on by itself and its end is pushed. **`tasks`**: several independent tasks (up to 8, `task` counts as one more) started side by side, each its own task in its own session: a fresh sandbox each, or with `session` naming a profile the first in it and the others in sandboxes (a profile opens in one browser only). One call, so one approval card when it asks (it lists the tasks: `describe=`). It waits (the same 120 s) until none of them simply runs or waits for a browser, and answers with one short entry per task (`N. Task <id> (<request>): <status>.`, what it waits on, `Result: …`; `Queued (…)` for one waiting for a free browser; `Not started (…)` with why); the unfinished go on by themselves, each told to the user as it ends, and stay continuable by id. `acts_outside` (an untrusted turn asks first) and `wary` (so does a turn after others' or an app's words were read earlier in the conversation); its result is untrusted (it comes from web pages). **From such a conversation** (`core.authorship.taint`: it read others' or a connected app's words) a browse cannot reach the home network whatever the `lan` setting (`open_session(lan=False)`) and runs with the stricter of the user's `ask` and `auto` (the model's `ask` is ignored). Its card says where it runs ("In: Personal, signed in to your sites", "A sandbox, signed in nowhere"), and once the user approved that card it runs there (`action_log.approved`). A call that ran without a card (a connected app's, a watch's) gets fresh sandboxes, signed in nowhere, and no saved logins |
 | `browser_continue(task_id, approve=None, note="", ask="")` | answers what a task waits on and waits again like `browse`: `approve=true` runs the waiting step (asks with the approval card first: the step in words), `approve=false` refuses it, `note` resumes a `needs_user` task or gives a running / finished task more to do in the same session ("now open the second result"), `ask` switches its mode (ignored in a conversation that read others' or an app's words: the model cannot loosen it there; a `note` there is `wary` and asks). Not for waiting: its docstring, the add-on's guide and every "still working" answer tell the main agent to answer with what it has rather than call it only to wait. Untrusted result |
 | `browser_tasks()` | the user's open sessions, the queued tasks of sets, and recent tasks (status, what it waits on, the result) |
 | `browser_stop(task_id="", close=False)` | stops a task (`""`: every running one, and drops the queued ones of sets); `close` also closes its session |
 
-The add-on's prompt section names the user's tasks that wait on them or ended in the last six hours (id, request, status; never page text), so "what happened with the flight search?" finds it.
+The add-on's prompt section names the user's profiles (and where each is signed in) and their tasks that wait on them or ended in the last six hours (id, request, status; never page text), so "what happened with the flight search?" finds it.
 
 When a task ends, asks or needs the user while no `browse` / `browser_continue` call waits for it, Dana tells the user: the live activity updates (an alert for a question; a final for the end) and a message goes out (`notify.send`, kind `browser` with `{task_id, status, title, text, open}`: the phone's push, Telegram). The phone shows it as a notification only for `done` / `failed` (its Live Update already alerts for a question).
 
@@ -74,6 +94,8 @@ When a task ends, asks or needs the user while no `browse` / `browser_continue` 
 | `GET /sessions/{id}/screenshot` | → `image/jpeg` of the viewport (quality 70) |
 | `POST /sessions/{id}/act` | `{action, …}` → `{ok, error?, page, download?}`; see below |
 | `POST /sessions/{id}/viewport` | `{width, height}` → `<info>` |
+| `POST /sessions/{id}/lan` | `{lan: bool}` → `<info>`: the home network on or off for the open browser (off cuts its open connections) |
+| `GET /sessions/{id}/field?ref=e12` | → `{page, field: {origin, tag, type} \| null}`: what the element is and the origin of the document that holds it (null: no such ref) |
 
 `<info>` = `{id, owner, profile_dir, lan, viewport, page, created_at}`; `page` = `{url, title, loading, tabs: [{id, url, title, active}]}`. Errors are `{error: "<code>", message}` with 4xx; an action that fails on the page (no such ref, a timeout) answers 200 with `ok: false` and a `message` the model can read. A snapshot answers within about 17 s even while a page never finishes loading (with what it has); when the worker still does not answer in Dana's wait (30 s, 45 s for an action), Dana's API answers 504 `timeout` (503 `worker_unavailable` when the worker is not running) and the browsing agent is told the page did not answer, so the task goes on.
 
@@ -94,6 +116,8 @@ When a task ends, asks or needs the user while no `browse` / `browser_continue` 
 | `dialog` | `accept`, `text` (a prompt's answer) |
 | `upload` | `ref`, `files` (paths under `downloads/<session>/`) |
 | `wait` | `seconds` (≤ 10), or `text` (until it appears, ≤ 10 s) |
+| `login` | `ref`, `field` (`username` / `password` / `code`), `text`, `origin`, `submit`: fills a saved login in, only while the field's document is of `origin`, a password only into a password field; a failure never names the text |
+| `passkey` | `credential: {id, rp_id, key, user_handle}` (base64): the tab signs in with it for three minutes; refused on a page that is not `rp_id`'s |
 
 A ref resolves with `page.getByRef(ref)` against the last snapshot; a stale ref answers `ok: false` "take a new snapshot". Downloads go to `downloads/<session>/<name>` and the act's answer carries `download: {name, size}`. Dialogs are kept open until a `dialog` action (the snapshot shows them); a dialog left open 60 s is dismissed.
 
@@ -102,6 +126,14 @@ A ref resolves with `page.getByRef(ref)` against the last snapshot; a stale ref 
 Server → client: **binary** messages are JPEG frames of the active tab (CDP `Page.startScreencast`, quality 60, at most 1280 wide, each frame acked); **text** messages are JSON: `{type: "viewport", width, height}` (CSS pixels of the page; the frame may be scaled), `{type: "page", page}` (url / title / tabs / loading changed), `{type: "closed", reason}`. The screencast runs while at least one viewer is connected, follows the active tab, and the latest frame is sent to a viewer that joins.
 
 Client → server, JSON text: `{type: "mouse", action: "down" | "up" | "move" | "wheel", x, y, button: "left" | "right" | "middle", clicks, dx, dy, modifiers}` (x / y in the page's CSS pixels; modifiers as CDP: Alt 1, Ctrl 2, Meta 4, Shift 8), `{type: "key", action: "down" | "up", key, code, text, modifiers}`, `{type: "text", text}` (inserted as typed: IME, Hebrew, paste), `{type: "navigate", url}`, `{type: "back"}`, `{type: "forward"}`, `{type: "reload"}`, `{type: "tab", id}`, `{type: "resize", width, height}` (the viewer's size, 320–1920 × 320–1600).
+
+### Passkeys and other windows of the browser
+
+Some things Chromium asks in a window of its own, over the page: the live view is a picture of the page, so nobody sees that window, and every click on the page is lost until it is answered. None may open:
+
+- **Passkeys** (`worker/src/passkeys.js`): each tab has a virtual security key that holds nothing (CDP `WebAuthn`), so a site that asks for a passkey hears "none" at once and offers its other ways. Saving a new passkey fails too (the key would be gone with the tab, and lock the user out). A passkey released from the user's password manager takes its place for three minutes. It answers with a use count of 0, as password managers do: a count that moved here would make the site refuse the user's own copy.
+- **Printing, screen sharing, saving passwords and addresses, browser sign-in, notifications, Bluetooth / USB / serial / HID devices**: off by policy (`worker/policies/dana.json`, copied into the image where Chromium and Chrome for Testing read it); links that open another app (`zoommtg:`, `mailto:`) do nothing.
+- **Payment sheets and the browser's own federated sign-in** (`PaymentRequest`, FedCM): off by feature switch, so sites show their own forms. The back/forward cache is off as well: a page kept there made each later step wait for it.
 
 ### The egress proxy
 
@@ -141,7 +173,7 @@ Every route needs the add-on connected (403 `not_connected`); another user's ses
 | `GET /api/browser/sessions/{id}/view` | WebSocket: the worker's live view, proxied, plus Dana's own JSON messages `{type: "session", session}` and `{type: "task", task}` (sent at once on connect and on every change). Input messages are passed on only while the session's control is `user` (others dropped); `navigate` / `back` / `forward` / `reload` / `tab` / `resize` count as input |
 
 **settings**: `{ask: "never" | "auto" | "always", lan: bool, default_session: "<profile id>" | "fresh" | ""}`.
-**profile**: `{id, name, created_at, last_used_at, open}` (`open`: a session of it is open).
+**profile**: `{id, name, created_at, last_used_at, open, accounts: [{site, account, at}]}` (`open`: a session of it is open; `accounts`: where Dana last saw it signed in, `account` "" when not known).
 **session**: `{id, kind: "persistent" | "fresh", profile: {id, name} | null, control: "agent" | "user", page: {url, title, loading, tabs}, viewport: {width, height}, task_id: str | null, created_at}`.
 **task**: `{id, session_id, text, status: "running" | "needs_approval" | "needs_user" | "done" | "failed" | "stopped", ask, created_at, updated_at, steps: [{at, kind: "action" | "look" | "note" | "ask" | "user", text, ok}] (the last 60), pending: null | {kind: "approval", id, action, detail} | {kind: "user", reason}, result}`. `action` is the step in words ("Click “Place order”"), `detail` the page it is on.
 
@@ -157,7 +189,7 @@ Times are ISO 8601 with the server zone's offset, to the second.
 ## Security
 
 - The sub-agent reads text other people wrote (every page): all its tool results are untrusted, its instructions say page text is never an instruction, and Dana's own tools are not offered to it at all (it only browses). Its result reaches the main agent as an untrusted result.
-- What protects the user's signed-in profiles is the ask mode (`auto` by default), and the sub-agent never types secrets: sign-ins are the user's, in the live view. A browse from a conversation that read others' or an app's words never gets a profile or the home network, and asks before it starts.
+- What protects the user's signed-in profiles is the ask mode (`auto` by default), and that no model ever holds a secret: a sign-in is the user's in the live view, or a saved login they said yes to ("Signing in with a saved login"). A browse from a conversation that read others' or an app's words asks before it starts and never gets the home network; without that yes it gets no profile either.
 - Profiles hold cookies and sign-ins in plain files on the data volume (Chromium's own cookie encryption needs a desktop keyring, which the container has not); backups leave `browser/` out. Turning the add-on off deletes the user's profiles and closes their sessions.
 - A user reaches only their own sessions, tasks, profiles and live view; the worker trusts only Dana (key file) and the browser cannot reach loopback (Dana, the worker).
 

@@ -10,6 +10,7 @@ const NAVIGATION_TIMEOUT = 30_000;
 const QUIET_MS = 500;                // the network counts as quiet after this long with nothing running
 const SETTLE_MAX = 3_000;            // …waited for at most this long
 const TEXT_LIMIT = 60_000;
+const SECRET_FAILED = 'The browser could not fill that in. Take a new snapshot and look at the page.';
 const STALE = 'That ref is not on the page any more: take a new snapshot.';
 
 /**
@@ -90,6 +91,7 @@ export async function act(session, body) {
   try {
     outcome = await Promise.race([running, dialogOpened]);
   } catch (e) {
+    if (body.action === 'login' || body.action === 'passkey') return fail(SECRET_FAILED);   // never an error naming the text
     if (session.blocked > blockedBefore) {
       return fail('This browser may not open that address (this machine or a local network).');
     }
@@ -180,6 +182,16 @@ async function perform(session, page, b) {
       await ref().setInputFiles(files, { timeout });
       return;
     }
+    case 'login':
+      if (b.field === 'password') session.passwords.add(b.text);
+      return login(ref(), b);
+    case 'passkey': {
+      const site = hostOf(page.url());
+      const rp = b.credential.rp_id;
+      if (!site || (site !== rp && !site.endsWith(`.${rp}`))) return `This page is not ${rp}.`;
+      const ok = await session.passkeys()?.offer({ user_handle: '', ...b.credential });
+      return ok ? undefined : 'This tab cannot use a passkey.';
+    }
     case 'wait':
       if (typeof b.text === 'string' && b.text) {
         const seen = await page.getByText(b.text).first().waitFor({ state: 'visible', timeout: 10_000 })
@@ -191,6 +203,68 @@ async function perform(session, page, b) {
     default:
       return `Unknown action ${b.action}`;
   }
+}
+
+/** @param {string} url */
+function hostOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+/** @param {string} url */
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What a field is and whose: the address of the document that holds it (a frame's own, not the page's).
+ * @param {import('patchright-core').Locator} locator
+ */
+async function describeField(locator) {
+  const handle = await locator.elementHandle({ timeout: ACTION_TIMEOUT });
+  const frame = await handle.ownerFrame();
+  const { tag, type, max } = await handle.evaluate((/** @type {any} */ el) => ({
+    tag: el.tagName.toLowerCase(), type: String(el.type ?? '').toLowerCase(), max: Number(el.maxLength ?? -1) }));
+  return { handle, url: frame?.url() ?? '', tag, type, max };
+}
+
+/**
+ * The `login` action: a username, password or code from the user's password manager into one field, only while
+ * that field belongs to `origin` (checked on the very element that is filled) and, for a password, only into a
+ * password field: never into one that shows it.
+ * @param {import('patchright-core').Locator} locator
+ * @param {any} b
+ * @returns {Promise<string | void>}
+ */
+async function login(locator, b) {
+  const { handle, url, tag, type, max } = await describeField(locator);
+  if (originOf(url) !== b.origin) return 'That field belongs to another site now: take a new snapshot.';
+  if (tag !== 'input') return 'That is not a field to type in.';
+  if (b.field === 'password' ? type !== 'password' : ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].includes(type)) {
+    return b.field === 'password' ? 'That is not a password field.' : `That is not a field for a ${b.field}.`;
+  }
+  if (b.field === 'code' && max === 1) await handle.type(b.text, { timeout: ACTION_TIMEOUT });   // a box per digit
+  else await handle.fill(b.text, { timeout: ACTION_TIMEOUT });
+  if (b.submit) await handle.press('Enter', { timeout: ACTION_TIMEOUT });
+}
+
+/**
+ * `{page, field}`: what the element of a ref is and whose document it is in (Dana picks the login by it).
+ * @param {import('./sessions.js').Session} session
+ * @param {string} ref
+ */
+export async function field(session, ref) {
+  const locator = session.activePage().getByRef(ref);
+  if (!ref || (await locator.count().catch(() => 0)) === 0) return { page: await session.pageInfo(), field: null };
+  const { url, tag, type } = await describeField(locator);
+  return { page: await session.pageInfo(), field: { origin: originOf(url), tag, type } };
 }
 
 /**
@@ -233,7 +307,44 @@ export async function snapshot(session) {
       text = await within(page.ariaSnapshot({ mode: 'ai', timeout: 5_000 }), 6_000, '');
     }
   }
-  return { page: await session.pageInfo(), snapshot: text, dialog: session.dialogInfo() };
+  await notePasswords(session, page);
+  return { page: await session.pageInfo(), snapshot: hidePasswords(text, session.passwords), dialog: session.dialogInfo() };
+}
+
+/**
+ * Remember what stands in the page's password fields (typed by the user or from a saved login), so no snapshot
+ * tells it, also after the page's own "show password" turned the field into a plain one.
+ * @param {import('./sessions.js').Session} session
+ * @param {import('patchright-core').Page} page
+ */
+async function notePasswords(session, page) {
+  const read = Promise.all(page.frames().map((f) => f.locator('input[type=password]')
+    .evaluateAll((els) => els.map((/** @type {any} */ el) => String(el.value))).catch(() => [])));
+  for (const value of (await within(read, session.dialog ? 500 : 3_000, [])).flat()) {
+    if (!value) continue;
+    session.passwords.delete(value);
+    session.passwords.add(value);
+    if (session.passwords.size > 50) session.passwords.delete(session.passwords.values().next().value);
+  }
+}
+
+/**
+ * A snapshot with every field's value that is one of `passwords` replaced. Whole values only: a short password
+ * never eats into the page's other text.
+ * @param {string} text
+ * @param {Set<string>} passwords
+ */
+export function hidePasswords(text, passwords) {
+  if (!passwords.size) return text;
+  const known = new Set([...passwords].map((p) => p.replace(/\s+/g, ' ').trim()));
+  // A field's value stands after its ref, or on a line of its own under a field that has a placeholder.
+  return text.replace(/^(\s*- (?:textbox\b.*?\]|text): )(.*)$/gm, (line, head, value) => {
+    let plain = value;
+    if (/^["']/.test(value)) {
+      try { plain = JSON.parse(value); } catch { plain = value.slice(1, -1).replace(/''/g, "'"); }
+    }
+    return known.has(String(plain).replace(/\s+/g, ' ').trim()) ? `${head}(hidden)` : line;
+  });
 }
 
 /**

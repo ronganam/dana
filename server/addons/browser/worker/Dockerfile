@@ -30,6 +30,12 @@ RUN node -e "fetch('https://github.com/uBlockOrigin/uBOL-home/releases/download/
     && chown -R 1001:1001 /opt/extensions \
     && rm /tmp/ubol.zip
 
+# Chromium's own windows (printing, screen sharing, "open this link in an app", save the password…) are off: the
+# live view cannot show them and they swallow the page's clicks. Chrome for Testing (amd64) and Chromium (arm64)
+# read their policies from different folders.
+COPY policies/dana.json /etc/opt/chrome_for_testing/policies/managed/dana.json
+COPY policies/dana.json /etc/chromium/policies/managed/dana.json
+
 COPY src ./src
 
 ARG VERSION=dev

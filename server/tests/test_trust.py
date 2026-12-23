@@ -1174,8 +1174,9 @@ async def test_wary_list() -> None:
     real = (browser_agent.fan_out, browser_agent.wait_all, browser_agent.describe_set, browser_agent.set_ask,
             browser_agent.get, browser_agent.wait, browser_agent.describe)
 
-    def fan_out(user: Any, texts: List[str], profile_id: Any, ask: str, *, lan: Any = None) -> List[str]:
-        started.append((texts, profile_id, ask, lan))
+    def fan_out(user: Any, texts: List[str], profile_id: Any, ask: str, *, lan: Any = None,
+                logins: bool = True) -> List[str]:
+        started.append((texts, profile_id, ask, lan, logins))
         return list(texts)
 
     async def wait_all(items: Any) -> None:
@@ -1202,8 +1203,9 @@ async def test_wary_list() -> None:
         browse_tool = find_tool("browse")
         with users.acting_as(ROBIN), authorship.turn(tainted, True):
             out = await browse_tool.func(conn, task="log in and pay", ask="never")
-        check("A4: a browse from a tainted conversation runs in a fresh sandbox, no home network, the model's "
-              "'never' ignored", started == [(["log in and pay"], None, "auto", False)] and out == "1 task(s)",
+        check("A4: a browse from a tainted conversation that no one approved runs in a fresh sandbox, no home network, "
+              "no saved logins, the model's 'never' ignored",
+              started == [(["log in and pay"], None, "auto", False, False)] and out == "1 task(s)",
               (started, out))
         with users.acting_as(ROBIN), authorship.turn(tainted, True):
             await find_tool("browser_continue").func(conn, task_id="t1", ask="never")

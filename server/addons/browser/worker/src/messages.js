@@ -67,7 +67,9 @@ export function newSession(body) {
 
 /** The actions of `POST /sessions/{id}/act`. */
 export const ACTIONS = new Set(['navigate', 'click', 'type', 'select', 'check', 'hover', 'press', 'scroll',
-  'back', 'forward', 'reload', 'tab', 'dialog', 'upload', 'wait']);
+  'back', 'forward', 'reload', 'tab', 'dialog', 'upload', 'wait', 'login', 'passkey']);
+
+export const LOGIN_FIELDS = new Set(['username', 'password', 'code']);
 
 /**
  * Check an action's fields. Returns null when it is fine, else what is wrong in words (answered as
@@ -80,7 +82,7 @@ export function actionProblem(body) {
     throw new Invalid(`action must be one of ${[...ACTIONS].join(', ')}`);
   }
   const str = (k) => typeof body[k] === 'string' && body[k] !== '';
-  const needsRef = ['click', 'type', 'select', 'check', 'hover', 'upload'];
+  const needsRef = ['click', 'type', 'select', 'check', 'hover', 'upload', 'login'];
   if (needsRef.includes(body.action) && !str('ref')) return `${body.action} needs a ref from the snapshot`;
   switch (body.action) {
     case 'navigate':
@@ -111,6 +113,15 @@ export function actionProblem(body) {
     case 'upload':
       return Array.isArray(body.files) && body.files.length && body.files.every((f) => typeof f === 'string')
         ? null : 'upload needs files (names in the session\'s downloads)';
+    case 'login':
+      if (!LOGIN_FIELDS.has(body.field)) return 'field: username, password or code';
+      if (!str('origin')) return 'login needs the origin it is for';
+      return str('text') ? null : 'login needs the text';
+    case 'passkey': {
+      const c = body.credential;
+      return isObject(c) && ['id', 'rp_id', 'key'].every((k) => typeof c[k] === 'string' && c[k] !== '')
+        && typeof (c.user_handle ?? '') === 'string' ? null : 'passkey needs a credential';
+    }
     case 'wait':
       if (body.seconds !== undefined && !(Number.isFinite(body.seconds) && body.seconds >= 0)) return 'seconds: 0–10';
       if (body.text !== undefined && typeof body.text !== 'string') return 'text must be a string';

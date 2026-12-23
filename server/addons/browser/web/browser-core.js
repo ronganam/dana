@@ -328,13 +328,21 @@
       + `</button>`;
   }
 
+  /** Where a profile is signed in, one line: "Signed in: claude.example as robin@example.com, …". "" when nowhere. */
+  function accountsHtml(accounts) {
+    const known = (accounts || []).filter((a) => isObj(a) && isStr(a.site));
+    if (!known.length) return "";
+    const shown = known.slice(0, 6).map((a) => bdi(a.site) + (a.account ? ` as ${bdi(a.account)}` : "")).join(", ");
+    return `<span class="dn-item-sub brw-accounts">Signed in: ${shown}${known.length > 6 ? ` and ${known.length - 6} more` : ""}</span>`;
+  }
+
   /** A profile's row: Open as the one action, Rename and Delete behind ⋯. */
   function profileRowHtml(p, now) {
     const sub = p.open ? "Open now" : p.last_used_at ? `Last used ${when(p.last_used_at, now)}` : "Not used yet";
     return `<div class="dn-item brw-profile" data-profile="${esc(p.id)}">`
       + `<span class="dn-item-lead">${icon("user-round")}</span>`
       + `<span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(p.name)}</span>`
-      + `<span class="dn-item-sub">${esc(sub)}</span></span>`
+      + `<span class="dn-item-sub">${esc(sub)}</span>${accountsHtml(p.accounts)}</span>`
       + `<span class="dn-item-trail"><button type="button" class="dn-pill small" data-profile-open="${esc(p.id)}">${p.open ? "Show" : "Open"}</button>`
       + `<button type="button" class="dn-overflow" data-profile-more="${esc(p.id)}" aria-haspopup="menu" aria-expanded="false" title="More for ${esc(p.name)}" aria-label="More for ${esc(p.name)}">${icon("ellipsis")}</button></span>`
       + `</div>`;

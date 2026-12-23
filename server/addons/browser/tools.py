@@ -3,9 +3,9 @@ start a task, answer or continue one, read them, stop one. The browsing itself i
 sub-agent's (agent.py)."""
 
 import asyncio
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from core import users
+from core import action_log, users
 from core.addons import Approval, Connection
 from core.users import User
 from addons.browser import agent, sessions, store, worker
@@ -15,23 +15,27 @@ from addons.browser.addon import ASK_MODES, addon
 _SANDBOX = (sessions.FRESH, "sandbox", "new")
 
 
-def _profile(user: User, wanted: str) -> Dict[str, Any]:
-    profile = store.find_profile(user, wanted)
-    if profile is None:
-        names = ", ".join(p["name"] for p in store.list_profiles(user)) or "none"
-        raise store.StoreError("not_found", f"No browser profile called {wanted} (profiles: {names}; or fresh).")
-    return profile
-
-
-async def _open(user: User, session: str) -> sessions.Session:
-    wanted = (session or "").strip()
-    if not wanted:
-        wanted = sessions.settings(user)["default_session"]
+def _place(user: User, session: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Where a browse runs: the profile (None: a sandbox) and what to add to the answer. A name the user has no
+    profile of is the model's guess (a site's name, mostly): the default one it is, and the answer says so."""
+    wanted, note = (session or "").strip(), ""
     if wanted.casefold() in _SANDBOX:
-        return await sessions.open_session(user, fresh=True)
-    if wanted:
-        return await sessions.open_session(user, profile_id=_profile(user, wanted)["id"])
-    return await sessions.open_session(user)
+        return None, note
+    found = store.find_profile(user, wanted) if wanted else None
+    if wanted and found is None:
+        names = ", ".join(p["name"] for p in store.list_profiles(user))
+        note = f"\nThere is no browser profile called {wanted[:40]} (there are: {names}), so the default was used."
+    if found is None:
+        default = sessions.settings(user)["default_session"]
+        if default in _SANDBOX:
+            return None, note
+        found = store.get_profile(user, default) or store.ensure_default_profile(user)
+    return found, note
+
+
+def _first_of_many(user: User, session: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The same for several tasks at once: sandboxes unless a profile is named."""
+    return _place(user, session) if (session or "").strip() else (None, "")
 
 
 def _ask(value: str) -> str:
@@ -48,11 +52,13 @@ def _texts(args: Dict[str, Any]) -> List[str]:
 
 def _describe_browse(user: Optional[User], args: Dict[str, Any]) -> Approval:
     """The card of a browse that asks first (a turn that read text from others): every task it starts."""
-    texts = _texts(args)[:agent.MAX_TASKS]
-    where = str(args.get("session") or "").strip()
+    texts, session = _texts(args)[:agent.MAX_TASKS], str(args.get("session") or "")
+    profile = None
+    if user is not None:
+        profile, _ = _first_of_many(user, session) if len(texts) > 1 else _place(user, session)
+    where = f"{profile['name']}, signed in to your sites" if profile else "A sandbox, signed in nowhere"
     if len(texts) > 1:
-        where = (f"{where} (the first), sandboxes (the others)" if where and where.casefold() not in _SANDBOX
-                 else "A sandbox each")
+        where = f"{where} (the first); sandboxes (the others)" if profile else "A sandbox each, signed in nowhere"
         return Approval(title=f"Dana: {len(texts)} browser tasks at once", heading="Browser", emoji="🌐",
                         question=f"Start these {len(texts)} browser tasks?", body_label="Tasks",
                         body="\n".join(f"{n}. {x}" for n, x in enumerate(texts, 1)), facts=(("In", where),),
@@ -62,9 +68,10 @@ def _describe_browse(user: Optional[User], args: Dict[str, Any]) -> Approval:
 
 
 def _guarded() -> bool:
-    """The conversation read others' or a connected app's words (``core.authorship.taint``): a browse from it runs
-    in a sandbox that is signed in nowhere and cannot reach the home network, and asks as the user's own setting
-    does, at least before buying, sending, booking or deleting; the model's ``ask`` is ignored."""
+    """The conversation read others' or a connected app's words (``core.authorship.taint``). A browse from it
+    cannot reach the home network and asks as the user's own setting does, at least before buying, sending, booking
+    or deleting (the model's ``ask`` is ignored). It runs where its card said once the user approved that card, else
+    in a sandbox that is signed in nowhere and is offered no saved login."""
     from core import authorship
     return bool(authorship.taint())
 
@@ -90,8 +97,10 @@ async def browse(conn: Connection, task: str = "", tasks: Optional[List[str]] = 
         task: The whole task in one sentence with what matters (site, dates, amounts, which account).
         tasks: Instead of task: several independent tasks (up to 8), each complete on its own (its site
             or address and what to report), e.g. one per page to check. Each runs in a sandbox.
-        session: A browser profile's name (stays signed in), "fresh" for a sandbox that keeps
-            nothing, or "" for the user's default (with tasks: sandboxes; a profile goes to the first).
+        session: "" for the user's default profile, which stays signed in to their sites: right for
+            anything with an account. Another profile's name only when the user named it (never a
+            site's name); "fresh" for a sandbox that keeps nothing. With tasks: sandboxes, or a
+            profile for the first.
         ask: When to ask the user before a step: "never", "auto" (before buying, sending, booking,
             deleting), "always" (every step), or "" for the user's own setting. Only set it when the
             user said so in their own words.
@@ -100,30 +109,25 @@ async def browse(conn: Connection, task: str = "", tasks: Optional[List[str]] = 
     texts = _texts({"task": task, "tasks": tasks})
     if not texts:
         return "Error: say what to do in the browser."
-    if _guarded():  # a sandbox signed in nowhere, no home network, the model's ask ignored
-        items = agent.fan_out(user, texts, None, _strictest(user), lan=False)
+    guarded = _guarded()
+    alone = guarded and not action_log.approved("browse")  # nobody saw a card: signed in nowhere
+    asks, lan = (_strictest(user), False) if guarded else (_ask(ask), None)
+    if alone or len(texts) > 1:
+        profile, note = (None, "") if alone else _first_of_many(user, session)
+        items = agent.fan_out(user, texts, profile["id"] if profile else None, asks, lan=lan, logins=not alone)
         await agent.wait_all(items)
         more = len(texts) - len(items)
-        return agent.describe_set(items) + (f"\n{more} more not started: at most {agent.MAX_TASKS} at once."
-                                            if more > 0 else "")
-    if len(texts) > 1:
-        wanted = (session or "").strip()
-        try:
-            pid = _profile(user, wanted)["id"] if wanted and wanted.casefold() not in _SANDBOX else None
-        except store.StoreError as e:
-            return f"Error: {e}"
-        items = agent.fan_out(user, texts, pid, _ask(ask))
-        await agent.wait_all(items)
-        more = len(texts) - len(items)
-        return agent.describe_set(items) + (f"\n{more} more not started: at most {agent.MAX_TASKS} at once."
-                                            if more > 0 else "")
+        return agent.describe_set(items) + note + (f"\n{more} more not started: at most {agent.MAX_TASKS} at once."
+                                                   if more > 0 else "")
+    profile, note = _place(user, session)
     try:
-        s = await _open(user, session)
-        t = await agent.start(user, texts[0], s, _ask(ask))
+        s = await sessions.open_session(user, profile_id=profile["id"] if profile else None, fresh=profile is None,
+                                        lan=lan)
+        t = await agent.start(user, texts[0], s, asks)
     except (store.StoreError, worker.WorkerError) as e:
         return f"Error: {e}"
     await agent.wait(t)
-    return agent.describe(t.to_json(), t.page)
+    return agent.describe(t.to_json(), t.page) + note
 
 
 def _confirm(args: Dict[str, Any]) -> bool:
