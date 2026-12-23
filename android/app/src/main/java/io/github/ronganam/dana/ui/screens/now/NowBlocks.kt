@@ -1,9 +1,9 @@
 package io.github.ronganam.dana.ui.screens.now
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.ui.semantics.Role
@@ -212,14 +212,17 @@ fun DecideBlock(
                 val dir = if (io.github.ronganam.dana.ui.screens.common.mostlyRtl(o.label)) LayoutDirection.Rtl else LayoutDirection.Ltr
                 CompositionLocalProvider(LocalLayoutDirection provides dir) {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onCheck(block.key, i) }.padding(vertical = 2.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            // The row is the checkbox: a screen reader says its words with its state.
+                            .toggleable(i in checked, role = Role.Checkbox) { onCheck(block.key, i) }.padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(
-                            checked = i in checked,
-                            onCheckedChange = { onCheck(block.key, i) },
-                            colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                        )
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Checkbox(
+                                checked = i in checked, onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
+                            )
+                        }
                         Text(o.label, style = bodyStyle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                     }
                 }

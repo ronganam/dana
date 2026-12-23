@@ -148,7 +148,8 @@ class LiveActivitiesTest {
         assertEquals(Open.Screen("chat"), LiveActivities.openTarget("/chat", server))
         assertEquals(Open.Screen("chat"), LiveActivities.openTarget("/chat?session=", server))
         assertEquals("a page the phone has no screen for stays on the web",
-            Open.Web("https://dana.example.org/watches"), LiveActivities.openTarget("/watches", server))
+            Open.Web("https://dana.example.org/calendar"), LiveActivities.openTarget("/calendar", server))
+        assertEquals("what Dana saw on a page she follows", Open.Screen("watches"), LiveActivities.openTarget("/watches", server))
     }
 
     @Test

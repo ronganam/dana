@@ -79,6 +79,16 @@ object DraftModel {
     /** The option's name on the switch. */
     fun optionWords(b: NowBlock.Draft, index: Int): String = b.options[index].label.ifBlank { "Answer ${index + 1}" }
 
+    // What a screen reader says for the block's controls: each on its own, without the lines above it.
+
+    fun sendLabel(b: NowBlock.Draft): String =
+        listOfNotNull("Send", b.to.takeIf(String::isNotBlank)?.let { "to $it" }, b.app.takeIf(String::isNotBlank)?.let { "on $it" }).joinToString(" ")
+
+    fun anotherLabel(b: NowBlock.Draft): String = if (b.to.isBlank()) "Write another answer" else "Write another answer to ${b.to}"
+
+    fun optionLabel(b: NowBlock.Draft, index: Int): String =
+        "Answer ${index + 1} of ${b.options.size}" + b.options[index].label.takeIf(String::isNotBlank)?.let { ": $it" }.orEmpty()
+
     fun missingWords(b: NowBlock.Draft): String? = b.missing.takeIf { it.isNotEmpty() }?.let { "You need to add: ${it.joinToString(", ")}" }
 
     /** A folded one (a card with several). */

@@ -273,7 +273,8 @@ private fun Noticed(e: PastEntry, state: DayState, actions: DayActions) {
             e.title, supporting = DayModel.entryLine(e), past = true,
             supportingLines = if (open) Int.MAX_VALUE else 2, titleLines = if (open) Int.MAX_VALUE else 2,
             onClickLabel = if (open) "Close" else "Open",
-            onClick = { open = !open }
+            onClick = { open = !open },
+            modifier = Modifier.semantics { stateDescription = if (open) "Open" else "Closed" }
         )
         if (open) {
             if (path != null) Row(
@@ -286,7 +287,7 @@ private fun Noticed(e: PastEntry, state: DayState, actions: DayActions) {
             }
             // The text buttons' own padding goes outside the text edge, so their words line up with the title.
             if (e.answers.none { it.id in state.undoing }) FlowRow(Modifier.offset(x = (-12).dp)) {
-                e.answers.forEach { a -> TextAction(a.label, c.accent) { actions.answer(a) } }
+                e.answers.forEach { a -> TextAction(a.label, c.accent, spoken = "${a.label}: ${e.title}") { actions.answer(a) } }
             }
         }
     }

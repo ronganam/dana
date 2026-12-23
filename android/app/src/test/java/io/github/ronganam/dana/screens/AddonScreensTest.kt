@@ -8,7 +8,19 @@ import io.github.ronganam.dana.data.models.SCREEN_SCHEMA_VERSION
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.screens.ScreenForms
 import io.github.ronganam.dana.data.screens.ScreensApi
+import io.github.ronganam.dana.data.models.ScreenRef
+import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.push.LiveActivities
+import io.github.ronganam.dana.testing.ResourceTexts
+import io.github.ronganam.dana.ui.viewmodels.AddonScreensController
+import io.github.ronganam.dana.ui.viewmodels.ControllerContext
+import io.github.ronganam.dana.ui.viewmodels.LibraryItem
+import io.github.ronganam.dana.ui.viewmodels.ShellController
+import io.github.ronganam.dana.ui.viewmodels.UserMessages
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -105,6 +117,45 @@ class AddonScreensTest {
     }
 
     @Test
+    fun aLinkOpensAPlaceInDanaAndNothingElse() {
+        // The server's own: "Open" on a row of the detail.
+        val row = ScreensApi.parse(fixture.getValue("detail")).sections[0].rows[1]
+        assertEquals("/money", row.trailing!!.action!!.path)
+        assertTrue(row.trailing!!.action!!.usable)
+        // An address outside, a page the app has no screen for, a bare word: no button.
+        for (bad in listOf("https://shop.example/x", "//shop.example/x", "/garden_page", "money", "javascript:alert(1)", ""))
+            assertFalse(bad, ScreenAction("Open", link = bad).usable)
+    }
+
+    @Test
+    fun aScreensLinkIsOpenedOverItAndAnyOtherPlaceIsFollowed() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val api = ApiService("http://127.0.0.1:9", "token")
+            val screens = AddonScreensController(ControllerContext(scope, UserMessages(), ResourceTexts) { api })
+            val followed = mutableListOf<String>()
+            screens.open(ScreenRef("essentials", "noticed"))
+            screens.press("essentials", ScreenAction("Open", link = "/screens/matters/matter?id=5&note=a%20b"), follow = { followed += it })
+            val matter = ScreenRef("matters", "matter", mapOf("id" to "5", "note" to "a b"))
+            assertEquals(listOf(ScreenRef("essentials", "noticed"), matter), screens.stack.value.map { it.ref })
+            screens.press("matters", ScreenAction("Open", link = "/money"), follow = { followed += it })
+            assertEquals(listOf("/money"), followed)
+            // One that asks first is opened by Yes only.
+            screens.press("matters", ScreenAction("Open", link = "/tasks", confirm = "Leave?"), follow = { followed += it })
+            assertEquals(1, followed.size)
+            screens.answer(true)
+            assertEquals(listOf("/money", "/tasks"), followed)
+            // Shown again (a fold): what was opened from it stays; another matter's link is another screen.
+            screens.show(ScreenRef("essentials", "noticed"))
+            assertEquals(2, screens.stack.value.size)
+            screens.show(ScreenRef("matters", "matter", mapOf("id" to "6")))
+            assertEquals(listOf("6"), screens.stack.value.map { it.ref.params["id"] })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun aNewerServersUnknownPartsAreDroppedNotFatal() {
         val s = ScreensApi.parse(ApiJson.parseToJsonElement(
             """{"version":2,"title":"T","sections":[{"rows":[{"title":"ok"},{"title":3,"trailing":"weird"}],"chart":{}}],
@@ -189,6 +240,13 @@ class AddonScreensTest {
     @Test
     fun aScreenLinkOpensItsScreen() {
         assertEquals(LiveActivities.Open.Screen("screens/israel_rail/trains"), LiveActivities.openTarget("/screens/israel_rail/trains", "https://dana.example"))
+        // Its params go with it: a matter by its id.
+        val route = LiveActivities.inApp("/screens/matters/matter?id=5") as LiveActivities.Open.Screen
+        assertEquals(ScreenRef("matters", "matter", mapOf("id" to "5")), ScreenForms.refOf(route.route))
+        val shell = ShellController()
+        shell.openRoute(route.route)
+        assertEquals(LibraryItem.ADDON, shell.library.value)
+        assertEquals(mapOf("id" to "5"), shell.addonScreen.value!!.params)
         assertEquals(LiveActivities.Open.Web("https://dana.example/screens/x"), LiveActivities.openTarget("/screens/x", "https://dana.example"))
     }
 }

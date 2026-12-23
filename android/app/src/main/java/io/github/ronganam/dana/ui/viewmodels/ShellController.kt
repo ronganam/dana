@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import io.github.ronganam.dana.data.screens.ScreenForms
 
 /**
  * The main screen's places, in the nav's order (server docs/day.md, "The
@@ -436,16 +437,15 @@ class ShellController(
      * "browser" (the session that needs you or runs in front), "calls",
      * "people", "actions" (What Dana did), "memory", "about", "settings",
      * "signals", "setup" (Dana's setup checks), "jobs" / "jobs/<id>",
-     * "screens/<addon>/<id>"; "review", "briefing" / "morning", "evening" open
+     * "screens/<addon>/<id>?<params>"; "review", "briefing" / "morning", "evening" open
      * a full page ([FullPage]).
      */
     fun openRoute(route: String) {
-        // "screens/<addon>/<id>": an add-on's screen (a live activity's or a card's link).
-        val parts = route.trim('/').split('/')
-        if (parts.size == 3 && parts[0] == "screens" && parts[1].isNotBlank() && parts[2].isNotBlank()) {
+        // "screens/<addon>/<id>?<params>": an add-on's screen (a live activity's, a push's or a card's link).
+        ScreenForms.refOf(route)?.let {
             closeThread()
             moveTo(Place.LIBRARY)
-            openAddonScreen(io.github.ronganam.dana.data.models.ScreenRef(parts[1], parts[2]))
+            openAddonScreen(it)
             return
         }
         // "jobs" / "jobs/<id>": the list or one job (pushes, live activities, answers with UI).

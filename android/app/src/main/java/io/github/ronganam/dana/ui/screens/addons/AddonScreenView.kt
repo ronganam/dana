@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
@@ -43,6 +45,7 @@ import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.components.content
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
 import io.github.ronganam.dana.ui.screens.now.NowRowLayout
+import io.github.ronganam.dana.ui.screens.now.largeText
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.AddonScreensController
@@ -57,17 +60,21 @@ import kotlinx.coroutines.isActive
  * title, one line, ONE trailing thing: a value, a state word, or a tonal
  * button; ⋯ for the rest), or a small form. No add-on code runs here; what
  * the add-on sends is all that is drawn. [onBack]: leaving the first screen
- * (null unfolded, where it sits beside Library's list).
+ * (null unfolded, where it sits beside Library's list). [onFollow]: a button's
+ * link to another place in the app.
  */
 @Composable
-fun AddonScreenView(controller: AddonScreensController, onBack: (() -> Unit)?) {
+fun AddonScreenView(controller: AddonScreensController, onBack: (() -> Unit)?, onFollow: (path: String) -> Unit) {
     val stack by controller.stack.collectAsState()
     // No early return in a composable: nothing open draws nothing.
-    stack.lastOrNull()?.let { AddonScreenPage(controller, it, stack.size > 1, onBack) }
+    stack.lastOrNull()?.let { AddonScreenPage(controller, it, stack.size > 1, onBack, onFollow) }
 }
 
 @Composable
-private fun AddonScreenPage(controller: AddonScreensController, state: io.github.ronganam.dana.ui.viewmodels.AddonScreenState, canPop: Boolean, onBack: (() -> Unit)?) {
+private fun AddonScreenPage(
+    controller: AddonScreensController, state: io.github.ronganam.dana.ui.viewmodels.AddonScreenState, canPop: Boolean,
+    onBack: (() -> Unit)?, onFollow: (path: String) -> Unit
+) {
     val confirm by controller.confirm.collectAsState()
     val busy by controller.busy.collectAsState()
     val done by controller.done.collectAsState()
@@ -85,7 +92,7 @@ private fun AddonScreenPage(controller: AddonScreensController, state: io.github
         }
     }
     Column(Modifier.fillMaxSize()) {
-        PageHeader(screen?.title ?: "", onBack = back, supporting = screen?.subtitle?.takeIf { it.isNotBlank() })
+        PageHeader(screen?.title ?: "", onBack = back, supporting = screen?.subtitle?.takeIf { it.isNotBlank() }, titleLines = if (largeText()) 3 else 2)
         screen?.filters?.takeIf { it.inputs.isNotEmpty() }?.let { f ->
             ScreenFilterBar(f, enabled = !busy, onApply = { values -> controller.applyFilters(f.inputs, values) })
         }
@@ -100,7 +107,7 @@ private fun AddonScreenPage(controller: AddonScreensController, state: io.github
             screen != null -> Box(Modifier.fillMaxSize().alpha(if (state.loading && !state.kept) 0.45f else 1f)) {
                 places.SaveableStateProvider("${state.ref.addon}/${state.ref.id}/${state.ref.params}") {
                     ScreenBody(screen, state.ref, busy || (state.loading && !state.kept), done, onPress = { action, inputs, values ->
-                        controller.press(screen.addon, action, inputs, values)
+                        controller.press(screen.addon, action, inputs, values, onFollow)
                     }, onOpen = { controller.push(it) })
                 }
             }
@@ -204,37 +211,46 @@ private fun ScreenRowView(row: ScreenRow, busy: Boolean, onPress: (ScreenAction)
     val c = circuitColors
     val trailing = row.trailing
     val menu = row.menu.filter { it.usable }
-    val hasTrailing = trailing != null || menu.isNotEmpty() || onOpen != null
+    // With large text the button, the state or the value goes under the words, which then have the row's width.
+    val has = trailing?.action?.usable == true || trailing?.state != null || trailing?.value != null
+    val below = has && largeText()
+    val beside = has && !below
+    val end: @Composable () -> Unit = {
+        when {
+            trailing?.action?.usable == true -> {
+                val a = trailing.action
+                FilledTonalButton(
+                    onClick = { onPress(a) }, enabled = !busy,
+                    colors = if (a.destructive) ButtonDefaults.filledTonalButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.filledTonalButtonColors(),
+                    // "Useful" alone doesn't say of what to someone who hears it.
+                    modifier = Modifier.semantics { contentDescription = "${a.label}: ${row.title}" }
+                ) { Text(a.label, style = MaterialTheme.typography.labelLarge.content(), maxLines = if (below) Int.MAX_VALUE else 1) }
+            }
+            trailing?.state != null -> Text(
+                trailing.state, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = toneColor(trailing.tone), maxLines = if (below) Int.MAX_VALUE else 1
+            )
+            trailing?.value != null -> Text(
+                trailing.value, style = MaterialTheme.typography.bodyMedium.content(), color = c.inkSoft, maxLines = if (below) Int.MAX_VALUE else 1
+            )
+        }
+    }
     NowRowLayout(
         title = row.title,
         supporting = row.text.takeIf { it.isNotBlank() },
-        lines = 3,  // a button beside them leaves the words little room on a fold's half
+        lines = if (largeText()) 6 else 3,  // a button beside them leaves the words little room on a fold's half
+        below = if (below) end else null,
         leading = when {
             row.icon.isNotBlank() -> ({ ScreenIcon(row.icon) })
             row.initials.isNotBlank() -> ({ HueInitials(row.title, size = 40.dp, letters = row.initials) })
             else -> null
         },
-        trailing = if (hasTrailing) ({
+        trailing = if (beside || menu.isNotEmpty() || onOpen != null) ({
             Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    trailing?.action?.usable == true -> {
-                        val a = trailing.action
-                        FilledTonalButton(
-                            onClick = { onPress(a) }, enabled = !busy,
-                            colors = if (a.destructive) ButtonDefaults.filledTonalButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.filledTonalButtonColors()
-                        ) { Text(a.label, style = MaterialTheme.typography.labelLarge.content(), maxLines = 1) }
-                    }
-                    trailing?.state != null -> Text(
-                        trailing.state, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = toneColor(trailing.tone), maxLines = 1
-                    )
-                    trailing?.value != null -> Text(
-                        trailing.value, style = MaterialTheme.typography.bodyMedium.content(), color = c.inkSoft, maxLines = 1
-                    )
-                    onOpen != null && menu.isEmpty() -> Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.mute, modifier = Modifier.size(20.dp)
-                    )
-                }
+                if (beside) end()
+                else if (onOpen != null && menu.isEmpty()) Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.mute, modifier = Modifier.size(20.dp)
+                )
                 if (menu.isNotEmpty()) OverflowMenu(menu.map { a -> MenuEntry(a.label) { onPress(a) } }, label = "More for ${row.title}")
             }
         }) else null,
@@ -244,7 +260,7 @@ private fun ScreenRowView(row: ScreenRow, busy: Boolean, onPress: (ScreenAction)
 
 /** A row's lead: one of Dana's icons (the live set) on the accent's tint. */
 @Composable
-private fun ScreenIcon(name: String) {
+internal fun ScreenIcon(name: String) {
     val accent = circuitColors.accent
     Box(Modifier.size(40.dp).clip(CircleShape).background(hues.tint(accent)), contentAlignment = Alignment.Center) {
         Icon(painterResource(LiveActivities.icon(name)), contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
