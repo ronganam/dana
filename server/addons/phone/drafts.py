@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 WRITER, THREAD, SENDER, SENT = "write_as_user", "chat_thread", "send_text", "draft_sent"
 ACTIONS = ("send_draft", "redraft")
-PER_DAY = 6
+PER_DAY = 10
 READ = 40                       # the latest messages read of a chat
 READ_SECONDS = 25.0
 WRITE_SECONDS = 60.0

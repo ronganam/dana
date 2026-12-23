@@ -670,15 +670,15 @@ async def main() -> None:
             a.down, a.history = False, [msg("1", "Are you there?", 3 * HOUR)]
             check("a chat that can't be read is tried twice", await show(ROBIN) == 0 and not asked and row(ROBIN, loop)["draft_for"] == "1")
 
-            # --- Six a day --------------------------------------------------------------
+            # --- Ten a day --------------------------------------------------------------
             reset(a, b)
-            many = [f"9725000001{n:02d}@c.us" for n in range(8)]
+            many = [f"9725000001{n:02d}@c.us" for n in range(12)]
             a.history = b.history = [msg("1", "Are you there?", 3 * HOUR)]
             for n, chat in enumerate(many):
-                ask_loop(ROBIN, "1", f"Are you there number {n}?", chat=chat, who=f"Friend {n}", hours=3 + n)
+                ask_loop(ROBIN, "1", f"Are you there number {n}?", chat=chat, who=f"Friend {n}", hours=3 + n / 2)
             ask_loop(GAL, "1", "Are you there?")
             made = [await show(ROBIN), await show(ROBIN)]
-            check("six a day, and the day's limit is each user's own", made == [6, 0] and await show(GAL) == 1, made)
+            check("ten a day, and the day's limit is each user's own", made == [10, 0] and await show(GAL) == 1, made)
             with get_db_connection() as conn:
                 conn.execute("UPDATE phone_loops SET draft_at = ? WHERE draft_at IS NOT NULL", (loops._utc(clock.now() - datetime.timedelta(days=1)),))
                 conn.commit()
