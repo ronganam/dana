@@ -171,7 +171,8 @@ data class WearThreadMessage(
 )
 
 /**
- * One frame on a response path: a folded reply ([status] set), a live
+ * One frame on a response path: a folded reply ([status] set), the words so far
+ * while the user talks ([heard]), a live
  * transcript ([transcription] alone), the reply so far ([partialResponse]),
  * the thread ([messages]) or an [error].
  */
@@ -180,6 +181,7 @@ data class WearReply(
     val status: String? = null,
     val response: String? = null,
     val transcription: String? = null,
+    val heard: String? = null,
     @SerialName("partial_response") val partialResponse: String? = null,
     @SerialName("tool_calls") val toolCalls: List<WearToolCall>? = null,
     @SerialName("pending_approval") val pendingApproval: WearApprovalPrompt? = null,

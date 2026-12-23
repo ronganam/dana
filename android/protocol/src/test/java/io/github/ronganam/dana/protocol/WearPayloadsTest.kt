@@ -104,6 +104,9 @@ class WearPayloadsTest {
         val partial = WearReply.decode("""{"partial_response": "Do", "extra": true}""")!!
         assertEquals("Do", partial.partialResponse)
         assertNull("a live frame is not final", partial.status ?: partial.response ?: partial.messages)
+        val heard = WearReply.decode(WearReply(heard = "turn on the").encode())!!
+        assertEquals("turn on the", heard.heard)
+        assertNull("the words so far are neither the transcript nor an answer", heard.transcription ?: heard.status)
         val noPrompt = WearReply.decode("""{"status": "waiting_selection", "selection_request": {"options": [{"label": "A"}]}}""")!!
         assertNull(noPrompt.selection!!.prompt)
         assertEquals("Dana's own pick (or an older phone's) names no app", "", noPrompt.selection!!.asker)
