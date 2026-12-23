@@ -9,14 +9,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -29,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -74,20 +79,7 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = c.ink,
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         )
-        if (block.options.size > 1) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            block.options.indices.forEach { i ->
-                SegmentedButton(
-                    selected = i == chosen, onClick = { handlers.choose(cardId, served, i) }, enabled = busy == null,
-                    shape = SegmentedButtonDefaults.itemShape(i, block.options.size),
-                    label = {
-                        Text(
-                            DraftModel.optionWords(block, i), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)
-                        )
-                    }
-                )
-            }
-        }
+        if (block.options.size > 1) OptionSwitch(block, chosen, enabled = busy == null) { handlers.choose(cardId, served, it) }
         DraftField(DraftModel.text(served, edit), block, enabled = busy == null) { handlers.type(cardId, served, it) }
         DraftModel.missingWords(block)?.let {
             Text(
@@ -104,8 +96,51 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
         FlowRow(
             Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            FilledAction(if (busy == DraftBusy.SENDING) "Sending…" else "Send", enabled = DraftModel.canSend(served, edit)) { handlers.send(cardId, served) }
-            TextAction(if (busy == DraftBusy.WRITING) "Writing another…" else "Write another", c.accent, enabled = busy == null) { handlers.another(cardId, served) }
+            // While it works the button's own words say so.
+            FilledAction(
+                if (busy == DraftBusy.SENDING) "Sending…" else "Send", enabled = DraftModel.canSend(served, edit),
+                spoken = DraftModel.sendLabel(block).takeIf { busy != DraftBusy.SENDING }
+            ) { handlers.send(cardId, served) }
+            TextAction(
+                if (busy == DraftBusy.WRITING) "Writing another…" else "Write another", c.accent, enabled = busy == null,
+                spoken = DraftModel.anotherLabel(block).takeIf { busy != DraftBusy.WRITING }
+            ) { handlers.another(cardId, served) }
+        }
+    }
+}
+
+/** The switch between two answers: side by side; with large text one under the other, each name whole. */
+@Composable
+private fun OptionSwitch(block: NowBlock.Draft, chosen: Int, enabled: Boolean, onChoose: (Int) -> Unit) {
+    if (largeText()) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).selectableGroup()) {
+        block.options.indices.forEach { i ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                    .selectable(selected = i == chosen, enabled = enabled, role = Role.RadioButton) { onChoose(i) }
+                    .semantics { contentDescription = DraftModel.optionLabel(block, i) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = i == chosen, onClick = null, enabled = enabled, modifier = Modifier.padding(end = 12.dp))
+                Text(
+                    DraftModel.optionWords(block, i), color = circuitColors.ink, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+                )
+            }
+        }
+    }
+    else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        block.options.indices.forEach { i ->
+            SegmentedButton(
+                selected = i == chosen, onClick = { onChoose(i) }, enabled = enabled,
+                shape = SegmentedButtonDefaults.itemShape(i, block.options.size),
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = DraftModel.optionLabel(block, i) },
+                label = {
+                    Text(
+                        DraftModel.optionWords(block, i), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)
+                    )
+                }
+            )
         }
     }
 }

@@ -1,5 +1,8 @@
 package io.github.ronganam.dana.data.watches
 
+import io.github.ronganam.dana.data.network.ApiJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
@@ -159,14 +162,14 @@ fun sourceLabel(spec: WatchSpec, now: ZonedDateTime): String {
     }
 }
 
-/** What a watch does when it fires, short and lower case for a row: "tells you", "asks you first". */
-fun outcomeWords(a: WatchActionSpec?): String {
+/** What a watch does when it fires, short and lower case for a row: "tells you", "asks you first" ([free]: a call it may make without asking). */
+fun outcomeWords(a: WatchActionSpec?, free: Boolean = false): String {
     val asks = (a?.autonomy ?: "ask_first") == "ask_first"
     return when (a?.type) {
         null, "" -> "does nothing yet"
         "notify" -> "tells you"
         "agent" -> if (asks) "asks you first" else "acts, then tells you"
-        "tool" -> if (asks) "asks you first" else "acts, then tells you"
+        "tool" -> if (free) "acts without asking" else if (asks) "asks you first" else "acts, then tells you"
         "create_task" -> "adds a reminder"
         "complete_task" -> "closes the task"
         else -> humanize(a.type).lowercase()
@@ -188,7 +191,8 @@ fun rowWords(w: Watch, now: ZonedDateTime): String {
     }
     val spec = w.parsed
     val ai = spec.triggers.any { !it.semantic.isNullOrBlank() }
-    val acts = spec.onMatch.map(::outcomeWords).distinct()
+    val free = actsFreely(spec, w.standing)
+    val acts = spec.onMatch.map { outcomeWords(it, free) }.distinct()
     return listOfNotNull(
         sourceLabel(spec, now),
         if (ai) "AI check" else null,
@@ -278,23 +282,48 @@ enum class StepKind { When, Rule, Ai, Then, Deadline }
 
 data class WatchStep(val kind: StepKind, val label: String, val lines: List<String>, val source: SourceKind = SourceKind.Notification)
 
+/** A field as the subject of a sentence: "Who has “Studio”", where a short line says "With “Studio”". */
+private fun subjectWord(field: String): String = when (field) {
+    "counterparty", "person" -> "Who"
+    "sender", "from" -> "Sender"
+    "conversation" -> "Chat"
+    else -> fieldWord(field)
+}
+
 /** One condition for the page's Rule step: "Amount is more than 500", "Kind is “card bill”". */
 fun ruleConditionWords(c: WatchCondition): String {
     val v = c.value.orEmpty().split('|').joinToString("|") { humanize(it.trim()) }
     val q = "“\u2068$v\u2069”"
     if (c.field == "app") return "In ${c.value.orEmpty().split('|').joinToString(" or ") { "\u2068${it.trim()}\u2069" }}"
-    val words = conditionWords(c.copy(value = v, value2 = c.value2?.let(::humanize)))
+    val words = conditionWords(c.copy(value = v, value2 = c.value2?.let(::humanize)), subjectWord(c.field))
     // conditionWords says "Field: “a”, “b”" for lists; make it a sentence.
     return when (c.op) {
-        "in", "contains_any" -> "${fieldWord(c.field)} is ${v.split('|').filter(String::isNotBlank).joinToString(" or ") { "“\u2068${it.trim()}\u2069”" }}"
-        "eq" -> if (c.field == "amount" || c.field == "url" || words.startsWith("A ") || words.startsWith("In ") || words.startsWith("Not ")) words else "${fieldWord(c.field)} is $q"
+        "in", "contains_any" -> "${subjectWord(c.field)} is ${v.split('|').filter(String::isNotBlank).joinToString(" or ") { "“\u2068${it.trim()}\u2069”" }}"
+        "eq" -> if (c.field == "amount" || c.field == "url" || words.startsWith("A ") || words.startsWith("In ") || words.startsWith("Not ")) words else "${subjectWord(c.field)} is $q"
         else -> words
     }
 }
 
-/** What a watch does, as labelled steps: When, Rule (when it says something), AI check (when there is one), Then, and what happens at the deadline. */
-fun watchSteps(spec: WatchSpec, now: ZonedDateTime): List<WatchStep> {
+/** Whether every call the watch makes is one the user let it make without asking (the web's rule: all of them, or none is said). */
+private fun actsFreely(spec: WatchSpec, standing: List<WatchStanding>): Boolean {
+    val calls = (spec.onMatch + spec.onDeadline).count { it.type == "tool" }
+    return calls > 0 && standing.count { it.on } >= calls
+}
+
+/** The page a trigger follows ("shop.example/lamp"), which the When step says and the Rule leaves out. */
+private fun isAddress(c: WatchCondition) = c.field == "url" && c.op == "eq" && !c.value.isNullOrBlank()
+
+/** What the When step already says: the page's address, and which way the money goes ("Money comes in"). */
+private fun saidInWhen(c: WatchCondition, t: WatchTrigger) =
+    isAddress(c) || (sourceKind(t) == SourceKind.Money && c.field == "direction" && c.op == "eq" && c.value in setOf("in", "out"))
+
+/**
+ * What a watch does, as labelled steps: When, Rule (when it says something), AI check (when there is one), Then, and
+ * what happens at the deadline. [standing]: the calls it may make without asking, so Then says so.
+ */
+fun watchSteps(spec: WatchSpec, now: ZonedDateTime, standing: List<WatchStanding> = emptyList()): List<WatchStep> {
     val trigs = spec.triggers
+    val free = actsFreely(spec, standing)
     val out = mutableListOf<WatchStep>()
     val first = trigs.firstOrNull { it.kind == "event" } ?: trigs.firstOrNull()
     val whens = trigs.map { t ->
@@ -313,7 +342,7 @@ fun watchSteps(spec: WatchSpec, now: ZonedDateTime): List<WatchStep> {
     out += WatchStep(StepKind.When, "When", whens.ifEmpty { listOf("Nothing yet") }, sourceKind(first))
     val rules = trigs.filter { it.kind != "time" }.mapNotNull { t ->
         val bits = mutableListOf<String>()
-        val conds = t.where.filter { it.field != "app" || appOf(t) == null }.map(::ruleConditionWords)
+        val conds = t.where.filter { !saidInWhen(it, t) && (it.field != "app" || appOf(t) == null) }.map(::ruleConditionWords)
         if (conds.isNotEmpty()) bits += conds.joinToString(", ")
         if (t.keywords.isNotEmpty()) bits += "mentions " + t.keywords.joinToString(" or ") { "“\u2068$it\u2069”" }
         t.during?.split("-")?.takeIf { it.size == 2 }?.let { bits += "between ${it[0].trim()} and ${it[1].trim()}" }
@@ -322,8 +351,8 @@ fun watchSteps(spec: WatchSpec, now: ZonedDateTime): List<WatchStep> {
     if (rules.isNotEmpty()) out += WatchStep(StepKind.Rule, "Rule", rules)
     val sem = trigs.mapNotNull { it.semantic?.trim()?.takeIf(String::isNotEmpty) }
     if (sem.isNotEmpty()) out += WatchStep(StepKind.Ai, "AI check", sem.map(::withoutZones))
-    out += WatchStep(StepKind.Then, "Then", spec.onMatch.map(::thenWords).ifEmpty { listOf("Nothing to do yet") })
-    val dl = spec.onDeadline.map(::thenWords)
+    out += WatchStep(StepKind.Then, "Then", spec.onMatch.map { thenWords(it, free) }.ifEmpty { listOf("Nothing to do yet") })
+    val dl = spec.onDeadline.map { thenWords(it, free) }
     if (dl.isNotEmpty()) out += WatchStep(StepKind.Deadline, "If nothing happens by the end", dl)
     return out
 }
@@ -341,19 +370,37 @@ private fun sourceWordsOf(t: WatchTrigger, src: String): String = when (sourceKi
     SourceKind.Wake -> "You wake up"
     SourceKind.Message -> "A $src message"
     SourceKind.Home -> "Something at home"
-    SourceKind.Page -> "A web page changes"
+    SourceKind.Page -> t.where.firstOrNull(::isAddress)?.let { "The page \u2068${it.value.orEmpty().trim().substringAfter("://").removeSuffix("/")}\u2069 changes" } ?: "A web page changes"
     else -> src
 }
 
-/** An action in a sentence for the page: "Tells you “Rent arrived”", "Dana: Ask Jamie … · asks you first". */
-fun thenWords(a: WatchActionSpec): String {
+private val FIELD = Regex("\\{+[^{}]*\\}+")
+
+/** A text with places the event fills in ("{sender}: {text}") as a person reads it, each one "…"; null when it is only those. */
+private fun plainText(text: String?): String? {
+    val s = text.orEmpty().replace(Regex("\\s+"), " ").trim()
+    return if (FIELD.replace(s, "").any(Char::isLetterOrDigit)) FIELD.replace(s, "…") else null
+}
+
+/** A tool's call in words: its name, and what it is about when an argument says it: "Add task “Take the bins out”". */
+private fun callWords(a: WatchActionSpec): String {
+    val name = a.tool?.takeIf(String::isNotBlank)?.let(::toolWords) ?: return "Acts for you"
+    val args = a.argsJson?.let { runCatching { ApiJson.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+    val about = listOf("title", "text", "message", "name", "item").firstNotNullOfOrNull { k ->
+        plainText((args?.get(k) as? JsonPrimitive)?.takeIf { it.isString }?.content)
+    }
+    return name + about?.let { " “\u2068$it\u2069”" }.orEmpty()
+}
+
+/** An action in a sentence for the page: "Tells you “Rent arrived”", "Dana: Ask Jamie … (asks you first)", "Add task “Pay rent” (without asking)" ([free]). */
+fun thenWords(a: WatchActionSpec, free: Boolean = false): String {
     val asks = (a.autonomy ?: "ask_first") == "ask_first"
-    val ask = if (asks) " · asks you first" else " · then tells you"
+    val ask = if (asks) " (asks you first)" else " (then tells you)"
     return when (a.type) {
-        "notify" -> a.text?.takeIf(String::isNotBlank)?.let { "Tells you “\u2068${withoutZones(it)}\u2069”" } ?: "Tells you"
-        "agent" -> (a.instructions?.takeIf(String::isNotBlank)?.let { "Dana: ${withoutZones(it)}" } ?: "Dana acts") + ask
-        "tool" -> "Uses ${a.tool?.let(::toolWords)?.lowercase() ?: "a tool"}$ask"
-        "create_task" -> a.text?.takeIf(String::isNotBlank)?.let { "Adds the reminder “\u2068$it\u2069”" } ?: "Adds a reminder"
+        "notify" -> plainText(a.text)?.let { "Tells you “\u2068${withoutZones(it)}\u2069”" } ?: if (a.text.isNullOrBlank()) "Tells you" else "Tells you what happened"
+        "agent" -> (plainText(a.instructions)?.let { "Dana: ${withoutZones(it)}" } ?: "Dana acts") + ask
+        "tool" -> callWords(a) + if (free) " (without asking)" else ask
+        "create_task" -> plainText(a.text)?.let { "Adds the reminder “\u2068$it\u2069”" } ?: "Adds a reminder"
         "complete_task" -> "Closes the task"
         else -> humanize(a.type).replaceFirstChar { it.uppercase() }
     }

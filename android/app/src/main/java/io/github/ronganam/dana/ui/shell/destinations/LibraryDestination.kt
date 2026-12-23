@@ -46,10 +46,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import io.github.ronganam.dana.ui.components.arrive
-import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
 import io.github.ronganam.dana.ui.shell.SearchPane
@@ -63,7 +61,12 @@ import io.github.ronganam.dana.ui.screens.reminders.isOpen
 import io.github.ronganam.dana.ui.screens.reminders.listSummary
 import io.github.ronganam.dana.ui.screens.reminders.momentSections
 import io.github.ronganam.dana.data.watches.kickerWords
+import io.github.ronganam.dana.data.models.AddonScreenEntry
+import io.github.ronganam.dana.data.models.ScreenRef
+import io.github.ronganam.dana.ui.screens.addons.AddonScreenView
+import io.github.ronganam.dana.ui.screens.addons.ScreenIcon
 import io.github.ronganam.dana.ui.shell.Destination
+import io.github.ronganam.dana.ui.shell.LibraryPlaces
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.PaneWindow
 import io.github.ronganam.dana.ui.shell.ShellLayout
@@ -174,12 +177,19 @@ private fun takeOver(inner: Destination, shell: ShellController, leave: () -> Un
     listWidth = inner.listWidth
 )
 
-/** One row of the Library: the item, what is in it in one line ([warm]: something there needs you), and the items whose pages mark it as open. */
-private class LibraryRow(val item: LibraryItem, val line: String, val warm: Boolean = false, val matches: Set<LibraryItem> = setOf(item))
+/**
+ * One row of the Library: one of the app's [item]s or an add-on's [screen], and one line under its name: what is in
+ * it now, else the server's few words, else nothing ([warm]: something there needs you). [matches]: the items whose
+ * pages mark it as open.
+ */
+private class LibraryRow(
+    val item: LibraryItem?, val line: String?, val warm: Boolean = false, val matches: Set<LibraryItem> = setOfNotNull(item),
+    val screen: AddonScreenEntry? = null
+)
 
-/** The Browser row: what waits on you or runs, else what it is. */
+/** The Browser row: what waits on you or runs. */
 @Composable
-private fun browserLine(viewModel: MainViewModel): String {
+private fun browserLine(viewModel: MainViewModel): String? {
     val overview by viewModel.browserController.overview.collectAsState()
     val tasks = overview?.tasks.orEmpty()
     val waiting = tasks.count { it.status.waits }
@@ -187,23 +197,23 @@ private fun browserLine(viewModel: MainViewModel): String {
     return when {
         waiting > 0 -> if (waiting == 1) "1 task needs you" else "$waiting tasks need you"
         running > 0 -> if (running == 1) "Dana is browsing" else "$running tasks running"
-        else -> "Watch Dana browse, or browse yourself"
+        else -> null
     }
 }
 
 /** The jobs add-on's name in `/api/me`'s `addons`. */
 internal const val JOBS_ADDON = "jobs"
 
-/** The Jobs row: what needs you, else how many Dana is on, else what a job is. */
+/** The Jobs row: what needs you, else how many Dana is on. */
 @Composable
-private fun jobsLine(viewModel: MainViewModel): String {
+private fun jobsLine(viewModel: MainViewModel): String? {
     val list by viewModel.jobsController.list.collectAsState()
     val l = list
     return when {
-        l == null -> "Things Dana takes care of over days"
+        l == null -> null
         l.counts.needsYou > 0 -> if (l.counts.needsYou == 1) "1 needs you" else "${l.counts.needsYou} need you"
         l.jobs.isNotEmpty() -> if (l.jobs.size == 1) "Dana is on 1 job" else "Dana is on ${l.jobs.size} jobs"
-        else -> "Things Dana takes care of over days"
+        else -> null
     }
 }
 
@@ -226,21 +236,45 @@ private fun LibraryList(viewModel: MainViewModel, selected: LibraryItem?) {
     }
     val tasks by viewModel.tasksController.tasks.collectAsState()
     val watches by viewModel.watchingController.watches.collectAsState()
-    val yours = listOfNotNull(
-        LibraryRow(LibraryItem.REMINDERS, remember(tasks) { reminderWords(tasks) }).takeIf { "tasks" in addons || addons.isEmpty() },
-        LibraryRow(LibraryItem.WATCHING, if (watches.isEmpty()) "What Dana looks out for" else kickerWords(watches)),
-        LibraryRow(LibraryItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "Your shopping list").takeIf { "shopping" in addons },
-        LibraryRow(LibraryItem.MONEY, "Spending, accounts and savings").takeIf { "money" in addons },
-        LibraryRow(LibraryItem.PROJECTS, "Plans, decisions and files").takeIf { "knowledge" in addons },
-        LibraryRow(LibraryItem.JOBS, jobsLine(viewModel)).takeIf { JOBS_ADDON in addons },
-        LibraryRow(LibraryItem.BROWSER, browserLine(viewModel)).takeIf { io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON in addons },
-        LibraryRow(LibraryItem.PEOPLE, if (people.isNotEmpty()) count(people.size, "person", "people") else "The people in your life"),
-        LibraryRow(LibraryItem.CALLS, if (calls.isNotEmpty()) count(calls.size, "call recorded", "calls recorded") else "Your recorded calls and their notes"),
-        home?.let { h ->
+    // Add-ons' own screens (server docs/screens.md): whatever the user's add-ons describe, none named here.
+    val screens = viewModel.addonScreensController
+    val addonEntries by screens.entries.collectAsState()
+    val pages by screens.pages.collectAsState()
+    val addonOpen by shell.addonScreen.collectAsState()
+    LaunchedEffect(addons) { screens.fetchEntries() }
+    // What is in each of the app's own places right now; null: the server's few words for it.
+    val lines = mapOf(
+        LibraryItem.REMINDERS to remember(tasks) { reminderWords(tasks) },
+        LibraryItem.WATCHING to if (watches.isEmpty()) null else kickerWords(watches),
+        LibraryItem.SHOPPING to if (toBuy > 0) "$toBuy to buy" else null,
+        LibraryItem.JOBS to jobsLine(viewModel),
+        LibraryItem.BROWSER to browserLine(viewModel),
+        LibraryItem.PEOPLE to if (people.isNotEmpty()) count(people.size, "person", "people") else null,
+        LibraryItem.CALLS to if (calls.isNotEmpty()) count(calls.size, "call recorded", "calls recorded") else null,
+        LibraryItem.HOME to home?.let { h ->
             val on = h.pinned.count { it.isOn == true }
-            LibraryRow(LibraryItem.HOME, if (h.pinned.isEmpty()) "Pin the lights and switches you use" else "${if (on == 0) "All off" else "$on on"} · ${count(h.pinned.size, "control", "controls")}")
+            if (h.pinned.isEmpty()) "Pin the lights and switches you use" else "${if (on == 0) "All off" else "$on on"} · ${count(h.pinned.size, "control", "controls")}"
         }
     )
+    val items = listOfNotNull(
+        LibraryItem.REMINDERS.takeIf { "tasks" in addons || addons.isEmpty() },
+        LibraryItem.WATCHING,
+        LibraryItem.SHOPPING.takeIf { "shopping" in addons },
+        LibraryItem.MONEY.takeIf { "money" in addons },
+        LibraryItem.PROJECTS.takeIf { "knowledge" in addons },
+        LibraryItem.JOBS.takeIf { JOBS_ADDON in addons },
+        LibraryItem.BROWSER.takeIf { io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON in addons },
+        LibraryItem.PEOPLE,
+        LibraryItem.CALLS,
+        LibraryItem.ABOUT,
+        LibraryItem.HOME.takeIf { home != null }
+    )
+    val yours = LibraryPlaces.list(items, addonEntries, pages).map { e ->
+        LibraryRow(
+            e.item, e.item?.let(lines::get) ?: e.text.ifBlank { null }, screen = e.screen,
+            matches = if (e.item == LibraryItem.ABOUT) setOf(LibraryItem.ABOUT, LibraryItem.MEMORY) else setOfNotNull(e.item)
+        )
+    }
     // Today's briefing and the weekly review: full pages over the shell.
     val briefing by viewModel.reviewController.briefing.collectAsState()
     val review by viewModel.reviewController.review.collectAsState()
@@ -263,7 +297,6 @@ private fun LibraryList(viewModel: MainViewModel, selected: LibraryItem?) {
     val toFix = nowPayload?.setup.orEmpty().size
     val dana = listOf(
         LibraryRow(LibraryItem.ACTIONS, "Things she did on her own, each with undo"),
-        LibraryRow(LibraryItem.ABOUT, "What Dana knows about you", matches = setOf(LibraryItem.ABOUT, LibraryItem.MEMORY)),
         LibraryRow(
             LibraryItem.SETTINGS,
             // Dana's own setup shows here with its count, not on the Day.
@@ -271,11 +304,6 @@ private fun LibraryList(viewModel: MainViewModel, selected: LibraryItem?) {
             warm = toFix > 0, matches = setOf(LibraryItem.SETTINGS, LibraryItem.SIGNALS, LibraryItem.SETUP)
         )
     )
-    // Add-ons' own screens (server docs/screens.md): whatever the user's add-ons describe, none named here.
-    val screens = viewModel.addonScreensController
-    val addonEntries by screens.entries.collectAsState()
-    val addonOpen by shell.addonScreen.collectAsState()
-    LaunchedEffect(addons) { screens.fetchEntries() }
     val search by viewModel.searchController.state.collectAsState()
     val query = shell.searchDraft.text
     Column(Modifier.fillMaxSize()) {
@@ -305,13 +333,11 @@ private fun LibraryList(viewModel: MainViewModel, selected: LibraryItem?) {
                 )
             }
         } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
-            LibraryGroup("Your things", yours, selected, wide, 0) { shell.selectLibrary(it) }
-            if (addonEntries.isNotEmpty()) AddonGroup(
-                addonEntries, open = addonOpen?.takeIf { wide && selected == LibraryItem.ADDON }, arriveFrom = yours.size,
-                modifier = Modifier.padding(top = 24.dp)
-            ) { shell.openAddonScreen(it.ref) }
-            LibraryGroup("Your days", days, selected, wide, yours.size, Modifier.padding(top = 24.dp)) { shell.selectLibrary(it) }
-            LibraryGroup("Dana", dana, selected, wide, yours.size + days.size, Modifier.padding(top = 24.dp)) { shell.selectLibrary(it) }
+            val open = addonOpen?.takeIf { selected == LibraryItem.ADDON }
+            val select = { r: LibraryRow -> if (r.screen != null) shell.openAddonScreen(r.screen.ref) else r.item?.let(shell::selectLibrary); Unit }
+            LibraryGroup("Your things", yours, selected, open, wide, 0, onSelect = select)
+            LibraryGroup("Your days", days, selected, open, wide, yours.size, Modifier.padding(top = 24.dp), select)
+            LibraryGroup("Dana", dana, selected, open, wide, yours.size + days.size, Modifier.padding(top = 24.dp), select)
         }
     }
 }
@@ -323,59 +349,26 @@ private fun reminderWords(tasks: List<Task>): String {
     return listSummary(momentSections(open, java.time.LocalDateTime.now()))
 }
 
-/** A titled group of the Library's rows; unfolded, the open item's row is marked (the accent tint and bar). */
+/** A titled group of the Library's rows; unfolded, the open row is marked (the accent tint and bar). [open]: the add-on's screen shown. */
 @Composable
-private fun LibraryGroup(title: String, rows: List<LibraryRow>, selected: LibraryItem?, wide: Boolean, arriveFrom: Int, modifier: Modifier = Modifier, onSelect: (LibraryItem) -> Unit) {
+private fun LibraryGroup(
+    title: String, rows: List<LibraryRow>, selected: LibraryItem?, open: ScreenRef?, wide: Boolean, arriveFrom: Int,
+    modifier: Modifier = Modifier, onSelect: (LibraryRow) -> Unit
+) {
     val c = circuitColors
     Column(modifier.fillMaxWidth()) {
         SectionHeader(title)
         Spacer(Modifier.height(4.dp))
         GroupedSection {
             rows.forEachIndexed { index, r ->
-                item(key = r.item, modifier = Modifier.arrive("library", arriveFrom + index)) {
+                item(key = r.screen?.let { "addon:${it.addon}/${it.id}" } ?: r.item!!, modifier = Modifier.arrive("library", arriveFrom + index)) {
                     NowRowLayout(
-                        title = r.item.label,
+                        title = r.screen?.title ?: r.item!!.label,
                         supporting = r.line,
                         supportingColor = if (r.warm) c.warm else Color.Unspecified,
-                        leading = { IconCircle(r.item.icon(), c.accent) },
-                        selected = wide && selected in r.matches,
-                        onClick = { onSelect(r.item) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** "Add-ons": a row per screen the user's add-ons list (its icon from Dana's set, its title and one line). */
-@Composable
-private fun AddonGroup(
-    entries: List<io.github.ronganam.dana.data.models.AddonScreenEntry>,
-    open: io.github.ronganam.dana.data.models.ScreenRef?,
-    arriveFrom: Int,
-    modifier: Modifier = Modifier,
-    onSelect: (io.github.ronganam.dana.data.models.AddonScreenEntry) -> Unit
-) {
-    val c = circuitColors
-    Column(modifier.fillMaxWidth()) {
-        SectionHeader("Add-ons")
-        Spacer(Modifier.height(4.dp))
-        GroupedSection {
-            entries.forEachIndexed { index, e ->
-                item(key = "addon:${e.addon}/${e.id}", modifier = Modifier.arrive("library", arriveFrom + index)) {
-                    NowRowLayout(
-                        title = e.title,
-                        supporting = e.text.ifBlank { null },
-                        leading = {
-                            Box(Modifier.size(40.dp).clip(CircleShape).background(hues.tint(c.accent)), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    androidx.compose.ui.res.painterResource(io.github.ronganam.dana.push.LiveActivities.icon(e.icon)),
-                                    contentDescription = null, tint = c.accent, modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        },
-                        selected = open?.addon == e.addon && open.id == e.id,
-                        onClick = { onSelect(e) }
+                        leading = { if (r.screen != null) ScreenIcon(r.screen.icon) else IconCircle(r.item!!.icon(), c.accent) },
+                        selected = wide && if (r.screen != null) open?.addon == r.screen.addon && open.id == r.screen.id else selected in r.matches,
+                        onClick = { onSelect(r) }
                     )
                 }
             }
@@ -482,12 +475,8 @@ private fun LibraryItemStage(viewModel: MainViewModel, item: LibraryItem, stacke
                     val ref by shell.addonScreen.collectAsState()
                     val screens = viewModel.addonScreensController
                     // Opened from its row or a link; a fold / unfold keeps the screens opened from it.
-                    LaunchedEffect(ref) {
-                        val r = ref
-                        val first = screens.stack.value.firstOrNull()?.ref
-                        if (r != null && (first == null || first.addon != r.addon || first.id != r.id)) screens.open(r)
-                    }
-                    io.github.ronganam.dana.ui.screens.addons.AddonScreenView(screens, onBack = coverBack)
+                    LaunchedEffect(ref) { ref?.let(screens::show) }
+                    AddonScreenView(screens, onBack = coverBack, onFollow = { openPath(viewModel, it) })
                 }
                 LibraryItem.HOME -> {
                     val homeState = rememberHomeState(viewModel)

@@ -2,6 +2,7 @@ package io.github.ronganam.dana.ui.viewmodels
 
 import io.github.ronganam.dana.data.models.AddonScreen
 import io.github.ronganam.dana.data.models.AddonScreenEntry
+import io.github.ronganam.dana.data.models.NavPage
 import io.github.ronganam.dana.data.models.ScreenAction
 import io.github.ronganam.dana.data.models.ScreenInput
 import io.github.ronganam.dana.data.models.ScreenRef
@@ -32,8 +33,11 @@ data class AddonScreenState(
     val kept: Boolean = false
 )
 
-/** A question to ask before an action runs (its `confirm`, or a tool asking first). */
-data class ScreenConfirm(val question: String, val addon: String, val action: ScreenAction, val inputs: List<ScreenInput>, val values: Map<String, String>, val destructive: Boolean)
+/** A question to ask before an action runs (its `confirm`, or a tool asking first). [follow]: how its link opens. */
+data class ScreenConfirm(
+    val question: String, val addon: String, val action: ScreenAction, val inputs: List<ScreenInput>, val values: Map<String, String>,
+    val destructive: Boolean, val follow: (path: String) -> Unit = {}
+)
 
 /**
  * Add-on screens (Library → an add-on's screen; server `docs/screens.md`): the
@@ -56,6 +60,10 @@ class AddonScreensController(
     /** The screens in the user's navigation, in order (Library lists them). */
     val entries: StateFlow<List<AddonScreenEntry>> = _entries.asStateFlow()
 
+    private val _pages = MutableStateFlow<List<NavPage>>(emptyList())
+    /** The web app's pages in its navigation: their order and few words, which the Library's own rows take (`LibraryPlaces`). */
+    val pages: StateFlow<List<NavPage>> = _pages.asStateFlow()
+
     private val _stack = MutableStateFlow<List<AddonScreenState>>(emptyList())
     /** The opened screens, the shown one last (empty: none). */
     val stack: StateFlow<List<AddonScreenState>> = _stack.asStateFlow()
@@ -74,6 +82,7 @@ class AddonScreensController(
     private var loadJob: Job? = null
 
     fun fetchEntries() {
+        ctx.scope.launch { ctx.load("AddonPages") { ctx.api.screens.pages() }?.let { _pages.value = it } }
         ctx.scope.launch {
             val list = ctx.load("AddonScreens") { ctx.api.screens.list() } ?: return@launch
             _entries.value = list
@@ -87,8 +96,17 @@ class AddonScreensController(
         }
     }
 
+    /** What [open] was last asked for: a fold or a filter keeps the screens opened from it. */
+    private var asked: ScreenRef? = null
+
+    /** The Library shows [ref] (its row, a link): opened, unless it is what is open already. */
+    fun show(ref: ScreenRef) {
+        if (ref != asked || _stack.value.isEmpty()) open(ref)
+    }
+
     /** Open [ref] as the only screen (from Library). */
     fun open(ref: ScreenRef) {
+        asked = ref
         _stack.value = listOf(stateFor(ref, null))
         load(ref)
     }
@@ -120,6 +138,7 @@ class AddonScreensController(
     fun forget() {
         close()
         _entries.value = emptyList()
+        _pages.value = emptyList()
         ctx.scope.launch(Dispatchers.IO) { cache.clear() }
     }
 
@@ -186,28 +205,42 @@ class AddonScreensController(
 
     /**
      * [action] pressed on the shown screen of [addon] (a form's submit with its
-     * [inputs] and [values]). An `open` shows the next screen; anything with a
-     * question waits for [confirmed].
+     * [inputs] and [values]). An `open` shows the next screen, and so does a
+     * `link` to one (Back returns here); a link anywhere else in the app is
+     * [follow]ed. Anything with a question waits for [answer].
      */
-    fun press(addon: String, action: ScreenAction, inputs: List<ScreenInput> = emptyList(), values: Map<String, String> = emptyMap()) {
+    fun press(
+        addon: String, action: ScreenAction, inputs: List<ScreenInput> = emptyList(), values: Map<String, String> = emptyMap(),
+        follow: (path: String) -> Unit = {}
+    ) {
         val missing = ScreenForms.missing(inputs, values)
         if (missing.isNotEmpty()) {
             ctx.messages.post("Fill in ${missing.joinToString(", ")}")
             return
         }
-        ScreenForms.openFor(addon, action, inputs, values)?.let { push(it); return }
         if (action.confirm.isNotBlank()) {
-            _confirm.value = ScreenConfirm(action.confirm, addon, action, inputs, values, action.destructive)
+            _confirm.value = ScreenConfirm(action.confirm, addon, action, inputs, values, action.destructive, follow)
             return
         }
-        run(addon, action, inputs, values, confirmed = false)
+        go(addon, action, inputs, values, follow, confirmed = false)
+    }
+
+    /** A screen or a place it opens is opened; anything else is done on the server. */
+    private fun go(addon: String, action: ScreenAction, inputs: List<ScreenInput>, values: Map<String, String>, follow: (String) -> Unit, confirmed: Boolean) {
+        val path = action.path
+        val next = ScreenForms.openFor(addon, action, inputs, values) ?: path?.let(ScreenForms::refOf)
+        when {
+            next != null -> push(next)
+            path != null -> follow(path)
+            else -> run(addon, action, inputs, values, confirmed)
+        }
     }
 
     /** The question was answered: Yes runs it. */
     fun answer(yes: Boolean) {
         val c = _confirm.value ?: return
         _confirm.value = null
-        if (yes) run(c.addon, c.action, c.inputs, c.values, confirmed = true)
+        if (yes) go(c.addon, c.action, c.inputs, c.values, c.follow, confirmed = true)
     }
 
     private fun run(addon: String, action: ScreenAction, inputs: List<ScreenInput>, values: Map<String, String>, confirmed: Boolean) {
