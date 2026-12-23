@@ -1061,7 +1061,7 @@ async def test_messages(client: TestClient) -> None:
             "V", (), {"meant": False, "reason": "test: not meant"})()
     speech.check = not_meant
     try:
-        session_runner.start_agent_task(ROBIN, sid, "turn the radio up", input="spoken", surface="app")
+        session_runner.start_agent_task(ROBIN, sid, "turn the radio up", input="spoken", surface="tv")
         await idle()
     finally:
         speech.check = real_check

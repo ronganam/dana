@@ -4,7 +4,8 @@
 Through the real aiohttp handlers, session runner and agent loop; the model (a scripted LiteLLM
 stream), the speech check's fast model (``core.llm.complete_json``) and transcription are faked.
 
-Covers: a typed message is never checked; a spoken one (sent as text from the device, or audio the
+Covers: a typed message is never checked, nor one said into a microphone the user opened (phone, watch,
+web); a spoken one from the tablet or the TV, whose microphone opens by itself (sent as text from the device, or audio the
 server transcribes) the check doubts runs nothing (no model call, no tool, no write), keeps an open
 approval open and stays in the thread marked ignored with its input and surface, out of the model's
 view, with an ``ignored`` event naming it; a short follow-up passes with the previous turn in the
@@ -211,7 +212,7 @@ async def test_typed_and_doubtful(client: TestClient) -> None:
     calls = len(AGENT.calls)
     VERDICTS.append("no")
     frames = await say(client, ROBIN_TOKEN, {"session_id": "main", "message": "and the weather tomorrow in the north",
-                                             "input": "spoken", "surface": "overlay", "device": "phone"})
+                                             "input": "spoken", "surface": "tv", "device": "tv"})
     ignored = [f for f in frames if f["type"] == "ignored"]
     rows = user_rows(ROBIN)
     check("doubtful speech: checked once, with the fast model's purpose", len(CHECKS) == 1
@@ -221,15 +222,15 @@ async def test_typed_and_doubtful(client: TestClient) -> None:
           and ignored[0]["text"] == "and the weather tomorrow in the north"
           and ignored[0]["message_seq"] == rows[-1]["seq"] and ignored[0]["reason"], ignored)
     check("doubtful speech: kept in the thread, marked ignored, with input and surface",
-          rows[-1].get("ignored") is True and rows[-1]["input"] == "spoken" and rows[-1]["surface"] == "overlay"
-          and rows[-1]["device"] == "phone", rows[-1])
+          rows[-1].get("ignored") is True and rows[-1]["input"] == "spoken" and rows[-1]["surface"] == "tv"
+          and rows[-1]["device"] == "tv", rows[-1])
     check("doubtful speech: the model's view leaves it out",
           "and the weather tomorrow in the north" not in model_texts(ROBIN))
     state = state_of(frames)
     last = [m for m in state["messages"] if m.get("isUser")][-1]
     check("doubtful speech: the state payload shows it ignored, with seq / input / surface",
           last.get("ignored") is True and last.get("seq") == rows[-1]["seq"] and last.get("input") == "spoken"
-          and last.get("surface") == "overlay", last)
+          and last.get("surface") == "tv", last)
     check("doubtful speech: the open approval stays open", session.get_pending(ROBIN.id, "main") is not None
           and state["status"] == "waiting_approval" and state.get("pending_approval"), state["status"])
     global IGNORED_SEQ, FIXTURE_FRAMES
@@ -247,18 +248,19 @@ async def test_follow_up_and_failure(client: TestClient) -> None:
     VERDICTS.append("yes")
     AGENT.load([text_chunk("Again: volume up.")])
     frames = await say(client, ROBIN_TOKEN, {"session_id": "main", "message": "again", "input": "spoken",
-                                             "surface": "watch", "device": "watch"})
+                                             "surface": "tablet", "device": "tablet"})
     prompt = CHECKS[-1]["prompt"]
     check("short follow-up: the check sees the previous turn", "turn the tv volume up" in prompt
           and "Volume up." in prompt and "again" in prompt, prompt[-600:])
     check("short follow-up: passes and the model answers", "final" in kinds(frames) and "ignored" not in kinds(frames))
-    check("short follow-up: stored spoken from the watch, not ignored",
-          user_rows(ROBIN)[-1].get("input") == "spoken" and user_rows(ROBIN)[-1].get("surface") == "watch"
+    check("short follow-up: stored spoken from the tablet, not ignored",
+          user_rows(ROBIN)[-1].get("input") == "spoken" and user_rows(ROBIN)[-1].get("surface") == "tablet"
           and not user_rows(ROBIN)[-1].get("ignored"))
 
     VERDICTS.append(RuntimeError("no fast model"))
     AGENT.load([text_chunk("It is 10:00.")])
-    frames = await say(client, ROBIN_TOKEN, {"session_id": "main", "message": "what time is it", "input": "spoken"})
+    frames = await say(client, ROBIN_TOKEN, {"session_id": "main", "message": "what time is it", "input": "spoken",
+                                             "device": "tablet"})  # an older app names no surface
     check("a failing check lets the message through", "final" in kinds(frames) and "ignored" not in kinds(frames))
 
     VERDICTS.append("no")
@@ -282,10 +284,10 @@ async def test_run_anyway(client: TestClient) -> None:
     check("run anyway: no check, the model answers", len(CHECKS) == checks and "final" in kinds(frames), kinds(frames))
     check("run anyway: the message moved to the end, same words / input / surface, no longer ignored",
           rows[-1]["content"] == "and the weather tomorrow in the north" and rows[-1]["seq"] != IGNORED_SEQ
-          and rows[-1].get("input") == "spoken" and rows[-1].get("surface") == "overlay" and not rows[-1].get("ignored")
+          and rows[-1].get("input") == "spoken" and rows[-1].get("surface") == "tv" and not rows[-1].get("ignored")
           and all(r["seq"] != IGNORED_SEQ for r in rows), rows[-1])
     check("run anyway: the model sees it now", "and the weather tomorrow in the north" in model_texts(ROBIN))
-    check("run anyway: filed in Usage under its surface and voice", SOURCES == ["overlay/spoken"], SOURCES)
+    check("run anyway: filed in Usage under its surface and voice", SOURCES == ["tv/spoken"], SOURCES)
     check("run anyway: the earlier open approval counted as declined (a new message), never sent",
           session.get_pending(ROBIN.id, "main") is None and not SENT)
     res = await client.post("/api/assistant/run_anyway", json={"session_id": "main", "seq": rows[-1]["seq"]},
@@ -297,7 +299,7 @@ async def test_run_anyway(client: TestClient) -> None:
 async def test_other_surfaces() -> None:
     VERDICTS.append("no")
     res_frames: List[Dict[str, Any]] = []
-    run = session_runner.start_agent_task(GAL, "s_voice", "uh huh sure", input="spoken", surface="raycast")
+    run = session_runner.start_agent_task(GAL, "s_voice", "uh huh sure", input="spoken", surface="tv")
     await run.task
     res_frames = [e for e in run.events if e["type"] == "ignored"]
     check("ordinary session: a doubtful message is not kept; the event has no message_seq",
@@ -310,6 +312,14 @@ async def test_other_surfaces() -> None:
     await run.task
     check("Telegram voice notes are sent on purpose: not checked", len(CHECKS) == checks
           and model_texts(GAL, "tg_5") == ["remind me at five"])
+    for surface, device in (("overlay", "phone"), ("app", "phone"), ("call_card", "phone"), ("watch", "watch"),
+                            ("web", "web"), ("", "phone"), ("", "")):
+        AGENT.load([text_chunk("Two things.")])
+        run = session_runner.start_agent_task(GAL, "s_pressed", "I'm off to bed, anything I should know?",
+                                              input="spoken", surface=surface, device=device)
+        await run.task
+        check(f"a microphone opened by hand ({surface or '-'}, {device or '-'}): runs, not checked",
+              len(CHECKS) == checks and "final" in kinds(run.events) and "ignored" not in kinds(run.events))
     check("usage source: surface, else device, else app; /spoken for voice",
           session_runner.usage_source("phone", "overlay", "spoken") == "overlay/spoken"
           and session_runner.usage_source("phone", "", "typed") == "phone"

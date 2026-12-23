@@ -41,10 +41,10 @@
       "toolCall": null,
       "images": [],
       "ts": 0,
-      "device": "phone",
+      "device": "tv",
       "seq": 5,
       "input": "spoken",
-      "surface": "overlay",
+      "surface": "tv",
       "ignored": true
     }
   ]
