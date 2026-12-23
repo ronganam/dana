@@ -16,8 +16,9 @@ import android.util.Log
 import java.util.Locale
 
 /**
- * Push-to-talk transcription with the phone's own speech recognizer (on the
- * Fold this is "Speech Services by Google"). Words stream back while the user
+ * Push-to-talk transcription with the phone's own speech recognizer (often
+ * "Speech Services by Google"), for a server that gives no live words or when
+ * the user chose it ([isEnabled]). Words stream back while the user
  * is still talking and the recognizer detects the end of speech itself, so the
  * reply can start without the server-side transcription round trip.
  *
@@ -204,7 +205,10 @@ class DeviceSpeech(
 
     companion object {
         private const val TAG = "DeviceSpeech"
-        const val PREF_KEY = "live_transcription"
+        /** The user's own choice (Settings, Assistant & voice); unset, [byDefault] decides. */
+        const val PREF_KEY = "speech_on_phone"
+        /** The switch before it: off meant "the server transcribes". */
+        private const val OLD_PREF_KEY = "live_transcription"
 
         private const val TICK_MS = 200L
         /** No new words this long after the last ones: the utterance is over. */
@@ -238,10 +242,22 @@ class DeviceSpeech(
             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
         )
 
-        /** The kiosk and TV always stream to the server, which transcribes far-field speech in the user's languages. */
-        fun isEnabled(context: Context): Boolean =
-            !io.github.ronganam.dana.BuildConfig.KIOSK && !io.github.ronganam.dana.BuildConfig.TV &&
-                ServerConfig.prefs(context).getBoolean(PREF_KEY, true)
+        /**
+         * Whether speech is recognised here instead of by the server. The kiosk and TV always
+         * stream to the server, which transcribes far-field speech in the user's languages.
+         */
+        fun isEnabled(context: Context): Boolean {
+            if (io.github.ronganam.dana.BuildConfig.KIOSK || io.github.ronganam.dana.BuildConfig.TV) return false
+            val prefs = ServerConfig.prefs(context)
+            return if (prefs.contains(PREF_KEY)) prefs.getBoolean(PREF_KEY, false)
+            else byDefault(prefs.getBoolean(OLD_PREF_KEY, true), Me.cached(context)?.liveSpeech == true)
+        }
+
+        /**
+         * The server's speech model is the better one (mixed languages, the user's own names), so it is
+         * used as soon as it also shows the words live ([serverIsLive]); until then the phone's recognizer.
+         */
+        internal fun byDefault(oldSwitch: Boolean, serverIsLive: Boolean): Boolean = oldSwitch && !serverIsLive
 
         fun isAvailable(context: Context): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 

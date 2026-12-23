@@ -34,6 +34,8 @@ HOME_MAP_TTL_SECONDS = float(os.getenv("HA_HOME_MAP_TTL_SECONDS", "600"))
 HOME_MAP_RETRY_SECONDS = 60.0
 # Upper bound for one refresh, so a hung HA connection cannot block later ones.
 HOME_MAP_FETCH_TIMEOUT = 30.0
+# What a person names when they ask for something at home (core/spoken_words.py): not its sensors.
+SPOKEN_DOMAINS = ("light", "switch", "fan", "cover", "climate", "media_player", "lock", "vacuum", "scene", "script")
 
 
 @dataclass

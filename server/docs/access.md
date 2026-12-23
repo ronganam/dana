@@ -1363,7 +1363,7 @@ page" section of `tests/local_env/e2e.py`.
 
 | | |
 |---|---|
-| `GET /api/me` | `{id, name, access, capabilities: [...], addons: [...], languages: [...], currency}` — the caller, their level's capabilities, their connected addons (`essentials` first), their languages (the first is the default reply language) and currency (their own, else the server's: `core/user_locale.py`) |
+| `GET /api/me` | `{id, name, access, capabilities: [...], addons: [...], languages: [...], currency, speech: {server, live}}` — the caller, their level's capabilities, their connected addons (`essentials` first), their languages (the first is the default reply language) and currency (their own, else the server's: `core/user_locale.py`) |
 | `GET` / `PUT /api/profile` | the caller's languages and currency: what counts, what they chose (`own`), the server's `defaults`; `PUT {languages, currency}` changes them (`[]` / `""`: back to the server's; a malformed code 400 `invalid` with `field`) (`core/profile_api.py`; the web Settings → Profile card) |
 | `GET /api/users` | `{users: [{id, name, access}]}` — every user, for a caller with `manage_users` (the Addons page's picker); nothing else about them; 403 `forbidden` without the capability |
 | `GET /api/addons` | `{user_id, addons: [<addon>, ...]}` — every addon the user may connect (not `essentials`; `ops` only with the `ops` capability) |

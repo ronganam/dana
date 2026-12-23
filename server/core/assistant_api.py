@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Union
 import aiohttp
 from aiohttp import web
 
-from core import answer_ui, device_screen, followup, llm, spoken_answer
+from core import answer_ui, device_screen, followup, live_transcript, llm, spoken_answer
 from core.connector import scope as connector_scope
 from core.auth import request_user
 from core.images import get_image_path, save_image
@@ -318,8 +318,34 @@ async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
         return web.json_response({"error": str(e)}, status=500)
 
 
+# With the live words at hand, how long the more accurate transcription may take before they are used instead.
+FINAL_TRANSCRIPT_SECONDS = 8.0
+
+
+async def _utterance_text(wav: bytes, live: Optional[live_transcript.LiveTranscript]) -> str:
+    """The text of a finished utterance: the whole recording transcribed again, which is more accurate than
+    the ``live`` words shown meanwhile. Those stand in when that call fails, is slow or hears nothing.
+
+    Raises:
+        llm.TranscriptionUnavailable: no model can transcribe.
+        Exception: the provider's error, with no live words either."""
+    if live is None:
+        return await llm.transcribe(wav, "audio/wav", source="app")
+    live.end()
+    try:
+        said = await llm.transcribe(wav, "audio/wav", source="app", timeout=FINAL_TRANSCRIPT_SECONDS)
+    except Exception as e:
+        words = await live.text()
+        if not words:
+            raise
+        logger.warning(f"Transcription failed ({type(e).__name__}); using the live words")
+        return words
+    # Silence for both: nothing to wait for.
+    return said or (await live.text() if live.words else "")
+
+
 async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse:
-    """GET /api/assistant/voice_stream?session_id=&model=&device=&surface= (WebSocket)
+    """GET /api/assistant/voice_stream?session_id=&model=&device=&surface=&partial= (WebSocket)
 
     Client → server: binary 16-bit mono PCM frames, then a text
     ``{"event": "stop", "sample_rate": 16000, "screen"?: {kind, id},
@@ -327,7 +353,11 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     utterance; ``confirmed``: the user pressed the button to say it, so no speech check; ``answering``: the
     approval read aloud just before it, core/spoken_answer.py).
 
-    Server → client: JSON text frames with the same schema as the SSE
+    Server → client, while the user talks and only with ``partial=1`` (16 kHz audio):
+    ``{"type": "transcription_partial", "text"}``, the whole sentence so far, each time it changes
+    (none when the server has no live model: core/live_transcript.py); never after the ``stop``.
+
+    Then JSON text frames with the same schema as the SSE
     stream — ``transcription``, then the run's events, then a closing
     ``{"type": "state", ...}``. ``{"type": "no_speech"}`` replaces all of that
     when nothing intelligible was said; ``{"type": "error", "code":
@@ -344,10 +374,16 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     await ws.prepare(request)
 
     audio_buffer = bytearray()
+    partial = request.query.get("partial") == "1"
+    live: Optional[live_transcript.LiveTranscript] = None
     model_id = _requested_model_id(user, request.query.get("model"))
     device = request.query.get("device") or ""
     surface = request.query.get("surface") or ""
     logger.info(f"WebSocket voice stream started for session {session_id}")
+
+    async def show_words(text: str):
+        if not ws.closed:
+            await ws.send_json({"type": "transcription_partial", "text": text})
 
     async def send_state(transcription: Optional[str] = None):
         await ws.send_json({"type": "state", "state": build_state_payload(user, session_id, transcription)})
@@ -355,7 +391,11 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     try:
         async for msg in ws:
             if msg.type == aiohttp.WSMsgType.BINARY:
+                if partial and not audio_buffer:
+                    live = live_transcript.start(user, show_words)
                 audio_buffer.extend(msg.data)
+                if live is not None:
+                    live.feed(msg.data)
                 continue
             if msg.type == aiohttp.WSMsgType.ERROR:
                 logger.error(f"WebSocket error: {ws.exception()}")
@@ -379,15 +419,20 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
             sample_rate = data.get("sample_rate", 16000)
             wav_data = create_wav_header(sample_rate, 16, 1, len(audio_buffer)) + audio_buffer
             audio_buffer.clear()
+            spoken, live = live, None
+            if spoken is not None:
+                spoken.end()
 
             if runs.is_running(user.id, session_id):
+                if spoken is not None:
+                    await spoken.close()
                 await ws.send_json({"type": "error", "code": "session_busy",
                                     "message": "This chat is still working on the previous request."})
                 await send_state()
                 continue
 
             try:
-                transcript = await llm.transcribe(bytes(wav_data), "audio/wav", source="app")
+                transcript = await _utterance_text(bytes(wav_data), spoken)
             except llm.TranscriptionUnavailable as te:
                 logger.warning(f"Voice stream not transcribed: {te}")
                 await ws.send_json({"type": "error", "code": te.code, "message": str(te)})
@@ -446,6 +491,8 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     except Exception as e:
         logger.error(f"WebSocket voice stream exception: {e}", exc_info=True)
     finally:
+        if live is not None:
+            await live.close()
         logger.info(f"WebSocket voice stream closed for session {session_id}")
 
     return ws

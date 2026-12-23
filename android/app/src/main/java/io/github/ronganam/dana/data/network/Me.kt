@@ -22,7 +22,9 @@ object Me {
         val name: String,
         val addons: Set<String>,
         val languages: List<String> = emptyList(),
-        val currency: String? = null
+        val currency: String? = null,
+        /** The server turns speech into text with the words live: the phone's own recognizer isn't needed. */
+        val liveSpeech: Boolean = false
     ) {
         fun has(addon: String): Boolean = addon in addons
     }
@@ -32,6 +34,7 @@ object Me {
     private const val KEY_ADDONS = "me_addons"
     private const val KEY_LANGUAGES = "me_languages"
     private const val KEY_CURRENCY = "me_currency"
+    private const val KEY_LIVE_SPEECH = "me_live_speech"
 
     private var live: MutableStateFlow<Set<String>>? = null
 
@@ -44,13 +47,14 @@ object Me {
         val p = ServerConfig.prefs(context)
         val id = p.getString(KEY_ID, null) ?: return null
         fun list(key: String) = p.getString(key, "").orEmpty().split(',').filter { it.isNotBlank() }
-        return Info(id, p.getString(KEY_NAME, "").orEmpty(), list(KEY_ADDONS).toSet(), list(KEY_LANGUAGES), p.getString(KEY_CURRENCY, null))
+        return Info(id, p.getString(KEY_NAME, "").orEmpty(), list(KEY_ADDONS).toSet(), list(KEY_LANGUAGES), p.getString(KEY_CURRENCY, null),
+            p.getBoolean(KEY_LIVE_SPEECH, false))
             .also { MoneyFormat.use(it.currency) }
     }
 
     fun parse(answer: MeAnswer): Info? {
         val id = answer.id ?: return null
-        return Info(id, answer.name, answer.addons.toSet(), answer.languages, answer.currency)
+        return Info(id, answer.name, answer.addons.toSet(), answer.languages, answer.currency, answer.speech?.live == true)
     }
 
     /** Ask the server and remember the answer; null (keep the cached one) when it can't be read. */
@@ -70,6 +74,7 @@ object Me {
             putString(KEY_ADDONS, info.addons.sorted().joinToString(","))
             putString(KEY_LANGUAGES, info.languages.joinToString(","))
             putString(KEY_CURRENCY, info.currency)
+            putBoolean(KEY_LIVE_SPEECH, info.liveSpeech)
         }
         MoneyFormat.use(info.currency)
         live?.value = info.addons

@@ -3,7 +3,8 @@ entries; the project keeper's proposals from a call (``call_suggestions``) and a
 (``suggestion_kind:entry_update``), both read by the phone addon's suggestions; the
 ``money_evidence`` provider (an entry's field naming a charge's amount, such as an option's price:
 docs/money.md, "Explaining a charge"); the files on entries other addons send
-(``@addon.provide("file")``) and notes other addons add to a project (``@addon.provide("project_note")``)."""
+(``@addon.provide("file")``), notes other addons add to a project (``@addon.provide("project_note")``)
+and the projects' titles as words the user says (``spoken_words``: core/spoken_words.py)."""
 
 import datetime
 from typing import Any, Dict, List, Optional
@@ -33,6 +34,12 @@ def search_notes(user: User, q: str, limit: int) -> List[Hit]:
         out.append(Hit("note", f"project:{r['id']}", r["title"], "Project",
                        score=helpers.match_score(r["title"], q), extra={"project_id": r["id"]}))
     return sorted(out, key=lambda h: -h.score)[:limit]
+
+
+@addon.provide("spoken_words")
+def spoken_words(user: User) -> List[str]:
+    """The active projects, as the user calls them."""
+    return [p["title"] for p in projects.active_projects(user)]
 
 
 @addon.provide("call_suggestions")

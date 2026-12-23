@@ -23,12 +23,13 @@ import okhttp3.Request
 import java.io.IOException
 
 /**
- * Push-to-talk. With the phone's speech recognizer (when it is on and
- * available) the words show live in the [transcript] and the utterance is
- * sent as a normal text message ([Host.sendSpoken]); otherwise PCM from the
- * mic ([MicCapture]) streams over the voice socket ([VoiceSocket]) and the
- * server transcribes it and runs the turn, whose events come back on the
- * socket ([Host.onVoiceEvent]).
+ * Push-to-talk. PCM from the mic ([MicCapture]) streams over the voice socket
+ * ([VoiceSocket]); the server sends the words back while the user talks
+ * (`transcription_partial`, shown live in the [transcript]), transcribes the
+ * whole utterance once it ends and runs the turn, whose events come back on
+ * the socket ([Host.onVoiceEvent]). With the phone's own recognizer instead
+ * ([DeviceSpeech.isEnabled]: a server without live words, or the user's
+ * choice) the utterance is sent as a normal text message ([Host.sendSpoken]).
  *
  * Listening checks [ServerStatusMonitor] first, so the user isn't left
  * talking into a dead connection while the VPN is off.
@@ -78,13 +79,13 @@ internal class ChatVoice(
     private var recordingJob: Job? = null
     private var gateJob: Job? = null
     private var verifyJob: Job? = null
-    /** Words were heard in the current utterance (the phone's recognizer; the server path asks [mic]). */
+    /** Words were heard in the current utterance (the phone's recognizer; the server path asks [mic] and [heard]). */
     private var hasSpoken = false
 
     /** Live on-device transcription for the current utterance, if that path is in use. */
     private var deviceSpeech: DeviceSpeech? = null
     /** The user bubble that shows words as they are recognised. */
-    private var liveBubbleId: String? = null
+    @Volatile private var liveBubbleId: String? = null
     private val _level = MutableStateFlow<Float?>(null)
     /**
      * How loud the mic is while listening, 0..1; null while the mic is not
@@ -93,9 +94,16 @@ internal class ChatVoice(
      */
     val level: StateFlow<Float?> = _level.asStateFlow()
     private val _heard = MutableStateFlow("")
-    /** The words recognised so far in the utterance being spoken (the phone's recognizer only; "" otherwise): the ask fields show them while listening. */
+    /** The words recognised so far in the utterance being spoken: the ask fields show them while listening. */
     val heard: StateFlow<String> = _heard.asStateFlow()
     private var deviceStopJob: Job? = null
+
+    /** When the server's words last changed ([now]), 0 before the first ones. */
+    @Volatile private var wordsAt = 0L
+    private var wordsJob: Job? = null
+    private fun now(): Long = System.nanoTime() / 1_000_000
+    /** Whatever plays on the phone pauses while the mic is open: it would be transcribed too. */
+    private val quiet = QuietWhileListening(appContext)
 
     /** The screen taken for the utterance on the voice socket, until its transcription arrives. */
     private var sentScreen: OutgoingScreen? = null
@@ -105,6 +113,9 @@ internal class ChatVoice(
 
     /** The screen sent with the utterance whose transcription just arrived (once). */
     fun takeSentScreen(): OutgoingScreen? = sentScreen.also { sentScreen = null }
+
+    /** The bubble that showed the words of the utterance whose transcription just arrived (once). */
+    fun takeLiveBubble(): String? = liveBubbleId?.takeIf { transcript.contains(it) }.also { liveBubbleId = null }
 
     /**
      * Start listening. When the server is already known to be unreachable we
@@ -307,18 +318,48 @@ internal class ChatVoice(
         status.value = texts.get(R.string.voice_listening)
         mic.reset()
         _level.value = 0f
+        _heard.value = ""
+        liveBubbleId = null
+        wordsAt = 0L
+        quiet.begin()
 
         socket.open(host.voiceRequest())
+        endWhenWordsStop()
 
         recordingJob = scope.launch(Dispatchers.IO) {
             try {
-                val ended = mic.capture(keepGoing = { _isRecording.value }, onChunk = socket::send, onLevel = { if (_isRecording.value) _level.value = it })
+                val ended = mic.capture(keepGoing = { _isRecording.value }, onChunk = socket::send,
+                    onLevel = { if (_isRecording.value) _level.value = it }, talking = { wordsAt > 0 && now() - wordsAt < WORDS_FRESH_MS })
                 if (ended) withContext(Dispatchers.Main) { stop(byUser = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Voice recording failed", e)
                 withContext(Dispatchers.Main) { abort(texts.get(R.string.voice_mic_error)) }
+            }
+        }
+    }
+
+    /**
+     * The words so far from the server. Only while listening: a late one never touches the message the
+     * utterance became.
+     */
+    private fun onWords(text: String) {
+        if (!_isRecording.value || text.isBlank() || text == _heard.value) return
+        wordsAt = now()
+        _heard.value = text
+        liveBubbleId = transcript.showLive(liveBubbleId, text, host.device())
+    }
+
+    /** A noisy room never sounds quiet: with words understood and none new for a while, the sentence is over. */
+    private fun endWhenWordsStop() {
+        wordsJob?.cancel()
+        wordsJob = scope.launch {
+            while (_isRecording.value) {
+                delay(WORDS_TICK_MS)
+                if (wordsAt > 0 && _isRecording.value && now() - wordsAt > WORDS_SILENCE_MS) {
+                    stop(byUser = false)
+                }
             }
         }
     }
@@ -352,8 +393,11 @@ internal class ChatVoice(
         recordingJob?.cancel()
         verifyJob?.cancel()
         mic.release()
+        quiet.end()
+        val words = _heard.value
+        _heard.value = ""
 
-        if (!mic.heardSpeech) {
+        if (!mic.heardSpeech && words.isBlank()) {
             Log.d(TAG, "No speech detected; cancelling voice stream.")
             status.value = if (byUser) "" else texts.get(R.string.voice_heard_nothing)
             transcript.removeThinking()
@@ -392,6 +436,7 @@ internal class ChatVoice(
         _level.value = null
         recordingJob?.cancel()
         mic.release()
+        quiet.end()
         socket.cancel()
         host.voiceIdle()
         status.value = statusText
@@ -406,22 +451,29 @@ internal class ChatVoice(
      */
     private fun handleEvent(event: RunEvent) {
         when (event.type) {
+            "transcription_partial" -> onWords(event.text)
             "no_speech" -> {
                 // Nothing was sent: the screen goes with the next try.
                 putBackScreen()
+                removeLiveTranscript()
                 host.voiceIdle()
                 status.value = texts.get(R.string.voice_didnt_catch)
                 closeSocket("No speech")
             }
             "state" -> {
+                removeLiveTranscript()  // still there only when the words never became a message
                 host.onVoiceEvent(event)
                 host.voiceRunEnded()
                 closeSocket("Response received")
             }
             "error" -> if (event.code == "session_busy" && host.inThread()) {
                 putBackScreen()
+                removeLiveTranscript()
                 host.voiceRefusedBusy()
-            } else host.onVoiceEvent(event)
+            } else {
+                removeLiveTranscript()
+                host.onVoiceEvent(event)
+            }
             else -> host.onVoiceEvent(event)
         }
     }
@@ -435,6 +487,7 @@ internal class ChatVoice(
         _isRecording.value = false
         _level.value = null
         mic.release()
+        quiet.end()
         socket.cancel()
     }
 
@@ -446,5 +499,10 @@ internal class ChatVoice(
         private const val RETRY_DELAY_MS = 150L
         /** A successful check this recent is trusted without re-probing. */
         private const val STATUS_FRESH_MS = 30_000L
+        /** Words this recent mean the user is still talking (they arrive about half a second after they are said). */
+        private const val WORDS_FRESH_MS = 1_000L
+        /** No new words this long after the last ones: the utterance is over, however loud the room. */
+        private const val WORDS_SILENCE_MS = 3_000L
+        private const val WORDS_TICK_MS = 250L
     }
 }

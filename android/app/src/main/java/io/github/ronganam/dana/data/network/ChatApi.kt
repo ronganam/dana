@@ -423,12 +423,13 @@ class ChatApi(private val http: ApiClient) {
     /**
      * The voice socket's request: PCM goes up it, the run's events come down
      * (`/api/assistant/voice_stream`, always `input: spoken`); [surface] says where it was said.
+     * `partial=1`: the words come down while the user talks (`transcription_partial`).
      */
     fun voiceRequest(serverUrl: String, apiToken: String, sessionId: String, model: String?, device: String?, surface: String? = null): Request {
         val m = model?.let { "&model=" + enc(it) }.orEmpty()
         val d = device?.let { "&device=" + enc(it) }.orEmpty()
         val s = surface?.let { "&surface=" + enc(it) }.orEmpty()
-        val url = serverUrl.replaceFirst("http", "ws") + "/api/assistant/voice_stream?session_id=${enc(sessionId)}$m$d$s"
+        val url = serverUrl.replaceFirst("http", "ws") + "/api/assistant/voice_stream?session_id=${enc(sessionId)}$m$d$s&partial=1"
         return Request.Builder().url(url).bearerAuth(apiToken).build()
     }
 

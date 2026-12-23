@@ -211,7 +211,8 @@ async def test_me_and_list(client: TestClient) -> None:
     status, me = await call(client, "GET", "/api/me", BOB_AUTH)
     check("me: a member with nothing connected (the server's languages and currency)", status == 200 and me == {
         "id": BOB.id, "name": "Bob Builder", "access": "member", "capabilities": [], "addons": ["essentials"],
-        "kinds": ["essentials"], "languages": ["en"], "currency": "USD"}, me)
+        "kinds": ["essentials"], "languages": ["en"], "currency": "USD",
+        "speech": {"server": False, "live": False}}, me)
     status, _ = await call(client, "GET", "/api/me", {})
     check("me: needs credentials", status == 401)
 

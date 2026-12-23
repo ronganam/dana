@@ -15,7 +15,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Live push-to-talk transcription binds the system speech recognizer. -->
+    <!-- Speech recognized on this phone (a setting) binds the system speech recognizer. -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />

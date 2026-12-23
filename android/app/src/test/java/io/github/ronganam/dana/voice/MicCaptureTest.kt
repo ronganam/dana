@@ -48,9 +48,9 @@ class MicCaptureTest {
 
     private fun chunks(level: Int, ms: Long) = List((ms / 80).toInt()) { level }
 
-    private fun capture(room: Room, keepGoing: () -> Boolean = { room.read < 2_000 }): Pair<MicCapture, Boolean> {
+    private fun capture(room: Room, keepGoing: () -> Boolean = { room.read < 2_000 }, talking: () -> Boolean = { false }): Pair<MicCapture, Boolean> {
         val mic = MicCapture(openMic = { room }, clock = { room.now })
-        val ended = runBlocking { mic.capture(keepGoing = keepGoing, onChunk = {}) }
+        val ended = runBlocking { mic.capture(keepGoing = keepGoing, onChunk = {}, talking = talking) }
         return mic to ended
     }
 
@@ -103,6 +103,25 @@ class MicCaptureTest {
         assertTrue(ended)
         assertFalse(mic.heardSpeech)
         assertTrue("gave up at ${room.now} ms", room.now <= VoiceInput.noSpeechTimeoutMs + 400)
+    }
+
+    @Test
+    fun aVoiceTooQuietToMeasureCountsOnceItsWordsAreUnderstood() {
+        // Barely over the room: by loudness alone nothing was said.
+        val room = Room(chunks(120, 400) + chunks(200, 12_000))
+        val (mic, ended) = capture(room, talking = { room.now in 1_000L..5_000L })
+        assertTrue(ended)
+        assertTrue(mic.heardSpeech)
+        assertTrue("ended at ${room.now} ms", room.now in 5_000L + VoiceInput.endOfSpeechMs..5_000L + VoiceInput.endOfSpeechMs + 400)
+    }
+
+    @Test
+    fun wordsFromTheRoomDoNotHoldALoudVoicesTurnOpen() {
+        // The user stops at 1.6 s; the TV behind them goes on being understood.
+        val room = Room(chunks(80, 400) + chunks(5_000, 1_200) + chunks(300, 12_000))
+        val (_, ended) = capture(room, talking = { true })
+        assertTrue(ended)
+        assertTrue("ended at ${room.now} ms", room.now <= 1_600L + VoiceInput.endOfSpeechMs + 400)
     }
 
     @Test

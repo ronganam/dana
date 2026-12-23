@@ -406,7 +406,7 @@ The web server listens on port 8080. Every path but the public ones (`docs/acces
 | `POST /api/sessions/main/clear` | New topic in the shared thread: Dana forgets it so far, messages stay (docs/agent-actions.md) |
 | `GET /api/assistant/models` | Chat model catalog + default id (the profiles the caller's access level may use) |
 | `GET /api/assistant/voice_stream` | WebSocket: PCM in, then the same run events as JSON frames, closed by `state` (or `no_speech`) |
-| `GET /api/me` | The caller: `{id, name, access, capabilities, addons, languages, currency}` |
+| `GET /api/me` | The caller: `{id, name, access, capabilities, addons, languages, currency, speech}` |
 | `GET` / `PUT /api/profile` | The caller's languages, currency and `wake_window` (`core/profile_api.py`) |
 | `GET` / `PUT /api/dashboard?device=`, `GET /api/dashboard/widget?id=`, `GET /api/dashboard/catalog`, `GET /dashboard` | A tablet's or TV's dashboard: layout and widget data (`core/dashboard_api.py`, `docs/dashboard.md`) |
 | `GET /api/usage`, `PUT /api/usage/budget` | Usage and cost; the monthly budget (admin) (`core/usage_api.py`) |
