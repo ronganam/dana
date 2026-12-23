@@ -114,12 +114,8 @@ CI (`../.github/workflows/ci.yml`, the `android` job, on changes under `android/
 |---|---|
 | `docs/phone.md` | Pairing (first run, the `dana://pair` link, Settings → Unpair / Pair again), main screen (shell, the Day, thread, Reminders list / board / editor, day view), chat stream / voice, offline queues, reminders + alarm screen, call recordings + Debrief, foldable sizes, Signals (unlocks, screen time, car, driving, geofences, sleep, the Signals page) |
 | `../server/docs/day.md` | The day (`/api/now`'s `line`): what each surface shows of it. Read by `ui/screens/day/` (phone, the assistant sheet's `AssistantNow`), `car/CarModels`, `data/wear/WatchLiveBridge` → the watch's idle screen and Today tile, `tv/TvDay`; contract test `DayContractTest` (reads `day_web.json`) |
-<<<<<<< HEAD
 | `../server/docs/speak.md` | What Dana says unasked (`data.say` on a `notify` push): `push/Says.kt` makes its answers the notification's buttons and posts them to `POST /api/says/{id}` (kept and sent later when the server is away); test `SaysTest` (reads `say_push_web.json`) |
-| `../server/docs/screens.md` | Add-on screens (Library → Add-ons): the server-described screens the phone draws (`ui/screens/addons/`, `AddonScreensController`, `data/screens/`), their contract test (`AddonScreensTest`, reads `screens_web.json`) |
-=======
 | `../server/docs/screens.md` | Add-on screens (among the Library's rows): the server-described screens the phone draws (`ui/screens/addons/`, `AddonScreensController`, `data/screens/`), their contract test (`AddonScreensTest`, reads `screens_web.json`) |
->>>>>>> pro-phone4
 | `docs/projects.md` | Projects place: the new model (sections, decisions compared, files, budget), its data layer `data/projects/`, panes folded / unfolded |
 | `docs/money.md` | Money (Library → Money): `MoneyController` core, dashboards, Transactions / Accounts / Save, the panes |
 | `docs/browser.md` | Browser (Library → Browser, the `browser` add-on): sessions, tasks, profiles, the live view (WebSocket frames, touch → mouse, the keyboard), entry points (live activity, push, the chat's Watch) |
