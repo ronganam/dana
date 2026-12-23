@@ -1113,6 +1113,7 @@ button.now-card-head:hover { background: rgb(var(--ink-rgb) / .05); }
 .dn-draft-head .dn-seg-btn:first-child { border-start-start-radius: var(--radius-full); border-end-start-radius: var(--radius-full); }
 .dn-draft-head .dn-seg-btn:last-child { border-start-end-radius: var(--radius-full); border-end-end-radius: var(--radius-full); }
 .dn-draft textarea.form-control { field-sizing: content; min-height: 72px; max-height: 40vh; }
+.dn-draft-note { font-size: var(--fs-support); color: var(--ink-soft); white-space: pre-line; overflow-wrap: anywhere; }
 .dn-draft-missing { font-size: var(--fs-support); color: var(--warm); overflow-wrap: anywhere; }
 .dn-draft-err { font-size: var(--fs-support); color: var(--error); overflow-wrap: anywhere; }
 .dn-draft-acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }

@@ -50,7 +50,7 @@ object PhoneEvents {
     private const val REFRESH_MS = 7L * 24 * 3600 * 1000
     private val lock = Mutex()
     /** Events that change what Now / Notifications show (they refresh when one arrives). */
-    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "weekly_review", "context_card", "browser")
+    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "weekly_review", "context_card", "browser", "notify_clear")
 
     private fun configured(context: Context): Boolean = ServerConfig.load(context).isConfigured
 
@@ -192,7 +192,10 @@ object PhoneEvents {
             "notification_action" -> s("request_id")?.let { NotificationActionReceiver.handle(context, it) }
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
-            "notify" -> notify(context, s("title") ?: "Dana", s("text").orEmpty(), s("tag"), s("channel") ?: "messages", say = say, open = s("open"))
+            "notify" -> notify(context, s("title") ?: "Dana", s("text").orEmpty(), s("tag"), s("channel") ?: "messages", say = say, open = s("open"),
+                answer = ReadyAnswer.from(d, s("text").orEmpty()))
+            // What it was about is settled (the question was answered somewhere).
+            "notify_clear" -> s("tag")?.let { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(it, 1) }
             // A browser task ended (server docs/browser.md): a notification opening the Browser screen. One that asks
             // or needs the user is already alerting as its Live Update, so it only refreshes.
             "browser" -> if (s("status") == "done" || s("status") == "failed") notify(
@@ -232,14 +235,19 @@ object PhoneEvents {
         "digest" to Triple("dana_digest", R.string.channel_digest, NotificationManager.IMPORTANCE_DEFAULT),
     )
 
+    /** An answer that was not sent, or may not have been: why, in the place of its notification; a tap shows the question. */
+    internal fun notSent(context: Context, title: String, words: String, tag: String?) =
+        notify(context, title, words, tag, "messages", open = "/loops")
+
     /**
      * A plain notification from the server (voice transcripts, the digest, …). A tap opens [openScreen],
      * or the path inside Dana [open] names, else the app as it is. Something Dana said unasked ([say])
-     * has its answers as buttons ([SayReceiver]), and a tap on it counts as opened.
+     * has its answers as buttons ([SayReceiver]), and a tap on it counts as opened. With an [answer] to send,
+     * that has the buttons ([AnswerReceiver]).
      */
     private fun notify(
         context: Context, title: String, text: String, tag: String?, channel: String,
-        openScreen: String? = null, say: Say? = null, open: String? = null
+        openScreen: String? = null, say: Say? = null, open: String? = null, answer: ReadyAnswer? = null
     ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val (id, name, importance) = channels[channel] ?: channels.getValue("messages")
@@ -262,7 +270,8 @@ object PhoneEvents {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
         val number = if (tag != null) 1 else (title + text).hashCode()
-        say?.answers?.forEach { a -> builder.addAction(0, a.label, SayReceiver.intent(context, say.id, a.answer, tag, number)) }
+        if (answer != null) AnswerReceiver.addTo(builder, context, answer, tag, say?.id)
+        else say?.answers?.forEach { a -> builder.addAction(0, a.label, SayReceiver.intent(context, say.id, a.answer, tag, number)) }
         try {
             // Same tag = replace (a redelivered transcript doesn't stack).
             nm.notify(tag, number, builder.build())

@@ -452,7 +452,15 @@ function openScreen(id, arg = null) {
 }
 
 // A chat about something (a notification, a person, a review) opens here: in the pane when it shows.
-window.danaOpenSession = (sid) => { if (chatPaneOn()) openConversation(); else switchTab("chat"); loadSession(sid); };
+// `words`: put in the empty composer, for the user to send.
+window.danaOpenSession = (sid, words = "") => {
+    if (chatPaneOn()) openConversation(); else switchTab("chat");
+    loadSession(sid);
+    if (!words || !chatTextInput || chatTextInput.value.trim()) return;
+    chatTextInput.value = words;
+    updateComposer();
+    chatTextInput.focus();
+};
 window.danaSwitchTab = openScreen;
 // Back to the screen shown before this one (a full-screen moment's close: the briefing, the weekly review).
 window.danaBack = () => openScreen(previousTab && previousTab !== activeTab && !MOMENT_SCREENS.includes(previousTab) ? previousTab : "now");

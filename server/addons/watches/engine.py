@@ -261,6 +261,9 @@ async def on_event(name: str, user: User, data: Dict[str, Any]) -> None:
         pipeline.count_unwatched(user.id, name)
         return
     e = S.Event(name, dict(data), clock.now(), _event_id(data))
+    if e.data.get("from_me") is True and not any(S.wants_own(t) for w in active(user) for t in w["spec"].get("triggers") or []
+                                                 if t.get("event_type") == name):
+        return
     summary = S.summary(name, e.data)
     pipeline.record(user.id, "event", event_type=name, event_id=e.id, summary=summary)
     async with _lock(user):
@@ -284,7 +287,8 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
     outside: List[Tuple[Dict[str, Any], str]] = []
     for w in watches:
         sp = w["spec"]
-        trigs = [t for t in sp.get("triggers") or [] if t.get("kind") == "event" and t.get("event_type") == e.type]
+        trigs = [t for t in sp.get("triggers") or [] if t.get("kind") == "event" and t.get("event_type") == e.type
+                 and (e.data.get("from_me") is not True or S.wants_own(t))]
         if not trigs:
             continue
         if not _in_window(w, e.ts):

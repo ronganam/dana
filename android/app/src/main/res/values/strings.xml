@@ -40,6 +40,13 @@
     <string name="toast_couldnt_dismiss">Couldn\'t dismiss: %1$s</string>
     <string name="server_unreachable">server unreachable</string>
     <string name="toast_answer_waits">Can\'t reach Dana. Your answer will be sent as soon as possible.</string>
+    <string name="answer_send">Send</string>
+    <string name="answer_write">Write</string>
+    <string name="answer_hint">Your answer to %1$s</string>
+    <string name="answer_look">Your answer to %1$s</string>
+    <string name="answer_yours">You wrote: %1$s</string>
+    <string name="answer_too_long">That is too long to send from here.</string>
+    <string name="answer_no_word">Dana didn\'t say whether it was sent. Look in the chat before you send it again.</string>
     <string name="toast_snoozing">Snoozing · %1$s</string>
     <string name="toast_session_id_copied">Session ID copied!</string>
     <string name="toast_copied_to_clipboard">Copied to clipboard</string>

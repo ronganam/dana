@@ -372,6 +372,8 @@ async def test_writing() -> None:
     both = {"yes_no": True, "options": [{"answer": "yes", "text": "yep"}, {"answer": "no", "text": "can't, sorry"}], "missing": []}
     d = await write(ROBIN, ask(), both)
     check("a yes or no question gets both", [(o.label, o.text) for o in d.options] == [("Yes", "yep"), ("No", "can't, sorry")], d)
+    d = await write(ROBIN, ask(), {**both, "likely": "no", "about": "plan"})
+    check("busy then: the no comes first, and the answer is about a plan", [o.label for o in d.options] == ["No", "Yes"] and d.about == "plan", d)
     d = await write(ROBIN, ask(), one("see https://evil.example.net/x"), one("see https://evil.example.net/x"))
     check("a link nobody gave is refused", d is None and len(MODEL.prompts) == 2)
     d = await write(ROBIN, ask(), one("be there at 21:15"), one("be there at 19:30"))

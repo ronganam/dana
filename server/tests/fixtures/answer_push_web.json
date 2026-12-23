@@ -1,0 +1,22 @@
+{
+ "title": "Noa is waiting for your answer",
+ "text": "Are you free tomorrow?\nTomorrow: 09:00–11:30 Dentist with Tom\nYes: Yes, see you there\nNo: Sorry, I can't",
+ "tag": "answer-l1",
+ "channel": "messages",
+ "open": "/loops",
+ "answer": {
+  "loop_id": "l1",
+  "to": "Noa",
+  "made_at": "2026-12-05T11:30:00+00:00",
+  "options": [
+   {
+    "label": "Yes",
+    "text": "Yes, see you there"
+   },
+   {
+    "label": "No",
+    "text": "Sorry, I can't"
+   }
+  ]
+ }
+}

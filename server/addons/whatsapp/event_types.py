@@ -17,6 +17,8 @@ from core.users import User
 from addons.whatsapp.client import get_message_sender_name
 
 EVENT = "whatsapp.message.received"
+# The user reacted to a message (an answer of a kind); inside Dana only, not in the catalog.
+REACTED = "whatsapp.message.reacted"
 # A chat id's suffix → the kind of chat (anything else, e.g. @c.us, @s.whatsapp.net, @lid, is a person).
 CHAT_KINDS = {"@g.us": "group", "@newsletter": "channel", "@broadcast": "broadcast"}
 
@@ -123,6 +125,17 @@ def announce_message(user: User, payload: Mapping[str, Any], names: Mapping[str,
     return data
 
 
+def announce_reaction(user: User, payload: Mapping[str, Any]) -> bool:
+    """Emit ``whatsapp.message.reacted`` ``{message_id}`` when ``user`` put a reaction on a message; others' reactions
+    and one taken back say nothing. Returns whether it did."""
+    reaction = payload.get("reaction")
+    if not payload.get("fromMe") or not isinstance(reaction, Mapping) or not str(reaction.get("text") or "").strip() \
+            or not reaction.get("messageId"):
+        return False
+    events.emit(REACTED, user, message_id=str(reaction["messageId"]))
+    return True
+
+
 WHATSAPP_EVENTS = (
     EventType(EVENT, "A new WhatsApp message in one of the user's chats, groups or channels (as WAHA "
                      "delivers it).",
@@ -137,8 +150,8 @@ WHATSAPP_EVENTS = (
                             "person",
                "business": "true when WhatsApp names the sender a verified business",
                "at": "when it was sent (ISO), empty when unknown",
-               "from_me": "true when the user sent it (from another device); watches usually want "
-                          "from_me eq false",
+               "from_me": "true when the user sent it (from any of their devices, or Dana for them); a watch gets "
+                          "these only with a from_me condition of its own",
                "text": "its text, or a file's caption (empty for a voice note or a file without one)",
                "reply_to": "the text of the message it replies to (quotes), empty when it quotes none",
                "transcript": "a voice note's text: incoming 1:1 voice notes are transcribed (when the "

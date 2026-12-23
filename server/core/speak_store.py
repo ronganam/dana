@@ -108,6 +108,12 @@ def known(conn: sqlite3.Connection, user: User, kind: str, key: str) -> Tuple[bo
     return told, None if told or not rows else rows[0]["id"]
 
 
+def said_about(conn: sqlite3.Connection, user: User, kind: str, start: str) -> bool:
+    """Whether a thing of ``kind`` whose key starts with ``start`` was said."""
+    return conn.execute("SELECT 1 FROM says WHERE user_id = ? AND kind = ? AND substr(key, 1, ?) = ? AND state = ?",
+                        (user.id, kind, len(start), start, SAID)).fetchone() is not None
+
+
 def counts(conn: sqlite3.Connection, user: User, since: datetime.datetime) -> Tuple[int, int]:
     """How many messages ``user`` got since ``since`` (what was told together is one; the briefing's do not
     count), and how many of them could not wait."""

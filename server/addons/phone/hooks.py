@@ -174,9 +174,15 @@ async def whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     user (notifications/whatsapp.py)."""
     if data.get("from_me"):
         loops.on_own_message(user, str(data.get("chat") or ""), str(data.get("chat_id") or ""),
-                             bool(data.get("is_group")))
+                             data.get("chat_kind") != "person", at=data.get("at"))
     await notification_voice.on_message(user, data)
     await notification_whatsapp.on_message(user, data)
+
+
+@addon.on("whatsapp.message.reacted")
+async def whatsapp_reaction(user: User, data: Dict[str, Any]) -> None:
+    """The user put a reaction on somebody's message: often all the answer it gets."""
+    loops.on_own_reaction(user, str(data["message_id"]))
 
 
 def has_phone(user: User) -> bool:
@@ -197,7 +203,7 @@ async def push_channel(user: User, message: Message) -> bool:
         d = message.data
         return await push.notify(user, str(d.get("title") or ""), str(d.get("text") or ""),
                                  tag=str(d.get("tag") or ""), channel=str(d.get("channel") or "messages"),
-                                 open=d.get("open"), say=d.get("say"))
+                                 open=d.get("open"), say=d.get("say"), answer=d.get("answer"))
     return await push.send(user, message.kind, dict(message.data), replace=message.replace)
 
 
@@ -330,6 +336,16 @@ def notification_card(user: User, ref_id: str) -> Dict[str, Any]:
 @addon.context("notification")
 def notification_context(user: User, ref_id: str, req: ContextRequest) -> Optional[str]:
     return phone_chat.notification_prompt(user, ref_id)
+
+
+@addon.context_card("loop")
+def loop_card(user: User, ref_id: str) -> Dict[str, Any]:
+    return phone_chat.loop_card(user, ref_id)
+
+
+@addon.context("loop")
+def loop_context(user: User, ref_id: str, req: ContextRequest) -> Optional[str]:
+    return phone_chat.loop_prompt(user, ref_id)
 
 
 # --- Search ---------------------------------------------------------------------------------

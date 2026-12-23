@@ -101,6 +101,7 @@ The kinds Dana's own add-ons declare, and where each starts:
 
 | Kind | Starts | Why | Until when it helps (`by`), and what makes it no longer true |
 |---|---|---|---|
+| `phone.answer_ready` | now | Someone asked and still waits after a quarter of an hour, and the answer is there to send | The end of the last day they ask about; the question was answered, the answer changed, or they wrote after it |
 | `phone.loop_due` | now | It is about someone waiting for the user, on the day or at the hour they were promised | The end of the day for a date, 2 hours after a time; the loop was answered, done or put off |
 | `phone.call_suggestions` | now | The call just ended and is still in mind; the phone opens its review | Worth nothing 6 hours after the call (`until`); every suggestion was answered |
 | `money.low_balance` | now | Money can still be moved, and a payment that bounces costs | The start of that day; the forecast no longer goes below the line |

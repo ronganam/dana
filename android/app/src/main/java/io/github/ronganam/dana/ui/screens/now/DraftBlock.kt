@@ -54,14 +54,16 @@ class DraftHandlers(
     val type: (cardId: String, NowBlock.Draft, String) -> Unit = { _, _, _ -> },
     val choose: (cardId: String, NowBlock.Draft, Int) -> Unit = { _, _, _ -> },
     val send: (cardId: String, NowBlock.Draft) -> Unit = { _, _ -> },
-    val another: (cardId: String, NowBlock.Draft) -> Unit = { _, _ -> }
+    val another: (cardId: String, NowBlock.Draft) -> Unit = { _, _ -> },
+    /** The chat about the question, where Dana looks for what is missing. */
+    val find: (NowBlock.Draft) -> Unit = {}
 )
 
 /**
  * An answer Dana prepared, in the words that will go out: to whom and in
  * which app, the switch between two answers, the whole text in a field the
- * user edits (it grows, then scrolls), what is still missing, then Send and
- * "Write another". [open] false (a card with several): one line that opens it.
+ * user edits (it grows, then scrolls), what the user has that day, what is
+ * still missing, then Send, "Write another" and "Ask Dana to find it". [open] false (a card with several): one line that opens it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,6 +83,10 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
         )
         if (block.options.size > 1) OptionSwitch(block, chosen, enabled = busy == null) { handlers.choose(cardId, served, it) }
         DraftField(DraftModel.text(served, edit), block, enabled = busy == null) { handlers.type(cardId, served, it) }
+        if (block.note.isNotBlank()) Text(
+            block.note, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = c.inkSoft,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+        )
         DraftModel.missingWords(block)?.let {
             Text(
                 it, style = MaterialTheme.typography.bodyMedium, color = c.ink,
@@ -105,6 +111,7 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
                 if (busy == DraftBusy.WRITING) "Writing another…" else "Write another", c.accent, enabled = busy == null,
                 spoken = DraftModel.anotherLabel(block).takeIf { busy != DraftBusy.WRITING }
             ) { handlers.another(cardId, served) }
+            if (block.missing.isNotEmpty()) TextAction("Ask Dana to find it", c.accent, enabled = busy == null) { handlers.find(block) }
         }
     }
 }

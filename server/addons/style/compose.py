@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from core import budget, llm, user_locale, user_profile
 from core.addons import Draft, DraftAsk, DraftOption
+from core.addons.hooks import DRAFT_ABOUT
 from core.text import untrusted
 from core.users import User
 from addons.style import measure, store, words
@@ -41,8 +42,10 @@ SCHEMA: Dict[str, Any] = {
                                              "text": {"type": "string"}},
             "required": ["answer", "text"]}},
         "missing": {"type": "array", "items": {"type": "string"}},
+        "likely": {"type": "string", "enum": ["yes", "no", "unknown"]},
+        "about": {"type": "string", "enum": list(DRAFT_ABOUT)},
     },
-    "required": ["yes_no", "options", "missing"],
+    "required": ["yes_no", "options", "missing", "likely", "about"],
 }
 
 
@@ -116,9 +119,19 @@ def _prompt(user: User, ask: DraftAsk, register: str, language: str, limit: int)
         "will think about, what happened they will tell. It does not say when, and a greeting or a thank-you alone is no answer.\n"
         "- If the message answers a question that takes a yes or a no and the request doesn't say which: yes_no is true and "
         f"options are two, answer \"yes\" and answer \"no\", each a whole answer; so with a request (\"can you send me…?\"). The no "
-        f"is as kind as {name} says no, and gives no reason. Else yes_no is false and options is one, answer \"reply\". A question "
+        f"is as kind as {name} says no, and gives no reason. likely is which of the two the facts point to, unknown when they "
+        "don't: busy during any part of the time asked about (an evening with 19:00 to 21:30 taken) points to no, and that no may "
+        "say they already have something then, never what. What the other side left open (which hour, where) isn't missing: "
+        "the yes may ask it. "
+        "Else yes_no is false and options is one, answer \"reply\". A question "
         "what, when, who or which is not a yes or no one, nor is a choice between times or things: take what the facts allow, "
         "and when they don't tell, it is missing.\n"
+        f"- When {name} is busy or free and where {who.pronoun} {'are' if who.pronoun == 'they' else 'is'} are facts for you: "
+        "say of them only what answers the question asked, nothing more.\n"
+        "- about: what their last messages are mostly about. plan: when or where to meet, whether to come, a ride, a time to "
+        "talk. favour: they ask for something to be done, bought or sent. fact: they need to know something (a price, a "
+        "name, how, whether something is ready). opinion: what one thinks of something they made, saw or show. talk: "
+        "feelings, news, jokes, greetings, small talk.\n"
         "- Fit the moment. When they are hurt, worried or grieving, answer that first and in earnest: no laughter, no playful "
         "emoji or nickname. When they waited for something or complain, say sorry first, and for what.\n"
         "- Habits are seasoning: one or two in a message, never a row of them, and only where they suit who it goes to.\n"
@@ -184,6 +197,7 @@ def _checked(user: User, raw: Dict[str, Any], register: str, language: str, limi
              given: str) -> Tuple[List[DraftOption], List[str], bool]:
     """The options that pass, what was wrong with the others, and whether every one passed."""
     yes_no = raw.get("yes_no") is True
+    first = ("no", "yes") if raw.get("likely") == "no" else ("yes", "no")
     kinds = ("yes", "no") if yes_no else ("reply", "yes", "no")
     good: Dict[str, str] = {}
     faults: List[str] = []
@@ -199,7 +213,7 @@ def _checked(user: User, raw: Dict[str, Any], register: str, language: str, limi
     if yes_no:
         if set(good) != {"yes", "no"}:
             return [], faults or ["both a yes and a no are needed"], False
-        return [DraftOption(LABELS[k], good[k]) for k in ("yes", "no")], faults, True
+        return [DraftOption(LABELS[k], good[k]) for k in first], faults, True
     if not good:
         return [], faults or ["there is no text"], False
     return [DraftOption(LABELS["reply"], next(iter(good.values())))], faults, True
@@ -234,6 +248,8 @@ async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
         options, faults, ok = _checked(user, raw, register, language, limit, given)
         if ok:
             missing = [" ".join(str(m).split())[:120] for m in raw.get("missing") or [] if str(m).strip()][:MAX_MISSING]
-            return Draft(store.add_draft(user, ask.channel, register, language, options), tuple(options), tuple(missing))
+            about = str(raw.get("about") or "")
+            return Draft(store.add_draft(user, ask.channel, register, language, options), tuple(options), tuple(missing),
+                         about if about in DRAFT_ABOUT else "")
     logger.info(f"How you write: no draft for user {user.id} passed the checks ({'; '.join(faults)})")
     return None

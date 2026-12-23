@@ -205,7 +205,8 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
                 type = { card, d, text -> keepOpen(card); nc.replies.type(d, text) },
                 choose = { card, d, i -> keepOpen(card); nc.replies.choose(d, i) },
                 send = nc.replies::send,
-                another = nc.replies::another
+                another = nc.replies::another,
+                find = { d -> shell.openThread(ThreadContext("loop", d.loopId, d.to)) }
             )
         )
     }

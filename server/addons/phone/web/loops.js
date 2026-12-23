@@ -52,7 +52,7 @@
     $("lp-select").innerHTML = views.map((v) => `<option value="${v.id}"${v.id === S.view ? " selected" : ""}>${esc(label(v))}</option>`).join("");
     $("lp-kicker").textContent = C().loopKicker(S.counts);
     const secs = C().loopSections(S.loops, S.view);
-    const empty = { open: "Nothing is open. A question, a missed call or a promise shows here two hours later, and clears itself when you reply or talk.",
+    const empty = { open: "Nothing is open. A question you did not answer shows here after 15 minutes, a missed call or a promise after two hours. Each clears itself when you reply or talk.",
                     snoozed: "Nothing snoozed.", done: "Nothing done yet.", dismissed: "Nothing dismissed." }[S.view];
     $("lp-list").innerHTML = !S.loaded ? "" : secs.length
       ? secs.map((s) => `<section class="dn-section"><div class="dn-section-head"><h2 class="dn-section-title">${esc(s.title)}</h2><span class="dn-section-meta">${s.loops.length}</span></div>
