@@ -9,3 +9,6 @@
 
 # Compile-time annotations (errorprone, via a play-services dependency) reference javac classes.
 -dontwarn javax.lang.model.element.Modifier
+
+# Guava (through androidx.car.app 1.8) reads annotated types by reflection, a class Android doesn't have; nothing calls it.
+-dontwarn java.lang.reflect.AnnotatedType
