@@ -1139,7 +1139,7 @@ failure is logged. One per addon; only for users who have the addon active.
 
 Example: under `@addon.live_refresh`.
 
-### `@addon.screen(id, *, title, icon='', description='', order=100, nav=True, web=True, refresh=0)`
+### `@addon.screen(id, *, title, icon='', description='', order=100, nav=True, web=None, refresh=0)`
 
 `def f(user, ctx: screens.ScreenContext) -> screens.Screen` (or async):
 a screen of this addon that Dana's phone app and web app draw
@@ -1150,7 +1150,8 @@ Library of both (False: opened only from another of its screens,
 `screens.Open`), with `title`, `icon` (one of `core.live.ICONS`),
 `description` (one line) and `order`. `web=False`: the web's
 Library leaves it out, because a page of the addon (`web=(Page(…),)`)
-already shows the same thing there; its links still open it.
+already shows the same thing there; its links still open it. Not said:
+left out when a page of the addon has the same name in the navigation.
 `refresh`: seconds between reloads while it is on screen (0: when
 opened and after an action). Only for users who have the addon active.
 

@@ -423,7 +423,7 @@ async def remind(user, args) -> Done:
     return Done("I'll remind you at 14:00", undo_id)
 ```
 
-Write a web page ("Pages" below) only for what a screen cannot show; when it shows the same thing as the screen, declare the screen with `web=False`, so the web's Library lists it once.
+Write a web page ("Pages" below) only for what a screen cannot show; when it shows the same thing as the screen, give both the same name (or declare the screen with `web=False`), so the web's Library lists it once.
 
 Tests without a client: `await screens.render(user, addon, "tides", {})` is what a client gets, `await screens.act(user, addon, action="remind", args={...})` an action's answer.
 

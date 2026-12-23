@@ -170,7 +170,7 @@ from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 from core import clock, db, screens, screens_api, undo, users  # noqa: E402
-from core.addons import Addon, store  # noqa: E402
+from core.addons import Addon, Nav, Page, store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 
 db.migrate()
@@ -245,6 +245,14 @@ async def test_list_and_render() -> None:
           and [s["id"] for s in screens.listed(ROBIN)] == ["beds", "noticed", "tools"], screens.listed(ROBIN))
     check("list: a screen whose addon has its own web page for it says so (web=False)",
           {s["id"]: s["web"] for s in screens.listed(ROBIN)} == {"beds": True, "noticed": True, "tools": False})
+    declared = screens.get_addon("garden")
+    declared.web = (Page("garden", panel="garden.js", nav=Nav("garden", icon="sprout")),)
+    check("list: a screen with the name of its addon's own web page is left out of the web's Library, unasked",
+          {s["id"]: s["web"] for s in screens.listed(ROBIN)}["beds"] is False)
+    declared.web = (Page("garden", panel="garden.js", nav=Nav("Plants", icon="sprout")),)
+    check("list: a page of another name leaves the screen listed",
+          {s["id"]: s["web"] for s in screens.listed(ROBIN)}["beds"] is True)
+    declared.web = ()
     check("list: Gal sees garden, Maya only what everybody has (What Dana noticed)",
           [s["id"] for s in screens.listed(GAL)] == ["beds", "noticed"]
           and [s["id"] for s in screens.listed(MAYA)] == ["noticed"])

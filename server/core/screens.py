@@ -491,14 +491,22 @@ def _hook(addon: str, screen_id: str) -> Optional[Hook]:
 def listed(user: User) -> List[Dict[str, Any]]:
     """The screens in the user's navigation: each ``nav`` screen of the addons
     active for them, ordered by ``order`` then title. ``web``: False for one the
-    web's Library leaves out (its addon's own page shows the same thing)."""
+    web's Library leaves out (its addon's own page shows the same thing: the
+    addon said so, or the page has the same name)."""
+    def on_web(h: Hook) -> bool:
+        said = h.option("web")
+        if said is not None:
+            return bool(said)
+        pages = {p.nav.label.strip().casefold() for p in get_addon(h.addon).web if p.nav is not None}
+        return str(h.option("title")).strip().casefold() not in pages
+
     out = []
     for h in registry.hooks("screen", user):
         if not h.option("nav", True):
             continue
         out.append({"addon": h.addon, "id": h.key, "title": h.option("title"), "icon": h.option("icon", ""),
                     "text": h.option("description", ""), "order": h.option("order", 100),
-                    "web": h.option("web", True)})
+                    "web": on_web(h)})
     return sorted(out, key=lambda s: (s["order"], s["title"].lower(), s["addon"], s["id"]))
 
 
