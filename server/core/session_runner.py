@@ -894,7 +894,7 @@ def start_agent_task(
     the speech check), and a session whose item the owner says is gone is refused
     (:class:`SessionGone`).
 
-    A spoken message (not from Telegram, whose voice notes are sent on purpose)
+    A spoken message from where the microphone opens by itself (``speech.needs_check``)
     is first checked to be meant for Dana (core/speech.py, :func:`_speech_gated`);
     a doubtful one runs nothing and stays shown as ignored.
 
@@ -969,7 +969,7 @@ def start_agent_task(
                                             device_screen=device_screen, source=source, surface=surface, tap=tap,
                                             purpose=purpose, untrusted_message=untrusted)
 
-    if spoken and not confirmed and surface != "telegram" and not images:
+    if spoken and not confirmed and not images and speech.needs_check(surface, device):
         body = lambda: _speech_gated(user, session_id, user_text, user_entry, device, input, surface, source, prepare)
     else:
         body = prepare()
