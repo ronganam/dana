@@ -122,6 +122,12 @@ def signed_in(user: User, profile_id: str) -> List[Dict[str, str]]:
             for r in accounts.list(user, where="profile_id = ?", params=(profile_id,), order="at DESC, site")]
 
 
+def known_accounts(user: User, site: str) -> List[str]:
+    """The accounts the user's profiles are signed in with: those of ``site`` first, then the newest."""
+    rows = accounts.list(user, where="account != ''", order="at DESC")
+    return list(dict.fromkeys(r["account"] for r in sorted(rows, key=lambda r: r["site"] != site)))
+
+
 def set_signed_in(user: User, profile_id: str, site: str, account: str, on: bool = True) -> None:
     """Remember that the profile is signed in to ``site`` (as ``account``, "" = not known), or no longer is."""
     known = {a["site"]: a["account"] for a in signed_in(user, profile_id)}

@@ -95,6 +95,7 @@ async def browse(conn: Connection, task: str = "", tasks: Optional[List[str]] = 
 
     Args:
         task: The whole task in one sentence with what matters (site, dates, amounts, which account).
+            What to do, not how to sign in: the browser handles sign-ins, and the user, by itself.
         tasks: Instead of task: several independent tasks (up to 8), each complete on its own (its site
             or address and what to report), e.g. one per page to check. Each runs in a sandbox.
         session: "" for the user's default profile, which stays signed in to their sites: right for

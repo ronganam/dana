@@ -851,6 +851,33 @@ async def test_sign_in(client: TestClient) -> None:
     check("a page's words never become the account's name",
           store.signed_in(ADMIN, t.profile_id)[0]["account"] == "robin@example.com", store.signed_in(ADMIN, t.profile_id))
 
+    t = await browsing("The task says the user signs in", call("ask_user", reason="Sign in to Google"),
+                       call("sign_in", field="password", ref="e3"), call("finish", result="In."))
+    check("a page with a saved login is not handed over before that login was tried, whatever the task says",
+          t.status == agent.NEEDS_APPROVAL and "robin@example.com" in t.pending["action"], (t.status, t.pending))
+    agent.answer(ADMIN, t.id, t.pending["id"], True)
+    await until(lambda: t.status == agent.DONE)
+    t = await browsing("A captcha there", call("ask_user", reason="Solve the captcha"),
+                       call("ask_user", reason="Solve the captcha"), call("finish", result="In."))
+    check("asked for a second time it is handed over", t.status == agent.NEEDS_USER, (t.status, t.pending))
+    await agent.stop(ADMIN, t.id)
+    check("Dana's own prompt says the browser signs in by itself", "Vaulty is connected" in agent.prompt_lines(ADMIN))
+
+    signin.provider = lambda user: vault(WORK, ROBIN)
+    t = await browsing("Which of two", call("sign_in", field="username", ref="e3"), call("sign_in", field="username", ref="e3"),
+                       call("sign_in", field="password", ref="e3"), call("finish", result="In."))
+    offered = [t.pending["action"]]
+    check("nobody named an account: the user is asked, the one they are signed in with elsewhere first",
+          t.status == agent.NEEDS_APPROVAL and "as robin@" in offered[0] and "another account" in t.pending["detail"], t.pending)
+    old = t.pending["id"]
+    agent.answer(ADMIN, t.id, old, False)
+    await until(lambda: t.pending and t.pending["id"] != old)
+    offered.append(t.pending["action"])
+    agent.answer(ADMIN, t.id, t.pending["id"], True)
+    await until(lambda: t.status == agent.DONE)
+    check("a no offers the next account; the password then follows the chosen one", "as work@" in offered[1]
+          and [a[:2] for a in ASKED] == [("l2", "username"), ("l2", "password")], (offered, ASKED))
+
     signin.provider = lambda user: vault(ROBIN, WORK)
     t = await browsing("Two accounts", call("sign_in", field="password", ref="e3"),
                        call("sign_in", field="password", ref="e3", account="work@example.com"),
