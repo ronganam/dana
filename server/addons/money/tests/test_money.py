@@ -235,7 +235,7 @@ def test_keys_and_dates() -> None:
           and json.loads(rami["raw"])["category"] == "מזון ומשקאות"
           and json.loads(rami["raw"])["rawTransaction"]["branchCodeDesc"] == "מזון ומשקאות")
     check("merchant: the description until classification", rami["merchant"] == "רמי לוי - חולון"
-          and rami["merchant_key"] == "רמי לוי יבנה", rami["merchant_key"])
+          and rami["merchant_key"] == "רמי לוי חולון", rami["merchant_key"])
     check("re-ingest: the card's pull again changes nothing", apply(ADMIN, CAL, cal_accounts()) ==
           {"new": [], "changed": [], "accounts": [card["id"]]})
 
@@ -294,7 +294,7 @@ def test_scrub_and_rules() -> None:
           {"a": "[id]", "b": 5, "c": True})
     check("merchant_key: lower case, punctuation and branch numbers out, quotes dropped",
           ingest.merchant_key("SHUFERSAL DEAL #123 - Tel-Aviv") == "shufersal deal tel aviv"
-          and ingest.merchant_key("א.נ מאפה בע\"מ - BAKE BA") == "א נ מאפה בעמ bake ba"
+          and ingest.merchant_key("ק.ל קפה בע\"מ - CORNER CA") == "ק ל קפה בעמ corner ca"
           and ingest.merchant_key("WOLT*  4412") == "wolt", ingest.merchant_key("SHUFERSAL DEAL #123 - Tel-Aviv"))
 
     with get_db_connection() as conn:
@@ -350,15 +350,15 @@ async def test_rules_and_undo() -> None:
     accounts[0]["txns"].append(cal_txn("41270000601", "2026-11-11T10:00:00.000Z", "2026-12-14T22:00:00.000Z", -12,
                                        "רמי לוי - חולון"))
     apply(ADMIN, CAL, accounts)
-    same = [r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי יבנה"]
+    same = [r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי חולון"]
     by_hand = [r for r in same if r["id"] != rami["id"]][0]
     with users.acting_as(ADMIN):
         rules.set_category(ADMIN, by_hand["id"], "restaurants", for_merchant=False)
         out = rules.set_category(ADMIN, rami["id"], "groceries")
-    after = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי יבנה"}
+    after = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי חולון"}
     with get_db_connection() as conn:
         rule = conn.execute("SELECT * FROM money_rules WHERE user_id = ? AND merchant_key = ?",
-                            (ADMIN.id, "רמי לוי יבנה")).fetchone()
+                            (ADMIN.id, "רמי לוי חולון")).fetchone()
     check("set_category: three rows of the merchant (branch number ignored)", len(same) == 3, len(same))
     check("set_category: the row is the user's, the others follow the new rule, a hand-set one is kept",
           after[rami["id"]]["category"] == "groceries" and after[rami["id"]]["category_source"] == "user"
@@ -370,10 +370,10 @@ async def test_rules_and_undo() -> None:
     with users.acting_as(ADMIN):
         label = undo.describe(out["undo_id"], ADMIN.id)
         await undo.run(out["undo_id"])
-    restored = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי יבנה"}
+    restored = {r["id"]: r for r in rows(ADMIN, card["id"]) if r["merchant_key"] == "רמי לוי חולון"}
     with get_db_connection() as conn:
         gone = conn.execute("SELECT 1 FROM money_rules WHERE user_id = ? AND merchant_key = ?",
-                            (ADMIN.id, "רמי לוי יבנה")).fetchone()
+                            (ADMIN.id, "רמי לוי חולון")).fetchone()
     check("undo: label names the merchant", label and "רמי לוי - חולון" in label["label"], label)
     check("undo: the rows and the rule are as before",
           gone is None and restored[rami["id"]]["category"] is None and restored[rami["id"]]["category_source"] is None

@@ -2856,7 +2856,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-11-05",
@@ -3283,7 +3283,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-11-05",
@@ -3403,7 +3403,7 @@
      "count": 1,
      "drill": true,
      "group": "food",
-     "key": "רמי לוי יבנה",
+     "key": "רמי לוי חולון",
      "label": "רמי לוי - חולון",
      "months": [
       0,
@@ -3528,7 +3528,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-11-05",
@@ -3796,7 +3796,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-11-05",
@@ -3876,7 +3876,7 @@
      "level": "category"
     },
     {
-     "key": "רמי לוי יבנה",
+     "key": "רמי לוי חולון",
      "label": "רמי לוי - חולון",
      "level": "merchant"
     }
@@ -3898,7 +3898,7 @@
    "total": 32000,
    "typical": 0
   },
-  "request": "GET /api/money/explore?category=groceries&merchant=רמי לוי יבנה",
+  "request": "GET /api/money/explore?category=groceries&merchant=רמי לוי חולון",
   "status": 200
  },
  "flow": {
@@ -4149,7 +4149,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-10-15",
@@ -4373,7 +4373,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-10-15",
@@ -4400,7 +4400,7 @@
      "count": 1,
      "drill": true,
      "group": "food",
-     "key": "רמי לוי יבנה",
+     "key": "רמי לוי חולון",
      "label": "רמי לוי - חולון",
      "parts": [],
      "parts_level": null
@@ -4484,7 +4484,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-10-15",
@@ -4565,7 +4565,7 @@
        "amount": 45000,
        "drill": true,
        "group": "food",
-       "key": "רמי לוי יבנה",
+       "key": "רמי לוי חולון",
        "label": "רמי לוי - חולון"
       }
      ],
@@ -5125,7 +5125,7 @@
      "count": 1,
      "first_date": "2026-10-15",
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "months": [
       0,
       0,
@@ -8452,7 +8452,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-11-05",
@@ -8617,7 +8617,7 @@
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - חולון",
-     "merchant_key": "רמי לוי יבנה",
+     "merchant_key": "רמי לוי חולון",
      "note": null,
      "occurred_at": null,
      "purchase_date": "2026-11-05",

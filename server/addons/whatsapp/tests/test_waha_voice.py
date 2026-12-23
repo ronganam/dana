@@ -323,7 +323,7 @@ async def test_telegram_chat_id_comes_from_the_setting():
                                                   settings={"voice_telegram_chat_id": value}))
 
     assert wa_config.voice_chat_id(CONN) == 555  # imported from WHATSAPP_VOICE_TELEGRAM_CHAT_ID
-    assert chat(496321884) == 496321884
+    assert chat(123456789) == 123456789
     assert chat("  -1001234567890  ") == -1001234567890
     assert chat("") is None
     assert chat(None) is None

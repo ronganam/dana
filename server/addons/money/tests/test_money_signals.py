@@ -389,7 +389,7 @@ async def test_reconcile(wallet_nid: str) -> None:
         alias = conn.execute("SELECT * FROM money_aliases WHERE user_id = ? AND alias_key = 'rami levi'",
                              (ADMIN.id,)).fetchone()
     check("reconcile: Wallet's spelling learned as an alias of the scraped merchant",
-          alias is not None and alias["merchant_key"] == "רמי לוי יבנה", dict(alias) if alias else None)
+          alias is not None and alias["merchant_key"] == "רמי לוי חולון", dict(alias) if alias else None)
     check("reconcile: then classified (Cal's category, the model's display name)",
           (r.get("category"), r.get("merchant")) == ("groceries", "רמי לוי") and wallet_sig["transaction_id"] == r.get("id"),
           r)
