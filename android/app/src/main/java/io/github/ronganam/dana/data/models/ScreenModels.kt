@@ -3,7 +3,13 @@ package io.github.ronganam.dana.data.models
 import io.github.ronganam.dana.data.network.JsonText
 import io.github.ronganam.dana.data.network.LenientList
 import io.github.ronganam.dana.data.network.OptString
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
 
 /**
  * Add-on screens (server `core/screens.py`, `docs/screens.md`; fixture
@@ -40,6 +46,20 @@ data class ScreenRef(val addon: String, val id: String, val params: Map<String, 
 @Serializable
 data class ScreenOpen(val screen: String = "", val params: Map<String, String> = emptyMap())
 
+/** A button's `open` in a shape this build doesn't know (a newer server's) is no `open`: its row and screen still read. */
+object OpenOrNullSerializer : KSerializer<ScreenOpen?> {
+    private val known = ScreenOpen.serializer()
+    override val descriptor: SerialDescriptor = known.nullable.descriptor
+
+    override fun deserialize(decoder: Decoder): ScreenOpen? {
+        val json = decoder as? JsonDecoder ?: return known.nullable.deserialize(decoder)
+        val element = json.decodeJsonElement()
+        return runCatching { json.json.decodeFromJsonElement(known, element) }.getOrNull()
+    }
+
+    override fun serialize(encoder: Encoder, value: ScreenOpen?) = known.nullable.serialize(encoder, value)
+}
+
 /**
  * A button: exactly one of [action] (the add-on's screen action), [tool] (one
  * of its tools) or [open]. [args] is its JSON object as text. [confirm]: ask
@@ -50,7 +70,7 @@ data class ScreenAction(
     val label: String = "",
     val action: OptString = null,
     val tool: OptString = null,
-    val open: ScreenOpen? = null,
+    @Serializable(with = OpenOrNullSerializer::class) val open: ScreenOpen? = null,
     val args: JsonText = null,
     val confirm: String = "",
     val destructive: Boolean = false,

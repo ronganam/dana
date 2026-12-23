@@ -112,6 +112,16 @@ class AddonScreensTest {
         ))
         assertEquals(1, s.sections.single().rows.size)
         assertFalse(s.primary!!.usable)
+        // A way to open something this build doesn't know: the button isn't drawn, its row and screen are.
+        val odd = ScreensApi.parse(ApiJson.parseToJsonElement(
+            """{"title":"T","primary":{"label":"Open","open":"/money"},"sections":[{"rows":[
+                {"title":"The refund is late","trailing":{"action":{"label":"Open","open":"/money"}},
+                 "menu":[{"label":"Open","open":"/money"},{"label":"Go","path":"/money"},{"label":"Less like this","action":"less"}]}]}]}"""
+        ))
+        assertFalse(odd.primary!!.usable)
+        val row = odd.sections.single().rows.single()
+        assertFalse(row.trailing!!.action!!.usable)
+        assertEquals(listOf("Less like this"), row.menu.filter { it.usable }.map { it.label })
     }
 
     @Test

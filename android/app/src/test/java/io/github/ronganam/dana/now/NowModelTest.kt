@@ -343,7 +343,7 @@ class NowModelTest {
     @Test
     fun isolatedPartsKeepsEachPartInItsOwnDirection() {
         val s = isolatedParts("WHATSAPP · גל · 7 MIN AGO")
-        assertEquals("\u2068WHATSAPP\u2069 \u200E·\u200E \u2068גל\u2069 \u200E·\u200E \u20687 MIN AGO\u2069", s)
+        assertEquals("\u2068WHATSAPP\u2069 \u200E\u2068·\u2069\u200E \u2068גל\u2069 \u200E\u2068·\u2069\u200E \u20687 MIN AGO\u2069", s)
         assertEquals("\u2068one\u2069", isolatedParts("one"))
     }
 

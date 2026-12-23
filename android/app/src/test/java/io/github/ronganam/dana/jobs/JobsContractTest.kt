@@ -5,6 +5,7 @@ import io.github.ronganam.dana.data.jobs.JobNeed
 import io.github.ronganam.dana.data.jobs.JobTone
 import io.github.ronganam.dana.data.jobs.JobsApi
 import io.github.ronganam.dana.data.jobs.jobNeed
+import io.github.ronganam.dana.data.jobs.offersView
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.ui.screens.now.NowGlyph
@@ -30,6 +31,16 @@ import org.junit.Test
 class JobsContractTest {
     private val fixture: JsonObject by lazy {
         ApiJson.parseToJsonElement(javaClass.classLoader!!.getResource("jobs_web.json")!!.readText()).jsonObject
+    }
+
+    @Test fun theTasksDanaOfferedToTakeAreOneQuietPart() {
+        val offers = JobsApi.parseOffers(fixture["offers"])
+        val view = offersView(offers)!!
+        assertEquals("You said no three times in a row, so she won't offer any until 15 January.", view.pauseNote)
+        assertEquals(listOf("3" to "Compare internet plans"), view.declined.map { it.id to it.title })
+        assertNull("off: nothing to change", offersView(offers.copy(on = false)))
+        assertNull(offersView(offers.copy(pausedUntil = null, declined = emptyList())))
+        assertNull("a list without them", offersView(JobsApi.parseList(fixture["list"]).offers))
     }
 
     @Test fun theListReadsWithItsCountsAndEveryCard() {

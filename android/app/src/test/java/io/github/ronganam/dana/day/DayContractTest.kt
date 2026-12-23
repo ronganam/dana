@@ -1,7 +1,9 @@
 package io.github.ronganam.dana.day
 
+import io.github.ronganam.dana.data.models.CalendarEvent
 import io.github.ronganam.dana.data.models.NowRef
 import io.github.ronganam.dana.data.network.NowApi
+import io.github.ronganam.dana.push.LiveActivities
 import io.github.ronganam.dana.ui.screens.day.DayModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +11,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 /** The day line as the server writes it (`server/tests/fixtures/day_web.json`; server docs/day.md). */
 class DayContractTest {
@@ -20,10 +23,10 @@ class DayContractTest {
         assertEquals(listOf("notif:n-gal", "task:t-fired"), line.queue.first)
         assertEquals(listOf("notif:n-ha"), line.queue.rest)
         assertNull(line.briefing)
-        assertEquals(5, line.earlier.count)
-        assertEquals("Dana did 2 things, you finished 1, 1 call, 1 event", line.earlier.summary)
-        assertEquals(listOf("event", "watch", "done", "call", "done"), line.earlier.entries.map { it.kind })
-        val paid = line.earlier.entries.last()
+        assertEquals(7, line.earlier.count)
+        assertEquals("Dana did 2 things, noticed 2, you finished 1, 1 call, 1 event", line.earlier.summary)
+        assertEquals(listOf("event", "watch", "done", "noticed", "call", "done", "noticed"), line.earlier.entries.map { it.kind })
+        val paid = line.earlier.entries.last { it.kind == "done" }
         assertTrue(paid.byDana)
         assertEquals("taskauto:t-dana", paid.back)
         assertEquals("undo" to "Not done", paid.act?.action to paid.act?.label)
@@ -35,14 +38,21 @@ class DayContractTest {
     @Test
     fun `now, ahead, without a time, tomorrow and someday`() {
         assertEquals("Until 17:30", DayModel.itemLine(line.happening.single()))
-        assertEquals(listOf("17:30", "18:00", "When you leave Work · about 18:30", "When you get in the car"), line.ahead.map(DayModel::whenWords))
+        assertEquals(listOf("17:30", "18:00", "When you leave Work · about 18:30", "19:20", "20:00", "When you get in the car"), line.ahead.map(DayModel::whenWords))
         val leaving = line.ahead[2]
         assertEquals(listOf("Take the parcel from the desk", "Trains home", "Shopping: 2 things to buy"), leaving.items.map { it.title })
         assertTrue(leaving.items[1].byDana)
+        // When to leave: worked out by Dana, not done by her; it opens the event, as the event's own line does.
+        val (leave, dentist) = line.ahead.subList(3, 5).map { it.items.single() }
+        assertTrue(DayModel.isLeave(leave) && !DayModel.isLeave(dentist))
+        assertEquals("35 min from Work", DayModel.itemLine(leave))
+        assertEquals(NowRef("event", "e-dent"), leave.ref)
+        assertEquals(leave.ref, dentist.ref)
+        assertTrue(DayModel.opens(leave.ref))
         assertEquals(listOf("Gal's birthday", "Pay the building fee"), line.anytime.map { it.title })
         val tomorrow = line.tomorrow!!
         assertFalse(tomorrow.open)
-        assertEquals("09:30 Stand-up · 2 more", DayModel.tomorrowSummary(tomorrow.first, tomorrow.count))
+        assertEquals("\u206809:30 Stand-up\u2069 · 2 more", DayModel.tomorrowSummary(tomorrow.first, tomorrow.count))
         assertEquals("When you wake up", DayModel.tomorrowLine(tomorrow.items[0]))
         assertEquals(2, line.someday?.count)
         assertNull(line.someday?.suggestion)
@@ -69,23 +79,27 @@ class DayContractTest {
         assertNull(NowApi.parse("""{"items": []}""").line)
     }
 
-    /** As the server writes a `noticed` entry (server docs/day.md, "Earlier"; `addons/essentials/noticed.py`). */
     @Test
     fun `what Dana noticed has its answers and where it leads`() {
-        val line = NowApi.parse(
-            """{"line":{"earlier":{"count":2,"summary":"Dana noticed 2 things","entries":[
-                {"at":"2026-12-15T12:30:00+02:00","time":"12:30","title":"The refund from the shoe shop is late","kind":"noticed","by":"dana",
-                 "note":"Expected 3 December, 120 ₪","open":"/money",
-                 "answers":[{"id":"say:5f0c","action":"useful","label":"Useful"},{"id":"say:5f0c","action":"less","label":"Less like this"},{"id":"say:5f0c"}],
-                 "act":{"id":"say:5f0c","action":"less","label":"Less like this"}},
-                {"time":"13:00","title":"A page changed","kind":"noticed","by":"dana","note":"Useful · New hours","open":null,"answers":null,"act":null}]}}}"""
-        ).line!!
-        val (late, answered) = line.earlier.entries
-        assertTrue(late.noticed && late.byDana)
-        assertEquals("Expected 3 December, 120 ₪", DayModel.entryLine(late))
-        assertEquals(listOf("useful", "less"), late.answers.map { it.action })
-        assertEquals(setOf("say:5f0c"), late.answers.map { it.id }.toSet())
-        assertEquals("/money", late.open)
-        assertTrue(answered.answers.isEmpty() && answered.open == null)
+        val (renews, music) = line.earlier.entries.filter { it.noticed }
+        assertTrue(renews.byDana)
+        assertEquals("On 29 December, 1,200 ₪", DayModel.entryLine(renews))
+        assertEquals(listOf("useful", "knew", "less"), renews.answers.map { it.action })
+        assertEquals(setOf("say:s1"), renews.answers.map { it.id }.toSet())
+        assertEquals(LiveActivities.Open.Screen("money"), LiveActivities.inApp(renews.open))
+        // Answered already: the note says how, and nothing asks again.
+        assertEquals("Useful · 25 ₪, it was 20 ₪", DayModel.entryLine(music))
+        assertTrue(music.answers.isEmpty() && music.open == null)
+    }
+
+    @Test
+    fun `an opened event says when it is`() {
+        val today = LocalDate.of(2026, 12, 15)
+        fun words(start: String?, end: String? = null, allDay: Boolean = false) = DayModel.eventWhen(CalendarEvent("e", "Dentist", start, end, allDay), today)
+        assertEquals("Today 20:00 to 20:45", words("2026-12-15T20:00:00", "2026-12-15T20:45:00"))
+        assertEquals("Tomorrow 22:00 to Thursday 17 December 01:00", words("2026-12-16T22:00:00", "2026-12-17T01:00:00"))
+        assertEquals("Today, all day", words("2026-12-15", "2026-12-16", allDay = true))
+        assertEquals("Yesterday to Thursday 17 December", words("2026-12-14", "2026-12-18", allDay = true))
+        assertNull(words(null))
     }
 }

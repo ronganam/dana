@@ -34,11 +34,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.NowBlock
-import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -46,10 +46,10 @@ import io.github.ronganam.dana.ui.theme.circuitColors
 /** What a prepared answer's block does (`DraftsController`); [edit] is read while composing. */
 class DraftHandlers(
     val edit: (loopId: String) -> DraftEdit? = { null },
-    val type: (NowItem, NowBlock.Draft, String) -> Unit = { _, _, _ -> },
-    val choose: (NowItem, NowBlock.Draft, Int) -> Unit = { _, _, _ -> },
-    val send: (NowItem, NowBlock.Draft) -> Unit = { _, _ -> },
-    val another: (NowItem, NowBlock.Draft) -> Unit = { _, _ -> }
+    val type: (cardId: String, NowBlock.Draft, String) -> Unit = { _, _, _ -> },
+    val choose: (cardId: String, NowBlock.Draft, Int) -> Unit = { _, _, _ -> },
+    val send: (cardId: String, NowBlock.Draft) -> Unit = { _, _ -> },
+    val another: (cardId: String, NowBlock.Draft) -> Unit = { _, _ -> }
 )
 
 /**
@@ -60,7 +60,7 @@ class DraftHandlers(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DraftBlock(item: NowItem, served: NowBlock.Draft, handlers: DraftHandlers, open: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, open: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
     val edit = handlers.edit(served.loopId)
     val block = DraftModel.block(served, edit)
@@ -77,7 +77,7 @@ fun DraftBlock(item: NowItem, served: NowBlock.Draft, handlers: DraftHandlers, o
         if (block.options.size > 1) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             block.options.indices.forEach { i ->
                 SegmentedButton(
-                    selected = i == chosen, onClick = { handlers.choose(item, served, i) }, enabled = busy == null,
+                    selected = i == chosen, onClick = { handlers.choose(cardId, served, i) }, enabled = busy == null,
                     shape = SegmentedButtonDefaults.itemShape(i, block.options.size),
                     label = {
                         Text(
@@ -88,7 +88,7 @@ fun DraftBlock(item: NowItem, served: NowBlock.Draft, handlers: DraftHandlers, o
                 )
             }
         }
-        DraftField(DraftModel.text(served, edit), block, enabled = busy == null) { handlers.type(item, served, it) }
+        DraftField(DraftModel.text(served, edit), block, enabled = busy == null) { handlers.type(cardId, served, it) }
         DraftModel.missingWords(block)?.let {
             Text(
                 it, style = MaterialTheme.typography.bodyMedium, color = c.ink,
@@ -104,10 +104,19 @@ fun DraftBlock(item: NowItem, served: NowBlock.Draft, handlers: DraftHandlers, o
         FlowRow(
             Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            FilledAction(if (busy == DraftBusy.SENDING) "Sending…" else "Send", enabled = DraftModel.canSend(served, edit)) { handlers.send(item, served) }
-            TextAction(if (busy == DraftBusy.WRITING) "Writing another…" else "Write another", c.accent, enabled = busy == null) { handlers.another(item, served) }
+            FilledAction(if (busy == DraftBusy.SENDING) "Sending…" else "Send", enabled = DraftModel.canSend(served, edit)) { handlers.send(cardId, served) }
+            TextAction(if (busy == DraftBusy.WRITING) "Writing another…" else "Write another", c.accent, enabled = busy == null) { handlers.another(cardId, served) }
         }
     }
+}
+
+/** The message a prepared answer is to, whole, in its own direction. */
+@Composable
+fun TheirWords(text: String, modifier: Modifier = Modifier) {
+    Text(
+        "‘$text’", style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Start),
+        color = circuitColors.inkSoft, modifier = modifier.fillMaxWidth()
+    )
 }
 
 /** The text that goes out: in its own direction, as tall as it is up to twelve lines, then it scrolls. */

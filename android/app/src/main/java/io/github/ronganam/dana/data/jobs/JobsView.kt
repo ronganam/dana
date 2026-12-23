@@ -3,6 +3,9 @@ package io.github.ronganam.dana.data.jobs
 import io.github.ronganam.dana.data.chat.ApprovalView
 import io.github.ronganam.dana.data.chat.approvalView
 import io.github.ronganam.dana.data.models.ApprovalWords
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /*
  * The words the Jobs screens and Now's "Dana is on it" show, from the
@@ -159,4 +162,18 @@ fun stateLine(card: JobCard): String = if (card.isClosed) card.outcome.ifBlank {
 fun jobIdOf(path: String): String? {
     val parts = path.trim().trim('/').substringBefore('?').substringBefore('#').split('/')
     return if (parts.size == 2 && parts[0] == "jobs" && parts[1].isNotBlank()) parts[1] else null
+}
+
+/** The page's quiet part about Dana's offers to take a task: [pauseNote] while they are paused, the [declined] ones. */
+data class OffersView(val pauseNote: String?, val declined: List<DeclinedOffer>)
+
+private val OFFER_DAY = DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH)
+
+/** Null when the offers are off, or there is nothing to change. */
+fun offersView(o: JobOffers): OffersView? {
+    val note = o.pausedUntil?.let { iso ->
+        val day = runCatching { OffsetDateTime.parse(iso).format(OFFER_DAY) }.getOrNull()
+        "You said no three times in a row, so she won't offer any" + (day?.let { " until $it." } ?: " for now.")
+    }
+    return OffersView(note, o.declined).takeIf { o.on && (note != null || o.declined.isNotEmpty()) }
 }

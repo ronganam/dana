@@ -148,6 +148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "person_proposal" -> peopleController.fetch()
             // A job's decision answered on Now: its run goes on; the job's page and list follow.
             "job" -> jobsController.refresh()
+            "loops" -> loopsController.fetch()
             else -> {
                 tasksController.fetchTasks()
                 callsController.fetchSuggestions()

@@ -69,7 +69,7 @@ const LINE = JSON.parse(fs.readFileSync(path.join(here, "fixtures/day_web.json")
 const v = N.lineView({ line: LINE }, 0);
 check("earlier: the server's summary and every entry; Dana's says so; a task she closed offers Not done",
       v.earlier.summary === LINE.earlier.summary && v.earlier.entries.length === LINE.earlier.entries.length
-      && eq(v.earlier.entries[4].act, { id: "taskauto:t-dana", action: "undo", label: "Not done" }) && v.earlier.entries[4].sub === "Dana marked it done: bank transaction" && v.earlier.entries[1].sub.startsWith("Dana · ")
+      && eq(v.earlier.entries[5].act, { id: "taskauto:t-dana", action: "undo", label: "Not done" }) && v.earlier.entries[5].sub === "Dana marked it done: bank transaction" && v.earlier.entries[1].sub.startsWith("Dana · ")
       && v.earlier.entries[0].when === "10:00" && v.earlier.entries[0].undo === null, plain(v.earlier));
 check("an action's Undo, and one that failed",
       (() => { const e = N.lineView({ line: { earlier: { entries: [{ title: "Light off", kind: "action", undo: { id: "u1", label: "Undo" } }, { title: "Send", kind: "failed" }] } } }).earlier.entries;
@@ -83,7 +83,8 @@ check("what Dana noticed: its answers and the path it opens; answered or with an
                  && !e[1].answers.length && e[1].open === ""; })());
 check("happening: until when", eq(v.happening.map(i => [i.title, i.sub]), [["Planning", "until 17:30"]]));
 check("ahead: a time, or a moment's label with its usual time; what Dana does says so",
-      eq(v.ahead.map(p => [p.time, p.label, p.about]), [["17:30", "", ""], ["18:00", "", ""], ["", "When you leave Work", "about 18:30"], ["", "When you get in the car", ""]])
+      eq(v.ahead.map(p => [p.time, p.label, p.about]), [["17:30", "", ""], ["18:00", "", ""], ["", "When you leave Work", "about 18:30"],
+                                                      ["19:20", "", ""], ["20:00", "", ""], ["", "When you get in the car", ""]])
       && v.ahead[2].items[1].sub === "Dana" && v.ahead[0].items[0].sub === "Room 4 · until 18:00", plain(v.ahead));
 check("today without a time, tomorrow folded with its first, the reminders without a time",
       v.anytime.length === 2 && v.tomorrow.date === "Wednesday, 16 December" && v.tomorrow.first === "09:30 Stand-up" && !v.tomorrow.open

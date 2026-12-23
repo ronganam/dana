@@ -16,6 +16,7 @@ import io.github.ronganam.dana.ui.screens.day.DayActions
 import io.github.ronganam.dana.ui.screens.day.DayModel
 import io.github.ronganam.dana.ui.screens.day.DayPane
 import io.github.ronganam.dana.ui.screens.day.DayState
+import io.github.ronganam.dana.ui.screens.day.EventSheet
 import io.github.ronganam.dana.ui.viewmodels.FullPage
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
@@ -182,8 +183,8 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         }
     }
 
-    fun keepOpen(item: NowItem) {
-        if (shell.now.value?.id != item.id) shell.selectNow(item.id)
+    fun keepOpen(cardId: String) {
+        if (shell.now.value?.id != cardId) shell.selectNow(cardId)
     }
 
     val handlers = remember(viewModel) {
@@ -201,8 +202,8 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
             drafts = DraftHandlers(
                 edit = nc.replies::edit,
                 // The card being written in stays open, also when a refresh puts another one first.
-                type = { item, d, text -> keepOpen(item); nc.replies.type(d, text) },
-                choose = { item, d, i -> keepOpen(item); nc.replies.choose(d, i) },
+                type = { card, d, text -> keepOpen(card); nc.replies.type(d, text) },
+                choose = { card, d, i -> keepOpen(card); nc.replies.choose(d, i) },
                 send = nc.replies::send,
                 another = nc.replies::another
             )
@@ -253,6 +254,9 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         )
     }
 
+    val event by viewModel.dayController.opened.collectAsState()
+    event?.let { EventSheet(it, now.toLocalDate()) { viewModel.dayController.closeEvent() } }
+
     // The two pages the Day opens; a card opens in place.
     val pickId = pick?.id
     val back = { shell.selectNow(null) }
@@ -287,6 +291,7 @@ private fun openRef(viewModel: MainViewModel, title: String, ref: NowRef) {
         }
         "shopping" -> shell.fromDay(item = false) { shell.openRoute("shopping") }
         "transaction" -> shell.openThread(ThreadContext("transaction", ref.id, title))
+        "event" -> viewModel.dayController.openEvent(ref.id, title)
         "action" -> shell.fromDay(item = false) { shell.openRoute("actions") }
     }
 }

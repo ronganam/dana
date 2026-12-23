@@ -97,6 +97,8 @@ internal fun NowRowLayout(
     onLongClick: (() -> Unit)? = null,
     /** A row of the day's Now block: 56dp, so what asks stays near the top. */
     dense: Boolean = false,
+    /** The most lines of the title and of [supporting]. */
+    lines: Int = 1,
     onClick: (() -> Unit)? = null
 ) {
     val c = circuitColors
@@ -124,7 +126,8 @@ internal fun NowRowLayout(
             Modifier.weight(1f),
             supporting = supporting?.takeIf { it.isNotBlank() },
             titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-            titleLines = titleLines(),
+            titleLines = maxOf(lines, titleLines()),
+            supportingLines = lines,
             supportingStyle = MaterialTheme.typography.bodyMedium,
             titleColor = if (titleColor == Color.Unspecified) c.ink else titleColor,
             supportingColor = if (supportingColor == Color.Unspecified) c.inkSoft else supportingColor,

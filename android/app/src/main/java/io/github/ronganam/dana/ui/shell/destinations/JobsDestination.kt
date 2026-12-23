@@ -74,6 +74,8 @@ fun rememberJobsDestination(viewModel: MainViewModel): Destination {
                 onOpen = { c.open(it) },
                 onNew = { c.startNew() },
                 onRetry = { c.refresh() },
+                onResumeOffers = { c.resumeOffers() },
+                onOfferAgain = { c.offerAgain(it) },
             )
         },
         stage = {
