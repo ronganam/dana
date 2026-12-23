@@ -69,8 +69,7 @@ def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
     c = loops.counts(user, now)
     if mine:
         who = [l["who"] for l in mine]
-        many = len(set(w for w in who if w)) != 1
-        title = f"{_names(who)} {'are' if many else 'is'} waiting on you" if any(who) else "Waiting on you"
+        title = f"Waiting on you: {_names(who)}" if any(who) else "Waiting on you"
     else:
         title = f"Waiting on {_names([l['who'] for l in theirs])}"
     ready = sum(1 for l in mine if l["draft"])

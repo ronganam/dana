@@ -152,7 +152,7 @@ said. There is no section in the briefing: quiet things reach it through `speak.
 A finding with one obvious fix has it as a button on the screens and on a card in Now (`matter:<flag>`; it can wait
 unless it matters within a day; none when the user asked never to hear of these). The tap reads everything again first:
 when it is not so any more, nothing is changed and the user is told. It goes through the calendar add-on's
-`calendar_add`, `calendar_move` and `calendar_remove`, each with Undo and in "What Dana did". An event with other
+`calendar_add`, `calendar_move` and `calendar_remove`, each with Undo (which brings the fix's button back) and in "What Dana did". An event with other
 people in it, or of someone else, has no button. Nothing is ever changed without the tap.
 
 ## Closing
@@ -166,7 +166,7 @@ opens it again. A matter with no news for 30 days and nothing ahead is listed un
 ## The screens
 
 - **Open matters** (in the Library): what to look at, late, waiting, no news, closed.
-- One matter: what Dana knows, the quote, the messages it came from; Done or Open again; Not a matter; Write to them.
+- One matter: what does not add up with its fix first, what Dana knows, the quote, the messages it came from; Done or Open again; Not a matter; Write to them.
 - **Not a matter**: that sender's records of that type are not followed; listed under "Not followed", with "Follow again".
 - **Write to them**: a draft in the user's words (`write_as_user`, `style.md`; a plain one in Hebrew or English when none
   can be written), in a field to edit, and Send. It goes through `@addon.provide("send_text", source="whatsapp" | "gmail")`

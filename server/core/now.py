@@ -163,9 +163,10 @@ def weather_cached(user: User) -> Optional[Dict[str, Any]]:
 
 
 async def calendar_near(user: User, wait: float = CALENDAR_WAIT_SECONDS) -> Optional[List[Dict[str, Any]]]:
-    """``user``'s events from yesterday to the day after tomorrow, for the day line (None when unavailable)."""
+    """``user``'s events from yesterday to the day after tomorrow, for the day line (None when they could not be read;
+    none without a calendar)."""
     hook = registry.provider("events_near", user)
-    return await hook.func(user, wait) if hook is not None else None
+    return await hook.func(user, wait) if hook is not None else []
 
 
 def _event_start(e: Dict[str, Any]) -> Optional[datetime.datetime]:

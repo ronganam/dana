@@ -64,7 +64,7 @@ web=(Page("tides", panel="tides.js", style="tides.css", nav=Nav("Tides", icon="w
 })();
 ```
 
-and the route it reads in `api.py` ("Routes"). `bin/dana addons new tides --web` writes all three. Install it again (step 4), and the page has a button in the navigation of every user who has the addon: among the places by its `order`, in the main bar when the user pins it (`Nav(..., primary=True)` puts it there by default, for a page most users open daily; `web-design.md`, "Navigation").
+and the route it reads in `api.py` ("Routes"). `bin/dana addons new tides --web` writes all three. Install it again (step 4), and the page has a button in the navigation of every user who has the addon: among the places by its `order`, in the main bar when the user pins it (`Nav(..., primary=True)` puts it there by default, for a page most users open daily; `text="…"` puts a few words under a name that does not explain itself, in the Library; `web-design.md`, "Navigation").
 
 From here: [`examples/addons/hello/`](../../examples/addons/hello/) is the same shape grown by a table, a job, an event handler and a Now card; `addons/tasks/` uses most hooks. [`examples/addons/showcase/`](../../examples/addons/showcase/) uses every capability once; the [reference](addon-reference.md) quotes it. To share an addon, `bin/dana addons publish` ("The add-on kit").
 
@@ -406,7 +406,7 @@ Tests end-to-end without the phone: `await live.tick()` runs the loop once (expi
 
 ### Screens
 
-An addon's own screen on the phone and the web, in each one's Library, with no client code: describe it as data, Dana validates it and each client draws it in its own look; forms take text, long text (`multiline`), numbers, choices, switches, dates and times; buttons call the addon's screen actions or its tools (`docs/screens.md`; the showcase's Plants screen in the reference):
+An addon's own screen on the phone and the web, in each one's Library, with no client code: describe it as data, Dana validates it and each client draws it in its own look; forms take text, long text (`multiline`), numbers, choices, switches, dates and times; buttons call the addon's screen actions or its tools, or open a screen or another place in Dana (`docs/screens.md`; the showcase's Plants screen in the reference):
 
 ```python
 from core import screens, undo

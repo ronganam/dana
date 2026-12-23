@@ -216,7 +216,7 @@ def _web(addon: Addon) -> List[Dict[str, Any]]:
     """``addon``'s pages: each one's id, the URLs of its files and its navigation entry."""
     base = f"/addons/{addon.name}/web/"
     return [{"id": p.id, "panel": base + p.panel, "style": base + p.style if p.style else None,
-             "nav": {"label": p.nav.label, "icon": p.nav.icon, "order": p.nav.order, "primary": p.nav.primary}
+             "nav": {"label": p.nav.label, "icon": p.nav.icon, "order": p.nav.order, "primary": p.nav.primary, "text": p.nav.text}
              if p.nav is not None else None, "watch": list(p.watch)}
             for p in addon.web]
 

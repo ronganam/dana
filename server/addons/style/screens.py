@@ -19,7 +19,7 @@ LIVE = 15                       # seconds between reloads while something runs
 CHATS_SECONDS = 15.0
 TRY_WAIT = 12.0
 PEOPLE = {"chat": "To one person", "group": "In groups", "mail": "In mail", "dana": "To Dana"}
-CALLS = "Calls are not here: a call's written text doesn't say who is speaking, so Dana can't tell your words apart."
+CALLS = "Calls are not used: their text doesn't say who is speaking."
 
 
 @dataclass
@@ -99,8 +99,8 @@ def _learning(user: User, busy: str) -> Section:
     return Section()
 
 
-@addon.screen("style", title="How you write", icon="sparkles", order=178,
-              description="Teach Dana to write messages that sound like you")
+@addon.screen("style", title="How you write", icon="sparkles", order=61,
+              description="Teach Dana to sound like you")
 async def main_screen(user: User, ctx: ScreenContext) -> Screen:
     active, cards, examples = store.active(user), store.cards(user), store.examples(user)
     busy = learner.progress(user)
@@ -108,25 +108,28 @@ async def main_screen(user: User, ctx: ScreenContext) -> Screen:
     subtitle = f"Last learned on {_day(max(read))}" if read else (
         "Not learned yet" if active else "Everything is off. Dana learns only from what you turn on.")
     sections = [_learning(user, busy)] if busy or learner.problem(user) else []
-    sections.append(Section("What Dana learns from", await _source_rows(user), text=CALLS))
+    try_it = Section(rows=[Row("Try it", "Paste a message you got and see Dana's answer", open=Open("try"))])
+    known = store.sources(user)
+    fresh = bool(active) and (not cards or any(not (known.get(k) or {}).get("read_at") for k in active))   # something to learn now
+    again = [Row("Learn again", "Dana does it by herself once a week", action=Action("Learn now", action="learn"))]
+    sources_part = Section("What Dana learns from", await _source_rows(user) + (again if active and not fresh and not busy else []), text=CALLS)
     if active or cards:
-        sections.append(Section("How you write", [
+        learned = Section("What Dana learned", [
             Row(_group(c["register"], c["language"]),
-                ("There is a newer version. " if c["next_text"] else "") + ("Changed by you. " if c["edited"] else "")
-                + f"From {_n(c['count'])}", open=Open("card", {"id": c["id"]})) for c in cards],
-            empty=f"Nothing yet. It takes {learner.ENOUGH} messages of one kind in one language."))
-    if examples:
-        sections.append(Section("Examples", [Row("Messages Dana keeps as examples", f"{_n(len(examples), 'example')}, without names "
-                                                 "and numbers", open=Open("examples"))]))
-    sections.append(Section("Try it", [Row("See what Dana would answer", "Paste a message someone sent you",
-                                           open=Open("try"))]))
+                ("There is a newer version. " if c["next_text"] else "")
+                + ("Changed by you" if c["edited"] else f"From {_n(c['count'])}"), open=Open("card", {"id": c["id"]})) for c in cards]
+            + ([Row("Examples", f"{_n(len(examples))} of yours, without names and numbers", open=Open("examples"))] if examples else []),
+            empty=f"Nothing yet. It takes {learner.ENOUGH} messages of one kind in one language.")
+        sections += [learned, try_it, sources_part] if cards else [sources_part, learned, try_it]
+    else:
+        sections += [sources_part, try_it]
     if active or cards or examples or store.samples(user):
         sections.append(Section(rows=[Row("Forget everything", "Turns everything off and deletes all that was learned",
                                           action=Action("Forget", action="forget", destructive=True,
                                                         confirm="Delete everything Dana learned about how you write? "
                                                                 "This can't be undone."))]))
     return Screen("How you write", subtitle, sections,
-                  primary=Action("Learn now", action="learn") if active and not busy else None,
+                  primary=Action("Learn now", action="learn") if fresh and not busy else None,
                   refresh=LIVE if busy else 0)
 
 
@@ -295,7 +298,7 @@ async def card_screen(user: User, ctx: ScreenContext) -> Screen:
         submit=Action("Save", action="save_card", args=this)))
     counted = measure.in_words(store.measures(user).get((card["register"], card["language"])) or {})
     if counted:
-        sections.append(Section("Counted in your messages", [Row(_short(c[:1].upper() + c[1:], MAX_TITLE)) for c in counted]))
+        sections.append(Section("Counted in your messages", text="\n".join(c[:1].upper() + c[1:] for c in counted)[:MAX_PARAGRAPH]))
     if card["words"]:
         sections.append(Section("Your words", [Row(w["word"], w["meaning"]) for w in card["words"]]))
     if card["edited"]:

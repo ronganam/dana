@@ -54,7 +54,7 @@
 
   /** A button this page can press (an unknown kind from a newer server is not drawn). */
   const usable = (a) => Boolean(a && typeof a === "object" && str(a.label).trim()
-    && (a.action || a.tool || (a.open && a.open.screen)));
+    && (a.action || a.tool || a.link || (a.open && a.open.screen)));
 
   /** Each input's starting value by name: text, a toggle true or false. */
   const initialValues = (inputs) => Object.fromEntries(drawn(inputs).map((i) => [i.name, i.type === "toggle" ? isOn(i.value) : str(i.value)]));
@@ -612,7 +612,16 @@
     if (action.confirm && !(await ask(action.confirm, action, Boolean(action.destructive)))) return;
     const next = openFor(S.ref.addon, action.open, form.inputs, form.values);
     if (next) { open(next); return; }
+    if (action.link) { follow(action.link); return; }
     await run(action, form, Boolean(action.confirm));
+  }
+
+  /** Another place in Dana by its path: a screen opens over this one, a page takes its place (Back returns here). */
+  function follow(link) {
+    const ref = String(link).startsWith("/screens/") ? parse(link) : null;
+    if (ref) { open(ref); return; }
+    const to = window.DanaLive.openTarget(link);
+    if (to && to.type === "screen") openScreen(to.id, to.arg);
   }
 
   async function run(action, form, confirmed) {
@@ -635,7 +644,8 @@
       return;
     }
     const undo = r.body.undo_id ? { label: "Undo", run: () => takeBack(r.body.undo_id) } : null;
-    say(str(r.body.message) || "Done", undo);
+    // The screen it opens is the answer when it says nothing.
+    if (r.body.message || undo || !r.body.open) say(str(r.body.message) || "Done", undo);
     if (here()) {
       S.forms.clear();
       S.round += 1;

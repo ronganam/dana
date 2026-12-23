@@ -206,6 +206,10 @@ def test_words() -> None:
           m.mask("About 10 words, 1-2 lines, call 0501234567", strict=True))
     check("a mail's closing lines are not where its last sentence ends",
           [measure._said(t)[-1] for t in ("Hi,\nFine by me.\nBest,\nRobin", "ok, on my way")] == [".", "y"])
+    burst = [StyleItem(f"b{i}", (NOW + dt.timedelta(seconds=i)).isoformat(timespec="seconds"), "on my way", "Gal", "chat-1") for i in range(4)]
+    pasted = [StyleItem(f"p{i}", NOW.isoformat(timespec="seconds"), "on my way", "a sample", f"{measure.PASTED}1") for i in range(4)]
+    check("messages in a row are counted from real times, never from pasted samples",
+          (measure._in_a_row(burst), measure._in_a_row(pasted), measure._in_a_row(burst + pasted)) == (4.0, 0.0, 4.0))
     check("an example a code is left in is dropped", m.example("use AB12CD34 at the door") == "")
 
 

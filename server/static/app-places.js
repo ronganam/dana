@@ -12,10 +12,10 @@
 const NAV_MAX_PRIMARY = 4;   // the phone bar's places (a fifth slot is the Library)
 
 /** {main, core}: the lead places first (one place or a list: Day), then the pages with a Nav in Nav
- *  order; `core` as given. Each place: {id, label, icon, order, primary, lead, href}. */
+ *  order; `core` as given. Each place: {id, label, icon, order, primary, lead, href, text}. */
 function navPlaces(lead, entries, core) {
     const place = (p, isLead) => ({ id: p.id, label: p.label, icon: p.icon, order: Number.isFinite(p.order) ? p.order : 100,
-                                    primary: Boolean(p.primary), lead: isLead, href: p.href || null });
+                                    primary: Boolean(p.primary), lead: isLead, href: p.href || null, text: p.text || "" });
     const seen = new Set();
     const main = [];
     const leads = (Array.isArray(lead) ? lead : [lead]).filter(Boolean);

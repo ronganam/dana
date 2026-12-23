@@ -16,7 +16,7 @@ from core import session, thread, trust
 from core.addons import StyleItem, StyleSource, registry
 from core.db import connection
 from core.users import User
-from addons.style import store
+from addons.style import measure, store
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +147,7 @@ def sample_items(user: User, limit: int) -> List[StyleItem]:
     out: List[StyleItem] = []
     for s in store.samples(user):
         parts = [s["text"]] if s["register"] == "mail" else [x for x in s["text"].splitlines() if x.strip()]
-        out += [StyleItem(f"sample-{s['id']}-{i}", s["created_at"], p, "a sample", f"sample:{s['id']}", s["register"])
+        out += [StyleItem(f"sample-{s['id']}-{i}", s["created_at"], p, "a sample", f"{measure.PASTED}{s['id']}", s["register"])
                 for i, p in enumerate(parts)]
     return out[:limit]
 

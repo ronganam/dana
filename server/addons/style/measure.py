@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Sequence
 from addons.style import words
 
 BURST_SECONDS = 120
+PASTED = "sample:"        # the chat of a pasted sample starts with this
 _GREETINGS = ("good morning", "good evening", "hello", "morning", "dear", "hey", "hi", "yo", "בוקר טוב", "ערב טוב",
               "מה נשמע", "מה קורה", "אהלן", "שלום", "היי", "הי", "добрый день", "здравствуйте", "привет", "السلام عليكم",
               "مرحبا")
@@ -31,7 +32,8 @@ def _seconds(at: str) -> float:
 
 
 def _in_a_row(items: Sequence[Any]) -> float:
-    """How many messages the user sends one after another, on average."""
+    """How many messages the user sends one after another, on average (0: not known; pasted ones have no time of their own)."""
+    items = [i for i in items if not i.to_key.startswith(PASTED)]
     by_chat: Dict[str, List[Any]] = {}
     for i in items:
         by_chat.setdefault(i.to_key, []).append(i)

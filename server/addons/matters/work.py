@@ -417,7 +417,14 @@ async def _mend(user: User, flag: Mapping[str, Any]) -> Tuple[str, Optional[str]
     else:
         done = await hook.func(user, todo["event"])
         said = "Removed from your calendar"
-    return said, done.undo_id
+    if not done.undo_id:
+        return said, None
+
+    async def back() -> None:
+        await undo.run(done.undo_id)
+        store.set_flag(user, flag["id"], store.CURRENT)     # it does not add up again: the button is back at once
+
+    return said, undo.record(said, back, source=store.ADDON)
 
 
 def leave(user: User, flag: Mapping[str, Any]) -> str:

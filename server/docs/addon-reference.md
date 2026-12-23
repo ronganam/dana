@@ -265,7 +265,8 @@ offers "Watch", opening this page with `{tool, args}`: the browser's
 The addon's entry in the web app's navigation: `order` places it
 among the others, `primary` asks for a place in the default navigation
 bar (Chat and up to three such pages; each user may choose their own:
-docs/web-design.md, "Navigation").
+docs/web-design.md, "Navigation"). `text`: a few words under it in the
+Library, for a name that does not explain itself.
 
 | Field | Type | Default |
 |---|---|---|
@@ -273,6 +274,7 @@ docs/web-design.md, "Navigation").
 | `icon` | str | `''` |
 | `order` | int | `100` |
 | `primary` | bool | `False` |
+| `text` | str | `''` |
 
 ### Worker
 
@@ -1662,7 +1664,7 @@ A stored live activity, as hooks get it: `id` is `<addon>:<key>`,
 
 ## Screens
 
-From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app and web app draw it (the Library lists it); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 3. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `multiline`, `number`, `choice`, `toggle`, `date`, `time`.
+From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app and web app draw it (the Library lists it); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 4. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `multiline`, `number`, `choice`, `toggle`, `date`, `time`.
 
 ### screens.Screen
 
@@ -1738,7 +1740,8 @@ to four more actions behind ⋯.
 A button. Exactly one of: `action` (the addon's `@addon.screen_action`
 of that name, called with `args`), `tool` (one of the addon's own tools,
 run as the person with `args`; a tool that needs the person's OK asks with
-its approval card's words) or `open` (another of its screens). `confirm`:
+its approval card's words), `open` (another of its screens) or `link`
+(version 4: another place in Dana by its path, "/money"; never on a form). `confirm`:
 a question asked before it runs ("Stop watching the 17:59?");
 `destructive`: drawn as a warning. On a form, the inputs' values join
 `args` (or `open`'s params).
@@ -1752,6 +1755,7 @@ a question asked before it runs ("Stop watching the 17:59?");
 | `args` | dict of str → any | `{}` |
 | `confirm` | str | `''` |
 | `destructive` | bool | `False` |
+| `link` | str | `''` |
 
 ### screens.Open
 
@@ -2416,7 +2420,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
   },
   "Nav": {
    "type": "object",
-   "description": "The addon's entry in the web app's navigation: ``order`` places it among the others, ``primary`` asks for a place in the default navigation bar (Chat and up to three such pages; each user may choose their own: docs/web-design.md, \"Navigation\").",
+   "description": "The addon's entry in the web app's navigation: ``order`` places it among the others, ``primary`` asks for a place in the default navigation bar (Chat and up to three such pages; each user may choose their own: docs/web-design.md, \"Navigation\"). ``text``: a few words under it in the Library, for a name that does not explain itself.",
    "properties": {
     "label": {
      "type": "string"
@@ -2429,6 +2433,9 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     },
     "primary": {
      "type": "boolean"
+    },
+    "text": {
+     "type": "string"
     }
    },
    "required": [

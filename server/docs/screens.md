@@ -9,7 +9,7 @@ A screen is deliberately small: what Dana's own list screens are made of, nothin
 - **sections** in order, each with a title and any of: a paragraph (`text`), **rows** in one tonal group (`empty` says what it means when there are none), a **form** (inputs and its submit);
 - a **row**: a leading icon (Dana's live-activity icons, `core.live.ICONS`) *or* initials, a title, one supporting line, and **one** trailing thing: a value, a state word coloured by its tone (`neutral`, `good`, `warn`, `bad`, `muted`), one button, or a chevron when it opens a screen; plus up to 4 more actions in its overflow menu;
 - **inputs**: `text` (one line, up to 200 characters), `multiline` (version 3: a long text, up to 4,000 characters, its line breaks kept; for a form that calls an action or a tool, not for filters nor a form that opens a screen), `number`, `choice` (a picker with a search field past 8 options; an option can carry a `hint`, shown under it and searched too), `toggle`, `date` (`YYYY-MM-DD`), `time` (`HH:MM`);
-- **actions** do exactly one of: call the addon's `@addon.screen_action(name)`, run one of the addon's own tools (Dana's confirmation rule applies: a `confirm` tool asks first, with Dana's words for it), or open another of the addon's screens with params. `confirm="…"` asks before any action; `destructive=True` colours it as one.
+- **actions** do exactly one of: call the addon's `@addon.screen_action(name)`, run one of the addon's own tools (Dana's confirmation rule applies: a `confirm` tool asks first, with Dana's words for it), open another of the addon's screens with params, or go to another place in Dana (`link="/money"`, version 4: a path inside Dana only, an address outside is refused; not on a form). `confirm="…"` asks before any action; `destructive=True` colours it as one.
 
 Two levels only, like the rest of the app: a screen listed in the Library (`nav=True`) and screens its rows open (`nav=False`, given params). Opening the screen that is already shown replaces it (a form searching the same screen), so Back always goes one level up.
 
@@ -75,10 +75,10 @@ Each needs the addon active for the caller (else 403 `not_connected`); `core/scr
 | `GET /api/screens/{addon}/{id}?<params>` | the screen (below); 404 `not_found` (no such screen, or it refused), 502 `screen_invalid` |
 | `POST /api/screens/{addon}/act` `{action \| tool, args, confirmed}` | `{ok, message, undo_id?, open?: {screen, params}}`; 409 `{error: "needs_confirmation", confirm}` for a tool that asks first (send it again with `confirmed: true`); `{error: "refused", message}` with the action's status |
 
-The wire form (version 2 added `filters` and option `hint`s, version 3 the `multiline` input; `tests/fixtures/screens_web.json`, which the Android contract test and the web's test read):
+The wire form (version 2 added `filters` and option `hint`s, version 3 the `multiline` input, version 4 an action's `link`; `tests/fixtures/screens_web.json`, which the Android contract test and the web's test read):
 
 ```json
-{"version": 3, "addon": "garden", "id": "beds", "title": "Garden", "subtitle": "Season: spring", "icon": "sprout",
+{"version": 4, "addon": "garden", "id": "beds", "title": "Garden", "subtitle": "Season: spring", "icon": "sprout",
  "refresh": 60, "primary": {"label": "Add a bed", "action": "add", "args": {"kind": "raised"}},
  "sections": [
    {"title": "Beds", "empty": "No beds yet.", "rows": [
@@ -110,6 +110,7 @@ The wire form (version 2 added `filters` and option `hint`s, version 3 the `mult
 `static/addon-screen.js` (+ `addon-screen.css`) draws the same payload in the core screen `screens` (`#panel-screens`), with the kit's classes (`web-design.md`). `/screens/<addon>/<id>?<params>` opens one, from the address bar, a link, a push, a chat's `open` button or `api.open("screens/<addon>/<id>")` in an addon's page. The Library lists the `nav` screens beside the pages, except those with `web=False`; such a screen still opens by its link.
 
 - **Text**: every value goes in with `textContent` or `setAttribute`, never as HTML; an icon is only a name. Titles, texts and fields are `dir="auto"`.
+- **A link** (`{"label": "Open", "link": "/money"}`): another described screen opens over this one, a page opens as from the navigation; Back returns here.
 - **History**: each screen opened is an entry (`history.state.depth`), so the browser's Back and the header's arrow go one level up and come back to the same place and control. A filter replaces the address. Back past the first screen is the place it was opened from.
 - **Refresh**: a part that did not change keeps its elements, so what is being typed survives `refresh`; a value the user changed stays until the form is sent. It refreshes only while the tab is visible. Answers are kept in memory, usable for 15 minutes and dimmed after that until the new one comes.
 - **What goes wrong**: a refusal shows beside the form it came from, else in a snackbar that stays until dismissed; a filter the screen refuses goes back to the last one that worked; a screen that is gone (404) goes one level up, with its words.

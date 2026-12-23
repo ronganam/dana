@@ -39,8 +39,9 @@ logger = logging.getLogger(__name__)
 PEOPLE: Tuple[Tuple[str, Profile], ...] = (
     ("Sam Carter", Profile(pronoun="they", prompt_name="Sam",
                            context="Sam is a sample person in Dana's demo household. Sam lives with Jamie and "
-                                   "their dog Biscuit, works as a designer and cycles to work.",
-                           languages="en", currency="USD")),
+                                   "their dog Biscuit, works as a designer, cycles to work and "
+                                   "writes in English and Hebrew.",
+                           languages="en,he", currency="USD")),
     ("Jamie Carter", Profile(pronoun="she", prompt_name="Jamie",
                              context="Jamie is a sample person in Dana's demo household. Jamie lives with Sam "
                                      "and teaches music.",

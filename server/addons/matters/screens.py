@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from core import budget, clock, undo, users
 from core.addons import Draft
 from core.cards import clip
-from core.screens import MAX_PARAGRAPH, MAX_TEXT, MAX_TITLE, Action, Done, Input, Open, Refused, Row, Screen, ScreenContext, Section
+from core.screens import MAX_PARAGRAPH, MAX_TEXT, MAX_TITLE, MAX_VALUE, Action, Done, Input, Open, Refused, Row, Screen, ScreenContext, Section
 from core.users import User
 from addons.matters import records, store, work, write
 from addons.matters.addon import addon
@@ -40,21 +40,21 @@ def _name(m: Matter) -> str:
     return clip(records.label(m.type, m.party), MAX_TITLE)
 
 
+DUE = {"renewal": "Renews", "document": "Runs out", "warranty": "Runs out", "invoice": "To pay by"}
+
+
 def _when(m: Matter, now: datetime.datetime) -> str:
     if m.starts_at:
         return m.starts_at.words(now)
-    if m.due_at:
-        word = {"renewal": "Renews", "document": "Runs out", "warranty": "Runs out", "invoice": "To pay by"}.get(m.type, "By")
-        return f"{word} {m.due_at.words(now)}"
-    return ""
+    return f"{DUE.get(m.type, 'By')} {m.due_at.words(now)}" if m.due_at else ""
 
 
 def _line(e: Entry, source: Optional[Dict[str, Any]], now: datetime.datetime) -> str:
-    """"Mon 4 Jan, 10:00 · Changed · Mail, Sun 3 Jan"."""
+    """"Mon 4 Jan, 10:00 · Changed"; when nothing of it is known, where it came from ("Mail, Sun 3 Jan")."""
     m = e.matter
+    known = [e.proof] if m.state == store.CLOSED else [_when(m, now), STATUS.get(m.status, "")]
     came = f"{SOURCES.get(source['source'], '')}, {_day(store.when(source['at']), now)}" if source else ""
-    return clip(" · ".join(x for x in (e.proof if m.state == store.CLOSED else _when(m, now), "" if e.proof else STATUS.get(m.status, ""),
-                                       came) if x), MAX_TEXT)
+    return clip(" · ".join(x for x in known if x) or came, MAX_TEXT)
 
 
 def _flag_row(f: Dict[str, Any], *, opens: bool) -> Row:
@@ -67,8 +67,8 @@ def _flag_row(f: Dict[str, Any], *, opens: bool) -> Row:
 
 # --- Open matters --------------------------------------------------------------------------------------
 
-@addon.screen("matters", title="Open matters", icon="package", order=30,
-              description="Bookings, orders, refunds and visits Dana follows for you")
+@addon.screen("matters", title="Open matters", icon="package", order=27,
+              description="Bookings, orders and refunds")
 def matters_screen(user: User, ctx: ScreenContext) -> Screen:
     now, came = ctx.now, store.latest_sources(user)
     entries = store.entries(user)
@@ -99,7 +99,7 @@ def matters_screen(user: User, ctx: ScreenContext) -> Screen:
         sections.append(Section("Closed", rows(closed)))
     if store.ignored(user):
         sections.append(Section(rows=[Row("Not followed", "Senders you said are not a matter", open=Open("ignored"))]))
-    return Screen("Open matters", "", sections)
+    return Screen("Open matters", "Bookings, orders and refunds Dana follows for you", sections)
 
 
 # --- One matter ----------------------------------------------------------------------------------------
@@ -114,12 +114,11 @@ def _entry(user: User, value: Any) -> Entry:
 def _facts(e: Entry, now: datetime.datetime) -> List[Row]:
     m = e.matter
     rows = [("What", m.what), ("When", m.starts_at.words(now) if m.starts_at else ""), ("Until", m.ends_at.words(now) if m.ends_at else ""),
-            ("It was", m.was.words(now) if m.was else ""), (_when(m, now).partition(" ")[0] if m.due_at and not m.starts_at else "By",
-                                                            m.due_at.words(now) if m.due_at else ""),
+            ("It was", m.was.words(now) if m.was else ""), (DUE.get(m.type, "By"), m.due_at.words(now) if m.due_at else ""),
             ("Free cancellation until", m.cancel_by.words(now) if m.cancel_by else ""),
             ("Amount", money(m.amount, m.currency) if m.amount else ""), ("Number", m.reference), ("They said", STATUS.get(m.status, "")),
             ("Closed", e.proof), ("You wrote to them", _day(e.wrote_at, now))]
-    return [Row(name, clip(value, MAX_TEXT)) for name, value in rows if value]
+    return [Row(name, value=value) if len(value) <= MAX_VALUE else Row(name, clip(value, MAX_TEXT)) for name, value in rows if value]
 
 
 @addon.screen("matter", title="Matter", nav=False)
@@ -143,9 +142,11 @@ def matter_screen(user: User, ctx: ScreenContext) -> Screen:
                 action=Action("Show again", action="show_again", args={"flag": f["id"]})) for f in fine]))
     done = Row("Finished?", "Dana stops following it", action=Action("Done", action="done", args=args)) if m.state == store.OPEN \
         else Row("Not finished?", "Dana follows it again", action=Action("Open again", action="open_again", args=args))
-    sections.append(Section(rows=[done, Row("Not a matter?", clip(f"Dana stops following {records.plural(m.type).lower()} from this sender",
+    write_to = Action("Write to them", open=Open("write", args))
+    ask = [] if current else [Row("Something to ask or change?", action=write_to)]
+    sections.append(Section(rows=[*ask, done, Row("Not a matter?", clip(f"Dana stops following {records.plural(m.type).lower()} from this sender",
                                                                  MAX_TEXT), action=Action("Not a matter", action="not_a_matter", args=args))]))
-    return Screen(_name(m), "", sections, primary=Action("Write to them", open=Open("write", args)))
+    return Screen(_name(m), "", sections, primary=write_to if current else None)
 
 
 def _flag(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
