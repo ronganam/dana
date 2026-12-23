@@ -19,4 +19,4 @@ async def sync_contacts(user: User) -> Optional[Dict[str, int]]:
 @addon.provide("known_names")
 def known_names(user: User) -> List[str]:
     """The names in the user's address book (How you write takes them out of what it keeps: docs/style.md)."""
-    return [c.name for c in store.all_contacts(user)]
+    return [c["name"] for c in store.all_contacts(user) if c["name"]]
