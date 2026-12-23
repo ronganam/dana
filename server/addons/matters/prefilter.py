@@ -12,12 +12,12 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Container
+from typing import Container, Sequence, Tuple
 
-from core.mail_address import PUBLIC, one_business, unanswerable
+from core.mail_address import one_business, shared, unanswerable
 from core.text import norm_name
 from core.text_guard import service_sender, verification
-from addons.matters.records import normal, reference_key
+from addons.matters.records import alike, normal, reference_key
 
 GMAIL, WHATSAPP, PHONE, CALL = "gmail", "whatsapp", "phone", "call"
 
@@ -104,13 +104,22 @@ def business_address(address: str) -> bool:
     """Whether mail from ``address`` is a business's for certain: a machine's, or an office's at a domain of its own
     (``orders@``). A name at a company's domain may be a colleague."""
     local, _, host = str(address or "").lower().rpartition("@")
-    return bool(host) and (unanswerable(address) or host not in PUBLIC and _OFFICE.match(local) is not None)
+    return bool(host) and (unanswerable(address) or not shared(address) and _OFFICE.match(local) is not None)
 
 
-def one_sender(source: str, key: str, other_source: str, other_key: str) -> bool:
+def one_sender(source: str, key: str, other_source: str, other_key: str, names: Sequence[Tuple[str, str]] = ()) -> bool:
     """Whether two messages came from one sender for certain: the same chat, number or app; for mail, also another
-    address at the business's own domain. A name shown is not enough: anybody can take one."""
-    return bool(key) and source == other_source and (key == other_key or source == GMAIL and one_business(key, other_key))
+    address at the business's own domain. A name shown is not enough: anybody can take one. But an address nobody
+    answers, or at a domain many write from, may send for many businesses (a booking service): there every pair of
+    ``names`` (what each message calls its sender, and the business it is about) must be alike too."""
+    if not key or source != other_source:
+        return False
+    if source != GMAIL:
+        return key == other_key
+    if not one_business(key, other_key):
+        return False
+    many = any(unanswerable(a) or shared(a) for a in (key, other_key))
+    return not many or all(alike(a, b) for a, b in names)
 
 
 def business_sms(sender: str) -> bool:

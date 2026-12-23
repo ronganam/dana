@@ -19,6 +19,7 @@ import httpx
 
 from core import clock, llm
 from core.addons import Approval, Connection, Connector, isolate, registry, store
+from core.addons import helpers
 from core.addons.hooks import clean, one_line
 from core.users import User
 from addons.whatsapp import client as waha, contacts as saved_contacts, messages as messages_fmt, resolve
@@ -87,15 +88,12 @@ def _known_chat(user: Optional[User], value: str) -> Optional[str]:
 
 
 def known_as(user: User, chat_id: str) -> str:
-    """The chat ``chat_id`` as the user knows it: their own name for the person, else the name on WhatsApp with the
-    number beside it, else the number alone."""
-    conn, digits = store.get(user, "whatsapp"), chat_id.split("@")[0]
-    own = _person_name(user, digits) or saved_contacts.saved_name(user, chat_id)
-    number = f"+{digits}" if chat_id.endswith(("@c.us", "@s.whatsapp.net")) and digits.isdigit() else ""
+    """The chat ``chat_id`` as the user knows it (:func:`core.addons.helpers.shown_as`): their own name for the person,
+    else the name on WhatsApp with the number beside it, else the number alone."""
+    conn, number = store.get(user, "whatsapp"), saved_contacts.number_of(chat_id)
     named = waha.cached_name(conn, chat_id) if conn is not None else None
-    if own or not named or named in (chat_id, digits, number):
-        return isolate(own, 120) if own else number or "someone"
-    return f"{isolate(named, 120)} ({number})" if number else isolate(named, 120)
+    return isolate(helpers.shown_as(_person_name(user, number) or saved_contacts.saved_name(user, chat_id) or "",
+                                    "" if not named or named in (chat_id, chat_id.split("@")[0], f"+{number}") else named, number), 160)
 
 
 def _who(user: Optional[User], chat_id: Any) -> str:
@@ -116,7 +114,7 @@ def _who(user: Optional[User], chat_id: Any) -> str:
         return f"the group {isolate(named, 120)} ({target})" if named and named != target else f"the group {target}"
     digits = target.split("@")[0]
     number = f"+{digits}" if target.endswith(("@c.us", "@s.whatsapp.net")) else target
-    own = _person_name(user, digits) or (saved_contacts.saved_name(user, target) if user is not None else None)
+    own = _person_name(user, saved_contacts.number_of(target)) or (saved_contacts.saved_name(user, target) if user is not None else None)
     if own:
         return f"{isolate(own, 120)} ({number})"
     if named and named not in (target, digits, number):  # a name the other side chose (a push name)
@@ -566,7 +564,7 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
         return str(ve)
     try:
         msg_id = await messages_fmt.send_text(conn, resolved_id, text, reply_to or "")
-    except messages_fmt.NotSent as e:
+    except (messages_fmt.NotSent, messages_fmt.NoAnswer) as e:
         return f"Error {e.detail}"
     return f"Successfully sent WhatsApp message to **{resolved_name}** (ID: `{resolved_id}`). Message ID: {msg_id or 'Unknown ID'}"
 

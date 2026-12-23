@@ -749,6 +749,15 @@ class StyleSource:
     count: Optional[Callable[..., Any]] = None
 
 
+class MaybeSent(ValueError):
+    """What a ``send_text`` raises when nobody knows whether the message left: no answer in time, a connection that
+    broke, an error of the service's own. Its words are for the user. Whoever asked for the send keeps its mark that it
+    was sent for a while, so the next tap does not send it twice (docs/style.md, "Sending")."""
+
+    def __init__(self, plain: str = "It may have been sent. Look in the chat first.") -> None:
+        super().__init__(plain)
+
+
 @dataclass(frozen=True)
 class DraftAsk:
     """What to write as the user (``registry.provider("write_as_user", user)``:

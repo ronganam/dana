@@ -12,7 +12,7 @@ from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from core import action_log
-from core.addons import Connection, StyleItem, StyleSource, store
+from core.addons import Connection, MaybeSent, StyleItem, StyleSource, store
 from core.users import User
 from addons.gmail import client, compose, content, seen
 from addons.gmail.client import ME
@@ -284,7 +284,15 @@ def _send(conn: Connection, message_id: str, text: str) -> Tuple[str, content.Re
     if to is None:
         raise compose.Refused(NOBODY)
     message = compose.reply(headers, me, text, to=to[1])
-    return str(svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute().get("id") or ""), to
+    try:
+        sent = svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute()
+    except Exception as e:
+        status = client.status_of(e)
+        if status is not None and 400 <= int(status) < 500:
+            raise       # Gmail said no
+        logger.warning(f"Mail of user {conn.user.id}: no word of it: {type(e).__name__}: {e}")
+        raise MaybeSent("It may have been sent. Look in your sent mail first.") from e
+    return str(sent.get("id") or ""), to
 
 
 async def send(user: User, message_id: str, text: str, reply_to: str = "") -> str:
@@ -293,6 +301,7 @@ async def send(user: User, message_id: str, text: str, reply_to: str = "") -> st
 
     Raises:
         ValueError: it is not a mail's id, the mail is gone or has nobody to answer, or Gmail did not take it (a sentence).
+        MaybeSent: Gmail did not say whether it left.
     """
     conn = _conn(user)
     answered = reply_to or message_id
@@ -308,7 +317,9 @@ async def send(user: User, message_id: str, text: str, reply_to: str = "") -> st
             return sent_id
         except compose.Refused as e:
             raise ValueError(f"{e} Nothing was sent.") from e
+        except MaybeSent:
+            raise
         except Exception as e:
-            raise ValueError(f"Gmail did not confirm it: {client.failure(conn, e)} Look in Sent before you send it again.") from e
+            raise ValueError(f"{client.failure(conn, e)} Nothing was sent.") from e
     return await action_log.tapped(user, "reply_to_email", {"message_id": answered, "body": text}, call,
                                    said=lambda: f"You sent a mail to {content.show(went[0])}")

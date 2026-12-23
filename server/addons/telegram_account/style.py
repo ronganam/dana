@@ -11,7 +11,7 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import action_log
-from core.addons import Connection, StyleItem, StyleSource, isolate, store
+from core.addons import Connection, MaybeSent, StyleItem, StyleSource, helpers, isolate, store
 from core.users import User
 from addons.telegram_account import client as tg, tools
 from addons.telegram_account.config import ADDON
@@ -126,6 +126,7 @@ async def send(user: User, chat_id: str, text: str, reply_to: str = "") -> str:
 
     Raises:
         ValueError: the account has no such chat, or Telegram did not take it (a sentence).
+        MaybeSent: nobody knows whether it left.
     """
     conn = _conn(user)
     try:
@@ -138,8 +139,26 @@ async def send(user: User, chat_id: str, text: str, reply_to: str = "") -> str:
     async def call() -> str:
         try:
             ids = await tg.send(conn, found, text, int(reply_to) if reply_to.isdigit() else 0)
+        except MaybeSent:
+            raise
         except Exception as e:
-            raise ValueError(f"Telegram did not confirm it: {tg.explain(e, conn)} Look at the chat before you send it again.") from e
+            raise ValueError(f"{tg.explain(e, conn)} Nothing was sent.") from e
         return str(ids[0]) if ids else ""
     return await action_log.tapped(user, "send_telegram_message", {"chat": f"{tools.EXACT_ID}{chat_id}", "text": text}, call,
-                                   said=lambda: f"You sent a Telegram message to {isolate(found.name, 120)}")
+                                   said=lambda: f"You sent a Telegram message to {_named(user, found)}")
+
+
+def contact(user: User, chat_id: str) -> Dict[str, str]:
+    """What is known of the other side of the chat ``chat_id`` and they did not choose: ``{own, number}``."""
+    conn = store.get(user, ADDON)
+    chat = tg.cached_chat(conn, chat_id) if conn is not None else None
+    return {"own": chat.name if chat is not None and getattr(chat.entity, "contact", False) else "",
+            "number": str(getattr(chat.entity, "phone", None) or "") if chat is not None else ""}
+
+
+def _named(user: User, chat: tg.Chat) -> str:
+    """The chat as the user knows it: a group by its name, a person who is not among their contacts honestly so."""
+    if chat.type != "private":
+        return isolate(chat.name, 120)
+    known = contact(user, str(chat.id))
+    return isolate(helpers.shown_as(known["own"], chat.name, known["number"]), 160)

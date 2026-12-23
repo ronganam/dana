@@ -173,8 +173,8 @@ async def fine(user: User, args: Dict[str, Any]) -> Done:
 @addon.screen_action("show_again")
 async def show_again(user: User, args: Dict[str, Any]) -> Done:
     f = _flag(user, args)
-    store.set_flag(user, f["id"], store.CURRENT)
-    return Done("Shown again", undo=undo.record("Shown again", lambda: store.set_flag(user, f["id"], store.FINE), source=store.ADDON))
+    work.mark(user, f, store.CURRENT)
+    return Done("Shown again", undo=undo.record("Shown again", lambda: work.mark(user, f, store.FINE), source=store.ADDON))
 
 
 @addon.screen_action("done")

@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from core import clock, llm
-from core.addons import Connection, shown_to_app
+from core.addons import Connection, MaybeSent, shown_to_app
 from addons.whatsapp import client as waha
 
 logger = logging.getLogger(__name__)
@@ -254,11 +254,20 @@ class NotSent(ValueError):
         self.detail = detail
 
 
+class NoAnswer(MaybeSent):
+    """The message reached WAHA, and what became of it is not known; ``detail`` as :class:`NotSent`'s."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__()
+        self.detail = detail
+
+
 async def send_text(conn: Connection, chat_id: str, text: str, reply_to: str = "") -> str:
     """Send ``text`` to the chat ``chat_id`` (a WhatsApp id) once; the sent message's id ("" when WAHA names none).
 
     Raises:
-        NotSent: WAHA refused it, was not reached, or did not answer in time.
+        NotSent: WAHA refused it or was not reached.
+        NoAnswer: WAHA did not answer in time, or failed on its side: it may have been sent.
     """
     _, headers, session = waha.config(conn)
     payload = {"session": session, "chatId": chat_id, "text": text, **({"reply_to": reply_to} if reply_to else {})}
@@ -268,12 +277,14 @@ async def send_text(conn: Connection, chat_id: str, text: str, reply_to: str = "
             r = await client.post(waha.api_url(conn, "sendText"), headers=headers, json=payload, timeout=20.0)
     except Exception as e:
         logger.error(f"Exception sending WhatsApp message: {e}", exc_info=True)
-        reached = not isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout))
-        raise NotSent("WhatsApp did not answer, so it may not have been sent. Look at the chat before you send it again."
-                      if reached else "WhatsApp could not be reached. Nothing was sent.",
-                      f"connecting to WAHA API: {str(e).strip() or type(e).__name__}") from e
+        detail = f"connecting to WAHA API: {str(e).strip() or type(e).__name__}"
+        if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
+            raise NotSent("WhatsApp could not be reached. Nothing was sent.", detail) from e
+        raise NoAnswer(f"{detail}. It may have been sent: look in the chat before sending again") from e
     if r.status_code not in (200, 201):
         logger.error(f"Failed to send WhatsApp message to {chat_id}: {r.status_code} - {r.text}")
+        if r.status_code >= 500 and r.status_code != 503:      # 503: it says itself that it did nothing
+            raise NoAnswer(f"sending message via WAHA: {r.text}. It may have been sent: look in the chat before sending again")
         raise NotSent("WhatsApp did not take the message. Nothing was sent.", f"sending message via WAHA: {r.text}")
     try:
         sent = r.json()

@@ -92,6 +92,20 @@ for name, kind, subject, text in LEFT:
 check("a business's mail address is a machine's or an office's; a name's may be a person's",
       [prefilter.business_address(a) for a in ("no-reply@gmail.com", "orders@olive.example", "info@olive.example", "noa@olive.example",
                                                "orders@gmail.com", "")] == [True, True, True, False, False, False])
+for name, a, b, want in [
+    ("two addresses at a business", "office@noga.example", "clinic@mail.noga.example", True),
+    ("one address, one business", "office@noga.example", "office@noga.example", True),
+    *((f"two addresses at {d}", f"noa@{d}", f"maya@{d}", False) for d in (
+        "gmail.com", "yahoo.co.uk", "yahoo.fr", "hotmail.fr", "outlook.co.il", "live.nl", "mail.ru", "gmx.de", "web.de", "qq.com", "walla.co.il",
+        "icloud.com", "proton.me", "pm.me", "comcast.net", "mail.sendgrid.net", "em1.shopifyemail.com")),
+    ("two businesses under one country", "office@noga.co.il", "office@pine.co.il", False),
+]:
+    check(f"one sender: {name}", prefilter.one_sender(GMAIL, a, GMAIL, b, [("Noga Clinic", "Noga Clinic")]) == want)
+two = [("Noga Clinic", "Pine Garage")]
+check("an address many businesses write from is the one the mail names; a business's own address may name anything",
+      [prefilter.one_sender(GMAIL, a, GMAIL, a, two) for a in ("no-reply@bookings.example", "bookings@gmail.com", "office@noga.example")] == [False, False, True])
+check("a number, a chat or an app is itself only", [prefilter.one_sender(WHATSAPP, "15550100@c.us", s, k) for s, k in (
+    (WHATSAPP, "15550100@c.us"), (WHATSAPP, "15550101@c.us"), (PHONE, "15550100@c.us"), (WHATSAPP, ""))] == [True, False, False, False])
 long = "Your appointment at Noga Clinic is on Monday 4 January at 10:00, please come ten minutes early and bring your card"
 prints = [prefilter.fingerprint(Incoming(WHATSAPP, "1", t)) for t in (long, long[:90] + "…", long.replace("10:00", "11:30"))]
 check("a copy cut by the phone starts the same; another hour is another message", prints[0].split(":")[0] == prints[1].split(":")[0]
@@ -178,6 +192,9 @@ def joins(r: Record, *matters: Matter) -> tuple:
     return how, m.id if m else None
 
 
+check("one business: the same words, fewer of them, or written together", [records.alike(a, b) for a, b in (
+    ("Noga Clinic", "Noga"), ("DrStone", "Dr Stone's clinic"), ("RedCar", "Red Car Rental Ltd"), ("Yellow", "Yellowstone Cafe"), ("RedCar", "Red Carpet"), ("Noga", "Olive"))]
+      == [True, True, True, False, False, False])
 R = Record("appointment", "Noga Clinic, Haifa", "…", starts_at=at("2027-01-04T10:00"))
 for name, got, want in [
     ("the same place and time", joins(R, BASE), (SAME, "m1")),

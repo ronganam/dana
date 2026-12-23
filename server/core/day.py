@@ -114,8 +114,9 @@ def _logged(user: User, start: datetime.datetime) -> List[Dict[str, Any]]:
             continue
         tap = r["why"]["kind"] == "tap"
         failed = r["outcome"] == "failed" or tap and action_log.failed(r.get("result"))
+        unsure = tap and action_log.unsure(r.get("result"))
         out.append(_entry(at, r["title"], "failed" if failed else "action", "you" if tap else "dana",
-                          note="Didn't work" if failed else r["why"].get("label"), undo=r.get("undo"),
+                          note="Didn't work" if failed else "It may have been sent" if unsure else r["why"].get("label"), undo=r.get("undo"),
                           ref={"type": "action", "id": r["id"]}))
     return out
 

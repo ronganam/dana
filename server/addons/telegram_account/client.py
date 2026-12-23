@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
 from core.users import User
-from core.addons import Connection, store
+from core.addons import Connection, MaybeSent, store
 from addons.telegram_account import config
 
 logger = logging.getLogger(__name__)
@@ -156,7 +156,7 @@ def explain(e: Exception, conn: Optional[Connection] = None) -> str:
     ``conn`` (a read of a signed-in account), an error that means the session
     is gone marks the connection for reconnecting."""
     name = type(e).__name__
-    if isinstance(e, TelegramUnavailable):
+    if isinstance(e, (TelegramUnavailable, MaybeSent)):
         return str(e)
     if isinstance(e, asyncio.TimeoutError):
         return "Telegram did not answer in time; try again in a minute."
@@ -369,15 +369,34 @@ def chunks(text: str, size: int = MAX_SEND) -> List[str]:
     return out
 
 
+def _refused(e: Exception) -> bool:
+    """Telegram itself said no to a request (an RPC error of the 4xx kind), so nothing came of it."""
+    code = getattr(e, "code", None)
+    return isinstance(code, int) and 400 <= code < 500
+
+
 async def send(conn: Connection, chat: Chat, text: str, reply_to: int = 0) -> List[int]:
     """Send ``text`` to ``chat`` as the connection's account (a long text as
     several messages, the first in reply to message ``reply_to``). Returns the
-    sent messages' ids."""
+    sent messages' ids.
+
+    Raises:
+        MaybeSent: Telegram did not answer in time, the connection broke, or only a part of a long text left.
+        Exception: it was not sent (:func:`explain`).
+    """
     client = await acquire(conn)
     ids: List[int] = []
     for piece in chunks(text):
         answers = {"reply_to": reply_to} if reply_to and not ids else {}
-        sent = await asyncio.wait_for(client.send_message(chat.entity, piece, **answers), TIMEOUT)
+        try:
+            sent = await asyncio.wait_for(client.send_message(chat.entity, piece, **answers), TIMEOUT)
+        except Exception as e:
+            if ids:
+                raise MaybeSent("Only a part of it was sent. Look in the chat first.") from e
+            if _refused(e):
+                raise
+            logger.warning(f"Telegram message of user {conn.user.id}: no word of it: {type(e).__name__}: {e}")
+            raise MaybeSent() from e
         ids.append(int(getattr(sent, "id", 0) or 0))
     return ids
 

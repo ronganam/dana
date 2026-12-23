@@ -64,6 +64,29 @@ class Matter(Record):
     first: Optional[datetime.datetime] = None
     told: Optional[datetime.datetime] = None
     refused: FrozenSet[str] = field(default_factory=frozenset)
+    claims: Tuple["Claim", ...] = ()
+
+
+@dataclass(frozen=True)
+class Claim:
+    """A cancellation or another time that a message says and nobody may take from it alone (docs/matters.md, "What a
+    message only says"). ``record``: what the matter takes when the user says so. ``own``: under the name of the matter's
+    own sender. ``left``: the user left the matter as it is."""
+    record: Record
+    source: str
+    sender: str
+    at: datetime.datetime
+    own: bool = False
+    left: bool = False
+
+    @property
+    def to(self) -> Optional[Moment]:
+        return self.record.starts_at or self.record.due_at
+
+    @property
+    def key(self) -> str:
+        """The same thing said again through the same app is the same claim."""
+        return f"{self.record.status}/{self.to if self.record.status != CANCELLED else ''}/{self.source}/{int(self.own)}"
 
 
 def family(type_: str) -> str:
@@ -114,14 +137,21 @@ def _shares(a: Set[str], b: Set[str]) -> int:
 
 def alike(a: str, b: str) -> bool:
     """Whether two parties are one business: all the telling words of the shorter name are in the longer ("Noga
-    Clinic", "Noga Clinic, Haifa"), or they are written the same without spaces."""
+    Clinic", "Noga Clinic, Haifa"), or one is the first words of the other written without spaces ("DrStone", "Dr Stone's
+    Clinic")."""
     if normal(a) == normal(b):
         return bool(normal(a))
     x, y = sorted((words(a), words(b)), key=len)
     if x and _shares(x, y) == len(x):
         return True
-    joined = [re.sub(r"[\W_]", "", normal(t)) for t in (a, b)]
-    return len(joined[0]) >= 4 and joined[0] == joined[1]
+    glued = [re.sub(r"[\W_]", "", normal(t)) for t in (a, b)]
+    return len(glued[0]) >= 4 and glued[0] == glued[1] or any(len(one) >= 6 and one in _beginnings(whole) for one, whole in ((glued[0], b), (glued[1], a)))
+
+
+def _beginnings(text: str) -> Set[str]:
+    """The first words of ``text`` written as one: the first, the first two, and so on."""
+    parts = [re.sub(r"[\W_]", "", re.sub(r"'s$", "", w)) for w in normal(text).split()]
+    return {"".join(parts[:n]) for n in range(1, len(parts) + 1)}
 
 
 def named_in(party: str, text: str) -> bool:
@@ -352,6 +382,50 @@ def carrier_news(m: Matter, r: Record) -> Optional[Record]:
     if family(m.type) != "parcel" or r.type != "delivery" or len(key) < OWN_NUMBER or key != reference_key(r.reference) or r.status == CANCELLED:
         return None
     return Record(r.type, m.party, m.evidence, r.status, starts_at=r.starts_at, ends_at=r.ends_at, due_at=r.due_at)
+
+
+CLAIMS_KEPT = 5
+
+
+def same_number(a: Record, b: Record) -> bool:
+    return bool(reference_key(a.reference)) and reference_key(a.reference) == reference_key(b.reference)
+
+
+def _moves(m: Matter, r: Record) -> bool:
+    """Whether ``r`` gives ``m`` another day or hour than the one it has. A parcel's day is only an estimate."""
+    a, b = (m.starts_at, r.starts_at) if family(m.type) == "date" else (m.due_at, r.due_at)
+    if a is None or b is None or family(m.type) == "parcel":
+        return False
+    return a.day != b.day or a.time is not None and b.time is not None and a.time != b.time
+
+
+def claim_of(m: Matter, r: Record, *, source: str, sender: str, at: datetime.datetime, own: bool) -> Optional[Claim]:
+    """What ``r`` says against ``m`` when its message is no proof of who wrote it: that it was cancelled, or another
+    time. Of a sender who is not the matter's own a time counts only with the matter's number, or in a message that
+    says it was moved, and nothing else of the message is kept. None: it says neither."""
+    if m.status == CANCELLED:
+        return None
+    if r.status != CANCELLED:
+        if not _moves(m, r) or not (own or same_number(m, r) or r.status == CHANGED):
+            return None
+        r = replace(r, status=CHANGED)
+    if not own:
+        r = Record(m.type, m.party, r.evidence, r.status, starts_at=r.starts_at, ends_at=r.ends_at, due_at=r.due_at)
+    return Claim(r, source, sender, at, own)
+
+
+def with_claim(m: Matter, c: Claim) -> Matter:
+    """``m`` with one more claim, once each, the latest first."""
+    if any(x.key == c.key for x in m.claims):
+        return m
+    return replace(m, claims=(c, *m.claims)[:CLAIMS_KEPT])
+
+
+def settled(m: Matter, r: Record, told: datetime.datetime) -> Matter:
+    """``m`` after its own business wrote ``r``: what was said before of its time or its end is answered."""
+    if not m.claims or r.status != CANCELLED and (r.starts_at if family(m.type) == "date" else r.due_at) is None:
+        return m
+    return replace(m, claims=tuple(c for c in m.claims if c.at > told))
 
 
 def merge(m: Matter, r: Record, told: datetime.datetime) -> Matter:

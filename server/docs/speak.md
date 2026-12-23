@@ -46,7 +46,7 @@ The first that matches wins (`speak.decide`):
 | 5 | `by` passed | shown quietly |
 | 6 | Asleep | waits for the morning; shown quietly when `by` comes before it |
 | 7 | Driving | waits until the drive ends, unless `by` is within 20 minutes |
-| 8 | `by` comes before the next moment | said now; at most 3 a day, then shown quietly |
+| 8 | `by` comes before the next moment | said now: one of the day's number while there is room, then one of 3 more a day; after those, shown quietly |
 | 9 | The kind is `now`, and the day's number is not used up | said now |
 | 10 | The kind is `moment` | waits for the next moment |
 | 11 | The kind is `now`, the number is used up, and it has a `by` | waits for the next moment: a thing with a deadline is never lost to the number without its chance under rule 8 |
@@ -54,7 +54,7 @@ The first that matches wins (`speak.decide`):
 
 - **Asleep**: `wake.presence`; when nothing tells, 22:00 to 08:00 counts as asleep until a wake is confirmed.
 - **Driving**: the last car signal is "enter", under 3 hours ago.
-- **The day's number** is 3 unless the user changed it (0 to 6). The day turns at 04:00. Things told together count once; what a briefing says does not count.
+- **The day's number** is 3 unless the user changed it (0 to 6). The day turns at 04:00. Things told together count once; what a briefing says does not count. What cannot wait uses the number first, then the 3 more, whether it is said at once or at a moment that comes after the number is used up; so a day has at most the number plus 3 (and what the user asked to hear again).
 - One transaction reads the day so far, decides and writes the row; the message goes out after it. So two events at once never say a thing twice or pass the number, and a crash in between loses a message rather than repeating it. A message no channel delivered is shown quietly instead ("Dana could not reach you, so it is only shown").
 
 ## The moments
@@ -66,7 +66,7 @@ The first that matches wins (`speak.decide`):
 | The end of a drive | At once |
 | 12:30 and 18:30 | For whoever had none of the above (each up to 2 hours late: asleep, driving, a restart) |
 
-At a moment everything that waits is asked `still_true`, and what holds goes out as **one** message ("3 things"). When the day's number is used up it waits for one more moment, then is only shown; one whose `by` is still ahead goes on waiting, and is said as one that cannot wait (rule 8) when its last moment before `by` has come. Each moment is used once, also across a restart (`system_marks`, `speak:<user id>:<moment>`; they go with the user). `speak.tick(user)` does this every minute.
+At a moment everything that waits is asked `still_true`, and what holds goes out as **one** message ("3 things"). When the day's number is used up it waits for one more moment, then is only shown; one whose `by` is still ahead goes on waiting, and is said as one that cannot wait (rule 8) when its last moment before `by` has come. While a briefing is being written nothing is said at a moment, also when it began after `still_true` was asked: the briefing says it, or the next moment does. Each moment is used once, also across a restart (`system_marks`, `speak:<user id>:<moment>`; they go with the user). `speak.tick(user)` does this every minute.
 
 A **briefing** that was never delivered told nothing: what waited is then said at the first moment. The briefing's section is `noticed`: up to 6 things that waited, each its own point before those the model writes, and one last point, "Also noticed: …", with the quiet ones of the last 2 days the user has not seen (the evening edition has only that one). *Seen* means told in a delivered briefing, answered or opened.
 

@@ -14,6 +14,10 @@ Times:
 - :func:`age_days` — whole days since a stored time;
 - :func:`next_weekday` / :func:`valid_future_date` — dates the weekly review proposes.
 
+People:
+
+- :func:`shown_as` — somebody a message goes to or came from, by a name the user gave them, or honestly not.
+
 Search:
 
 - :func:`like_escape` / :func:`like_pattern` — text for ``LIKE ? ESCAPE '\\'``;
@@ -26,6 +30,7 @@ import re
 from typing import Any, List, Optional
 
 from core import clock
+from core.addons.hooks import clean, one_line
 
 
 # --- Times ------------------------------------------------------------------------------
@@ -136,6 +141,21 @@ def valid_future_date(v: Any, today: datetime.date) -> Optional[str]:
         return d.isoformat() if d > today else None
     except ValueError:
         return None
+
+
+# --- People -----------------------------------------------------------------------------
+
+def shown_as(own: str, called: str = "", number: str = "") -> str:
+    """How the other side of a chat is named: ``own``, the user's own name for them; else ``called``, the name they chose
+    themselves, with their number beside it (``number``: its digits); without a number, that it is what they call
+    themselves. Anybody can call themselves by the name of somebody the user knows."""
+    own, called = clean(one_line(own), 120), clean(one_line(called), 120)
+    if own:
+        return own
+    number = f"+{number}" if number else ""
+    if called:
+        return f"{called} ({number})" if number else f"someone who calls themselves {called}"
+    return number or "someone"
 
 
 # --- Search -----------------------------------------------------------------------------

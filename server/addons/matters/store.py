@@ -5,7 +5,7 @@ import datetime
 import json
 import sqlite3
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields, replace
 from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from core import clock
@@ -16,7 +16,7 @@ from addons.matters import moments
 from addons.matters.checks import Found
 from addons.matters.closing import Proof
 from addons.matters.prefilter import Incoming
-from addons.matters.records import Matter
+from addons.matters.records import Claim, Matter, Record
 
 ADDON = "matters"
 OPEN, CLOSED, IGNORED = "open", "closed", "ignored"
@@ -66,8 +66,24 @@ def _entry(r: sqlite3.Row) -> Entry:
                due_at=moments.stored(r["due_at"]), cancel_by=moments.stored(r["cancel_by"]), amount=r["amount"],
                currency=r["currency"], reference=r["reference"], id=r["id"], state=r["state"],
                was=moments.stored(r["was_at"]), first=when(r["first_at"]), told=when(r["told_at"]),
-               refused=frozenset(loads(r["refused"], [])))
+               refused=frozenset(loads(r["refused"], [])), claims=tuple(_claim(c) for c in loads(r["claims"], [])))
     return Entry(m, r["proof"], r["proof_key"], when(r["closed_at"]), when(r["wrote_at"]))
+
+
+_TIMES = ("starts_at", "ends_at", "due_at", "cancel_by")
+
+
+def _claim(c: Mapping[str, Any]) -> Claim:
+    said = {k: moments.stored(v) if k in _TIMES else v for k, v in c["record"].items()}
+    return Claim(Record(**said), c["source"], c["sender"], when(c["at"]) or clock.now(), c["own"], c["left"])
+
+
+def _claims(m: Matter) -> str:
+    def said(r: Record) -> Dict[str, Any]:
+        got = {f.name: getattr(r, f.name) for f in fields(Record)}
+        return {**got, **{k: str(got[k]) for k in _TIMES if got[k]}}
+    return json.dumps([{"record": said(c.record), "source": c.source, "sender": c.sender, "at": utc(c.at), "own": c.own, "left": c.left}
+                       for c in m.claims], ensure_ascii=False)
 
 
 def _fields(m: Matter) -> Dict[str, Any]:
@@ -76,7 +92,12 @@ def _fields(m: Matter) -> Dict[str, Any]:
     return {"type": m.type, "party": m.party, "what": m.what, "status": m.status, "starts_at": text(m.starts_at),
             "ends_at": text(m.ends_at), "due_at": text(m.due_at), "cancel_by": text(m.cancel_by), "was_at": text(m.was),
             "amount": m.amount, "currency": m.currency, "reference": m.reference, "evidence": m.evidence,
-            "first_at": utc(m.first), "told_at": utc(m.told)}
+            "first_at": utc(m.first), "told_at": utc(m.told), "claims": _claims(m)}
+
+
+def same(a: Matter, b: Matter) -> bool:
+    """Whether two are the same as they are kept (their state aside)."""
+    return _fields(a) == _fields(b)
 
 
 def entries(user: User, states: Sequence[str] = (OPEN,), *, closed_since: Optional[datetime.datetime] = None) -> List[Entry]:
@@ -129,6 +150,17 @@ def close(user: User, matter_id: str, proof: Proof) -> bool:
     return n > 0
 
 
+def restore(user: User, e: Entry) -> None:
+    """A matter as it was: its fields and its state."""
+    m = e.matter
+    values = {**_fields(m), "state": m.state, "closed_at": utc(e.closed_at) if e.closed_at else None, "proof_key": e.proof_key,
+              "proof": e.proof, "updated_at": utc()}
+    with connection() as conn:
+        conn.execute(f"UPDATE matters SET {', '.join(f'{k} = ?' for k in values)} WHERE user_id = ? AND id = ?",
+                     (*values.values(), user.id, m.id))
+        conn.commit()
+
+
 def reopen(user: User, matter_id: str, *, refuse: bool = True) -> bool:
     """Open it again. ``refuse``: the proof that closed it was wrong and does not close it a second time."""
     with connection() as conn:
@@ -147,11 +179,12 @@ def reopen(user: User, matter_id: str, *, refuse: bool = True) -> bool:
 
 # --- Where it came from ------------------------------------------------------------------------------
 
-def add_source(user: User, matter_id: str, m: Incoming, at: datetime.datetime) -> None:
+def add_source(user: User, matter_id: str, m: Incoming, at: datetime.datetime, *, own: bool) -> None:
+    """List a message with the matter. ``own``: it is of the sender the matter began with."""
     with connection() as conn:
-        conn.execute("INSERT INTO matter_sources (user_id, matter_id, source, ref, sender, sender_key, to_key, reply_to, at) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(matter_id, source, ref) DO NOTHING",
-                     (user.id, matter_id, m.source, m.ref, m.sender[:80], m.sender_key, m.to_key, m.reply_to, utc(at)))
+        conn.execute("INSERT INTO matter_sources (user_id, matter_id, source, ref, sender, sender_key, to_key, reply_to, at, own) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(matter_id, source, ref) DO NOTHING",
+                     (user.id, matter_id, m.source, m.ref, m.sender[:80], m.sender_key, m.to_key, m.reply_to, utc(at), int(own)))
         conn.commit()
 
 
@@ -326,6 +359,13 @@ def claim_flag(user: User, flag_id: str) -> bool:
     return n > 0
 
 
+def leave_claim(user: User, matter_id: str, key: str, left: bool) -> None:
+    """The user leaves the matter as it is although a message says otherwise (or takes that back)."""
+    e = entry(user, matter_id)
+    if e is not None:
+        update(user, replace(e.matter, claims=tuple(replace(c, left=left) if c.key == key else c for c in e.matter.claims)))
+
+
 def set_flag(user: User, flag_id: str, state: str) -> None:
     with connection() as conn:
         conn.execute("UPDATE matter_flags SET state = ? WHERE user_id = ? AND id = ?", (state, user.id, flag_id))
@@ -381,20 +421,33 @@ def unignore(user: User, before: Entry, came_from: Iterable[Mapping[str, Any]]) 
 
 # --- Writing to them ---------------------------------------------------------------------------------
 
+def _wrote(conn: sqlite3.Connection, user: User, matter_id: str) -> Optional[List[List[str]]]:
+    r = conn.execute("SELECT wrote FROM matters WHERE user_id = ? AND id = ?", (user.id, matter_id)).fetchone()
+    return loads(r["wrote"], []) if r else None
+
+
 def claim_send(user: User, matter_id: str, text_hash: str, again_after: datetime.datetime) -> bool:
-    """Take the right to send this text, so two taps send once: False when the same text went lately."""
+    """Take the right to send this text, so two taps send once: False when the same text went, or may have, since
+    ``again_after``, whatever else went after it."""
     with connection() as conn:
-        n = conn.execute("UPDATE matters SET wrote_at = ?, wrote_hash = ? WHERE user_id = ? AND id = ? "
-                         "AND (wrote_hash != ? OR wrote_at IS NULL OR wrote_at < ?)",
-                         (utc(), text_hash, user.id, matter_id, text_hash, utc(again_after))).rowcount
+        conn.execute("BEGIN IMMEDIATE")     # two taps at once: the second one reads what the first one wrote
+        wrote = _wrote(conn, user, matter_id)
+        lately = [w for w in wrote or [] if w[1] >= utc(again_after)]
+        if wrote is None or any(w[0] == text_hash for w in lately):
+            return False
+        conn.execute("UPDATE matters SET wrote_at = ?, wrote = ? WHERE user_id = ? AND id = ?",
+                     (utc(), json.dumps([*lately, [text_hash, utc()]]), user.id, matter_id))
         conn.commit()
-    return n > 0
+    return True
 
 
-def not_sent(user: User, matter_id: str, before: Optional[datetime.datetime]) -> None:
+def not_sent(user: User, matter_id: str, text_hash: str, before: Optional[datetime.datetime]) -> None:
+    """This text did not go for certain: it may be sent again."""
     with connection() as conn:
-        conn.execute("UPDATE matters SET wrote_at = ?, wrote_hash = '' WHERE user_id = ? AND id = ?",
-                     (utc(before) if before else None, user.id, matter_id))
+        conn.execute("BEGIN IMMEDIATE")
+        left = [w for w in _wrote(conn, user, matter_id) or [] if w[0] != text_hash]
+        conn.execute("UPDATE matters SET wrote_at = ?, wrote = ? WHERE user_id = ? AND id = ?",
+                     (utc(before) if before else None, json.dumps(left), user.id, matter_id))
         conn.commit()
 
 

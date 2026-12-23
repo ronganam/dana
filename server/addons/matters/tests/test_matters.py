@@ -22,7 +22,7 @@ users.bootstrap()
 import addons  # noqa: F401 — registers every addon
 
 from core import budget, cards, clock, events, llm, notify, screens, speak, speak_choices, speak_store, undo
-from core.addons import Addon, Draft, DraftOption, NowContext, registry, store as addon_store
+from core.addons import Addon, Draft, DraftOption, MaybeSent, NowContext, registry, store as addon_store
 from core.db import connection
 from core.text import carries_untrusted
 from addons.matters import extract, hooks, store, work
@@ -625,14 +625,84 @@ def form_of(screen: Dict[str, Any]) -> Dict[str, Any]:
     return next((s["form"] for s in screen["sections"] if s.get("form")), {})
 
 
+CANCEL_TEXT = "Your appointment at Noga Clinic on Monday, 4 January at 10:00 was cancelled. Reference NC-4471."
+CANCEL = {**ANSWER, "status": "cancelled", "evidence": "on Monday, 4 January at 10:00 was cancelled"}
+
+
+def kept(user: Any) -> List[tuple]:
+    """The user's matters, open or closed: what they say now."""
+    return [(e.matter.status, str(e.matter.starts_at or e.matter.due_at), e.matter.state) for e in store.entries(user, ("open", "closed"))]
+
+
+async def test_only_said() -> None:
+    """A cancellation or another time in a message anybody could have written: the matter stays, says so, and one tap takes it."""
+    stranger = {"chat_id": "15550666@c.us", "chat": "Noga Clinic"}
+    was, moved, over = ("confirmed", "2027-01-04T10:00", "open"), ("changed", "2027-01-05T12:00", "open"), ("cancelled", "2027-01-04T10:00", "closed")
+    for sender, first, later in (("the clinic's name on the phone", (notification, {}), (notification, {})), ("a stranger", (chat, {}), (chat, stranger))):
+        for text, answer, name, title, button, said, after, then in (
+                (CANCEL_TEXT, CANCEL, "told_cancelled", "A message says it was cancelled: ", "It's cancelled", "Marked as cancelled", over, "cancelled"),
+                (MOVED_TEXT, MOVED, "told_moved", "A message says it moved to Tue 5 Jan, 12:00: ", "Use the new time", "It is on Tue 5 Jan, 12:00 now", moved, "differs")):
+            fresh()
+            EVENTS[ROBIN.id] = [event("Noga clinic", "2027-01-04T10:00")]
+            await first[0](ROBIN, "m1", TEXT, ANSWER, **first[1])
+            go("2027-01-03T12:30")
+            await later[0](ROBIN, "m2", text, answer, **later[1])
+            what = f"{sender}: {button}"
+            row = store.flags(ROBIN)[0] if store.flags(ROBIN) else {"title": "", "text": "", "id": ""}
+            check(f"{what}: nothing changes, the calendar is not touched, and the matter says what the message says", kept(ROBIN) == [was] and flags(ROBIN) == [name]
+                  and row["title"] == f"{title}Appointment at Noga Clinic" and answer["evidence"] in row["text"] and "Sun 3 Jan" in row["text"] and not CHANGES,
+                  (kept(ROBIN), row))
+            s = says(ROBIN)
+            check("… told through the one place that decides, with why Dana asks", len(s) == 1 and s[0]["kind"] == "matters.mismatch" and s[0]["title"] == row["title"]
+                  and "asks you first" in s[0]["why"], s)
+            await work.review(ROBIN, calendar=True)
+            screen = await draw(ROBIN, "matter", id=open_(ROBIN)[0].id)
+            button_ = screen["sections"][0]["rows"][0]["trailing"]["action"]
+            card = hooks.matter_cards(ROBIN, NowContext(clock.now(), {}, None))
+            check("… once, with one button on its page and on the day", flags(ROBIN) == [name] and len(says(ROBIN)) == 1 and button_["label"] == button
+                  and [c.primary["label"] for c in card] == [button], (button_, card))
+            check("another user cannot press it", isinstance(await press(GAL, "fix", **button_["args"]), screens.Refused) and kept(ROBIN) == [was])
+            got, twice = await asyncio.gather(*(press(ROBIN, "fix", **button_["args"]) for _ in range(2)))
+            check("… the tap takes it, once; the calendar's button comes now", got["message"] == said and isinstance(twice, screens.Refused) and kept(ROBIN) == [after]
+                  and flags(ROBIN) == [then] and not CHANGES, (got, twice, kept(ROBIN), flags(ROBIN)))
+            await take_back(ROBIN, got)
+            check("… and Undo gives it back, with the button", kept(ROBIN) == [was] and flags(ROBIN) == [name], (kept(ROBIN), flags(ROBIN)))
+            got = await press(ROBIN, "fine", flag=row["id"])
+            await later[0](ROBIN, "m3", text + " Bye!", answer, **later[1])
+            await work.review(ROBIN, calendar=True)
+            check("left as it is: not asked again, also when it is said again", kept(ROBIN) == [was] and not flags(ROBIN)
+                  and sum(name in x["key"] for x in says(ROBIN)) == 1, (flags(ROBIN), says(ROBIN)))
+            await take_back(ROBIN, got)
+            await work.review(ROBIN, calendar=True)
+            check("… Undo of that asks again", flags(ROBIN) == [name], flags(ROBIN))
+
+    fresh()
+    await chat(ROBIN, "w1", TEXT, ANSWER)
+    await chat(ROBIN, "x1", CANCEL_TEXT, CANCEL, **stranger)
+    go("2027-01-03T12:30")
+    await chat(ROBIN, "w2", MOVED_TEXT, MOVED)
+    check("the clinic itself writes after that: its word counts, and what others said is answered", kept(ROBIN) == [moved] and "told_cancelled" not in flags(ROBIN), flags(ROBIN))
+    fresh()
+    EVENTS[ROBIN.id] = [event("Noga clinic", "2027-01-04T10:00")]
+    await notification(ROBIN, "n1", CANCEL_TEXT, CANCEL)
+    check("all Dana has is one cancelling message on the phone: she says it is what a message says", [f["title"] for f in store.flags(ROBIN)]
+          == ["A message says it was cancelled, but it is still in your calendar: Appointment at Noga Clinic"] and not CHANGES, store.flags(ROBIN))
+    fresh()
+    refund = {**REFUND, "currency": "USD"}
+    await notification(ROBIN, "n1", REFUND_TEXT, refund)
+    await notification(ROBIN, "n2", "Your refund of 120.00 for order 778812 will be paid by 28 February.", {**refund, "due_at": "2027-02-28",
+                                                                                                         "evidence": "will be paid by 28 February"})
+    got = await press(ROBIN, "fix", flag=store.flags(ROBIN)[0]["id"]) if flags(ROBIN) == ["told_moved"] else None
+    check("another day for a refund too, taken with a tap", got and kept(ROBIN) == [("changed", "2027-02-28", "open")], (store.flags(ROBIN), kept(ROBIN)))
+
+
 async def test_another_sender() -> None:
-    """Somebody else's message with the matter's number, its words or its place's name: it is listed, and nothing else."""
+    """Somebody else's message with the matter's number, its words or its place's name: it is listed, and changes nothing."""
     stranger = {"chat_id": "15550666@c.us", "chat": "Noga Clinic"}
     for name, text, answer in [
         ("moves it", MOVED_TEXT, MOVED),
         ("moves it, without the number", MOVED_TEXT.replace(" Reference NC-4471.", ""), {**MOVED, "reference": None}),
-        ("cancels it", "Your appointment at Noga Clinic on Monday, 4 January at 10:00 was cancelled. Reference NC-4471.",
-         {**ANSWER, "status": "cancelled", "evidence": "on Monday, 4 January at 10:00 was cancelled"}),
+        ("cancels it", CANCEL_TEXT, CANCEL),
         ("repeats it", TEXT, None),
     ]:
         fresh()
@@ -641,8 +711,8 @@ async def test_another_sender() -> None:
         before = open_(ROBIN)[0]
         go("2027-01-03T12:30")
         await chat(ROBIN, "x1", text, *([answer] if answer else []), **stranger)
-        check(f"a stranger's message {name}: the matter stays as it was, with one more message", open_(ROBIN) == [before] and not says(ROBIN)
-              and [s["ref"] for s in store.sources(ROBIN, before.id)] == ["x1", "w1"], (open_(ROBIN), says(ROBIN)))
+        check(f"a stranger's message {name}: the matter stays as it was, with one more message", kept(ROBIN) == [("confirmed", "2027-01-04T10:00", "open")]
+              and open_(ROBIN)[0].evidence == before.evidence and [s["ref"] for s in store.sources(ROBIN, before.id)] == ["x1", "w1"], (open_(ROBIN), says(ROBIN)))
         form = form_of(await draw(ROBIN, "write", id=before.id))
         await press(ROBIN, "send", **form["submit"]["args"], text="Thanks")
         check(f"… and what the user writes goes to the one it began with ({name})", [x[2] for x in SENT] == ["15550100@c.us"], SENT)
@@ -689,12 +759,13 @@ async def test_carrier() -> None:
 
 
 async def test_one_business() -> None:
-    """Two addresses at one business's domain are that business; two at a public provider are two people."""
-    async def mail(ref: str, address: str, text: str, *answers: Any) -> None:
-        MAIL[ref] = {"subject": "Your appointment", "text": text, "from_name": "Noga Clinic", "from_email": address, "thread_id": f"t-{ref}",
+    """Two addresses at one business's domain are that business; two at a public provider are two people; one address of a
+    booking service is as many businesses as it names."""
+    async def mail(ref: str, address: str, text: str, *answers: Any, name: str = "Noga Clinic") -> None:
+        MAIL[ref] = {"subject": "Your appointment", "text": text, "from_name": name, "from_email": address, "thread_id": f"t-{ref}",
                      "at": clock.now().isoformat()}
         ANSWERS.extend(answers)
-        await hooks.mail_came(ROBIN, {"message_id": ref, "thread_id": f"t-{ref}", "from_name": "Noga Clinic", "from_email": address, "subject": "Your appointment",
+        await hooks.mail_came(ROBIN, {"message_id": ref, "thread_id": f"t-{ref}", "from_name": name, "from_email": address, "subject": "Your appointment",
                                       "snippet": text, "labels": "INBOX, CATEGORY_UPDATES"})
         await work.read_waiting(ROBIN)
 
@@ -705,6 +776,12 @@ async def test_one_business() -> None:
         m = open_(ROBIN)
         check(f"{second} after {first}: {'moves it' if moved else 'only listed'}", len(m) == 1 and str(m[0].starts_at)
               == ("2027-01-05T12:00" if moved else "2027-01-04T10:00"), m)
+    for name, moved in (("Noga Clinic, Haifa", True), ("Pine Garage", False)):
+        fresh()
+        await mail("g1", "no-reply@bookings.example", TEXT, ANSWER)
+        await mail("g2", "no-reply@bookings.example", MOVED_TEXT, MOVED, name=name)
+        check(f"a booking service writes for {name}: {'the same business' if moved else 'another one, only listed'}", str(open_(ROBIN)[0].starts_at)
+              == ("2027-01-05T12:00" if moved else "2027-01-04T10:00") and [bool(s["own"]) for s in store.sources(ROBIN, open_(ROBIN)[0].id)] == [moved, True], open_(ROBIN))
 
 
 async def test_shown_is_sent() -> None:
@@ -723,7 +800,28 @@ async def test_shown_is_sent() -> None:
         await press(ROBIN, "send", **{**{k: v for k, v in form["submit"]["args"].items() if k != "shown"}, **bad}, text="My own words")
     check("without what was shown, or with a made-up one, nothing goes", not SENT, SENT)
     await press(ROBIN, "send", **form["submit"]["args"], text="My own words")
+    async def write(text: str) -> Any:
+        return await press(ROBIN, "send", **form["submit"]["args"], text=text)
     check("then it goes, answering the newer one", SENT == [(ROBIN.name, "whatsapp", "15550100@c.us", "My own words", "w2")], SENT)
+    got = [await write(x) for x in ("A", "B", "A")]
+    check("A, B and A again: A goes once", [x[3] for x in SENT] == ["My own words", "A", "B"] and isinstance(got[2], Exception), SENT)
+    BROKEN["send"] = MaybeSent()
+    got = await write("C")
+    BROKEN["send"] = None
+    again = await write("C")
+    check("nobody knows whether it left: said plainly, and not sent again", str(got) == "It may have been sent. Look in the chat first." and isinstance(again, Exception)
+          and len(SENT) == 3 and "may have been sent" in str(again), (got, again))
+    BROKEN["send"] = ValueError("WhatsApp did not take it. Nothing was sent.")
+    await write("D")
+    BROKEN["send"] = None
+    await write("D")
+    go("2027-01-03T13:01")
+    await write("C")
+    check("one that surely did not go is sent at the next tap; the unclear one after half an hour", [x[3] for x in SENT][3:] == ["D", "C"], SENT)
+    fresh()
+    await chat(ROBIN, "w1", TEXT, ANSWER, chat_id="123456789012345@lid")
+    rows = [r["title"] for s in (await draw(ROBIN, "write", id=open_(ROBIN)[0].id))["sections"] for r in s.get("rows") or []]
+    check("a chat that shows no number: the name is said to be what they call themselves", rows[0] == "By WhatsApp to someone who calls themselves Noga Clinic", rows)
 
 
 async def test_mail_address() -> None:
@@ -785,7 +883,7 @@ async def test_maya() -> None:
 
 async def main() -> None:
     for test in (test_reading, test_two_in_one, test_lies, test_left_out, test_mail, test_caps, test_mismatch, test_said, test_fixes, test_closing, test_same,
-                 test_not_a_matter, test_write, test_another_sender, test_carrier, test_one_business, test_shown_is_sent, test_mail_address, test_turned_off, test_maya):
+                 test_not_a_matter, test_write, test_only_said, test_another_sender, test_carrier, test_one_business, test_shown_is_sent, test_mail_address, test_turned_off, test_maya):
         await test()
 
 

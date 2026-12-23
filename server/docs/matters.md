@@ -114,16 +114,29 @@ and visit; order and delivery; renewal, document and warranty; the others alone)
 - else it is a new one. Two records of one message are never joined to each other.
 
 **Who may change a matter.** Joining says what a message is about; it does not make its sender the business. A matter is
-its first message's: only a message of the **same business** (`prefilter.one_sender`: the same channel and sender, or a
-mail address at the same domain or one under it, unless that domain is a public mail provider) changes its dates, amount
-or status, closes it, or opens it again. Among several that fit, one of the sender's own comes first. A message of
-anybody else is listed with the matter and changes nothing, so a stranger who knows an order's number can neither move
-an appointment, nor cancel it, nor become who an answer goes to. Money needs no sender: a transaction closes a matter as
-before ("Closing").
+its first message's: only a message of the **same business** (`prefilter.one_sender`) changes its dates, amount
+or status, closes it, or opens it again. That is the same chat, number or app; for mail, the same address or one at the
+same domain or under it, unless many share that domain (`core/mail_address.py` `shared`: public mail providers with their
+domains in other countries, services that send for many shops). For mail from such a domain or from a no-reply address the names must be alike too, of the
+senders and of the businesses the messages speak of: a booking service writes for all its places from one address. Among several
+that fit, one of the sender's own comes first. A message of anybody else is listed with the matter and changes nothing,
+so a stranger who knows an order's number can neither move an appointment, nor cancel it, nor become who an answer goes to.
+Money needs no sender: a transaction closes a matter ("Closing").
+
+**What a message only says.** Two kinds of messages are no proof of who wrote them: one of another sender, and any that comes
+through the phone (an SMS and an app's notification can carry any name, also the business's own). When such a message says
+that the matter was cancelled, or gives it another time, that is kept as a claim (`records.claim_of`, `matters.claims`, at
+most 5) and the matter stays as it is, open. The user is told ("A message says it was cancelled: …", "A message says it moved to Tue
+5 Jan, 12:00: …") with who wrote it, when and in which words, and one button takes it: "It's cancelled", "Use the new time" (with
+Undo). Only then does the calendar's button come. "Leave it as it is" answers it for good, also when the same is said
+again. When the business itself writes about the time after that, the claims before it are gone. Of another sender, a time counts
+only with the matter's own number or in a message that says it was moved, and nothing else of the message is taken: no
+amount, no party. A matter whose only message is a cancelling one on the phone is listed as cancelled, and says that it is
+what a message says.
 
 One exception, for **carriers** (`records.carrier_news`): a delivery's record in another sender's message may set when an
 order or a delivery comes and that it is on its way, ready or delivered, and nothing else (no amount, no party, no
-cancelling), when both name the same reference of at least 6 characters. A shop's parcel is brought by somebody else, its
+cancelling: that is a claim), when both name the same reference of at least 6 characters. A shop's parcel is brought by somebody else, its
 number is long, and the worst a false one does is a wrong day for a parcel. A delivery under a number the matter does not
 have is a matter of its own.
 
@@ -141,6 +154,7 @@ same finding is said once and a changed date is a new one.
 | `missing` | `mismatch` | a booking, an appointment or a visit is in no calendar, no event starts within half an hour of it or fills its day, the place has no event within two days, and Dana did not offer it nor is it on the list already. Offers "Add to calendar" |
 | `differs` | `mismatch` | the event that names it is at another hour that day, or still where a message moved it from. Offers "Move it to 10:00" |
 | `cancelled` | `mismatch` | it was cancelled and its event is still there. Offers "Remove from calendar" |
+| `told_cancelled`, `told_moved` | `mismatch` | a message that proves nothing says it was cancelled, or gives another time ahead ("What a message only says"). Offers "It's cancelled", "Use the new time". While one waits, the calendar is not compared |
 | `clash` | `mismatch` | one other event with an hour, in a calendar the user sees, that is not free or declined, shares no word with it and starts more than half an hour apart, takes the same time |
 | `twice` | `mismatch` | two bookings at one place for one time with two references |
 | `over_quote` | `mismatch` | an invoice above the only quote of that business in 120 days, in the same currency. Not when it is 15 to 28 % above (the tax), nor over three times |
@@ -170,7 +184,8 @@ A finding with one obvious fix has it as a button on the screens and on a card i
 unless it matters within a day; none when the user asked never to hear of these). The tap reads everything again first:
 when it is not so any more, nothing is changed and the user is told. It goes through the calendar add-on's
 `calendar_add`, `calendar_move` and `calendar_remove`, each with Undo (which brings the fix's button back) and in "What Dana did". An event with other
-people in it, or of someone else, has no button. Nothing is ever changed without the tap.
+people in it, or of someone else, has no button. Nothing is ever changed without the tap. The buttons of `told_cancelled` and
+`told_moved` change the matter alone, and their Undo gives it back unless something newer came since.
 
 ## Closing
 
@@ -191,13 +206,16 @@ opens it again. A matter with no news for 30 days and nothing ahead is listed un
   began with**, never of anybody who joined later. The page shows where: the name with the number or the mail address.
   What is shown is what is sent to: Send carries a mark of it (`write.Target.pin`, a hash the server made), which can only
   match. When it does not (they wrote again, the mail would go to another address), nothing is sent, the page is drawn
-  again with where it goes now, and the text the user wrote is still in the field. The same text within half an hour goes
-  once. With no way to send, or when the mail can't be read, the text to copy.
+  again with where it goes now, and the text the user wrote is still in the field. A chat that shows no number says that the
+  name is what they call themselves (`style.md`, "Sending"). Every text that went out in the last half hour is remembered
+  (`matters.wrote`), so none of them goes twice, whatever was sent between. When nobody knows whether it left (`MaybeSent`),
+  the page says "It may have been sent. Look in the chat first." and the same text waits out that half hour; one that surely did
+  not leave can be sent at once. With no way to send, or when the mail can't be read, the text to copy.
 
 ## What is kept
 
 Every table has `user_id` and goes with the user. `matters` (the fields above and one quote of at most 200
-characters), `matter_sources` (which messages, who, where an answer goes), `matter_queue` (a message waiting to be read;
+characters, what others only said of it, and hashes of what was sent in the last half hour), `matter_sources` (which messages, who, whether of the matter's own sender (`own`), where an answer goes), `matter_queue` (a message waiting to be read;
 once read, its words are deleted and only hashes stay, for 30 days), `matter_calls`, `matter_flags` (what did not add up:
 `current`, `gone`, or `fine` when the user left it), `matter_ignored`. Whole messages are not kept. Closed matters are
 deleted after a year.

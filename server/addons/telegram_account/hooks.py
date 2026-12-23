@@ -1,5 +1,5 @@
-"""What the telegram_account addon gives How you write: ``style_source``, ``chat_thread``
-and ``send_text`` (docs/style.md)."""
+"""What the telegram_account addon gives How you write: ``style_source``, ``chat_thread``,
+``chat_contact`` and ``send_text`` (docs/style.md)."""
 
 from typing import Any, Dict, List
 
@@ -20,6 +20,13 @@ async def chat_thread(user: User, to: str, limit: int) -> Dict[str, Any]:
     """The latest messages of the chat ``to`` names (a name or a ``to_key``), for a draft: ``{to_key, name, messages}`` (``messages``:
     ``{id, at, from_me, sender, text}``, oldest first; None: they could not be read). ValueError: none or several match."""
     return await style.thread(user, to, limit)
+
+
+@addon.provide("chat_contact", source="telegram")
+def chat_contact(user: User, chat_id: str) -> Dict[str, str]:
+    """What is known of the other side of a chat and they did not choose (docs/style.md, "Sending"): ``{own, number}``:
+    the name the user has for a contact of theirs, and the number Telegram shows ("" when there is none)."""
+    return style.contact(user, chat_id)
 
 
 @addon.provide("send_text", source="telegram")

@@ -45,6 +45,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple, Union
 
 from core import approval_text, clock, server_settings, undo
+from core.addons.hooks import MaybeSent
 from core.db import connection, get_db_connection
 from core.users import User
 
@@ -186,8 +187,15 @@ def _insert(user: User, kind: str, *, tool: str, title: str, detail: str, why: W
     return entry_id
 
 
+UNSURE = "Not known"        # how the result of a send begins that nobody knows the end of
+
+
 def failed(result: Any) -> bool:
     return str(result).lstrip().lower().startswith("error")
+
+
+def unsure(result: Any) -> bool:
+    return str(result).startswith(UNSURE)
 
 
 async def logged(user: User, tool: str, args: Mapping[str, Any], call: Callable[[], Awaitable[Any]]) -> Any:
@@ -260,6 +268,9 @@ async def tapped(user: User, tool: str, args: Mapping[str, Any], call: Callable[
     try:
         with answering():
             value = await call()
+    except MaybeSent as e:
+        approval_answered(user, entry, "approved", result=f"{UNSURE}: {e}")
+        raise
     except Exception as e:
         approval_answered(user, entry, "approved", result=f"Error: {e}" if str(e) else f"Error: {type(e).__name__}")
         raise

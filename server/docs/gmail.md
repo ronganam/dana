@@ -86,10 +86,11 @@ What this does not cover: the add-on is not offered in realtime voice at all (wh
 only once they turn it on: without the quoted chain, forwards, calendar answers, "Sent from my…", and the signature
 (what follows `--`, or the block of lines many mails end with; how they close, "Thanks, Robin", stays). It also gives
 `chat_thread`: the latest conversation with the one address a name means, or the one a mail's id is in, for a draft;
-`send_text`: an answer to one mail that the user sent with a tap (docs/style.md, "Sending"); and `answer_address`
+`send_text`: an answer to one mail that the user sent with a tap (docs/style.md, "Sending"; Gmail's refusal, a 4xx, is "not sent", anything else after the
+request left is "It may have been sent. Look in your sent mail first."); and `answer_address`
 (`async f(user, message_id) -> str`): where that answer goes, for the screen that shows it. **A tapped answer goes to one
 address** (`compose.one_address`): the `Reply-To` when it is a single address of the sender's own business (the same domain
-or one under it, no public mail provider) that somebody reads (no no-reply address), else the sender's own when somebody
+or one under it, no domain many share: `core/mail_address.py`) that somebody reads (no no-reply address), else the sender's own when somebody
 reads it, else nobody, and there is nothing to tap; for a mail the user wrote, its one recipient. So a mail cannot send the user's words to an address they never saw. The chat tool
 `reply_to_email` keeps the ordinary rules above: its approval card shows every address.
 

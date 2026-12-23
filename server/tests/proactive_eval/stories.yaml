@@ -17,7 +17,7 @@
   steps:
     - {calendar: [[Dr Stone, "2027-01-12T10:00", "2027-01-12T10:30"]], message: {by: sms, from: DrStone, text: "Hi Robin, this is Dr Stone's clinic. Your appointment is booked for Tue 12 Jan at 10:00. Reply C to cancel."}}
     - {at: "2027-01-05T09:00", message: changed_time_en}
-  alarms: [differs]
+  alarms: [told_moved]      # an SMS can carry any name: Dana asks, and changes nothing
 - id: not_in_the_calendar
   steps:
     - {calendar: [[Team sync, "2027-01-12T13:00", "2027-01-12T14:00"]], message: clinic_sms_he}

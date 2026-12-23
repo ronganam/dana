@@ -6,7 +6,7 @@
  *
  *   POST /api/now/act {id: "loop:<id>", action: "send_draft", args: {loop_id, text, made_at}}  → {ok, message}
  *                                       action: "redraft",    args: {loop_id}                  → {ok, message, block}
- *   refused: {ok: false, error, code: "answered" | "moved_on", block?}
+ *   refused: {ok: false, error, code: "answered" | "moved_on" (block: the answer as it is now) | "maybe_sent", block?}
  *
  * After each answer of the server the document gets a "dana:draft" event {loopId, outcome: "sent" | "answered" |
  * "gone" | "changed", message}: the host reads its data again (and says the message, unless it is "changed").
@@ -46,7 +46,9 @@
     if (ok) return { state: body.block ? take({ ...idle, texts: [] }, body.block) : idle, tell: { outcome: "changed", message: "" } };
     if (body && body.code === "answered") return { state: null, tell: { outcome: "answered", message: said } };
     if (status === 404) return { state: null, tell: { outcome: "gone", message: said || "This question is gone." } };
-    const failed = { ...idle, error: said || (status ? `It could not be sent (${status}).` : "No connection: nothing was sent.") };
+    // Without Dana's own word (a connection that broke, a proxy's error) nobody knows whether it left.
+    const failed = { ...idle, error: said || (kind !== "send" ? "It didn't work. Try again." : status && status < 500 ? `It could not be sent (${status}).`
+      : "Dana did not answer. It may have been sent. Look in the chat first.") };
     if (body && body.code === "moved_on" && body.block) return { state: take(failed, body.block), tell: { outcome: "changed", message: "" } };
     return { state: failed, tell: null };
   }

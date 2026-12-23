@@ -115,11 +115,18 @@ answer goes to, with its address.
 
 **Sending.** `send_text` (`source=` the channel: `whatsapp`, `telegram`, `gmail`): `async def f(user, to_key, text, *,
 reply_to="") -> str`, the sent message's id ("" when the app names none); `ValueError` in plain words when it was not
-sent, or may not have been. `to_key` is an id, never a name: a chat's, or for mail the message that is answered (to the
+sent; `core.addons.MaybeSent` (a `ValueError` of its own) when nobody knows: no answer in time, a broken connection, an error of the
+service's own, only a part of a long text sent. Whoever asked for the send keeps its mark after a `MaybeSent`, so the next tap
+does not send twice, and shows its words; "What Dana did" and the day's line say "It may have been sent". `to_key` is an id, never a name: a chat's, or for mail the message that is answered (to the
 one address `gmail.md` describes). It is called only from an action the user tapped, with the text and the recipient they
 saw, and logs in "What Dana did" as what the user did ("You sent a WhatsApp message to Noa", `action_log.tapped`; on the
 day's line it is theirs too). The send tools share its code. Prepared answers use it
-(`docs/notifications.md`).
+(`docs/notifications.md`) and so does writing to a business (`docs/matters.md`).
+
+`chat_contact` (`source=`: `whatsapp`, `telegram`): `def f(user, chat_id) -> {own, number}`, from what Dana already has (no network): the
+name the user has for the other side of a chat, and its number's digits, "" when there is none. Anybody can call
+themselves by the name of somebody the user knows, so a screen names them with `helpers.shown_as(own, called, number)`:
+the user's own name; else the name they chose with the number beside it; else "someone who calls themselves Maya Levi".
 
 ## In Dana's prompt
 
