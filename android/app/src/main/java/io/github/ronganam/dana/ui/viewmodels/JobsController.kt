@@ -2,6 +2,7 @@ package io.github.ronganam.dana.ui.viewmodels
 
 import android.util.Log
 import io.github.ronganam.dana.data.jobs.Job
+import io.github.ronganam.dana.data.jobs.JobOffers
 import io.github.ronganam.dana.data.jobs.JobRefused
 import io.github.ronganam.dana.data.jobs.JobStep
 import io.github.ronganam.dana.data.jobs.JobsList
@@ -313,6 +314,20 @@ class JobsController(
         loadList()
         onChanged()
         true
+    }
+
+    // --- Dana's offers to take a task ---------------------------------------------------
+
+    /** End the pause of the offers. */
+    fun resumeOffers() = changeOffers("Dana may offer tasks again") { ctx.api.jobs.resumeOffers() }
+
+    /** Let Dana offer a declined task again. */
+    fun offerAgain(offerId: String) = changeOffers("Dana may offer it again") { ctx.api.jobs.offerAgain(offerId) }
+
+    private fun changeOffers(said: String, call: suspend () -> JobOffers) = request("Couldn't change the offers") {
+        val offers = call()
+        _list.update { it?.copy(offers = offers) }
+        ctx.messages.post(said)
     }
 
     // --- A new job ----------------------------------------------------------------------

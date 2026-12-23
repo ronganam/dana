@@ -122,7 +122,9 @@ fun TextStyle.byScript(s: String): TextStyle = copy(
 /**
  * A "WhatsApp · גל · 7 min ago" kicker kept in its order: each part is
  * isolated and the separators are strong left-to-right, so a Hebrew name
- * doesn't pull the number next to it across.
+ * doesn't pull the number next to it across. The dot is isolated too: Android
+ * passes over the run two after a reordered one (`AndroidBidi.directions`), and
+ * would leave a number that ends a Hebrew part ("רחוב הנמל 12") on its wrong side.
  */
 fun isolatedParts(s: String): String =
-    s.split(" \u00B7 ").joinToString(" \u200E\u00B7\u200E ") { io.github.ronganam.dana.ui.components.isolate(it) }
+    s.split(" \u00B7 ").joinToString(" \u200E\u2068\u00B7\u2069\u200E ") { io.github.ronganam.dana.ui.components.isolate(it) }

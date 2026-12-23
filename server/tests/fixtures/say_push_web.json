@@ -1,0 +1,26 @@
+{
+ "with_link": {
+  "title": "The door is open",
+  "text": "Since 08:40",
+  "tag": "say-s1",
+  "channel": "messages",
+  "open": "/cameras",
+  "say": {
+   "id": "s1",
+   "answers": [
+    {
+     "answer": "useful",
+     "label": "Useful"
+    },
+    {
+     "answer": "knew",
+     "label": "I knew"
+    },
+    {
+     "answer": "less",
+     "label": "Less like this"
+    }
+   ]
+  }
+ }
+}

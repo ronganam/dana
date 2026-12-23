@@ -64,6 +64,8 @@ import io.github.ronganam.dana.ui.components.isolateRtlRuns
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.screens.now.DecideBlock
 import io.github.ronganam.dana.ui.screens.now.DraftBlock
+import io.github.ronganam.dana.ui.screens.now.DraftModel
+import io.github.ronganam.dana.ui.screens.now.TheirWords
 import io.github.ronganam.dana.ui.screens.now.EvidenceBlock
 import io.github.ronganam.dana.ui.screens.now.FilledAction
 import io.github.ronganam.dana.ui.screens.now.ItemDraft
@@ -187,20 +189,22 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
     }
     // With several prepared answers one is open: the one the user opened or typed in, else the first.
     var openDraft by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
-    val openLoop = openDraft?.takeIf { id -> drafts.any { it.loopId == id } }
-        ?: (drafts.firstOrNull { handlers.drafts.edit(it.loopId)?.texts?.isNotEmpty() == true } ?: drafts.firstOrNull())?.loopId
+    val openLoop = DraftModel.openOne(drafts, openDraft, handlers.drafts.edit)
     val answer: @Composable (NowBlock.Draft) -> Unit = { d ->
-        key(d.loopId) { DraftBlock(item, d, handlers.drafts, open = d.loopId == openLoop, onOpen = { openDraft = d.loopId }) }
+        key(d.loopId) { DraftBlock(item.id, d, handlers.drafts, open = d.loopId == openLoop, onOpen = { openDraft = d.loopId }) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         // Evidence that only repeats the title (a one-message chat bubble) is left out.
         NowModel.evidence(item).forEach { EvidenceBlock(it) }
         item.blocks.filter { it.isDecide() }.forEach { b ->
             DecideBlock(b, draft, { k, i -> handlers.choice(item, k, i) }, { k, i -> handlers.check(item, k, i) }) { o ->
-                NowModel.draftOf(item, o)?.let { answer(it) }
+                o.draft?.let { d ->
+                    o.detail?.let { TheirWords(it) }
+                    answer(d)
+                }
             }
         }
-        NowModel.looseDrafts(item).forEach { answer(it) }
+        item.blocks.filterIsInstance<NowBlock.Draft>().forEach { answer(it) }
         // The chosen option's confirmation, so the primary says what will happen.
         NowModel.choiceBlocks(item).firstNotNullOfOrNull { b -> b.options.getOrNull(NowModel.chosenIndex(b, draft))?.message }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp))

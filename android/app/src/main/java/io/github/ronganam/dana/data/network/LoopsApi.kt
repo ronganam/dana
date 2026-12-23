@@ -27,14 +27,15 @@ private data class LoopWire(
     val closedBy: OptString = null,
     val openedAt: OptString = null,
     val closedAt: OptString = null,
-    val snoozedUntil: OptString = null
+    val snoozedUntil: OptString = null,
+    val draft: NowBlockWire? = null
 ) {
     fun toModel(): Loop? = id.takeIf { it.isNotBlank() }?.let {
         Loop(
             id = id, direction = direction, state = state, source = source, sourceId = sourceId, who = who.orEmpty(),
             personId = personId, app = app.orEmpty(), title = title ?: who.orEmpty(), detail = detail.orEmpty(),
             deadline = deadline, count = count.coerceAtLeast(1), proposal = proposal, closedBy = closedBy,
-            openedAt = openedAt, closedAt = closedAt, snoozedUntil = snoozedUntil
+            openedAt = openedAt, closedAt = closedAt, snoozedUntil = snoozedUntil, draft = draft?.toDraft()
         )
     }
 }

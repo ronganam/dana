@@ -20,7 +20,7 @@ import java.util.Locale
  */
 
 /** What starts a watch, for its source node's glyph. */
-enum class SourceKind { Message, Email, Notification, Place, Car, Money, Time, Task, Call, Wake, Home }
+enum class SourceKind { Message, Email, Notification, Place, Car, Money, Time, Task, Call, Wake, Home, Page }
 
 /** A watch's circuit: When → Rule → AI check (when it has one) → Then, each in a few words. */
 data class Circuit(
@@ -64,6 +64,7 @@ internal fun sourceKind(t: WatchTrigger?): SourceKind {
         type == "core.signal.car" -> SourceKind.Car
         type.startsWith("money.") -> SourceKind.Money
         type.startsWith("tasks.") -> SourceKind.Task
+        type.startsWith("pages.") -> SourceKind.Page
         type.contains("call") -> SourceKind.Call
         type == "core.user.woke" -> SourceKind.Wake
         type.startsWith("ha.") || type.startsWith("home") -> SourceKind.Home
@@ -87,6 +88,7 @@ private fun sourceWords(t: WatchTrigger, kind: SourceKind): String {
         SourceKind.Wake -> "You wake up"
         SourceKind.Notification -> "Notification"
         SourceKind.Home -> "Home"
+        SourceKind.Page -> "A web page changes"
         SourceKind.Time -> timeWords(t)
     }
 }
@@ -124,6 +126,7 @@ internal fun conditionWords(c: WatchCondition): String {
     val v = c.value.orEmpty()
     val q = "“\u2068$v\u2069”"
     val yes = v.lowercase().takeIf { (c.op == "eq" || c.op == "ne") && (it == "true" || it == "false") }?.let { (it == "true") == (c.op == "eq") }
+    if (c.field == "url" && c.op == "eq") return "On \u2068${v.substringAfter("://")}\u2069"
     if (c.field == "chat_kind" && c.op == "eq") return CHAT_KIND_WORDS[v] ?: "Chat: $q"
     if (yes != null) return when (c.field) {
         "is_group" -> if (yes) "In a group" else "Not a group"

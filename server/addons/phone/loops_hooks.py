@@ -19,7 +19,7 @@ import datetime
 from typing import Any, Dict, List, Optional
 
 from core import cards, now as now_screen, undo
-from core.addons import BriefingContext, Card, NowContext, Section, helpers, minutes
+from core.addons import BriefingContext, Card, NowContext, Section, helpers, isolate, minutes
 from core.users import User
 from addons.phone import drafts, loops
 from addons.phone.addon import addon
@@ -42,9 +42,9 @@ def _age(loop: Dict[str, Any], now: datetime.datetime) -> str:
 
 
 def _option(loop: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:
-    bits = [loop["title"]]
+    bits = [isolate(loop["title"], 200)]
     if loop["direction"] == "waiting_on_them" and loop["who"] and loop["who"] not in loop["title"]:
-        bits.append(loop["who"])
+        bits.append(isolate(loop["who"]))
     if loop.get("count", 1) > 1:
         bits.append(f"{loop['count']} calls")
     if loop.get("deadline"):

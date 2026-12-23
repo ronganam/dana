@@ -152,7 +152,7 @@
         "key": "me",
         "options": [
           {
-            "label": "Reply to Dor Example · 3h ago",
+            "label": "⁨Reply to Dor Example⁩ · 3h ago",
             "value": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
             "checked": false,
             "detail": "Did you see the plans?",
@@ -185,12 +185,12 @@
         "key": "them",
         "options": [
           {
-            "label": "Send the quote by Thursday · Noa Example · 3h ago · Noa Example wrote after this — done?",
+            "label": "⁨Send the quote by Thursday⁩ · ⁨Noa Example⁩ · 3h ago · Noa Example wrote after this — done?",
             "value": "26b760a9-dbb9-483c-8947-7763ca43f9b2",
             "checked": true
           },
           {
-            "label": "Book the venue together · Noa Example · 3h ago · Noa Example wrote after this — done?",
+            "label": "⁨Book the venue together⁩ · ⁨Noa Example⁩ · 3h ago · Noa Example wrote after this — done?",
             "value": "4526ab30-1bd7-4f02-ad82-9da05ae6cd81",
             "checked": true
           }

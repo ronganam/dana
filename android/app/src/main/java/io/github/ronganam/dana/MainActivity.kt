@@ -10,7 +10,6 @@ import io.github.ronganam.dana.data.sync.CallUploadSettings
 import io.github.ronganam.dana.data.sync.RecordingScans
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -27,6 +26,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.ronganam.dana.ui.theme.DanaTheme
+import io.github.ronganam.dana.ui.theme.edgeToEdge
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        edgeToEdge()
         super.onCreate(savedInstanceState)
 
         if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WATCH)) {

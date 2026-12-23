@@ -45,6 +45,7 @@ from core.speak import Facts, Say, decide  # noqa: E402
 from addons.essentials import noticed  # noqa: E402
 from addons.phone import push as phone_push  # noqa: E402
 
+FIXTURE = testenv.FIXTURES / "say_push_web.json"  # read by the Android app's tests
 results: List[Tuple[str, bool]] = []
 
 
@@ -224,6 +225,11 @@ async def test_push() -> None:
     finally:
         phone_push.send = real
     check("the phone's event carries the answers and the link too", seen[0]["say"] == data["say"] and seen[0]["open"] == "/cameras", seen)
+    shown_once = {"with_link": {**seen[0], "tag": "say-s1", "say": {**seen[0]["say"], "id": "s1"}}}
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        FIXTURE.write_text(json.dumps(shown_once, ensure_ascii=False, indent=1) + "\n")
+    check("fixture: tests/fixtures/say_push_web.json is this push (WRITE_WEB_FIXTURE=1 rewrites it)",
+          FIXTURE.exists() and json.loads(FIXTURE.read_text()) == shown_once, shown_once)
     own = notify.Message(text="Own", kind="context_card", data={"minutes": 5})
     await say(ROBIN, "urgent", key="own", message=own)
     m = SENT[-1][1]

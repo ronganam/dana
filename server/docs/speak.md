@@ -10,7 +10,7 @@ Every message nobody asked for (a refund is late, a page changed, a door was lef
 | `core/speak_api.py` | `POST /api/says/{id}` |
 | `addons/essentials/noticed.py` | Everyone's hooks: the minute job, the wake, the end of a drive, the briefing section, the day's line, the offer card, the weekly line, the screen |
 
-Tests: `tests/test_speak.py`. What answers a question, a reminder the user set, and an approval are not said unasked and do not pass here ("What passes here, and what does not").
+Tests: `tests/test_speak.py`; the phone's event of one with answers and a link: `tests/fixtures/say_push_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_speak`). What answers a question, a reminder the user set, and an approval are not said unasked and do not pass here ("What passes here, and what does not").
 
 ## From an add-on
 

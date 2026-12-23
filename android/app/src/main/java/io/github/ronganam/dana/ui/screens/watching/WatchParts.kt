@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Schedule
@@ -77,6 +78,7 @@ fun SourceKind.icon(): ImageVector = when (this) {
     SourceKind.Call -> Icons.Outlined.Call
     SourceKind.Wake -> Icons.Outlined.WbSunny
     SourceKind.Home -> Icons.Outlined.Home
+    SourceKind.Page -> Icons.Outlined.Language
 }
 
 /** The hue of a source, a kind the user learns: money sage, messages teal, times amber, home and places sky. */
@@ -84,7 +86,7 @@ fun SourceKind.hue(): Hue = when (this) {
     SourceKind.Money, SourceKind.Call -> Hue.SAGE
     SourceKind.Message, SourceKind.Notification, SourceKind.Email -> Hue.TEAL
     SourceKind.Time, SourceKind.Task, SourceKind.Wake, SourceKind.Car -> Hue.AMBER
-    SourceKind.Home, SourceKind.Place -> Hue.SKY
+    SourceKind.Home, SourceKind.Place, SourceKind.Page -> Hue.SKY
 }
 
 /** A watch's source kind (its first event trigger, else its first). */
@@ -117,6 +119,7 @@ fun PlaceRow(
     trailing: (@Composable () -> Unit)? = null,
     titleColor: Color = Color.Unspecified,
     supportingColor: Color = Color.Unspecified,
+    titleLines: Int = 1,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
@@ -143,6 +146,7 @@ fun PlaceRow(
             title,
             Modifier.weight(1f),
             supporting = supporting,
+            titleLines = titleLines,
             titleColor = if (titleColor == Color.Unspecified) c.ink else titleColor,
             supportingColor = if (supportingColor == Color.Unspecified) c.inkSoft else supportingColor,
         )

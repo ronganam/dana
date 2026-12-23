@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -73,6 +74,7 @@ private fun AddonScreenPage(controller: AddonScreensController, state: io.github
     val back: (() -> Unit)? = if (canPop) ({ controller.back() }) else onBack
     if (canPop) BackHandler { controller.back() }
     val screen = state.screen
+    val places = rememberSaveableStateHolder()
     // Its own refresh while it is on screen (a train's delay, a timer).
     val refresh = screen?.refresh ?: 0
     LaunchedEffect(state.ref, refresh) {
@@ -94,10 +96,13 @@ private fun AddonScreenPage(controller: AddonScreensController, state: io.github
         when {
             // Another question's answer dimmed while the new one comes (a filter changed): never mistaken
             // for it. This screen's own recent answer (kept) is drawn as it is and usable meanwhile.
+            // Each screen keeps its own place: another one opens at its top, and back is where it was left.
             screen != null -> Box(Modifier.fillMaxSize().alpha(if (state.loading && !state.kept) 0.45f else 1f)) {
-                ScreenBody(screen, state.ref, busy || (state.loading && !state.kept), done, onPress = { action, inputs, values ->
-                    controller.press(screen.addon, action, inputs, values)
-                }, onOpen = { controller.push(it) })
+                places.SaveableStateProvider("${state.ref.addon}/${state.ref.id}/${state.ref.params}") {
+                    ScreenBody(screen, state.ref, busy || (state.loading && !state.kept), done, onPress = { action, inputs, values ->
+                        controller.press(screen.addon, action, inputs, values)
+                    }, onOpen = { controller.push(it) })
+                }
             }
             state.error != null -> QuietEmptyState(state.error, "", actionLabel = "Try again", onAction = { controller.reload() })
             else -> Text(
@@ -203,6 +208,7 @@ private fun ScreenRowView(row: ScreenRow, busy: Boolean, onPress: (ScreenAction)
     NowRowLayout(
         title = row.title,
         supporting = row.text.takeIf { it.isNotBlank() },
+        lines = 3,  // a button beside them leaves the words little room on a fold's half
         leading = when {
             row.icon.isNotBlank() -> ({ ScreenIcon(row.icon) })
             row.initials.isNotBlank() -> ({ HueInitials(row.title, size = 40.dp, letters = row.initials) })
