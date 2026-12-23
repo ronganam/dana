@@ -61,6 +61,7 @@ from addons.contacts import config as contacts_config  # noqa: E402
 from core.addons import registry, store  # noqa: E402
 from addons.google_account import oauth  # noqa: E402
 from addons.people import detail, linking, merge, store as people_store  # noqa: E402
+from addons.style import sources as style_sources  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -461,6 +462,11 @@ async def test_sync() -> None:
     with users.acting_as(CARL):
         check("sync: nothing for a user without the addon (no Google call)",
               await sync.sync_user(CARL) is None and not requests())
+    # How you write takes these names out of what it keeps: read through the real providers, like a learning does.
+    names = await style_sources.known_names(BOB)
+    check("known names: the address book's names, no empty ones",
+          "Bob Only" in names and all(isinstance(n, str) and n for n in names)
+          and {c["name"] for c in contacts_store.all_contacts(BOB) if c["name"]} <= set(names), names)
 
 
 # --- 3. Tools ---------------------------------------------------------------------------------------
