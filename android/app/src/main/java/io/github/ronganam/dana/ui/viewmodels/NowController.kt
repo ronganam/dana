@@ -208,18 +208,21 @@ class NowController(
         _drafts.value = _drafts.value + (item.id to d.copy(checks = d.checks + (key to next)))
     }
 
-    /** The answers Dana prepared on the cards, as the user edits and sends them. */
-    val replies = DraftsController(ctx, onDone = { item, result ->
-        pending.add(item.id)
-        pending.finished(item.id)
+    /** The answers Dana prepared (on the Open loops card, and each loop's own on its page), as the user edits and sends them. */
+    val replies = DraftsController(ctx, onDone = { cardId, result ->
+        pending.add(cardId)
+        pending.finished(cardId)
         publishHidden()
         if (result != null) announce(result) {
-            pending.restore(item.id)
+            pending.restore(cardId)
             publishHidden()
         }
-        onChanged(item.kind)
+        onChanged(LOOPS)
         refresh()
-    }, onMoved = { refresh() })
+    }, onMoved = {
+        onChanged(LOOPS)
+        refresh()
+    })
 
     // --- Acting -------------------------------------------------------------------------------
 
@@ -425,6 +428,8 @@ class NowController(
 
     companion object {
         const val POLL_MS = 60_000L
+        /** The kind of the Open loops card, and what [onChanged] hears when a prepared answer went. */
+        private const val LOOPS = "loops"
     }
 
     private fun reason(e: Exception): String =

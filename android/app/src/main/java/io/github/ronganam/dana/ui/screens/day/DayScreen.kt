@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -520,7 +521,8 @@ private fun Ahead(line: TodayLine, actions: DayActions, last: Boolean) {
     val rows = (if (line.anytime.isEmpty()) 0 else 1) + line.ahead.size
     @Composable
     fun items(items: List<io.github.ronganam.dana.data.models.LineItem>) = items.forEach { i ->
-        LineContent(i.title, supporting = DayModel.itemLine(i), onClick = i.ref?.takeIf(DayModel::opens)?.let { r -> { actions.openRef(i.title, r) } })
+        val leave: (@Composable () -> Unit) = { Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(20.dp)) }
+        LineContent(i.title, supporting = DayModel.itemLine(i), leading = leave.takeIf { DayModel.isLeave(i) }, onClick = i.ref?.takeIf(DayModel::opens)?.let { r -> { actions.openRef(i.title, r) } })
     }
     @Composable
     fun label(text: String) = Text(

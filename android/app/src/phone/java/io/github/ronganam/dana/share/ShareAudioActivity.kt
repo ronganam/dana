@@ -12,7 +12,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,6 +47,7 @@ import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.screens.calls.formatDuration
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.theme.ThemeSettings
+import io.github.ronganam.dana.ui.theme.edgeToEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,7 +87,7 @@ private sealed interface ShareChoice {
 class ShareAudioActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        edgeToEdge()
         super.onCreate(savedInstanceState)
         ThemeSettings.load(applicationContext)
         if (!ServerConfig.load(this).isConfigured) {

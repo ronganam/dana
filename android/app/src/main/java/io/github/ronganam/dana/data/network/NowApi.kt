@@ -79,6 +79,8 @@ internal data class BlockOptionWire(
     val message: OptString = null,
     /** A draft's text. */
     val text: OptString = null,
+    /** The message an open loop is about. */
+    val detail: OptString = null,
     /** An open loop's prepared answer. */
     val draft: NowBlockWire? = null
 )
@@ -109,7 +111,7 @@ internal data class NowBlockWire(
         "choices" -> NowBlock.Choices(label, key, options.map {
             NowBlock.Choices.Option(it.label, it.value, it.selected, it.actionLabel, it.message)
         })
-        "checks" -> NowBlock.Checks(label, key, options.map { NowBlock.Checks.Option(it.label, it.value, it.checked, it.draft?.toDraft()) })
+        "checks" -> NowBlock.Checks(label, key, options.map { NowBlock.Checks.Option(it.label, it.value, it.checked, it.detail, it.draft?.toDraft()) })
         "draft" -> toDraft() ?: NowBlock.Unknown(type, label)
         else -> NowBlock.Unknown(type, label)
     }

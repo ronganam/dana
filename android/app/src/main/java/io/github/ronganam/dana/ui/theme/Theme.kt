@@ -4,6 +4,12 @@ import io.github.ronganam.dana.BuildConfig
 import io.github.ronganam.dana.data.network.ServerConfig
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Color
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -37,7 +43,24 @@ object ThemeSettings {
         mode = value
         ServerConfig.prefs(context).edit { putString(KEY, value.name) }
     }
+
+    /** Whether Dana is drawn dark in a phone set as [resources] say. */
+    fun isDark(resources: Resources): Boolean = when (mode) {
+        ThemeMode.SYSTEM -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
 }
+
+/**
+ * Draw behind the system bars, their icons as Dana's theme needs them. The
+ * library decides them again on every fold and rotation, by itself from the
+ * phone's own night mode: dark icons on a dark Dana when the phone is light.
+ */
+fun ComponentActivity.edgeToEdge() = enableEdgeToEdge(
+    SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, ThemeSettings::isDark),
+    SystemBarStyle.auto(Color.argb(0xE6, 0xFF, 0xFF, 0xFF), Color.argb(0x80, 0x1B, 0x1B, 0x1B), ThemeSettings::isDark)  // the library's own
+)
 
 private val DarkScheme = darkColorScheme(
     primary = AccentDark, onPrimary = OnAccentDark,

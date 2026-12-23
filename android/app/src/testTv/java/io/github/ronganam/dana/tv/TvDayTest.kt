@@ -19,7 +19,7 @@ class TvDayTest {
         assertEquals(2, day.asks)
         assertEquals("Planning", day.now.first().title)
         assertEquals(listOf("Gal's birthday", "Pay the building fee", "1:1 with Noa", "Call the garage"), day.ahead.map { it.title })
-        assertEquals(4, day.more)
+        assertEquals(6, day.more)
         assertTrue(day.tomorrow.isNotEmpty())
         assertFalse(day.toString().contains("Are you coming?"))
     }

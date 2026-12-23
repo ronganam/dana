@@ -92,7 +92,7 @@ object NowModel {
             "money" -> NowVisual.Glyph(NowGlyph.MONEY)
             "person_proposal" -> NowVisual.Glyph(NowGlyph.PERSON)
             "loops" -> NowVisual.Glyph(NowGlyph.LOOPS)
-            "job" -> NowVisual.Glyph(NowGlyph.JOB)
+            "job", "job_offer" -> NowVisual.Glyph(NowGlyph.JOB)
             else -> when {
                 ref?.type == "call" -> NowVisual.Glyph(NowGlyph.CALL)
                 ref?.type == "notification" ->
@@ -230,21 +230,9 @@ object NowModel {
     fun choiceBlocks(item: NowItem): List<NowBlock.Choices> = item.blocks.filterIsInstance<NowBlock.Choices>()
     fun checkBlocks(item: NowItem): List<NowBlock.Checks> = item.blocks.filterIsInstance<NowBlock.Checks>()
 
-    /** The answers Dana prepared on [item], each once: those of its options, then its own blocks. */
+    /** The answers Dana prepared on [item], in the order they are drawn: those of its options, then its own blocks. */
     fun drafts(item: NowItem): List<NowBlock.Draft> =
-        (checkBlocks(item).flatMap { b -> b.options.mapNotNull { it.draft } } + item.blocks.filterIsInstance<NowBlock.Draft>()).distinctBy { it.loopId }
-
-    /** The prepared answer that belongs under [option]: its own, or the card's block about the same loop. */
-    fun draftOf(item: NowItem, option: NowBlock.Checks.Option): NowBlock.Draft? {
-        val id = (option.value as? kotlinx.serialization.json.JsonPrimitive)?.content
-        return option.draft ?: item.blocks.filterIsInstance<NowBlock.Draft>().firstOrNull { it.loopId == id }
-    }
-
-    /** The prepared answers no option of [item] holds: drawn after its blocks. */
-    fun looseDrafts(item: NowItem): List<NowBlock.Draft> {
-        val held = checkBlocks(item).flatMap { b -> b.options.mapNotNull { draftOf(item, it)?.loopId } }.toSet()
-        return drafts(item).filter { it.loopId !in held }
-    }
+        checkBlocks(item).flatMap { b -> b.options.mapNotNull { it.draft } } + item.blocks.filterIsInstance<NowBlock.Draft>()
 
     /** Index of the chosen option of [block] (the owner's pick, else the server's `selected`, else the first). */
     fun chosenIndex(block: NowBlock.Choices, draft: ItemDraft?): Int {

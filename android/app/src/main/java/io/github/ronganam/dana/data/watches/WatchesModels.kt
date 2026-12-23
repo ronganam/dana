@@ -85,6 +85,13 @@ data class WatchNoise(
 @Serializable
 data class WatchApp(val id: String = "", val name: String = "", val usable: Boolean = true)
 
+/**
+ * One call a watch may stop asking about (`standing`, server docs/watches.md "Without asking"): what it does in
+ * [words], a [detail] when the tool says more, and [on]: done without asking now.
+ */
+@Serializable
+data class WatchStanding(val id: String = "", val words: String = "", val detail: String = "", val on: Boolean = false)
+
 /** One watch (`GET /api/watches`). [spec] stays raw JSON so it can go back as it is (the dry run). */
 @Serializable
 data class Watch(
@@ -104,10 +111,16 @@ data class Watch(
     val noise: WatchNoise? = null,
     /** The connected app that made it, else null (the user's own). */
     val app: WatchApp? = null,
+    val standing: LenientList<WatchStanding> = emptyList(),
+    /** When Dana last went to look at what it follows (a web page); null for what comes by itself. */
+    val lookedAt: OptString = null,
+    /** Why Dana paused it herself; null when she didn't. */
+    val pausedWhy: OptString = null,
 ) {
     /** The spec, read. */
     val parsed: WatchSpec by lazy { runCatching { ApiJson.decodeFromJsonElement(WatchSpec.serializer(), spec) }.getOrDefault(WatchSpec()) }
     val lastFiredMs: Long? get() = isoMillis(lastFiredAt)
+    val lookedMs: Long? get() = isoMillis(lookedAt)
     val createdMs: Long? get() = isoMillis(createdAt)
     val isActive: Boolean get() = status == "active"
     val isPaused: Boolean get() = status == "paused"

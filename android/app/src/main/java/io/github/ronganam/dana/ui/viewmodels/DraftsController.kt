@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import io.github.ronganam.dana.data.models.ActResult
 import io.github.ronganam.dana.data.models.DraftAnswer
 import io.github.ronganam.dana.data.models.NowBlock
-import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.ui.screens.now.DraftBusy
 import io.github.ronganam.dana.ui.screens.now.DraftEdit
@@ -16,7 +15,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 /**
- * The answers Dana prepared (the `draft` blocks of Now's cards): what the user
+ * The answers Dana prepared (on the Open loops card and page): what the user
  * typed and chose in each, and sending them. Nothing goes out but the text in
  * the field when Send is tapped, once; the server alone knows to whom, and
  * refuses when the conversation moved on ([DraftAnswer]). The edits live here,
@@ -25,7 +24,7 @@ import java.io.IOException
 class DraftsController(
     private val ctx: ControllerContext,
     /** It was sent ([ActResult]) or answered elsewhere (null): the card goes until the server says what is left. */
-    private val onDone: (item: NowItem, result: ActResult?) -> Unit,
+    private val onDone: (cardId: String, result: ActResult?) -> Unit,
     /** The card's own words changed on the server. */
     private val onMoved: () -> Unit
 ) {
@@ -47,20 +46,20 @@ class DraftsController(
         if (e?.busy == null) edits[served.loopId] = DraftModel.chose(served, e, index)
     }
 
-    fun send(item: NowItem, served: NowBlock.Draft) {
+    fun send(cardId: String, served: NowBlock.Draft) {
         val before = edits[served.loopId]
         if (!DraftModel.canSend(served, before)) return
         val text = DraftModel.text(served, before).trim()
         val madeAt = DraftModel.block(served, before).madeAt
-        ask(item, served, DraftBusy.SENDING) { ctx.api.now.sendDraft(item.id, served.loopId, text, madeAt) }
+        ask(cardId, served, DraftBusy.SENDING) { ctx.api.now.sendDraft(cardId, served.loopId, text, madeAt) }
     }
 
     /** "Write another". What the user had typed comes back with Undo. */
-    fun another(item: NowItem, served: NowBlock.Draft) {
-        if (edits[served.loopId]?.busy == null) ask(item, served, DraftBusy.WRITING) { ctx.api.now.redraft(item.id, served.loopId) }
+    fun another(cardId: String, served: NowBlock.Draft) {
+        if (edits[served.loopId]?.busy == null) ask(cardId, served, DraftBusy.WRITING) { ctx.api.now.redraft(cardId, served.loopId) }
     }
 
-    private fun ask(item: NowItem, served: NowBlock.Draft, busy: DraftBusy, call: suspend () -> DraftAnswer) {
+    private fun ask(cardId: String, served: NowBlock.Draft, busy: DraftBusy, call: suspend () -> DraftAnswer) {
         val loop = served.loopId
         val before = edits[loop]
         edits[loop] = DraftModel.started(served, before, busy)
@@ -69,12 +68,12 @@ class DraftsController(
                 when (val a = call()) {
                     is DraftAnswer.Sent -> {
                         edits.remove(loop)
-                        onDone(item, a.result)
+                        onDone(cardId, a.result)
                     }
                     is DraftAnswer.Answered -> {
                         edits.remove(loop)
                         ctx.messages.post(a.sentence)
-                        onDone(item, null)
+                        onDone(cardId, null)
                     }
                     is DraftAnswer.Written -> {
                         edits[loop] = DraftModel.replaced(served, before, a.block)

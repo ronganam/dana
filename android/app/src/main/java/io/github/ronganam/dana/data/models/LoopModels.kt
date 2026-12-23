@@ -27,9 +27,13 @@ data class Loop(
     val closedBy: String?,
     val openedAt: String?,
     val closedAt: String?,
-    val snoozedUntil: String?
+    val snoozedUntil: String?,
+    /** The answer Dana prepared to it, while it can still be sent. */
+    val draft: NowBlock.Draft? = null
 ) {
     val isOpen: Boolean get() = state == "open" || state == "snoozed"
+    /** What its answer is sent as (`POST /api/now/act`, server docs/now.md). */
+    val cardId: String get() = "loop:$id"
     val onMe: Boolean get() = direction == "waiting_on_me"
 }
 

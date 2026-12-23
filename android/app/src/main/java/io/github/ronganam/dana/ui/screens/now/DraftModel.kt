@@ -67,6 +67,11 @@ object DraftModel {
     fun replaced(served: NowBlock.Draft, edit: DraftEdit?, new: NowBlock.Draft, note: DraftNote? = null): DraftEdit =
         DraftEdit(block = new, stale = edit?.stale.orEmpty() + served.madeAt + block(served, edit).madeAt, note = note)
 
+    /** Of several prepared answers one is open: the one the user [picked] or typed in, else the first. */
+    fun openOne(drafts: List<NowBlock.Draft>, picked: String?, edit: (String) -> DraftEdit?): String? =
+        picked?.takeIf { id -> drafts.any { it.loopId == id } }
+            ?: (drafts.firstOrNull { edit(it.loopId)?.texts?.isNotEmpty() == true } ?: drafts.firstOrNull())?.loopId
+
     // --- Words ---------------------------------------------------------------------------
 
     fun toWords(b: NowBlock.Draft): String = listOf("To ${b.to}", b.app).filter { it.isNotBlank() && it != "To " }.joinToString(" · ")

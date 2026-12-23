@@ -5,6 +5,7 @@ import io.github.ronganam.dana.data.network.ApiClient.Companion.enc
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.LenientList
+import io.github.ronganam.dana.data.network.JsonText
 import io.github.ronganam.dana.data.network.OptString
 import io.github.ronganam.dana.data.network.TextList
 import io.github.ronganam.dana.data.network.text
@@ -69,6 +70,15 @@ class JobsApi(private val http: ApiClient) {
         return JobActed(job(r), (r["undo_id"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.ifBlank { null })
     }
 
+    /** `POST /api/jobs/offers {resume}`: the pause of Dana's offers ends. */
+    suspend fun resumeOffers(): JobOffers = offers(buildJsonObject { put("resume", true) })
+
+    /** `POST /api/jobs/offers {again}`: she may offer a declined task again. */
+    suspend fun offerAgain(offerId: String): JobOffers = offers(buildJsonObject { put("again", offerId) })
+
+    private suspend fun offers(body: JsonObject): JobOffers =
+        parseOffers(call("POST", "/api/jobs/offers", "Couldn't change the offers", body)["offers"])
+
     /** `DELETE /api/jobs/{id}` (a closed job). */
     suspend fun delete(id: String) {
         call("DELETE", "/api/jobs/${enc(id)}", "Couldn't delete the job")
@@ -98,6 +108,10 @@ class JobsApi(private val http: ApiClient) {
         /** `GET /api/jobs`'s answer. */
         fun parseList(json: JsonElement?): JobsList =
             (json as? JsonObject)?.let { runCatching { ApiJson.decodeFromJsonElement(ListWire.serializer(), it).toModel() }.getOrNull() } ?: JobsList.EMPTY
+
+        /** The `offers` of the list and of `POST /api/jobs/offers`; off when there are none. */
+        fun parseOffers(json: JsonElement?): JobOffers =
+            (json as? JsonObject)?.let { runCatching { ApiJson.decodeFromJsonElement(OffersWire.serializer(), it).toModel() }.getOrNull() } ?: JobOffers()
 
         /** One `JobCard`; null when it has no id. */
         fun parseCard(json: JsonElement?): JobCard? =
@@ -252,14 +266,23 @@ private data class JobWire(
 private data class CountsWire(val active: Int = 0, val needsYou: Int = 0)
 
 @Serializable
+private data class DeclinedWire(val id: JsonText = null, val title: String = "")
+
+@Serializable
+private data class OffersWire(val on: Boolean = false, val pausedUntil: OptString = null, val declined: LenientList<DeclinedWire> = emptyList()) {
+    fun toModel() = JobOffers(on, pausedUntil, declined.mapNotNull { d -> d.id?.takeIf { d.title.isNotBlank() }?.let { DeclinedOffer(it, d.title) } })
+}
+
+@Serializable
 private data class ListWire(
     val jobs: LenientList<CardWire> = emptyList(),
     val closed: LenientList<CardWire> = emptyList(),
     val counts: CountsWire? = null,
+    val offers: OffersWire? = null,
 ) {
     fun toModel(): JobsList {
         val active = jobs.mapNotNull { it.toModel() }
         val c = counts ?: CountsWire(active.size, active.count { it.chip.kind == JobTone.NEEDS })
-        return JobsList(active, closed.mapNotNull { it.toModel() }, JobCounts(c.active, c.needsYou))
+        return JobsList(active, closed.mapNotNull { it.toModel() }, JobCounts(c.active, c.needsYou), offers?.toModel() ?: JobOffers())
     }
 }
