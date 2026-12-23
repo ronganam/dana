@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -71,9 +72,16 @@ internal fun needsRing(item: NowItem): Boolean = item.kind in setOf("approval", 
 /** The leading slot of every Now row. */
 internal val LEAD = 40.dp
 
-/** A row's title is one line; with large text, where one line holds two or three words, two. */
+/** The phone's text is set large: one line holds two or three words, so what stood side by side goes one under the other. */
 @Composable
-internal fun titleLines(): Int = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1
+internal fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.3f
+
+/** A row's title is one line; with large text, two. */
+@Composable
+internal fun titleLines(): Int = if (largeText()) 2 else 1
+
+/** What a screen reader says for a button whose words need what they are about ("Send to Noa on WhatsApp"); null: its words. */
+private fun Modifier.spoken(label: String?): Modifier = if (label == null) this else semantics { contentDescription = label }
 
 /**
  * The shared row: [leading] in a 40dp slot, the title (16/500, one line) and
@@ -99,6 +107,8 @@ internal fun NowRowLayout(
     dense: Boolean = false,
     /** The most lines of the title and of [supporting]. */
     lines: Int = 1,
+    /** Under the words, on their edge (a button that large text leaves no room for beside them). */
+    below: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
     val c = circuitColors
@@ -121,18 +131,20 @@ internal fun NowRowLayout(
             Box(Modifier.width(leadWidth).heightIn(min = LEAD), contentAlignment = if (leadWidth == LEAD) Alignment.Center else Alignment.CenterStart) { leading() }
             Spacer(Modifier.width(16.dp))
         }
-        ContentTitle(
-            title,
-            Modifier.weight(1f),
-            supporting = supporting?.takeIf { it.isNotBlank() },
-            titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-            titleLines = maxOf(lines, titleLines()),
-            supportingLines = lines,
-            supportingStyle = MaterialTheme.typography.bodyMedium,
-            titleColor = if (titleColor == Color.Unspecified) c.ink else titleColor,
-            supportingColor = if (supportingColor == Color.Unspecified) c.inkSoft else supportingColor,
-            titleModifier = Modifier.semantics { heading() }
-        )
+        Column(Modifier.weight(1f)) {
+            ContentTitle(
+                title,
+                supporting = supporting?.takeIf { it.isNotBlank() },
+                titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                titleLines = maxOf(lines, titleLines()),
+                supportingLines = lines,
+                supportingStyle = MaterialTheme.typography.bodyMedium,
+                titleColor = if (titleColor == Color.Unspecified) c.ink else titleColor,
+                supportingColor = if (supportingColor == Color.Unspecified) c.inkSoft else supportingColor,
+                titleModifier = Modifier.semantics { heading() }
+            )
+            if (below != null) Box(Modifier.padding(top = 8.dp)) { below() }
+        }
         if (trailing != null) {
             Spacer(Modifier.width(12.dp))
             trailing()
@@ -162,9 +174,9 @@ internal fun ItemLead(item: NowItem) {
     }
 }
 
-/** The filled button of a region (48dp, the accent fill). */
+/** The filled button of a region (48dp, the accent fill). [spoken]: what a screen reader says, when [text] alone doesn't tell. */
 @Composable
-internal fun FilledAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun FilledAction(text: String, enabled: Boolean = true, spoken: String? = null, onClick: () -> Unit) {
     val c = circuitColors
     Box(
         Modifier
@@ -175,10 +187,11 @@ internal fun FilledAction(text: String, enabled: Boolean = true, onClick: () -> 
                 else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .spoken(spoken)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), color = if (enabled) c.onAccentFilled else c.mute, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), color = if (enabled) c.onAccentFilled else c.mute, maxLines = titleLines())
     }
 }
 
@@ -213,14 +226,15 @@ internal fun TonalAction(text: String, onClick: () -> Unit) {
     }
 }
 
-/** A text button (48dp touch): a page's other actions, a section's "Edit". */
+/** A text button (48dp touch): a page's other actions, a section's "Edit". [spoken]: as [FilledAction]'s. */
 @Composable
-internal fun TextAction(text: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun TextAction(text: String, color: Color, enabled: Boolean = true, spoken: String? = null, onClick: () -> Unit) {
     Box(
         Modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .spoken(spoken)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -228,7 +242,7 @@ internal fun TextAction(text: String, color: Color, enabled: Boolean = true, onC
             text,
             style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content),
             color = if (enabled) color else circuitColors.mute,
-            maxLines = 1,
+            maxLines = titleLines(),
             overflow = TextOverflow.Ellipsis
         )
     }

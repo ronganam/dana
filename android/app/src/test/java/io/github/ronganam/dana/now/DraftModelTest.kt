@@ -82,6 +82,14 @@ class DraftModelTest {
     }
 
     @Test
+    fun `a screen reader hears to whom an answer goes, and which answer`() {
+        assertEquals("Send to Noa on WhatsApp", DraftModel.sendLabel(served))
+        assertEquals("Send", DraftModel.sendLabel(served.copy(to = "", app = "")))
+        assertEquals("Answer 2 of 2: No", DraftModel.optionLabel(served, 1))
+        assertEquals("Answer 1 of 1", DraftModel.optionLabel(served.copy(options = listOf(NowBlock.Draft.Option("", "New words"))), 0))
+    }
+
+    @Test
     fun `Send needs a text and nothing under way`() {
         assertTrue(DraftModel.canSend(served, null))
         assertFalse(DraftModel.canSend(served, DraftModel.typed(served, null, "  \n")))

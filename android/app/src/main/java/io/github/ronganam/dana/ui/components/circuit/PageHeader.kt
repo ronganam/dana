@@ -36,7 +36,8 @@ import io.github.ronganam.dana.ui.theme.circuitColors
  * the title sits on the 16dp margin. [supporting] is one optional line under
  * the title in words ("3 recorded · 1 today"), never a kicker above it. A
  * Hebrew title keeps the chrome English: only the title's own words take
- * their direction.
+ * their direction. [titleLines]: more than one where the title is a whole
+ * sentence that would be cut (a screen about one thing Dana noticed).
  */
 @Composable
 fun PageHeader(
@@ -44,6 +45,7 @@ fun PageHeader(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     supporting: String? = null,
+    titleLines: Int = 1,
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
     val c = circuitColors
@@ -66,7 +68,7 @@ fun PageHeader(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Left
                 ),
                 color = c.ink,
-                maxLines = 1,
+                maxLines = titleLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() }
             )

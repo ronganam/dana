@@ -208,7 +208,7 @@ fun WatchDetailPage(
                 }
 
                 SectionHeader("What it does", Modifier.padding(top = 28.dp))
-                val parts = remember(watch.spec) { watchSteps(watch.parsed, now) }
+                val parts = remember(watch.spec, watch.standing) { watchSteps(watch.parsed, now, watch.standing) }
                 val limits = limitWords(watch.parsed, now)
                 GroupedSection {
                     parts.forEach { s -> item { StepRow(s) } }

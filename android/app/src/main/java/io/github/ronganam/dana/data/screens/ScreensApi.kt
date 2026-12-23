@@ -3,6 +3,7 @@ package io.github.ronganam.dana.data.screens
 import io.github.ronganam.dana.data.models.AddonScreen
 import io.github.ronganam.dana.data.models.AddonScreenEntry
 import io.github.ronganam.dana.data.models.AddonScreenList
+import io.github.ronganam.dana.data.models.NavPage
 import io.github.ronganam.dana.data.models.ScreenActResult
 import io.github.ronganam.dana.data.models.ScreenAction
 import io.github.ronganam.dana.data.models.ScreenRef
@@ -11,11 +12,26 @@ import io.github.ronganam.dana.data.network.ApiClient.Companion.enc
 import io.github.ronganam.dana.data.network.ApiClient.Companion.jsonBody
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.ApiJson
+import io.github.ronganam.dana.data.network.LenientList
 import io.github.ronganam.dana.data.network.text
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+
+/** The part of `GET /api/addons` the Library reads: each add-on's web pages and their place in the navigation. */
+@Serializable
+private data class AddonsAnswer(val addons: LenientList<Addon> = emptyList()) {
+    @Serializable
+    data class Addon(val state: String = "", val web: LenientList<Page> = emptyList())
+
+    @Serializable
+    data class Page(val id: String = "", val nav: Nav? = null)
+
+    @Serializable
+    data class Nav(val order: Int = 100, val text: String = "")
+}
 
 /** What pressing a screen action came to. */
 sealed interface ScreenActAnswer {
@@ -38,6 +54,10 @@ class ScreensApi(private val http: ApiClient) {
     suspend fun list(): List<AddonScreenEntry> =
         http.jsonOrThrow(http.request("/api/screens"), "Couldn't load add-on screens", AddonScreenList.serializer())
             .screens.filter { it.addon.isNotBlank() && it.id.isNotBlank() && it.title.isNotBlank() }
+
+    /** `GET /api/addons`: the pages of the user's add-ons that have a place in the navigation. */
+    suspend fun pages(): List<NavPage> =
+        pages(http.jsonOrThrow(http.request("/api/addons"), "Couldn't load your add-ons", JsonElement.serializer()))
 
     /** `GET /api/screens/{addon}/{id}?params`: what the screen shows now. */
     suspend fun screen(ref: ScreenRef): AddonScreen = screenWithJson(ref).first
@@ -73,5 +93,10 @@ class ScreensApi(private val http: ApiClient) {
     companion object {
         /** Read a screen's JSON (a test fixture, a cached copy). */
         fun parse(json: JsonElement): AddonScreen = ApiJson.decodeFromJsonElement(AddonScreen.serializer(), json)
+
+        /** The navigation's pages in a `GET /api/addons` answer (add-ons that are on). */
+        fun pages(json: JsonElement): List<NavPage> = ApiJson.decodeFromJsonElement(AddonsAnswer.serializer(), json).addons
+            .filter { it.state == "on" }.flatMap { it.web }
+            .mapNotNull { p -> p.nav?.takeIf { p.id.isNotBlank() }?.let { NavPage(p.id, it.order, it.text.trim()) } }
     }
 }

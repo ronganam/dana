@@ -152,7 +152,7 @@ object LiveActivities {
     /** The app's screens a "/path" can name (`ShellController.openRoute`); other paths open the web app. */
     private val SCREENS = setOf(
         "chat", "now", "tasks", "reminders", "inbox", "notifications", "projects", "calls", "people", "shopping",
-        "money", "memory", "about", "settings", "signals", "review", "browser", "jobs", "loops",
+        "money", "memory", "about", "settings", "signals", "review", "browser", "jobs", "loops", "watches", "watching", "actions",
     )
 
     @DrawableRes
@@ -219,8 +219,11 @@ object LiveActivities {
                 // One job (server docs/jobs.md, "Paths"): "/jobs/<id>".
                 first == "jobs" && parts.size == 2 && parts[1].isNotBlank() -> Open.Screen("jobs/${parts[1]}")
                 first in SCREENS -> Open.Screen(first)
-                // An add-on's screen (server docs/screens.md): "/screens/<addon>/<id>".
-                first == "screens" && parts.size == 3 && parts.all { it.isNotBlank() } -> Open.Screen("screens/${parts[1]}/${parts[2]}")
+                // An add-on's screen (server docs/screens.md), with its params: "/screens/<addon>/<id>?id=5".
+                first == "screens" && parts.size == 3 && parts.all { it.isNotBlank() } -> {
+                    val query = open.substringBefore('#').substringAfter('?', "")
+                    Open.Screen("screens/${parts[1]}/${parts[2]}" + if (query.isNotEmpty()) "?$query" else "")
+                }
                 serverUrl.isNotBlank() && first.isNotEmpty() -> Open.Web(serverUrl.trimEnd('/') + open)
                 else -> Open.Home
             }
