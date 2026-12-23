@@ -26,11 +26,10 @@ def rules_for(text: str, name: str = NAME) -> List[Rule]:
                 into = []
             heading = True
             agent = value.split("/")[0].strip().lower()
-            if agent == name:
-                named_own = True
-                into.append(own)
-            elif agent == "*":
-                into.append(everyone)
+            named_own = named_own or agent == name
+            group = own if agent == name else everyone if agent == "*" else None
+            if group is not None and not any(group is g for g in into):  # named twice, its rules are not kept twice
+                into.append(group)
         elif key in ("allow", "disallow"):
             heading = False
             if value:

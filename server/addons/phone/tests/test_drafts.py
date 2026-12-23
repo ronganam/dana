@@ -22,8 +22,8 @@ os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from core import budget, clock, db, events, now_api, users  # noqa: E402
-from core.addons import Draft, DraftOption, registry, store  # noqa: E402
+from core import budget, clock, day, db, events, now_api, users  # noqa: E402
+from core.addons import Draft, DraftOption, NowContext, registry, store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
@@ -193,8 +193,13 @@ async def main() -> None:
             check("WhatsApp's own word of it changes nothing more", len(CLOSED) == 1 and len(a.sent) == 1 and row(ROBIN, loop) == closed, CLOSED)
             check("the writer learns what was really sent", sent_told == [(ROBIN.id, "d1", "Yes! See you at 5")], sent_told)
             with get_db_connection() as conn:
-                logged = conn.execute("SELECT kind, why_kind, outcome FROM action_log WHERE user_id = ?", (ROBIN.id,)).fetchall()
-            check("it is in What Dana did, once, as the user's own yes", [tuple(r) for r in logged] == [("approval", "tap", "approved")], [tuple(r) for r in logged])
+                logged = [tuple(r) for r in conn.execute("SELECT kind, why_kind, outcome, title FROM action_log WHERE user_id = ?", (ROBIN.id,))]
+            check("it is in What Dana did, once, as what the user did, by the name they know", len(logged) == 1 and logged[0][:3] == ("approval", "tap", "approved")
+                  and logged[0][3].startswith("You sent a WhatsApp message to ") and "Noa" in logged[0][3], logged)
+            line = day.earlier(ROBIN, clock.now(), [], NowContext(now=clock.now(), hidden={}, since=clock.now() - datetime.timedelta(hours=1)))
+            mine = [e for e in line["entries"] if e["title"].startswith("You sent")]
+            check("on the day's line it is theirs, not a thing Dana did", len(mine) == 1 and mine[0]["by"] == "you" and mine[0]["kind"] == "action"
+                  and "Dana did" not in line["summary"], line)
             status, out = await act(ROBIN, loop, text="again")
             check("a tap after that: already answered", (status, out["code"]) == (409, "answered") and len(a.sent) == 1, out)
             loops.act(ROBIN, loop, "reopen")
@@ -285,6 +290,30 @@ async def main() -> None:
             status, out = await act(ROBIN, loop, card=f"loop:{loop}", text="At six")
             check("the next tap sends it, on the question's own card too", status == 200 and [s["text"] for s in a.sent] == ["At six"], out)
 
+            # --- What is shown is where it goes (a mail's address) --------------------------
+            reset(a)
+            loop = ask_loop(ROBIN, "1", "Can we meet?")
+            a.history = [msg("1", "Can we meet?", 3 * HOUR)]
+            goes = ["office@noga.example"]
+
+            def with_address(key, user, channel):
+                real = sender(key, user, channel)
+                if key != "chat_thread":
+                    return real
+
+                async def read(user, to, limit):
+                    return {**await real(user, to, limit), "name": f"Noga <{goes[0]}>", "address": goes[0]}
+                return read
+            with patch.object(drafts, "_of_channel", with_address):
+                await show(ROBIN)
+                block = loops.get_loop(ROBIN, loop)["draft"]
+                goes[0] = "someone@else.example"
+                status, out = await act(ROBIN, loop, text="Yes", made_at=block["made_at"])
+                check("another address than the one shown: nothing is sent, and the new block shows it", block["to"] == "Noga <office@noga.example>"
+                      and status == 409 and out["code"] == "moved_on" and out["block"]["to"] == "Noga <someone@else.example>" and not a.sent, out)
+                status, _ = await act(ROBIN, loop, text="Yes", made_at=out["block"]["made_at"])
+                check("the one shown now: sent", status == 200 and len(a.sent) == 1, status)
+
             # --- Write another ----------------------------------------------------------
             reset(a)
             loop = ask_loop(ROBIN, "1", "Can you send me the address?")
@@ -332,9 +361,14 @@ async def main() -> None:
             await show(ROBIN)
             check("switched off: the ones there go", loops.get_loop(ROBIN, loop)["draft"] is None and len(asked) == 1)
             store.update(ROBIN, "phone", settings={"prepare_answers": True})
+            await show(ROBIN)
+            store.disconnect(ROBIN, "phone")
+            check("Phone turned off: the prepared answers go at once", not row(ROBIN, loop)["draft"], row(ROBIN, loop)["draft"])
+            store.connect(ROBIN, "phone")
+            asked.clear()
             store.disconnect(ROBIN, "style")
             a.message_queries.clear()
-            check("without How you write nothing is read or written", await show(ROBIN) == 0 and len(asked) == 1 and not a.message_queries)
+            check("without How you write nothing is read or written", await show(ROBIN) == 0 and not asked and not a.message_queries)
             store.connect(ROBIN, "style")
 
             reset(a)

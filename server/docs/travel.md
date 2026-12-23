@@ -64,6 +64,16 @@ Otherwise nothing is said. Whoever left Home and is at none of their places is o
 
 It is said through `core.speak` as `travel.leave` (`speak.md`), about 15 minutes before leaving: "Leave by 14:10 (35 min)", helpful until the leaving time, worth nothing after the start. A leaving time that passed already when it is first known: "Leave now: 35 min to Dentist". Again only when the leaving time became 10 minutes or more earlier, or the event itself moved by 10 minutes or more or to another place. Right before something that waited is said: the event is still where and when it was, and they have not left.
 
+### An early start
+
+"Leave by 05:40", said at 05:25, reaches nobody who sleeps. So an event the user leaves for before 08:00 (or before their
+wake window starts, `people.md`, when that is later) is also said the evening before, once for each event and its start:
+`travel.early`, "Tomorrow: leave by about 05:40 for Flight" ("Tonight" before 04:00), at a good moment, helpful until
+21:45 (`speak.md`). From 18:00 Dana looks at the way to tomorrow's early events, only while the user is at Home, for the
+time they will leave; a way that could not be found out is asked about again after half an hour. Nothing is said when
+the way is not known. `travel.leave` in the morning stays as it is. Right before something that waited is said: the event is
+still where and when it was.
+
 ## Where it shows
 
 - **The day's line**: "Leave for Dentist" at the leaving time, by Dana, opening the event; only once it is known (`@addon.day_items`).
@@ -76,4 +86,4 @@ It is said through `core.speak` as `travel.leave` (`speak.md`), about 15 minutes
 - `travel_places`: an address's hash, Google's place id, the zone it lies in. 90 days.
 - `travel_calls`: questions to Google each day.
 
-No title and no address is in them. Rows go with the user. Nothing here is offered to connected apps.
+No title and no address is in them. Rows go with the user; the first two tables are emptied when the add-on is turned off. Nothing here is offered to connected apps.

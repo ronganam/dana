@@ -3,6 +3,8 @@
 - :func:`trips` puts together, from the calendar and what is kept, what is known of each event: where from, how long,
   when to leave, or why not. It asks nobody, so the page and the day's line use it too.
 - :func:`tick` (every minute) looks again at the events whose time has come (:func:`look`) and says what is due.
+- In the evening it also looks at tomorrow's early events, and says when to leave for one while the user is still up
+  (:func:`tell_early`): in the morning it would come while they sleep.
 """
 from __future__ import annotations
 
@@ -10,9 +12,9 @@ import datetime
 import logging
 from dataclasses import dataclass, replace
 from time import monotonic
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from core import speak, zones as zone_store
+from core import clock, routine, speak, wake_window, zones as zone_store
 from core.addons import registry
 from core.cards import clip
 from core.users import User
@@ -25,7 +27,7 @@ from addons.travel.store import CAR, TRANSIT, Known
 logger = logging.getLogger(__name__)
 
 MINUTE = datetime.timedelta(minutes=1)
-KIND = "travel.leave"
+KIND, EARLY_KIND = "travel.leave", "travel.early"
 PAGE = "/screens/travel/leave"
 # Minutes before the leaving time at which Dana looks again.
 LOOKS = (180, 90, 60, 45, 30, 20, 10, 0)
@@ -42,6 +44,11 @@ FRESH = 40 * MINUTE
 # A way just asked about is not asked again (seconds; under the 10 minutes between two looks).
 CACHE_SECONDS, CACHE_MAX = 8 * 60, 500
 CALENDAR_WAIT = 5.0
+# Leaving before this hour (later for who wakes later) is said the evening before: Dana looks from EVENING on, and it
+# helps until TOLD_BY.
+EARLY, EVENING, TOLD_BY = datetime.time(8), datetime.time(18), datetime.time(21, 45)
+# In the evening a way that could not be found out is asked about again after this.
+EVENING_AGAIN = 30 * MINUTE
 
 DRIVES, GOOGLE = "drives", "google"
 SOURCES = {DRIVES: "your own drives", GOOGLE: "Google"}
@@ -53,6 +60,7 @@ NO_WAY_WHY = "Google found no way there"
 SAME_WHY = "It is at the same place as the event before it"
 
 _ways: Dict[Tuple[str, str, int], Tuple[float, int]] = {}
+_told_early: Set[Tuple[str, str]] = set()
 
 
 @dataclass(frozen=True)
@@ -134,9 +142,28 @@ def first_look(e: Event) -> datetime.datetime:
     return e.start - AHEAD
 
 
-def due(t: Trip, now: datetime.datetime) -> bool:
-    """Whether it is time to look at the way of ``t``."""
-    if t.why not in ("", FAR_WHY, NEAR_WHY) or first_look(t.event) > now:
+def early_until(user: User) -> datetime.time:
+    """Who leaves before this hour is told the evening before: :data:`EARLY`, or when they usually wake if that is later."""
+    return max(EARLY, datetime.time.fromisoformat(wake_window.get(user).start))
+
+
+def tomorrow_early(t: Trip, now: datetime.datetime, until: datetime.time) -> bool:
+    """It is the evening before ``t``, the user is at Home, and they leave before ``until`` (or may: the way is not known)."""
+    if t.origin is None or t.origin.zone is None or not t.origin.zone.is_home:
+        return False
+    here = local(now)
+    midnight = datetime.datetime.combine(here.date() + datetime.timedelta(days=1), datetime.time(), tzinfo=clock.get_timezone())
+    first = datetime.datetime.combine(midnight.date(), until, tzinfo=clock.get_timezone())
+    if here.time() < EVENING or t.event.start < midnight:
+        return False
+    return midnight <= t.leave < first if t.leave is not None else t.event.start - LONGEST * MINUTE < first
+
+
+def due(t: Trip, now: datetime.datetime, early: bool = False) -> bool:
+    """Whether it is time to look at the way of ``t`` (``early``: it is :func:`tomorrow_early`, so once this evening too)."""
+    if t.why not in ("", FAR_WHY, NEAR_WHY):
+        return False
+    if first_look(t.event) > now and (not early or t.minutes is not None):
         return False
     if t.row is None or t.moved or t.row.trip != t.trip:
         return True
@@ -195,6 +222,8 @@ async def look(user: User, t: Trip, now: datetime.datetime) -> None:
     again = next_look(arrive - (minutes or FIRST_GUESS) * MINUTE, now)
     if why == NO_WAY_WHY:
         again = None  # asking again would not find one
+    elif minutes is None and first_look(e) > now:  # the evening before
+        again = now + EVENING_AGAIN
     elif minutes is None and again is None:  # not known, and it may be late already
         again = now + 10 * MINUTE
     store.save(user, Known(e.key, e.start, named.key, t.trip, minutes, source if minutes is not None else "", why,
@@ -227,6 +256,36 @@ async def tell(user: User, t: Trip, now: datetime.datetime) -> speak.Decision:
     return said
 
 
+async def tell_early(user: User, t: Trip, now: datetime.datetime) -> None:
+    """Say the evening before when to leave tomorrow, once for each event and its start; ``travel.leave`` stays as it is."""
+    assert t.leave is not None and t.row is not None
+    e, key = t.event, f"{t.event.key}:{store.utc(t.event.start)}"
+    if (user.id, key) in _told_early:
+        return
+    leave = local(t.leave)
+    leave -= datetime.timedelta(minutes=leave.minute % 5)
+    night = "Tonight" if leave.hour < routine.DAY_START else "Tomorrow"
+    until = datetime.datetime.combine(local(now).date(), TOLD_BY, tzinfo=clock.get_timezone())
+    await speak.say(user, speak.Say(
+        EARLY_KIND, key=key, title=f"{night}: leave by about {leave:%H:%M} for {clip(e.title, 80)}",
+        text=f"It starts at {local(e.start):%H:%M}, {t.minutes} min from Home", why=f"By {source_words(t.source, store.choices(user).mode)}",
+        by=max(until, now + 15 * MINUTE), until=t.leave, link=PAGE, data={"event": e.key, "start": store.utc(e.start), "place": t.row.place}))
+    if len(_told_early) >= CACHE_MAX:
+        _told_early.clear()
+    _told_early.add((user.id, key))
+
+
+async def still_planned(user: User, data: Mapping[str, Any], now: datetime.datetime) -> Optional[bool]:
+    """Whether what waited since this evening may still be said: the event is where and when it was (None: the calendar
+    could not be read). Where the user is does not matter yet."""
+    events = await near(user)
+    if events is None:
+        return None
+    e = next((e for e in upcoming(events) if e.key == data.get("event") and not e.free), None)
+    named = place_of(e, zone_store.list_zones(user)) if e is not None else ""
+    return e is not None and isinstance(named, Place) and named.key == data.get("place") and store.utc(e.start) == data.get("start")
+
+
 async def still_so(user: User, data: Mapping[str, Any], now: datetime.datetime) -> Optional[bool]:
     """Whether what waited may still be said: the event is where and when it was, and they have not left (None: the
     calendar could not be read)."""
@@ -249,14 +308,18 @@ async def tick(user: User, now: datetime.datetime) -> None:
     events = await near(user)
     if not events:
         return
+    until = early_until(user) if local(now).time() >= EVENING else None
     for t in trips(user, events, now):
-        if first_look(t.event) > now:
-            break
+        early = until is not None and tomorrow_early(t, now, until)
+        if first_look(t.event) > now and not early:
+            continue
         try:
-            if due(t, now):
+            if due(t, now, early):
                 await look(user, t, now)
                 t = next(x for x in trips(user, events, now) if x.event.key == t.event.key)
             if tells(t, now):
                 await tell(user, t, now)
+            elif until is not None and not t.why and t.leave is not None and tomorrow_early(t, now, until):
+                await tell_early(user, t, now)
         except Exception as e:
             logger.error(f"The way to an event of user {user.id} failed: {type(e).__name__}: {e}", exc_info=True)

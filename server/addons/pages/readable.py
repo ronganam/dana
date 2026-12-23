@@ -14,11 +14,17 @@ TEXT_MAX = 200_000
 TITLE_MAX = 200
 # A page with scripts and less readable text than this is drawn by them.
 FEW_CHARS = 80
-# A price is looked for in this many lines from the page's main heading.
-NEAR_LINES = 30
+# A page with more tags than this is not read: each takes its time, and a real page of the size read has far fewer.
+MAX_TAGS = 150_000
+# A price is looked for in this many lines from the page's main heading, in the beginning of each.
+NEAR_LINES, NEAR_CHARS = 30, 300
 
 INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2061"
                                    "\u2066\u2067\u2068\u2069\ufeff"))
+
+
+class TooMuch(Exception):
+    """The page has too many tags to read."""
 
 
 @dataclass(frozen=True)
@@ -51,9 +57,9 @@ class _Page(HtmlText):
         if not menus:
             self.SKIPPED = self.SKIPPED | self.MENUS
         self.menus = menus
-        self.title = ""
+        self.titled: List[str] = []
         self.heading = -1
-        self.ld: List[str] = []
+        self.ld: List[List[str]] = []
         self.scripts = False
         self._reading = ""
         self._out: Tuple[str, int] = ("", 0)  # the left-out element, and how deep inside elements of its name
@@ -73,10 +79,10 @@ class _Page(HtmlText):
         if tag == "script":
             if given.get("type", "").split(";")[0].strip().lower() == "application/ld+json":
                 self._reading = "ld"
-                self.ld.append("")
+                self.ld.append([])
             else:
                 self.scripts = True
-        elif tag == "title" and not self.skipping and not self.title:
+        elif tag == "title" and not self.skipping and not self.titled:
             self._reading = "title"
         if depth:
             return
@@ -99,9 +105,9 @@ class _Page(HtmlText):
 
     def handle_data(self, data: str) -> None:
         if self._reading == "ld":
-            self.ld[-1] += data
+            self.ld[-1].append(data)
         elif self._reading == "title":
-            self.title += data
+            self.titled.append(data)
         elif not self._out[1]:
             super().handle_data(data)
 
@@ -133,12 +139,16 @@ def _tidy(text: str) -> str:
 
 def read(body: str, kind: str) -> Reading:
     """``body`` (``kind``: its media type) as :class:`Reading`; HTML without its tags, JSON one value a line, other
-    text as it is."""
+    text as it is.
+
+    Raises:
+        TooMuch: it is made to take long.
+    """
     if kind in ("text/html", "application/xhtml+xml"):
         return _html(body)
     if kind == "application/json" or kind.endswith("+json"):
         try:
-            body = json.dumps(json.loads(body), ensure_ascii=False, indent=1)
+            body = json.dumps(json.loads(body), ensure_ascii=False, indent=0)
         except (ValueError, RecursionError):
             pass
     text, cut = _cut(_tidy(body))
@@ -146,15 +156,17 @@ def read(body: str, kind: str) -> Reading:
 
 
 def _html(markup: str) -> Reading:
+    if markup.count("<") > MAX_TAGS:
+        raise TooMuch()
     page = _parse(markup, menus=False)
     if page.unfinished:  # a menu that is never closed would hide the page
         page = _parse(markup, menus=True)
     heading = page.heading
     whole = page.text()
-    near = "\n".join(page.lines[heading:heading + NEAR_LINES]).translate(INVISIBLE) if heading >= 0 else ""
+    near = "\n".join(line[:NEAR_CHARS] for line in page.lines[heading:heading + NEAR_LINES]).translate(INVISIBLE) if heading >= 0 else ""
     text, cut = _cut(_tidy(whole))
-    title = clip(" ".join(page.title.translate(INVISIBLE).split()), TITLE_MAX)
-    price, currency = _offered(page.ld, title) or _written(near) or (None, "")
+    title = clip(" ".join("".join(page.titled)[:10_000].translate(INVISIBLE).split()), TITLE_MAX)
+    price, currency = _offered(["".join(x) for x in page.ld], title) or _written(near) or (None, "")
     return Reading(title, text, cut, page.scripts and len("".join(text.split())) < FEW_CHARS, price, currency)
 
 
@@ -163,7 +175,8 @@ def _html(markup: str) -> Reading:
 _SIGNS = {"₪": "ILS", "$": "USD", "€": "EUR", "£": "GBP", "ils": "ILS", "nis": "ILS", "usd": "USD", "eur": "EUR",
           "gbp": "GBP", 'ש"ח': "ILS", "ש״ח": "ILS", "שח": "ILS"}
 _SIGN = "|".join(sorted(map(re.escape, _SIGNS), key=len, reverse=True))
-_NUMBER = r"\d{1,3}(?:[,.\u00a0 ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?"
+# At most five groups: a longer row of them is no amount (:func:`number`), and is not gone through again from each one.
+_NUMBER = r"\d{1,3}(?:[,.\u00a0 ]\d{3}){1,4}(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?"
 _MONEY = re.compile(rf"(?<![\w.,])(?:(?P<before>{_SIGN})\s?(?P<a>{_NUMBER})|(?P<b>{_NUMBER})\s?(?P<after>{_SIGN}))(?![\w%])",
                     re.I)
 # Money on such a line is not what the thing costs.

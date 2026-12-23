@@ -101,8 +101,9 @@ def _entry(at: datetime.datetime, title: str, kind: str, by: str, **more: Any) -
 
 
 def _logged(user: User, start: datetime.datetime) -> List[Dict[str, Any]]:
-    """What Dana did by herself since ``start`` (core/action_log.py), and what the user let her do. A coding
-    agent's questions are its own business, and one nobody answered did nothing."""
+    """What Dana did by herself since ``start`` (core/action_log.py), and what the user let her do. What they sent
+    with a tap on its whole text is their own doing (by ``you``). A coding agent's questions are its own business, and
+    one nobody answered did nothing."""
     out = []
     rows, _ = action_log.entries(user, limit=EARLIER_MAX)
     for r in rows:
@@ -111,8 +112,9 @@ def _logged(user: User, start: datetime.datetime) -> List[Dict[str, Any]]:
             break
         if r["why"]["kind"] == "agent" or r["outcome"] in ("asked", "no_answer", "denied"):
             continue
-        failed = r["outcome"] == "failed"
-        out.append(_entry(at, r["title"], "failed" if failed else "action", "dana",
+        tap = r["why"]["kind"] == "tap"
+        failed = r["outcome"] == "failed" or tap and action_log.failed(r.get("result"))
+        out.append(_entry(at, r["title"], "failed" if failed else "action", "you" if tap else "dana",
                           note="Didn't work" if failed else r["why"].get("label"), undo=r.get("undo"),
                           ref={"type": "action", "id": r["id"]}))
     return out

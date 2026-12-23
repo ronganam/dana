@@ -28,7 +28,7 @@ os.environ["GOOGLE_CLIENT_ID"] = "fake-id"
 os.environ["GOOGLE_CLIENT_SECRET"] = "fake-secret"
 sys.path.insert(0, str(testenv.SERVER))
 
-from core import db, users
+from core import action_log, day, db, users
 db.migrate()
 users.bootstrap()
 import addons  # noqa: F401 — registers every addon
@@ -133,6 +133,10 @@ async def test_whatsapp() -> None:
     waha.down = False
     check("whatsapp: never to a name, and a failure is a sentence", said.startswith("refused: That is not") and len(waha.sent) == 1
           and failed_send == "refused: WhatsApp did not take the message. Nothing was sent.", (said, failed_send))
+    line = day._logged(ROBIN, dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1))
+    check("whatsapp: on the day's line the one that left is theirs by the chat's name, and one that failed didn't work",
+          [(x["by"], x["kind"], x["title"].startswith("You sent")) for x in line] == [("you", "failed", False), ("you", "action", True)]
+          and "Noa" in line[1]["title"], line)
     try:
         await thread(ROBIN, "whatsapp", "Nobody Here")
         said = ""
@@ -186,6 +190,8 @@ async def test_telegram() -> None:
     said = [await send(ROBIN, "telegram", key, "omw") for key in ("42", "Noa", "43")]
     check("telegram: a text goes to the chat with that id, never to a name", said[0] == "71" and [x[:2] for x in sent] == [("Noa", "omw")]
           and all(x.startswith("refused: ") and "Nothing was sent" in x for x in said[1:]), (said, sent))
+    title = action_log.entries(ROBIN, limit=1)[0][0]["title"]
+    check("telegram: What Dana did says who sent it, and to whom", title.startswith("You sent a Telegram message to ") and "Noa" in title, title)
 
 
 def mail(n: int, to: str, subject: str, body: str, frm: str = "Robin <robin@example.com>", mime: str = "text/plain", thread_id: str = "") -> Dict[str, Any]:
@@ -254,6 +260,31 @@ async def test_gmail() -> None:
     raw = base64.urlsafe_b64decode(out[0]["raw"]).decode() if out else ""
     check("gmail: a text answers that mail in its conversation, to who wrote it; never a new mail to an address", said[0] == "sent1" and len(out) == 1
           and out[0]["threadId"] == "t7" and "maya@example.com" in raw and "Eight is fine" in raw and said[1].startswith("refused: "), (said, out))
+    logged = action_log.entries(ROBIN, limit=1)[0][0]
+    check("gmail: What Dana did says who sent it, and to whom", logged["title"] == "You sent a mail to Maya <maya@example.com>" and "Eight is fine" in logged["detail"], logged)
+    # (from, Reply-To) → the one address a tapped answer goes to, "" for nobody
+    noga, mine = "Noga <office@noga.example>", "Robin <robin@example.com>"
+    for n, (frm, reply_to, to, want) in enumerate((
+            (noga, "", "", "office@noga.example"), (noga, "bookings@noga.example", "", "bookings@noga.example"),
+            (noga, "Noga <help@mail.noga.example>", "", "help@mail.noga.example"),
+            (noga, "someone@else.example", "", "office@noga.example"), (noga, "bookings@noga.example, someone@else.example", "", "office@noga.example"),
+            ("Maya <maya@gmail.com>", "gal@gmail.com", "", "maya@gmail.com"), ("no-reply@noga.example", "office@noga.example", "", "office@noga.example"),
+            ("no-reply@noga.example", "", "", ""), ("no-reply@noga.example", "someone@else.example", "", ""),
+            ("a@noga.example, b@else.example", "", "", ""), (mine, "", "maya@example.com", "maya@example.com"), (mine, "", "maya@example.com, gal@example.com", ""))):
+        key = f"19a0b1c2d3e4{n:04x}"
+        every[key] = {**mail(20 + n, to or "robin@example.com", "q", "Is it still so?", frm=frm, thread_id=key), "id": key}
+        every[key]["payload"]["headers"] += [{"name": "Reply-To", "value": reply_to}] if reply_to else []
+        out.clear()
+        address = await registry.provider("answer_address", ROBIN).func(ROBIN, key)
+        said = await send(ROBIN, "gmail", key, "Yes")
+        to_line = [x for x in base64.urlsafe_b64decode(out[0]["raw"]).decode().split("\r\n") if x.lower().startswith(("to:", "cc:"))] if out else []
+        try:
+            shown = (await thread(ROBIN, "gmail", key))["name"]
+        except ValueError:
+            shown = ""
+        check(f"gmail: from {frm}, answers to {reply_to or 'nothing else'}: {want or 'nobody'}, as shown", address == want
+              and (len(to_line) == 1 and want in to_line[0] and "," not in to_line[0] and want in shown if want
+                   else not out and not shown and said.startswith("refused: ")), (address, to_line, shown, said))
     try:
         await thread(ROBIN, "gmail", 'x" in:anywhere "')
     except ValueError:

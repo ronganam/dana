@@ -2410,6 +2410,7 @@
      ],
      "features": [
       "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Says it the evening before when you need to leave before 8 in the morning",
       "Knows the way from your own drives between places you saved",
       "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
       "Says nothing when it does not know: no guesses"
@@ -4473,6 +4474,7 @@
      ],
      "features": [
       "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Says it the evening before when you need to leave before 8 in the morning",
       "Knows the way from your own drives between places you saved",
       "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
       "Says nothing when it does not know: no guesses"
@@ -6542,6 +6544,7 @@
      ],
      "features": [
       "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Says it the evening before when you need to leave before 8 in the morning",
       "Knows the way from your own drives between places you saved",
       "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
       "Says nothing when it does not know: no guesses"
@@ -8546,6 +8549,7 @@
      ],
      "features": [
       "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Says it the evening before when you need to leave before 8 in the morning",
       "Knows the way from your own drives between places you saved",
       "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
       "Says nothing when it does not know: no guesses"
@@ -10543,6 +10547,7 @@
      ],
      "features": [
       "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Says it the evening before when you need to leave before 8 in the morning",
       "Knows the way from your own drives between places you saved",
       "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
       "Says nothing when it does not know: no guesses"
@@ -12526,6 +12531,7 @@
      ],
      "features": [
       "Says once, about 15 minutes before, when to leave for an event with an address",
+      "Says it the evening before when you need to leave before 8 in the morning",
       "Knows the way from your own drives between places you saved",
       "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave from, never the event's title",
       "Says nothing when it does not know: no guesses"

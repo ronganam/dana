@@ -230,6 +230,7 @@ class Writing:
 
 
 _writing: Dict[str, Writing] = {}
+_typed: Dict[str, str] = {}         # the user's own words of a Send that was stopped, to send again (memory only)
 
 
 async def _drafted(user: User, m: Matter, to: Optional[write.Target], names: Sequence[str]) -> Writing:
@@ -251,24 +252,29 @@ async def _drafted(user: User, m: Matter, to: Optional[write.Target], names: Seq
 @addon.screen("write", title="Write to them", nav=False)
 async def write_screen(user: User, ctx: ScreenContext) -> Screen:
     e = _entry(user, ctx.params.get("id"))
-    m, to = e.matter, write.target(user, e.matter.id)
+    m, to, unread = e.matter, None, False
+    try:
+        to = await write.target(user, m.id)
+    except write.NotRead:
+        unread = True
     names = tuple(sorted(f["name"] for f in store.flags(user, matter_id=m.id) if f["write"]))
     w = await _drafted(user, m, to, names)
     title = clip(f"Write to {m.party}", MAX_TITLE)
     if not w.task.done():
         return Screen(title, _name(m), [Section(text="Dana is writing…")], refresh=LIVE)
     drafted = None if w.task.cancelled() or w.task.exception() else w.task.result()
-    text = drafted.options[0].text if drafted and drafted.options else write.plain(m, names)
+    text = _typed.get(f"{user.id}/{m.id}") or (drafted.options[0].text if drafted and drafted.options else write.plain(m, names))
     sections: List[Section] = []
     if e.wrote_at:
         sections.append(Section(rows=[Row("You wrote to them", _day(e.wrote_at, ctx.now))]))
     if to is None:
         sections.append(Section("Copy this and send it yourself", text=text[:MAX_PARAGRAPH]))
-        sections.append(Section(text="Dana has no way to answer where this came from."))
+        sections.append(Section(text="Your mail can't be read now, so Dana can't tell where an answer goes." if unread else
+                                "Dana has no way to answer where this came from."))
     else:
-        sections.append(Section(f"By {to.way} to {clip(to.to, 40)}", inputs=[
-            Input("text", "Your message", type="multiline", value=text, required=True)],
-            submit=Action("Send", action="send", args={"id": m.id, "draft": drafted.id if drafted else ""})))
+        sections.append(Section(rows=[Row(clip(f"By {to.way} to {to.to}", MAX_TITLE), to.address)]))
+        sections.append(Section(inputs=[Input("text", "Your message", type="multiline", value=text, required=True)],
+                                submit=Action("Send", action="send", args={"id": m.id, "shown": to.pin, "draft": drafted.id if drafted else ""})))
     if drafted and drafted.missing:
         sections.append(Section("Dana doesn't know", [Row(clip(x, MAX_TITLE)) for x in drafted.missing]))
     sections.append(Section(rows=[Row("Another way to say it", action=Action("Write another", action="write_another", args={"id": m.id}))]))
@@ -278,6 +284,7 @@ async def write_screen(user: User, ctx: ScreenContext) -> Screen:
 @addon.screen_action("write_another")
 async def write_another(user: User, args: Dict[str, Any]) -> Done:
     m = _entry(user, args.get("id")).matter
+    _typed.pop(f"{user.id}/{m.id}", None)
     w = _writing.pop(f"{user.id}/{m.id}", None)
     if w is not None:
         w.task.cancel()
@@ -286,7 +293,15 @@ async def write_another(user: User, args: Dict[str, Any]) -> Done:
 
 @addon.screen_action("send")
 async def send(user: User, args: Dict[str, Any]) -> Done:
-    m = _entry(user, args.get("id")).matter
-    to = await write.send(user, m.id, str(args.get("text") or ""), str(args.get("draft") or ""))
-    _writing.pop(f"{user.id}/{m.id}", None)
+    m, text = _entry(user, args.get("id")).matter, str(args.get("text") or "")
+    key = f"{user.id}/{m.id}"
+    try:
+        to = await write.send(user, m.id, text, str(args.get("shown") or ""), str(args.get("draft") or ""))
+    except write.NotShown:      # the page is drawn again, with their words and where they would go now
+        while len(_typed) >= DRAFTS_KEPT:
+            _typed.pop(next(iter(_typed)))
+        _typed[key] = text
+        return Done("Nothing was sent: they wrote again since. Look at who it goes to, then send")
+    _typed.pop(key, None)
+    _writing.pop(key, None)
     return Done(clip(f"Sent to {to.to} by {to.way}", MAX_TEXT), open=Open("matter", {"id": m.id}))

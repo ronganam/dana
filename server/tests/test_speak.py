@@ -158,6 +158,7 @@ def test_decide() -> None:
         ("the fourth that could not wait", dict(level="now", hard_today=3), dict(by=m(60)), "quiet", ""),
         ("now", dict(level="now", said_today=2), {}, "said", "now"),
         ("now, number used up", dict(level="now", said_today=3), {}, "quiet", ""),
+        ("now, number used up, by after the next moment", dict(level="now", said_today=3), dict(by=m(300)), "held", "next"),
         ("moment", dict(said_today=3), {}, "held", "next"),
         ("moment, by after the next one", {}, dict(by=m(300)), "held", "next"),
     ]
@@ -387,6 +388,35 @@ async def test_number() -> None:
     at("18:30")
     await speak.tick(ROBIN)
     check("a second moment past: only shown", len(SENT) == 3 and not rows(ROBIN, "held"))
+    fresh("08:30")
+    for i in range(3):
+        await say(ROBIN, "urgent", key=str(i))
+    await say(ROBIN, "urgent", key="now", by=t("22:30"))
+    await say(ROBIN, key="moment", by=t("22:40"))
+    await say(ROBIN, key="none")
+    at("12:30")
+    await speak.tick(ROBIN)
+    waits = {r["key"] for r in rows(ROBIN, "held")}
+    at("18:30")
+    moments = len(SENT)
+    await speak.tick(ROBIN)
+    check("the number used up, with a time it must be known by: no moment makes it quiet, and it is said when no other comes before",
+          waits == {"now", "moment", "none"} and moments == 3 and len(SENT) == 4 and SENT[-1][1].data["title"] == "2 things"
+          and [r["key"] for r in rows(ROBIN, "quiet")] == ["none"], (waits, [m.data["title"] for _, m in SENT], rows(ROBIN, "quiet")))
+    fresh("08:30")
+    for i in range(3):
+        await say(ROBIN, "urgent", key=str(i))
+    await say(ROBIN, "urgent", key="tomorrow", by=t("16:00", 1))
+    for hour, day in (("12:30", 0), ("18:30", 0)):
+        at(hour, day)
+        await speak.tick(ROBIN)
+    check("one for tomorrow outlives both of today's moments", [r["key"] for r in rows(ROBIN, "held")] == ["tomorrow"] and len(SENT) == 3)
+    at("12:30", 1)
+    await speak.tick(ROBIN)
+    check("and is said the next day", len(SENT) == 4)
+    fresh("10:00")
+    for i in range(3):
+        await say(ROBIN, "urgent", key=str(i))
     at("03:59", 1)
     check("until 04:00 it is the same day", speak_store.counts(db.get_db_connection(), ROBIN, speak._day_start(_now[0]))[0] == 3)
     at("08:00", 1)
@@ -417,6 +447,27 @@ async def test_restart() -> None:
     check("after a restart: read from the database, asked by its name with its data, its own message sent",
           out[0].strip() == b"1" and asked == [(ROBIN.id, "kept", {"id": 9})] and SENT[0][1].text == "Own words", (out, asked, SENT))
     check("the evening is not used twice", await speak.tick(ROBIN) == 0 and not speak_store.claim(ROBIN, "evening", DAY.isoformat()))
+
+
+def test_removed_user() -> None:
+    fresh("16:00")
+    noa, other = users.create("Noa"), users.create("Tal")
+    for user in (noa, other):
+        speak_store.claim(user, "evening", DAY.isoformat())
+        with db.get_db_connection() as conn:
+            for key in (f"calendar:{user.id}", f"push:{user.id}"):
+                conn.execute("INSERT INTO system_marks (key, last_at, ok) VALUES (?, ?, 1)", (key, DAY.isoformat()))
+            conn.commit()
+
+    def marks(user: Any) -> List[str]:
+        with db.get_db_connection() as conn:
+            return sorted(r[0] for r in conn.execute("SELECT key FROM system_marks WHERE instr(key, ?) > 0", (user.id,)))
+    users.remove(noa.id)
+    check("a user removed takes their marks along, nobody else's", marks(noa) == [] and len(marks(other)) == 3, (marks(noa), marks(other)))
+    with db.get_db_connection() as conn:
+        jobs = conn.execute("SELECT COUNT(*) FROM system_marks WHERE key = 'addons:first_admin_defaults'").fetchone()[0]
+    check("the server's own marks stay", jobs == 1, jobs)
+    users.remove(other.id)
 
 
 async def test_unreached() -> None:
@@ -563,6 +614,7 @@ async def test_surfaces() -> None:
 
 async def main() -> None:
     test_decide()
+    test_removed_user()
     for test in (test_declared, test_push, test_night_briefing, test_night_without_briefing, test_moments, test_still_true,
                  test_drive_and_deadline, test_number, test_restart, test_unreached, test_answers, test_offer, test_surfaces):
         await test()

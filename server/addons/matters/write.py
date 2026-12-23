@@ -1,7 +1,8 @@
 """Writing to the business a matter came from (docs/matters.md, "Write to them"): who, a draft, and the sending.
 
-The recipient is always the one the matter's own message came from, kept by the server; what the client sends is only
-the text, and only a tap on "Send" sends it."""
+The recipient is always the sender the matter began with, kept by the server: a message of anybody else that joined the
+matter is never answered. The page shows where the text goes, and its Send carries an id of that (:attr:`Target.pin`),
+which can only match: when it is not what would be sent to now, nothing is. Only a tap on "Send" sends."""
 from __future__ import annotations
 
 import datetime
@@ -13,10 +14,11 @@ from typing import List, Optional, Sequence
 
 from core import clock
 from core.addons import Draft, DraftAsk, registry
+from core.addons.hooks import Hook
 from core.users import User
 from addons.matters import checks, records, store
 from addons.matters.moments import Moment
-from addons.matters.prefilter import GMAIL, WHATSAPP, unanswerable
+from addons.matters.prefilter import GMAIL, WHATSAPP
 from addons.matters.records import Matter
 
 logger = logging.getLogger(__name__)
@@ -24,28 +26,67 @@ logger = logging.getLogger(__name__)
 TEXT_MAX = 2000
 TWICE = datetime.timedelta(minutes=30)
 CHANNELS = {GMAIL: "mail", WHATSAPP: "WhatsApp"}
+NUMBERED = ("c.us", "s.whatsapp.net")     # WhatsApp chats whose id is the number
+
+
+class NotRead(Exception):
+    """Where an answer goes could not be read now."""
+
+
+class NotShown(Exception):
+    """What was on the screen is not what would be answered now; nothing was sent."""
 
 
 @dataclass(frozen=True)
 class Target:
-    """Where a message to the business goes. ``way``: "mail"."""
+    """Where a message to the business goes. ``to``: its name; ``address``: the mail address or number itself, "" when the
+    channel shows none; ``way``: "mail"."""
     source: str
     to: str
     to_key: str
     reply_to: str
+    address: str
 
     @property
     def way(self) -> str:
         return CHANNELS[self.source]
 
+    @property
+    def pin(self) -> str:
+        """What tells this recipient, and the message answered, from any other."""
+        return hashlib.sha256("\n".join((self.source, self.to_key, self.reply_to, self.address.lower())).encode()).hexdigest()[:16]
 
-def target(user: User, matter_id: str) -> Optional[Target]:
-    """The latest message of the matter that can be answered, when something can send there; else None."""
-    can = {registry.source_of(h) for h in registry.providers("send_text", user)}
-    for s in store.sources(user, matter_id):
-        if s["source"] in can and s["source"] in CHANNELS and s["to_key"] and not (s["source"] == GMAIL and unanswerable(s["sender_key"])):
-            return Target(s["source"], s["sender"] or s["sender_key"], s["to_key"], s["reply_to"])
-    return None
+
+async def target(user: User, matter_id: str) -> Optional[Target]:
+    """The latest message of the sender the matter began with, when it can be answered; else None.
+
+    Raises:
+        NotRead: the mail could not be read now.
+    """
+    came = store.sources(user, matter_id)
+    if not came:
+        return None
+    first = min(came, key=lambda s: s["id"])
+    s = next(s for s in came if (s["source"], s["sender_key"]) == (first["source"], first["sender_key"]))
+    if s["source"] not in CHANNELS or not s["to_key"] or _sender(user, s["source"]) is None:
+        return None
+    if s["source"] == WHATSAPP:
+        number, _, kind = s["to_key"].partition("@")
+        address = f"+{number}" if kind in NUMBERED and number.isdigit() else ""
+    else:
+        hook = registry.provider("answer_address", user)
+        try:
+            address = await hook.func(user, s["reply_to"]) if hook is not None else ""
+        except Exception as e:
+            logger.info(f"Matters: no address to answer for user {user.id}: {type(e).__name__}: {e}")
+            raise NotRead() from None
+        if not address:
+            return None
+    return Target(s["source"], s["sender"] or s["sender_key"], s["to_key"], s["reply_to"], address)
+
+
+def _sender(user: User, source: str) -> Optional[Hook]:
+    return next((h for h in registry.providers("send_text", user) if registry.source_of(h) == source), None)
 
 
 def intent(m: Matter, names: Sequence[str]) -> str:
@@ -111,10 +152,11 @@ async def draft(user: User, m: Matter, to: Optional[Target], names: Sequence[str
         return None
 
 
-async def send(user: User, matter_id: str, text: str, draft_id: str = "") -> Target:
-    """Send ``text`` where the matter came from, once.
+async def send(user: User, matter_id: str, text: str, shown: str, draft_id: str = "") -> Target:
+    """Send ``text`` where the matter came from, once. ``shown``: the :attr:`Target.pin` of what was on the screen.
 
     Raises:
+        NotShown: that is not where it would go now.
         ValueError: it was not sent (plain words).
     """
     text = text.strip()
@@ -122,10 +164,15 @@ async def send(user: User, matter_id: str, text: str, draft_id: str = "") -> Tar
         raise ValueError("Write something first.")
     if len(text) > TEXT_MAX:
         raise ValueError(f"That is too long: {TEXT_MAX} characters at most.")
-    e, to = store.entry(user, matter_id), target(user, matter_id)
-    if e is None or to is None:
+    try:
+        e, to = store.entry(user, matter_id), await target(user, matter_id)
+    except NotRead:
+        raise ValueError("Your mail can't be read now, so nothing was sent. Try again in a minute.") from None
+    hook = _sender(user, to.source) if to is not None else None
+    if e is None or to is None or hook is None:
         raise ValueError("Dana can't send there. Copy the text and send it yourself.")
-    hook = next(h for h in registry.providers("send_text", user) if registry.source_of(h) == to.source)
+    if shown != to.pin:
+        raise NotShown()
     if not store.claim_send(user, matter_id, hashlib.sha256(text.encode()).hexdigest(), clock.now() - TWICE):
         raise ValueError("You just sent them this.")
     try:

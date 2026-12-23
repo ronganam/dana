@@ -25,5 +25,6 @@ addon = Addon(
           SayKind("cancel_by", "Free cancellation is about to end", "now"),
           SayKind("late", "A refund or a delivery is late", "moment"),
           SayKind("expires", "Something runs out or renews soon", "quiet")),
+    on_change=store.turned_off,
     modules=("screens",),
 )

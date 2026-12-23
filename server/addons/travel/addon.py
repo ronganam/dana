@@ -22,6 +22,7 @@ addon = Addon(
     description="Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and "
                 "where you leave from, are sent to Google to ask how long the way takes",
     features=("Says once, about 15 minutes before, when to leave for an event with an address",
+              "Says it the evening before when you need to leave before 8 in the morning",
               "Knows the way from your own drives between places you saved",
               "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave "
               "from, never the event's title",
@@ -42,6 +43,8 @@ addon = Addon(
     validate=check_values,
     touches=Touches(hosts=("routes.googleapis.com (gets your events' addresses and where you leave from)",),
                     reads=("calendar", "phone")),
-    says=(SayKind("leave", "Time to leave for an event", level="now"),),
+    says=(SayKind("leave", "Time to leave for an event", level="now"),
+          SayKind("early", "An early start tomorrow", level="moment")),
+    on_change=store.turned_off,
     modules=("screens",),
 )

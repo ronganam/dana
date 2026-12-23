@@ -215,11 +215,13 @@ async def _process(user: User, ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
 def _announce_sorted(user: User, rows: Sequence[Dict[str, Any]], decided: Dict[str, Dict[str, Any]]) -> None:
     """Emit ``phone.notification.sorted`` for other addons (matters): the phone's own notifications that were just
     judged, each with its category (``items``: ``{id, package, app, sender, conversation, title, text, is_group,
-    posted_at, category, from_person}``). Not the muted ones, nor the WhatsApp bursts from WAHA."""
+    posted_at, category, from_person}``). Not the muted ones, nor the WhatsApp bursts from WAHA, nor
+    the phone's WhatsApp while WAHA brings the chats themselves."""
     items = []
     for n in rows:
         d = decided.get(n["id"])
-        if d is None or n["_rule"] == "mute" or (n.get("source") or "phone") != "phone":
+        if d is None or n["_rule"] == "mute" or (n.get("source") or "phone") != "phone" \
+                or notif_whatsapp.suppresses(user, n):
             continue
         items.append({"id": n["id"], "package": n.get("package") or "", "app": n.get("app_name") or "",
                       **{k: n.get(k) or "" for k in ("sender", "conversation", "title", "text", "posted_at")},

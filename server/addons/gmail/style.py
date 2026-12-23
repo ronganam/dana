@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from core import action_log
 from core.addons import Connection, StyleItem, StyleSource, store
 from core.users import User
-from addons.gmail import client, compose, content, seen, tools
+from addons.gmail import client, compose, content, seen
 from addons.gmail.client import ME
 from addons.gmail.config import ADDON
 
@@ -191,19 +191,41 @@ def _messages(user: User, svc: Any, me: str, thread_id: str, limit: int) -> List
     return out
 
 
-def _by_id(user: User, conn: Connection, svc: Any, message_id: str, limit: int) -> Dict[str, Any]:
-    """The conversation the mail ``message_id`` is in; ``name``: whom an answer to that mail goes to."""
+NOBODY = "That mail has no one address an answer can go to."
+
+
+def _answered(svc: Any, message_id: str) -> Dict[str, str]:
+    """The reply headers of a mail. compose.Refused: it is gone."""
     try:
-        mail = svc.users().messages().get(userId=ME, id=message_id, format="metadata",
-                                          metadataHeaders=list(content.REPLY_HEADERS)).execute()
+        return seen.reply_headers(svc.users().messages().get(userId=ME, id=message_id, format="metadata",
+                                                             metadataHeaders=list(content.REPLY_HEADERS)).execute())
     except Exception as e:
         if client.missing(e):
-            raise ValueError("That mail is no longer in your Gmail.") from e
+            raise compose.Refused("That mail is no longer in your Gmail.") from e
         raise
+
+
+def _by_id(user: User, conn: Connection, svc: Any, message_id: str, limit: int) -> Dict[str, Any]:
+    """The conversation the mail ``message_id`` is in; ``name``: whom an answer to that mail goes to."""
+    headers = _answered(svc, message_id)
     me = client.own_address(conn, svc).lower()
-    to = compose.reply(seen.reply_headers(mail), me, "", draft=True).to
-    return {"to_key": message_id, "name": content.show_all(to, limit=len(to)),
-            "messages": _messages(user, svc, me, str(mail.get("threadId") or message_id), limit)}
+    to = compose.one_address(headers, me)
+    if to is None:
+        raise compose.Refused(NOBODY)
+    return {"to_key": message_id, "name": content.show(to), "address": to[1],
+            "messages": _messages(user, svc, me, headers["thread_id"] or message_id, limit)}
+
+
+async def address(user: User, message_id: str) -> str:
+    """The one address an answer to the mail ``message_id`` goes to (:func:`compose.one_address`), "" for nobody.
+    Raises when Gmail could not be read."""
+    conn = _conn(user)
+
+    def read() -> str:
+        svc = client.service(conn)
+        to = compose.one_address(_answered(svc, message_id), client.own_address(conn, svc))
+        return to[1] if to else ""
+    return await client.run(read) if MESSAGE_ID.fullmatch(message_id) else ""
 
 
 def _thread(user: User, to: str, limit: int) -> Dict[str, Any]:
@@ -255,25 +277,38 @@ async def thread(user: User, to: str, limit: int) -> Dict[str, Any]:
     return await client.run(_thread, user, to, limit)
 
 
+def _send(conn: Connection, message_id: str, text: str) -> Tuple[str, content.Recipient]:
+    svc = client.service(conn)
+    headers, me = _answered(svc, message_id), client.own_address(conn, svc)
+    to = compose.one_address(headers, me)
+    if to is None:
+        raise compose.Refused(NOBODY)
+    message = compose.reply(headers, me, text, to=to[1])
+    return str(svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute().get("id") or ""), to
+
+
 async def send(user: User, message_id: str, text: str, reply_to: str = "") -> str:
-    """Answer the mail ``message_id`` with ``text``, in its conversation, to its sender only (its ``Reply-To`` when it
-    has one). ``reply_to``: another mail to answer instead. The sent mail's id.
+    """Answer the mail ``message_id`` with ``text``, in its conversation, to the one address :func:`thread` and
+    :func:`address` give for it. ``reply_to``: another mail to answer instead. The sent mail's id.
 
     Raises:
-        ValueError: it is not a mail's id, the mail is gone, or Gmail did not take it (a sentence).
+        ValueError: it is not a mail's id, the mail is gone or has nobody to answer, or Gmail did not take it (a sentence).
     """
     conn = _conn(user)
     answered = reply_to or message_id
     if not MESSAGE_ID.fullmatch(answered):
         raise ValueError("That is not a mail that can be answered. Nothing was sent.")
 
+    went: List[content.Recipient] = []
+
     async def call() -> str:
         try:
-            _, sent = await client.run(tools.reply, conn, answered, text, False)
+            sent_id, to = await client.run(_send, conn, answered, text)
+            went.append(to)
+            return sent_id
         except compose.Refused as e:
             raise ValueError(f"{e} Nothing was sent.") from e
         except Exception as e:
-            raise ValueError("That mail is no longer in your Gmail. Nothing was sent." if client.missing(e) else
-                             f"Gmail did not confirm it: {client.failure(conn, e)} Look in Sent before you send it again.") from e
-        return str(sent.get("id") or "")
-    return await action_log.tapped(user, "reply_to_email", {"message_id": answered, "body": text}, call)
+            raise ValueError(f"Gmail did not confirm it: {client.failure(conn, e)} Look in Sent before you send it again.") from e
+    return await action_log.tapped(user, "reply_to_email", {"message_id": answered, "body": text}, call,
+                                   said=lambda: f"You sent a mail to {content.show(went[0])}")

@@ -73,11 +73,12 @@ def digest(text: str) -> str:
 
 # --- The user's own words -------------------------------------------------------------------
 
-_MAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_LINK_RE = re.compile(r"(?:https?://|www\.)\S+|(?<![\w@.])[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|co|il|me|app|dev|gov|edu|info|"
+# Others' messages are searched too: every pattern starts at one place of a run of characters, so none takes long.
+_MAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_LINK_RE = re.compile(r"(?:https?://|www\.)\S+|(?<![\w@.-])[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|co|il|me|app|dev|gov|edu|info|"
                       r"ai|ly|gl|be|uk|de|fr|ru|tv|link|shop|site|xyz)(?:/\S*)?(?![\w.])", re.I)
 _LONG_DIGITS = re.compile(r"\d(?:[ \-.]?\d){6,}")
-_FORWARDED = re.compile(r"^\s*\[?\s*forwarded\b|-{3,}\s*forwarded message|begin forwarded message|-{3,}\s*הודעה שהועברה",
+_FORWARDED = re.compile(r"^(?:\[\s*)?forwarded\b|(?<!-)-{3,}\s*forwarded message|begin forwarded message|(?<!-)-{3,}\s*הודעה שהועברה",
                         re.I)
 _CODE_WORD = re.compile(r"(?=.*\d)[A-Za-z0-9-]{4,}")
 _SYMBOLS = re.compile(r"[{}<>=;|\\\[\]_$]")
@@ -122,7 +123,7 @@ _GREETED = re.compile(r"^(\s*(?:hi|hey|hello|dear|good morning|good evening|הי
 _GREETED_WORDS = {"all", "there", "everyone", "again", "team", "guys", "you", "לך", "לכם", "לכולם", "רב", "מה", "שוב", "ומבורך"}
 _REPEATED = re.compile(r"(\[(?:name|number)\])(?:[\s,/-]*\1)+")
 _MIXED_CODE = re.compile(r"\b(?=\w*\d)(?=\w*[A-Za-z])\w{6,}\b")
-_LEFT_UNSAFE = re.compile(r"\d{4,}|://|\S+\.\S+/|@\w+\.")
+_LEFT_UNSAFE = re.compile(r"\d{4,}|://|@\w+\.")
 
 
 class Masker:
@@ -197,7 +198,8 @@ class Masker:
 
 def unsafe(text: str) -> bool:
     """A long number, a link or an address is still in ``text``."""
-    return bool(_LEFT_UNSAFE.search(text) or _LINK_RE.search(text) or _MAIL_RE.search(text))
+    pathlike = any("." in w[1:w.rfind("/") - 1] for w in text.split() if "/" in w[3:])     # "site.example/page"
+    return bool(pathlike or _LEFT_UNSAFE.search(text) or _LINK_RE.search(text) or _MAIL_RE.search(text))
 
 
 def links(text: str) -> List[str]:

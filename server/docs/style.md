@@ -79,7 +79,8 @@ Counts, cards, masked examples and the user's choices; never the messages. Table
 `style_skips`, `style_measures`, `style_cards`, `style_examples` (a removed one keeps only its hash, so it is not
 picked again), `style_samples` (as pasted), `style_drafts` (the texts of drafts and what was sent for 60 days; their
 hashes for 400, longer than a learning looks back, so Dana does not learn from itself). "Forget everything" empties
-them all.
+them all. **Turned off** in Add-ons, the texts of drafts and of what was sent go at once; what was learned stays for when it
+is on again (nothing reads it meanwhile), and the page says so beside "Forget everything".
 
 ## Writing
 
@@ -108,21 +109,25 @@ to connected apps.
 
 `chat_thread` (`source=` the channel): `async def f(user, to, limit) -> {to_key, name, messages}`, `messages`:
 `{id, at, from_me, sender, text}` oldest first (`at`: ISO), None when they could not be read; `ValueError` with a
-sentence when no chat or several match. `to` is a name or a `to_key`. For mail the `to_key` of a name is its address;
+sentence when no chat or several match. Mail also gives `address`, where an answer goes. `to` is a name or a `to_key`. For mail the `to_key` of a name is its address;
 with a mail's id (a message's `id`) as `to`, it is that id, the conversation is the one it is in, and `name` is whom an
-answer goes to.
+answer goes to, with its address.
 
 **Sending.** `send_text` (`source=` the channel: `whatsapp`, `telegram`, `gmail`): `async def f(user, to_key, text, *,
 reply_to="") -> str`, the sent message's id ("" when the app names none); `ValueError` in plain words when it was not
-sent, or may not have been. `to_key` is an id, never a name: a chat's, or for mail the message that is answered (to its
-sender only). It is called only from an action the user tapped, with the text they saw, and logs in "What Dana did" as
-their own yes (`action_log.tapped`). The send tools share its code. Prepared answers use it
+sent, or may not have been. `to_key` is an id, never a name: a chat's, or for mail the message that is answered (to the
+one address `gmail.md` describes). It is called only from an action the user tapped, with the text and the recipient they
+saw, and logs in "What Dana did" as what the user did ("You sent a WhatsApp message to Noa", `action_log.tapped`; on the
+day's line it is theirs too). The send tools share its code. Prepared answers use it
 (`docs/notifications.md`).
 
 ## In Dana's prompt
 
-One line of at most 400 characters (`prompt.py`), made by code from the counts and the user's own words with their
-meaning, worded as a description. Never a card, an example or others' text. It is cached and rebuilt after each change.
+One line of at most 400 characters (`prompt.py`), made by code: what was counted (length, laughter), and the user's own
+words of at most three words each that code found in at least 3 different messages they wrote (`count`; pasted samples do
+not count). **Nothing a model wrote is in it**, a word's meaning neither: the line stands in the system prompt, and a
+model that read a pasted text could be made to write an order there. The card, the meanings and the examples go only to the
+writer, which has no tools, and to the page. It is cached and rebuilt after each change.
 
 ## The screen
 

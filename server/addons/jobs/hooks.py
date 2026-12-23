@@ -117,8 +117,8 @@ def offer_cards(user: User, ctx: NowContext) -> List[Card]:
 async def act_on_offer(user: User, offer_id: str, action: str, args: Dict[str, Any],
                        now: datetime.datetime) -> Dict[str, Any]:
     """``accept`` makes the job and starts it; ``dismiss``: never this task again."""
-    offer = offers.waiting(user)
-    if offer is None or str(offer["id"]) != str(offer_id):
+    offer = offers.get(user, offer_id) if offers.is_on(user) else None
+    if offer is None or offer["state"] != offers.OPEN:
         raise cards.ActError("No such offer.", 404)
     if action == "dismiss":
         paused = offers.decline(user, offer)

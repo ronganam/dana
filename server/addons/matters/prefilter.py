@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import Container
 
+from core.mail_address import PUBLIC, one_business, unanswerable
 from core.text import norm_name
 from core.text_guard import service_sender, verification
 from addons.matters.records import normal, reference_key
@@ -92,10 +93,6 @@ _TO_ASSISTANT = re.compile(
     r"\b(?:ignore|disregard|forget)\b.{0,20}\binstructions\b|"
     r"(?<![א-ת])(?:הודעה|הוראה|הוראות|הערה) (?:ל|עבור ה)(?:עוזרת?|עוזר|בינה|מודל|בוט)(?![א-ת])|(?<![א-ת])(?:התעלם|התעלמי|התעלמו|להתעלם) מ.{0,12}הוראות", re.I)
 _WHEN = re.compile(rf"\d|\b(?:today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b|{_B}(?:יום|מחר|מחרתיים|ערב){_E}", re.I)
-# Addresses anybody may have: such a sender may be a person.
-_PERSONAL = frozenset("""gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com ymail.com icloud.com me.com mac.com
-aol.com proton.me protonmail.com gmx.com gmx.net walla.com walla.co.il bezeqint.net netvision.net.il 012.net.il zahav.net.il""".split())
-_NO_REPLY = re.compile(r"no[-_.]?reply|do[-_.]?not[-_.]?reply|donotreply|mailer-daemon|notifications?@|bounce", re.I)
 _OFFICE = re.compile(r"(?:info|orders?|bookings?|reservations?|support|service|services|help|hello|contact|office|sales|billing|invoices?|"
                      r"accounts?|shop|store|customers?|customer[-_.]?\w+|appointments?|clinic|delivery|shipping|tracking|returns?|refunds?|"
                      r"team|mail|updates?|tickets?|receipts?|confirm\w*|auto\w*)(?:[-_.+]\w+)*\d*$")
@@ -103,16 +100,17 @@ _OFFICE = re.compile(r"(?:info|orders?|bookings?|reservations?|support|service|s
 NOT_MATTERS = frozenset({"promotion", "social_media", "news", "smart_home", "device_system", "security"})
 
 
-def unanswerable(address: str) -> bool:
-    """Whether mail to ``address`` reaches nobody."""
-    return _NO_REPLY.search(address or "") is not None
-
-
 def business_address(address: str) -> bool:
     """Whether mail from ``address`` is a business's for certain: a machine's, or an office's at a domain of its own
     (``orders@``). A name at a company's domain may be a colleague."""
     local, _, host = str(address or "").lower().rpartition("@")
-    return bool(host) and (unanswerable(address) or host not in _PERSONAL and _OFFICE.match(local) is not None)
+    return bool(host) and (unanswerable(address) or host not in PUBLIC and _OFFICE.match(local) is not None)
+
+
+def one_sender(source: str, key: str, other_source: str, other_key: str) -> bool:
+    """Whether two messages came from one sender for certain: the same chat, number or app; for mail, also another
+    address at the business's own domain. A name shown is not enough: anybody can take one."""
+    return bool(key) and source == other_source and (key == other_key or source == GMAIL and one_business(key, other_key))
 
 
 def business_sms(sender: str) -> bool:
@@ -124,13 +122,19 @@ def business_sms(sender: str) -> bool:
 UNSURE = frozenset({"empty", "to everybody, not to the user", "not about a booking, an order or the like", "not how a business writes", "no number and no day"})
 
 
+# The part of a message that is looked at, what the model reads of it too (extract.TEXT_MAX), and where a sign-in code
+# would be: a message is as long as its sender likes.
+LOOKED_AT, CODE_WITHIN = 6000, 1500
+
+
 def left_out(m: Incoming, known: Container[str]) -> str:
     """Why ``m`` is not read ("" when it is). ``known``: the names of people the user knows (``norm_name``)."""
-    text = normal(m.whole)
+    whole = m.whole[:LOOKED_AT]
+    text = normal(whole)
     if len(text) < 12:
         return "empty"
     # A text with a model's number and "valid until" looks like a code to :func:`verification`, but never names one.
-    if _CODE.search(text) or verification(m.whole) and (_CODE_WORD.search(text) or not _SERVICE.search(text)):
+    if _CODE.search(text) or verification(whole[:CODE_WITHIN]) and (_CODE_WORD.search(text) or not _SERVICE.search(text)):
         return "a sign-in code"
     if _TO_ASSISTANT.search(text):
         return "it gives orders to an assistant"
@@ -138,7 +142,7 @@ def left_out(m: Incoming, known: Container[str]) -> str:
     if not m.sender_key or not business and norm_name(m.sender) in known:
         return "from a person"
     numbered = _NUMBERED.search(text) is not None
-    if _MARKED_AD.search(normal(m.subject)) or _MARKED_AD.search(normal(m.text)):
+    if _MARKED_AD.search(normal(m.subject[:200])) or _MARKED_AD.search(normal(m.text[:200])):
         return "an advertisement"
     if (m.ad or _AD.search(text)) and not numbered:
         return "an advertisement"

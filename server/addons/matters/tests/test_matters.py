@@ -26,7 +26,7 @@ from core.addons import Addon, Draft, DraftOption, NowContext, registry, store a
 from core.db import connection
 from core.text import carries_untrusted
 from addons.matters import extract, hooks, store, work
-from addons.matters.prefilter import WHATSAPP, Incoming
+from addons.matters.prefilter import GMAIL, WHATSAPP, Incoming
 
 ROBIN = users.first_admin()
 GAL = users.create("Gal", telegram_ids=[222])
@@ -127,9 +127,22 @@ def _names(user: Any) -> List[str]:
 
 @fakes.provide("mail_text")
 async def _mail_text(user: Any, message_id: str) -> Any:
+    FETCHED.append(message_id)
     if BROKEN["mail"]:
         raise BROKEN["mail"]
     return MAIL.get(message_id)
+
+FETCHED: List[str] = []
+
+
+ADDRESS: List[Any] = ["office@noga.example"]     # where Gmail says an answer goes (an exception is raised)
+
+
+@fakes.provide("answer_address")
+async def _answer_address(user: Any, message_id: str) -> str:
+    if isinstance(ADDRESS[0], Exception):
+        raise ADDRESS[0]
+    return ADDRESS[0]
 
 
 @fakes.provide("write_as_user")
@@ -364,6 +377,27 @@ async def test_caps() -> None:
         budget.holds = holds
     await work.read_waiting(ROBIN)
     check("and is read when there is budget again", len(open_(ROBIN)) == 1)
+    fresh()
+    letter = {"text": TEXT, "subject": "Your appointment", "from_name": "Noga Clinic", "from_email": "office@noga.example", "thread_id": "t1",
+              "at": clock.now().isoformat()}
+    MAIL.update(g1=letter, g2={**letter, "text": MOVED_TEXT})
+    most, store.CALLS_A_DAY = store.CALLS_A_DAY, 1
+    ANSWERS.extend([ANSWER, MOVED])
+    for ref in MAIL:
+        store.enqueue(ROBIN, Incoming(GMAIL, ref, "Your appointment", "Noga Clinic", "office@noga.example", service=True))
+    FETCHED.clear()
+    for _ in range(3):
+        await work.read_waiting(ROBIN)
+    check("today's questions are used up: a mail that waits is not fetched every minute", FETCHED == ["g1"] and len(ASKED) == 1, FETCHED)
+    store.CALLS_A_DAY = most
+    budget.holds = lambda purpose: True
+    try:
+        await work.read_waiting(ROBIN)
+        check("nor while the budget is spent", FETCHED == ["g1"], FETCHED)
+    finally:
+        budget.holds = holds
+    await work.read_waiting(ROBIN)
+    check("and it is read after that", FETCHED == ["g1", "g2"] and store.next_waiting(ROBIN) is None, FETCHED)
 
 
 # --- What is said ------------------------------------------------------------------------------------------
@@ -587,6 +621,157 @@ async def test_write() -> None:
           and screen["primary"]["label"] == "Write to them", screen)
 
 
+def form_of(screen: Dict[str, Any]) -> Dict[str, Any]:
+    return next((s["form"] for s in screen["sections"] if s.get("form")), {})
+
+
+async def test_another_sender() -> None:
+    """Somebody else's message with the matter's number, its words or its place's name: it is listed, and nothing else."""
+    stranger = {"chat_id": "15550666@c.us", "chat": "Noga Clinic"}
+    for name, text, answer in [
+        ("moves it", MOVED_TEXT, MOVED),
+        ("moves it, without the number", MOVED_TEXT.replace(" Reference NC-4471.", ""), {**MOVED, "reference": None}),
+        ("cancels it", "Your appointment at Noga Clinic on Monday, 4 January at 10:00 was cancelled. Reference NC-4471.",
+         {**ANSWER, "status": "cancelled", "evidence": "on Monday, 4 January at 10:00 was cancelled"}),
+        ("repeats it", TEXT, None),
+    ]:
+        fresh()
+        EVENTS[ROBIN.id] = [event("Noga clinic", "2027-01-04T10:00")]
+        await chat(ROBIN, "w1", TEXT, ANSWER)
+        before = open_(ROBIN)[0]
+        go("2027-01-03T12:30")
+        await chat(ROBIN, "x1", text, *([answer] if answer else []), **stranger)
+        check(f"a stranger's message {name}: the matter stays as it was, with one more message", open_(ROBIN) == [before] and not says(ROBIN)
+              and [s["ref"] for s in store.sources(ROBIN, before.id)] == ["x1", "w1"], (open_(ROBIN), says(ROBIN)))
+        form = form_of(await draw(ROBIN, "write", id=before.id))
+        await press(ROBIN, "send", **form["submit"]["args"], text="Thanks")
+        check(f"… and what the user writes goes to the one it began with ({name})", [x[2] for x in SENT] == ["15550100@c.us"], SENT)
+
+    fresh()
+    await notification(ROBIN, "n1", TEXT, ANSWER)
+    await chat(ROBIN, "x1", TEXT, **stranger)
+    screen = await draw(ROBIN, "write", id=open_(ROBIN)[0].id)
+    got = await press(ROBIN, "send", id=open_(ROBIN)[0].id, text="hello")
+    check("what began with an SMS cannot be answered through a chat that joined it", not form_of(screen) and isinstance(got, Exception) and not SENT, screen)
+
+
+async def test_carrier() -> None:
+    """A courier writes about a shop's order: under its number it may say when it comes and that it came."""
+    order_text = "Thank you for your order at Olive Shop. Your order number OS-778812 is confirmed."
+    order = {**ANSWER, "type": "order", "party": "Olive Shop", "starts_at": None, "reference": "OS-778812", "evidence": "Your order number OS-778812 is confirmed"}
+    way_text = "Your parcel from Olive Shop is on the way and will arrive by 7 January. Shipment number OS-778812, total 45.00"
+    way = {**order, "type": "delivery", "due_at": "2027-01-07", "amount": 45, "status": "on_the_way", "evidence": "is on the way and will arrive by 7 January"}
+    came_text = "Your parcel from Olive Shop was delivered. Shipment number OS-778812"
+    came = {**order, "type": "delivery", "status": "delivered", "evidence": "Your parcel from Olive Shop was delivered"}
+    courier = {"chat_id": "15550300@c.us", "chat": "Fast Courier"}
+    fresh()
+    await chat(ROBIN, "o1", order_text, order)
+    await chat(ROBIN, "c1", way_text, way, **courier)
+    m = open_(ROBIN)
+    check("its day and that it is on the way, nothing else of it", len(m) == 1 and (m[0].type, m[0].status, str(m[0].due_at), m[0].amount, m[0].evidence)
+          == ("delivery", "on_the_way", "2027-01-07", None, order["evidence"]), m)
+    form = form_of(await draw(ROBIN, "write", id=m[0].id))
+    await press(ROBIN, "send", **form["submit"]["args"], text="Thanks")
+    check("an answer still goes to the shop", [x[2] for x in SENT] == ["15550100@c.us"], SENT)
+    await chat(ROBIN, "c2", came_text, came, **courier)
+    check("it came: closed", not open_(ROBIN) and "delivered" in store.entry(ROBIN, m[0].id).proof)
+
+    fresh()
+    await chat(ROBIN, "o1", order_text, order)
+    await chat(ROBIN, "c1", way_text.replace("OS-778812", "FC-55190"), {**way, "reference": "FC-55190"}, **courier)
+    await chat(ROBIN, "c2", came_text.replace("OS-778812", "FC-55190"), {**came, "reference": "FC-55190"}, **courier)
+    shops = next(iter(open_(ROBIN)), None)
+    check("under a number of its own: a delivery of its own, and the shop's order is untouched", len(open_(ROBIN)) == 1 and shops.reference == "OS-778812"
+          and shops.due_at is None and not [p for p, _ in ASKED if p == "matter_same"], open_(ROBIN))
+    go("2027-01-27T12:00")
+    await work.review_all(ROBIN)
+    check("nor is it called late", not says(ROBIN), says(ROBIN))
+
+
+async def test_one_business() -> None:
+    """Two addresses at one business's domain are that business; two at a public provider are two people."""
+    async def mail(ref: str, address: str, text: str, *answers: Any) -> None:
+        MAIL[ref] = {"subject": "Your appointment", "text": text, "from_name": "Noga Clinic", "from_email": address, "thread_id": f"t-{ref}",
+                     "at": clock.now().isoformat()}
+        ANSWERS.extend(answers)
+        await hooks.mail_came(ROBIN, {"message_id": ref, "thread_id": f"t-{ref}", "from_name": "Noga Clinic", "from_email": address, "subject": "Your appointment",
+                                      "snippet": text, "labels": "INBOX, CATEGORY_UPDATES"})
+        await work.read_waiting(ROBIN)
+
+    for first, second, moved in (("office@noga.example", "bookings@mail.noga.example", True), ("noga.clinic@gmail.com", "noga-clinic@gmail.com", False)):
+        fresh()
+        await mail("g1", first, TEXT, ANSWER)
+        await mail("g2", second, MOVED_TEXT, MOVED)
+        m = open_(ROBIN)
+        check(f"{second} after {first}: {'moves it' if moved else 'only listed'}", len(m) == 1 and str(m[0].starts_at)
+              == ("2027-01-05T12:00" if moved else "2027-01-04T10:00"), m)
+
+
+async def test_shown_is_sent() -> None:
+    """The Send goes to what was on screen, or to nobody."""
+    fresh()
+    await chat(ROBIN, "w1", REFUND_TEXT, REFUND)
+    m = open_(ROBIN)[0]
+    args = form_of(await draw(ROBIN, "write", id=m.id))["submit"]["args"]
+    go("2027-01-03T12:30")
+    await chat(ROBIN, "w2", REFUND_TEXT + " Today we sent it.", REFUND)
+    got = await press(ROBIN, "send", **args, text="My own words")
+    check("a newer message to answer since: nothing goes, said plainly", not SENT and not isinstance(got, Exception) and got["message"].startswith("Nothing was sent"), got)
+    form = form_of(await draw(ROBIN, "write", id=m.id))
+    check("and the screen has the user's own words to send again", form["inputs"][0]["value"] == "My own words" and form["submit"]["args"] != args, form)
+    for bad in ({}, {"shown": "0" * 16}, {"shown": None}):
+        await press(ROBIN, "send", **{**{k: v for k, v in form["submit"]["args"].items() if k != "shown"}, **bad}, text="My own words")
+    check("without what was shown, or with a made-up one, nothing goes", not SENT, SENT)
+    await press(ROBIN, "send", **form["submit"]["args"], text="My own words")
+    check("then it goes, answering the newer one", SENT == [(ROBIN.name, "whatsapp", "15550100@c.us", "My own words", "w2")], SENT)
+
+
+async def test_mail_address() -> None:
+    """A mail's answer goes to the one address the screen shows."""
+    fresh()
+    MAIL["g1"] = {"subject": "Your appointment", "text": TEXT, "from_name": "Noga Clinic", "from_email": "office@noga.example", "thread_id": "t1",
+                  "at": clock.now().isoformat()}
+    ANSWERS.append(ANSWER)
+    await hooks.mail_came(ROBIN, {"message_id": "g1", "thread_id": "t1", "from_name": "Noga Clinic", "from_email": "office@noga.example",
+                                  "subject": "Your appointment", "snippet": TEXT, "labels": "INBOX"})
+    await work.read_waiting(ROBIN)
+    m = open_(ROBIN)[0]
+    ADDRESS[0] = "bookings@noga.example"
+    screen = await draw(ROBIN, "write", id=m.id)
+    form = form_of(screen)
+    check("the real address is on the screen", "bookings@noga.example" in str(screen["sections"]), screen)
+    ADDRESS[0] = "someone@else.example"
+    await press(ROBIN, "send", **form["submit"]["args"], text="Hi")
+    check("another one at the tap: nothing goes", not SENT, SENT)
+    ADDRESS[0] = ""
+    screen = await draw(ROBIN, "write", id=m.id)
+    check("no one address to answer: the text to copy", not form_of(screen) and screen["sections"][0]["title"].startswith("Copy"), screen)
+    ADDRESS[0] = RuntimeError("Gmail is down")
+    screen = await draw(ROBIN, "write", id=m.id)
+    check("Gmail cannot be read: said, and the text to copy", not form_of(screen) and "can't be read" in str(screen["sections"]), screen)
+    ADDRESS[0] = "bookings@noga.example"
+    await press(ROBIN, "send", **form["submit"]["args"], text="Hi")
+    check("the one shown: it goes", SENT == [(ROBIN.name, "gmail", "t1", "Hi", "g1")], SENT)
+
+
+async def test_turned_off() -> None:
+    fresh()
+    await chat(ROBIN, "w1", TEXT, ANSWER)
+    for user in (ROBIN, GAL):
+        store.enqueue(user, Incoming(WHATSAPP, "w2", "Your order number 881199 is confirmed", "Olive", "o@c.us", service=True))
+        await speak.say(user, speak.Say("matters.late", "k", "The refund from Olive Shop is late"))
+    addon_store.disconnect(ROBIN, "matters")
+
+    def kept(user: Any) -> List[Any]:
+        with connection() as conn:
+            return [tuple(r) for r in conn.execute("SELECT ref, data FROM matter_queue WHERE user_id = ? AND state = 'waiting'", (user.id,))]
+    check("turned off: the messages that waited to be read are gone, for this user only", not kept(ROBIN) and len(kept(GAL)) == 1, kept(ROBIN))
+    check("and what waited to be said", not [s for s in says(ROBIN) if s["state"] == "held"] and len([s for s in says(GAL) if s["state"] == "held"]) == 1,
+          says(ROBIN))
+    addon_store.connect(ROBIN, "matters")
+    check("on again: the matters are there", [m.party for m in open_(ROBIN)] == ["Noga Clinic"])
+
+
 async def test_maya() -> None:
     fresh()
     data = {"message_id": "w1", "chat": "Noga Clinic", "chat_id": "c", "sender": "Noga Clinic", "chat_kind": "person", "business": True,
@@ -600,7 +785,7 @@ async def test_maya() -> None:
 
 async def main() -> None:
     for test in (test_reading, test_two_in_one, test_lies, test_left_out, test_mail, test_caps, test_mismatch, test_said, test_fixes, test_closing, test_same,
-                 test_not_a_matter, test_write, test_maya):
+                 test_not_a_matter, test_write, test_another_sender, test_carrier, test_one_business, test_shown_is_sent, test_mail_address, test_turned_off, test_maya):
         await test()
 
 

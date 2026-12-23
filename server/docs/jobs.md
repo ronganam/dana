@@ -331,6 +331,10 @@ what she needs, **Yes** / **Not this one**. The add-on's setting "Offer to take 
 - **Code checks the answer** (`_checked`): a task from the list it was shown, confidence 0.8 or more, a first step
   of one line without a link, address or long number, and a plain "no" to each of: only physical, theirs alone to
   decide, costs money. Anything else, or a call that failed: no offer. It is not tried again that day.
+- **A yes counts for the task that was offered.** When its title or notes say something else since (`task_text`, a hash
+  taken with the offer), or a connected app or a conversation about others' messages wrote in it, the card goes, and a yes
+  that comes anyway makes no job: it says why and the offer is taken back. A job's goal is the user's own words; an app must
+  not write them between the offer and the yes.
 - **Yes** makes the job from the task (its text is the goal, so it is framed in every run and rule 5 holds) and
   starts it. When that job is closed **done**, the tasks add-on asks "Done? <task>" (`task_looks_done`; its own card,
   nothing is completed by itself); reopened, the question goes (`task_not_done`). A stopped job asks nothing.
@@ -338,8 +342,8 @@ what she needs, **Yes** / **Not this one**. The add-on's setting "Offer to take 
   after three days and its task may come back after 30.
 - The Jobs page lists the noes and the pause; each can be taken back.
 
-Tables (`m0002_offers`): `job_offers` (one row per task: `open | accepted | declined | lapsed`, and its `job_id`),
-`job_offer_pause`. Tests: `bin/test test_job_offers`.
+Tables (`m0002_offers`, `m0003_offer_text`): `job_offers` (one row per task: `open | accepted | declined | lapsed`, and its `job_id`),
+`job_offer_pause`. Turning the add-on off deletes the offer that waits; the noes stay. Tests: `bin/test test_job_offers`.
 
 ## The Jobs page
 

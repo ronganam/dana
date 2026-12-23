@@ -11,7 +11,7 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import action_log
-from core.addons import Connection, StyleItem, StyleSource, store
+from core.addons import Connection, StyleItem, StyleSource, isolate, store
 from core.users import User
 from addons.telegram_account import client as tg, tools
 from addons.telegram_account.config import ADDON
@@ -141,4 +141,5 @@ async def send(user: User, chat_id: str, text: str, reply_to: str = "") -> str:
         except Exception as e:
             raise ValueError(f"Telegram did not confirm it: {tg.explain(e, conn)} Look at the chat before you send it again.") from e
         return str(ids[0]) if ids else ""
-    return await action_log.tapped(user, "send_telegram_message", {"chat": f"{tools.EXACT_ID}{chat_id}", "text": text}, call)
+    return await action_log.tapped(user, "send_telegram_message", {"chat": f"{tools.EXACT_ID}{chat_id}", "text": text}, call,
+                                   said=lambda: f"You sent a Telegram message to {isolate(found.name, 120)}")

@@ -321,7 +321,7 @@ def same_as(record: Record, matters: Sequence[Matter]) -> Tuple[str, Optional[Ma
     kin = [m for m in matters if family(m.type) == family(record.type)]
     key = reference_key(record.reference)
     if key:
-        numbered = [m for m in kin if reference_key(m.reference) == key and (len(key) >= 6 or alike(m.party, record.party))]
+        numbered = [m for m in kin if reference_key(m.reference) == key and (len(key) >= OWN_NUMBER or alike(m.party, record.party))]
         if numbered:    # one number may hold two dates (a flight there and back): the nearest one
             return SAME, min(numbered, key=lambda m: _days_apart(record, m))
     could = [m for m in kin if _one_party(m, record) and not _clash(m, record)]
@@ -340,6 +340,18 @@ def same_as(record: Record, matters: Sequence[Matter]) -> Tuple[str, Optional[Ma
 
 def _amounts_agree(a: Record, b: Record) -> bool:
     return a.amount is None or b.amount is None or a.amount == b.amount or family(a.type) == "date"
+
+
+OWN_NUMBER = 6      # a reference this long is one matter's alone, whoever writes it
+
+
+def carrier_news(m: Matter, r: Record) -> Optional[Record]:
+    """What a sender who is not the matter's own may tell about it: only a parcel's news under the parcel's own number
+    (a courier writes about a shop's order), and of that only when it comes and how far it is. None: nothing."""
+    key = reference_key(m.reference)
+    if family(m.type) != "parcel" or r.type != "delivery" or len(key) < OWN_NUMBER or key != reference_key(r.reference) or r.status == CANCELLED:
+        return None
+    return Record(r.type, m.party, m.evidence, r.status, starts_at=r.starts_at, ends_at=r.ends_at, due_at=r.due_at)
 
 
 def merge(m: Matter, r: Record, told: datetime.datetime) -> Matter:

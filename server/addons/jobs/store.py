@@ -40,6 +40,13 @@ def task_of(user: User, job_id: int) -> Optional[str]:
     return str(r["task_id"]) if r else None
 
 
+def drop_offer(user: User) -> None:
+    """Forget the offer that waits for an answer (``offers.py``); what the user said no to stays."""
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM job_offers WHERE user_id = ? AND state = 'open'", (user.id,))
+        conn.commit()
+
+
 def session_id(job_id: int) -> str:
     return f"job-{job_id}"
 

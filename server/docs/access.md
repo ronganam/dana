@@ -469,8 +469,13 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   whoever presses Retry (knowledge migration `m0006_link_marks` does the same
   for the links of rows an app has words in). What remains: a public host
   the link names may still be reached (that is the point of a download), and
-  the gate checks addresses, not what a public server answers. Today the knowledge add-on's link download is the only
-  fetch of a URL a user or a model chooses: the browser runs in its own
+  the gate checks addresses, not what a public server answers. **A web page a watch
+  follows** (`addons/pages/fetch.py`, docs/pages.md) goes through a gate of its
+  own for each request, a redirect's and robots.txt's too, **whoever the user
+  is, an admin included**: Dana looks at it for weeks with nobody watching, so
+  no page can lead her into the home network. Its address must stand in the
+  user's own words, or they say yes to it. These two are the only
+  fetches of a URL a user or a model chooses: the browser runs in its own
   worker and is not offered to apps (`browse` asks in an untrusted turn), a
   TV or Home Assistant fetches what it plays itself (`open_on_tv` and
   `call_ha_service` with a media URL ask in a turn that read others' words),
@@ -478,6 +483,27 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   checked before Dana connects but not at connect time (a name rebound to the
   home network then meets a certificate it cannot match), and web search
   fetches only its engine.
+- **What Dana does without asking, and what a yes covers.** Never on words
+  somebody else could have written:
+  - an event Dana measured herself (in or out of the car, a place of the
+    user's, a wake) fires the user's own watch as a set time does; an installed
+    add-on can't declare one, and in doubt the event is others' text
+    (docs/watches.md, "What Dana measured itself");
+  - exactly one call of the user's own watch, its arguments written in the
+    watch, after three approvals and a yes; the tool must allow it and every
+    rule is checked again at each fire (docs/watches.md, "Without asking");
+  - a task Dana offered to take becomes a job on the user's yes, only while the
+    task still says what it said when she offered and no app or others'
+    messages wrote in it (docs/jobs.md, "I can take this one").
+
+  A text sent in the user's name (a prepared answer, a message to a business)
+  goes out only on their tap on the whole text. The server keeps the
+  recipient with it, a mail's one address too, and refuses when it is no longer
+  the one the screen showed.
+- **Others' text can't hold the server.** The patterns that read it are
+  bounded, a page's or mail's encoding counts only when it is in
+  `core/charset.py`, and what is long is read in a thread;
+  `tests/test_hostile_text.py` holds each reader to a time limit.
 - **The WAHA webhook** (`/webhook/waha`) is accepted only when WAHA signed
   the raw body with `WAHA_WEBHOOK_SECRET` (`X-Webhook-Hmac`: hex HMAC-SHA512,
   compared in constant time; `X-Webhook-Hmac-Algorithm` must be `sha512`), or
@@ -756,6 +782,10 @@ Rules:
 | `cameras` | Frigate | none | `url` (an address; none) | changed only by a user with `manage_users` (for anyone); no tools, only the camera endpoints (`/api/frigate/*`, `/api/cameras` (the TV's camera picker), `/api/camera/{entity}/proxy`), each for the caller's own Frigate, 403 `not_connected` without the addon; the two that go through Home Assistant also need `homeassistant`; caches per connection (docs/dashboard.md) |
 | `money` | transactions, dashboards, savings and tools in the user's currency; statement files imported (CSV, OFX, QIF) or bank / card logins brought by a provider addon (e.g. `money_il` from the catalog, with its worker) | none of its own: each bank / card login is a row of `money_sources`, its credentials a Fernet token under the same `CREDENTIALS_KEY`, decrypted only in `addons/money/sync.py` to start the provider's sync, never returned by an API or tool, never logged | `MONEY_SYNC_TIMES` is server-wide | built in for nobody: connected per user; sources, accounts, transactions, rules, syncs and code requests per user (another user's source / request id answers 404); disconnecting deletes all of them and the user's browser profiles. SMS sign-in codes are never stored or logged: the phone posts them to `/api/money/code-requests/{id}`, and a Telegram message of only 4–8 digits is taken as the code (before the agent, history or logs) only while that user has a pending request (docs/money.md) |
 | `browser` | a Chromium in the browser worker (sidecar) | none: sign-ins are the user's own, typed in the live view, and stay in their profile folder (`<data dir>/browser/profiles/<user id>/`, plain files, left out of backups) | `ask` (`auto`), `lan` (true), `default_session` ("": the first profile) | connected per user; sessions, tasks and profiles per user (another user's id answers 404, the live view WebSocket too); input reaches a browser only while its user has control; every page is text written by others (the sub-agent's results are untrusted, `browse` is `acts_outside`); the ask mode decides which steps wait for Allow, and `browser_continue(approve=true)` asks with the card; the browser's traffic goes through the worker's proxy, which refuses loopback and link-local always and private ranges with `lan` off; disconnecting closes the user's sessions and deletes their profiles (docs/browser.md) |
+| `style` | How you write | none | none (its sources are switches on its page, all off until the user turns them on) | built in, on by default. Reads only the user's own connections (`whatsapp`, `gmail`, `telegram_account`), and only the sources that are on; the messages are read, counted and forgotten, never stored; what is kept is counts, cards, masked examples and drafts, per user. It writes and never sends (docs/style.md) |
+| `matters` | bookings, orders, refunds, visits from businesses' messages | none | none | built in, on by default. Per user, from their own mail, WhatsApp, phone, calendar and money add-ons, each while connected. A message to a business goes out only on a tap on its whole text, to the sender the matter began with, who is the one the screen named: neither the client nor a model gives a recipient (docs/matters.md) |
+| `travel` | when to leave for an event | `google_key` (server setting, or `GOOGLE_ROUTES_KEY`) | `buffer`, `mode` | built in, off until the user turns it on. With a key, the addresses of the user's events and the place they leave from (Home included) go to `routes.googleapis.com`; never an event's title, notes or guests. Without one nothing leaves the server (docs/travel.md) |
+| `pages` | web pages the user's watches name | none | none | built in, on by default; does nothing until a watch names a page. Every request goes through `outbound.Gate`, an admin's too ("Security rules", user-triggered fetches); no cookies and no sign-in (docs/pages.md) |
 | `ops` | kubectl, Python | none | none | `admin` only; never turned on by itself; `run_python` asks first and is not a sandbox ("Security rules") |
 
 Server-wide configuration stays in env: model keys and model names, the
@@ -1196,6 +1226,17 @@ needing it is 403 `not_connected`; the polled `/api/briefing/today` and
 `/api/review/latest` answer null). Every prompt is written for its user from
 their profile (`core/user_profile.for_user`, see "User"); Dana's instructions
 hold only the parts of the addons they have (see "Addon").
+
+What Dana says unasked (`says`, `say_kinds`, `say_settings`: what was said, how
+each kind is told, how many a day; docs/speak.md), the calls a watch may make
+without asking (`standing`), how they write (`style_*`), their matters
+(`matters`, `matter_*`), when to leave (`travel_*`), the pages they follow
+(`pages`; two users of one page share only the fetch, half an hour in memory)
+and the tasks Dana offered to take (`job_offers`) are per user too, and go with
+them: every table by its `user_id`, and the marks core keeps by name
+(`system_marks`, `speak:<user id>:…`) in `users.remove`. Turning an add-on off
+deletes the messages' text it kept and what it still wanted to say; what the user
+decided stays. None of it is offered to connected apps.
 
 Proactive messages go through one function, `notify(user, …)`: their Telegram
 chat if they have one today; their phone through `addons/phone/push.py`

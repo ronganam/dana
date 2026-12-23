@@ -1,7 +1,7 @@
 """The gmail addon's jobs: ``inbox`` (``gmail.email.received`` for new mail,
 about every minute: event_types.py) and its daily prune; the ``money_evidence``
 provider (an announced email naming a charge's amount: docs/money.md,
-"Explaining a charge"), ``mail_text`` (one email's whole text: docs/matters.md), and ``style_source``,
+"Explaining a charge"), ``mail_text`` (one email's whole text: docs/matters.md), ``answer_address``, and ``style_source``,
 ``chat_thread`` and ``send_text`` (docs/style.md)."""
 
 import datetime
@@ -92,6 +92,13 @@ async def chat_thread(user: User, to: str, limit: int) -> Dict[str, Any]:
     """The latest messages of the chat ``to`` names (a name or a ``to_key``), for a draft: ``{to_key, name, messages}`` (``messages``:
     ``{id, at, from_me, sender, text}``, oldest first; None: they could not be read). ValueError: none or several match."""
     return await style.thread(user, to, limit)
+
+
+@addon.provide("answer_address")
+async def answer_address(user: User, message_id: str) -> str:
+    """The one address ``send_text`` answers the mail ``message_id`` at, for a screen to show before the tap; "" when there
+    is none. Raises when Gmail could not be read (docs/gmail.md)."""
+    return await style.address(user, message_id)
 
 
 @addon.provide("send_text", source="gmail")

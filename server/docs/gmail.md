@@ -36,7 +36,7 @@ There is no permanent delete, no label management and nothing that touches filte
 **Listings** (`search_emails`, `list_unread_emails`): one `messages.list`, then one batch request for the listed messages with a `fields` mask (headers and the shape of the parts, no bodies). Each result: message id, thread id, from, to, subject, date in the user's zone (`core.clock`, from Gmail's `internalDate`), snippet, unread, has attachments. `limit` is capped at 25.
 
 **Reading**:
-- Body: the plain-text parts; when there are none, the HTML parts turned into text with the standard library (`html.parser`): scripts, styles, the head and images dropped, block tags as line breaks, quoted blocks marked `>`, a link shown as its words followed by its address. The charset of each part is honoured. Attached files are never part of the body.
+- Body: the plain-text parts; when there are none, the HTML parts turned into text with the standard library (`html.parser`): scripts, styles, the head and images dropped, block tags as line breaks, quoted blocks marked `>`, a link shown as its words followed by its address. The charset of each part is honoured when it is one mail is written in (`core/charset.py`), else it is read as UTF-8; the same for encoded names and subjects. Attached files are never part of the body.
 - A reply's quoted chain is cut at its start ("On … wrote:", "-----Original Message-----", an Outlook `From: / Sent: / Subject:` block, the Hebrew forms, or a trailing block of `>` lines) and marked `[… the earlier messages quoted below this point were cut; read_email_thread shows the whole conversation]`. A forward (`Fwd:` / `FW:` / `הועבר:`) is not cut: what it carries is the point.
 - A long body is cut at 6,000 characters (`BODY_MAX_CHARS`) with `[… cut: the first N of M characters are shown]`. A thread shows its newest 20 messages, each body cut to between 300 and 1,500 characters depending on how many there are.
 - Attachments are listed by name, type and size; nothing is downloaded.
@@ -86,7 +86,12 @@ What this does not cover: the add-on is not offered in realtime voice at all (wh
 only once they turn it on: without the quoted chain, forwards, calendar answers, "Sent from my…", and the signature
 (what follows `--`, or the block of lines many mails end with; how they close, "Thanks, Robin", stays). It also gives
 `chat_thread`: the latest conversation with the one address a name means, or the one a mail's id is in, for a draft;
-and `send_text`: an answer to one mail, to its sender only, that the user sent with a tap (docs/style.md, "Sending").
+`send_text`: an answer to one mail that the user sent with a tap (docs/style.md, "Sending"); and `answer_address`
+(`async f(user, message_id) -> str`): where that answer goes, for the screen that shows it. **A tapped answer goes to one
+address** (`compose.one_address`): the `Reply-To` when it is a single address of the sender's own business (the same domain
+or one under it, no public mail provider) that somebody reads (no no-reply address), else the sender's own when somebody
+reads it, else nobody, and there is nothing to tap; for a mail the user wrote, its one recipient. So a mail cannot send the user's words to an address they never saw. The chat tool
+`reply_to_email` keeps the ordinary rules above: its approval card shows every address.
 
 `mail_text` (`@addon.provide`, for `matters.md`): one message whole, `await f(user, message_id)` → `{subject, text, from_name, from_email, thread_id, at}` (`text`: its own words, at most 8,000 characters, a quoted chain cut), None when it is gone; it raises when Gmail cannot be read. All of it is others' text.
 

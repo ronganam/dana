@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
-from core import user_rows, users
+from core import speak_store, user_rows, users
 from core.db import ChangeWatch, connection, get_db_connection
 from core.users import User
 from core.addons import addresses, crypto, state
@@ -716,7 +716,8 @@ def reconnects(user: User, name: Optional[str] = None) -> List[Reconnect]:
 
 
 def disconnect(user: User, name: str, *, by: Optional[User] = None) -> bool:
-    """Remove ``user``'s addon of ``name`` (credentials included).
+    """Remove ``user``'s addon of ``name`` (credentials included); what it wanted to
+    say and still waited (docs/speak.md) goes with it.
     Returns False when it was not connected. ``by``: who makes the change
     (see :func:`connect`).
 
@@ -735,6 +736,8 @@ def disconnect(user: User, name: str, *, by: Optional[User] = None) -> bool:
     invalidate()
     if cur.rowcount:
         logger.info(f"Disconnected {name} for user {user.id}")
+        if addon.says:
+            speak_store.drop_waiting(user, [f"{name}.{k.name}" for k in addon.says])
         _changed(addon, user)
     return cur.rowcount > 0
 

@@ -37,6 +37,11 @@ async def still_true(user: User, key: str, data: Dict[str, Any]) -> Optional[boo
     return await plan.still_so(user, data, clock.now())
 
 
+@addon.still_true("early")
+async def still_tomorrow(user: User, key: str, data: Dict[str, Any]) -> Optional[bool]:
+    return await plan.still_planned(user, data, clock.now())
+
+
 @addon.day_items
 def leaving(user: User, ctx: NowContext) -> List[DayItem]:
     """"Leave for Dentist", at the leaving time, for each event whose way is known."""
