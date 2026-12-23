@@ -36,7 +36,7 @@ from core import budget, clock, events, llm, user_profile, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.phone import known, loops, suggestions, tracked
+from addons.phone import draft_block, known, loops, suggestions, tracked
 from addons.phone.calls.analysis import analysis_schema, normalize_analysis, pointer_rule
 from addons.phone.calls.context import feedback_prompt, gather_context, known_block
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
@@ -191,7 +191,8 @@ async def _process(user: User, ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
             for n in part:
                 if n["id"] in answers:
                     d = _source_rules(user, n, triage.decide(answers[n["id"]], rule=n["_rule"],
-                                                             low_engagement=n["_low"]))
+                                                             low_engagement=n["_low"],
+                                                             direct=bool(draft_block.chat_of(n)["chat_id"])))
                     decided[n["id"]] = _store(user, n, d, "done", judge.model())
                 else:
                     _not_judged(user, n, error)

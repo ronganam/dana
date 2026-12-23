@@ -225,9 +225,10 @@ def _noul(answers: Dict[str, Any], name: str) -> float:
 
 
 def decide(answers: Dict[str, Any], *, rule: Optional[str] = None,
-           low_engagement: bool = False) -> Dict[str, Any]:
+           low_engagement: bool = False, direct: bool = False) -> Dict[str, Any]:
     """The truth table. ``rule`` is the user's per-app/sender rule ('mute'|'important'|'alert');
-    ``low_engagement`` means they swipe away nearly everything from this app."""
+    ``low_engagement`` means they swipe away nearly everything from this app; ``direct``: it was written in a chat
+    of one person with the user, so it is to them whoever it speaks to ("Dana, remind him to …")."""
     cat = (answers.get("category") or {}).get("choice") or "other"
     if cat not in CATEGORIES:
         cat = "other"
@@ -256,7 +257,7 @@ def decide(answers: Dict[str, Any], *, rule: Optional[str] = None,
     # calendar keeps showing, not a receipt, not a device state they fix on
     # the spot. Unsettled answers (0.3–0.7) don't block.
     own = _noul(answers, "owner_wrote_it")
-    to_me = _noul(answers, "addressed_to_owner")
+    to_me = 1.0 if direct else _noul(answers, "addressed_to_owner")
     tracked = _noul(answers, "tracked_elsewhere")
     record = _noul(answers, "record_only")
     clears = _noul(answers, "self_clearing")

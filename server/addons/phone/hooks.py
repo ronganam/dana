@@ -84,6 +84,29 @@ async def resume_unfinished(user: User) -> None:
     notification_processing.resume_unfinished(user)
 
 
+@addon.job(at_start=True, timeout=1200)
+async def read_missed_whatsapp(user: User) -> int:
+    """Read ``user``'s WhatsApp messages a restart lost: those waiting in memory for their chat to go quiet, and those
+    that came while Dana was down. (WhatsApp's server may be starting too: a few tries.) Only this add-on reads them
+    again: a watch may have acted on them already."""
+    for wait in (0, 30, 120):
+        await asyncio.sleep(wait)
+        try:
+            found = await notification_whatsapp.missed(user)
+            break
+        except Exception as e:
+            logger.warning(f"Reading the WhatsApp messages user {user.id} got around the restart failed: {e!r}")
+    else:
+        return 0
+    for data in found:
+        _own_whatsapp(user, data)
+    await asyncio.gather(*(notification_whatsapp.on_message(user, data) for data in found))
+    theirs = sum(1 for data in found if not data.get("from_me"))
+    if theirs:
+        logger.info(f"WhatsApp: read {theirs} message(s) user {user.id} got around the restart")
+    return theirs
+
+
 @addon.job(every=minutes(5))
 async def retry_triage(user: User) -> int:
     """Queue ``user``'s notifications still waiting for a triage answer."""
@@ -166,15 +189,19 @@ async def zones_changed(user: User, data: Dict[str, Any]) -> None:
     await push.send(user, "zones_changed", {"changed_at": clock.now().isoformat(timespec="seconds")}, replace=True)
 
 
+def _own_whatsapp(user: User, data: Dict[str, Any]) -> None:
+    if data.get("from_me"):
+        loops.on_own_message(user, str(data.get("chat") or ""), str(data.get("chat_id") or ""),
+                             data.get("chat_kind") != "person", at=data.get("at"))
+
+
 @addon.on("whatsapp.message.received")
 async def whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     """A WhatsApp message through WAHA: the user's own closes their open loops with that
     person (loops.py); a voice note's transcript goes on its Inbox row and in one phone
     notification; others' are the source of WhatsApp suggestions while WAHA covers the
     user (notifications/whatsapp.py)."""
-    if data.get("from_me"):
-        loops.on_own_message(user, str(data.get("chat") or ""), str(data.get("chat_id") or ""),
-                             data.get("chat_kind") != "person", at=data.get("at"))
+    _own_whatsapp(user, data)
     await notification_voice.on_message(user, data)
     await notification_whatsapp.on_message(user, data)
 
