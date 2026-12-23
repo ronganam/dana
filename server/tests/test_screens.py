@@ -99,7 +99,7 @@ for name in ("garden", "shed"):
     def bed(user, ctx):
         if ctx.params.get("id") != "1":
             raise screens.Refused("No such bed.", 404)
-        return Screen("ערוגת עגבניות", "Tomatoes", sections=[Section("", rows=[Row("Water", value="Daily")])],
+        return Screen("ערוגת עגבניות", "Tomatoes", sections=[Section("", rows=[Row("Water", value="Daily"), Row("What it cost", action=Action("Open", link="/money"))])],
                       primary=Action("Done", action="done", confirm="Mark it done?"))
 
     @addon.screen("hidden", title="Hidden", nav=False)
@@ -152,6 +152,10 @@ for name in ("garden", "shed"):
                 return Screen("Shed", filters=Filters([ask]))
             return Screen("Shed", sections=[Section("", inputs=[ask], submit=Action(
                 "Go", open=Open("tools")) if m == "long_open" else Action("Go", action="go"))])
+        if m == "link":  # another site
+            return Screen("Shed", primary=Action("Go", link="//evil.example"))
+        if m == "link_form":
+            return Screen("Shed", sections=[Section("", inputs=[Input("n", "Name")], submit=Action("Go", link="/money"))])
         if m == "dict":
             return {"title": "Shed"}
         return Screen("Shed")
@@ -270,7 +274,7 @@ async def test_list_and_render() -> None:
           and form["submit"] == {"label": "Show", "open": {"screen": "beds", "params": {}}}, form)
     notes = wire["sections"][3]["form"]["inputs"][1]
     check("render: a multiline input keeps its line breaks (version 3)",
-          screens.VERSION == 3 and notes["type"] == "multiline"
+          screens.VERSION == 4 and notes["type"] == "multiline"
           and notes["value"] == "Stake the tall ones.\nלהשקות לפני תשע", notes)
     filters = wire["filters"]
     check("render: the filters: their inputs typed and the pair to swap",
@@ -299,7 +303,7 @@ async def test_validation() -> None:
     for mode, words in (("two", "one trailing thing"), ("icon", "icons"), ("tool", "not a tool of the shed"),
                         ("action", "not a @addon.screen_action"), ("dict", "must return a Screen"),
                         ("swap", "swap names two different filters"), ("long", "keep it to 4000"),
-                        ("long_open", "not to a screen's params"), ("long_filter", "goes in a form")):
+                        ("long_open", "not to a screen's params"), ("link", "a path inside Dana"), ("link_form", "can't go to a link"), ("long_filter", "goes in a form")):
         shed.MODE["m"] = mode
         try:
             await screens.render(ROBIN, "shed", "tools", {})

@@ -82,7 +82,7 @@ that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
   (`dana.js` adds it to inputs it did not draw).
 - **Menus** (`.dn-menu`, `Dana.menu`): `--surface-high`, 16 px corners, popping in from the button.
 - **Dialogs** (`.modal-overlay` > `.modal-content`, `.ibx-modal` > `.ibx-modal-card`): `--surface-high`, 28 px
-  corners over the scrim; below 600 px they are bottom sheets.
+  corners over the scrim; below 600 px they are bottom sheets (`styles.css`; `.ibx-modal`'s in `kit.css`).
 - **Snackbars** (`.ibx-toast`, `.app-toast`, `showAppToast`): the inverse surface, an action (Undo) in the inverse
   accent, above the bottom bar on a phone. `showAppToast(text, {label, run}, sticky)`; `sticky` stays until its
   action is pressed (what went wrong).
@@ -114,7 +114,10 @@ Calls, Calendar…).
   browser in `Dana.store` under `dana_nav_places_v3_<user id>` (a JSON list of ids; unknown ids skipped; the key's
   number goes up when the defaults change). The ids stay `now`, the page's key and `more`, so links keep working.
 - **Phone** (below 840 px): the bottom bar holds the places and **Library**, a core screen (`more`): one list of every
-  other page by name, the add-ons' described screens among them (`/api/screens`), Settings last, and Edit.
+  other page by name, the add-ons' described screens among them (`/api/screens`), Settings last, and Edit. A name that
+  does not explain itself has a few words under it (`Nav(..., text=)`, a screen's `description=`): what you find there,
+  not how it works. Order: what the user runs (Reminders, Shopping, Money), what Dana does for them (Jobs 22,
+  Watching 25, Open matters 27, Leave on time 28, What Dana noticed 29), then what she knows (People … How you write 61).
 - **Wide**: the rail (88 px) holds the brand (opens the Day), the places, Library (a flyout beside the rail with the
   same rows), and Settings at its foot. A rail item is an icon in a 56 × 32 pill (accent container when current)
   over its label.

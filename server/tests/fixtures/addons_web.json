@@ -356,7 +356,8 @@
       "icon": "shopping-cart",
       "label": "Shopping",
       "order": 10,
-      "primary": false
+      "primary": false,
+      "text": ""
      },
      "panel": "/addons/shopping/web/shopping.js",
      "style": "/addons/shopping/web/shopping.css",
@@ -508,7 +509,8 @@
         "icon": "check-square",
         "label": "Reminders",
         "order": 5,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/tasks/web/tasks.js",
        "style": "/addons/tasks/web/tasks.css",
@@ -589,7 +591,8 @@
         "icon": "shopping-cart",
         "label": "Shopping",
         "order": 10,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/shopping/web/shopping.js",
        "style": "/addons/shopping/web/shopping.css",
@@ -656,7 +659,8 @@
         "icon": "folder",
         "label": "Projects",
         "order": 50,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/knowledge/web/projects.js",
        "style": "/addons/knowledge/web/projects.css",
@@ -727,7 +731,8 @@
         "icon": "star",
         "label": "About you",
         "order": 60,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/about/web/about.js",
        "style": "/addons/about/web/about.css",
@@ -815,7 +820,8 @@
         "icon": "users",
         "label": "People",
         "order": 40,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/people/web/people.js",
        "style": "/addons/people/web/people.css",
@@ -975,7 +981,8 @@
         "icon": "messages-square",
         "label": "Messages",
         "order": 30,
-        "primary": true
+        "primary": true,
+        "text": ""
        },
        "panel": "/addons/phone/web/inbox.js",
        "style": "/addons/phone/web/inbox.css",
@@ -1001,7 +1008,8 @@
         "icon": "phone",
         "label": "Calls",
         "order": 90,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/phone/web/calls.js",
        "style": "/addons/phone/web/calls.css",
@@ -2067,7 +2075,8 @@
         "icon": "radar",
         "label": "Watching",
         "order": 25,
-        "primary": false
+        "primary": false,
+        "text": "What Dana looks out for"
        },
        "panel": "/addons/watches/web/watches.js",
        "style": "/addons/watches/web/watches.css",
@@ -2158,8 +2167,9 @@
        "nav": {
         "icon": "briefcase",
         "label": "Jobs",
-        "order": 15,
-        "primary": false
+        "order": 22,
+        "primary": false,
+        "text": "What Dana takes care of for you"
        },
        "panel": "/addons/jobs/web/jobs.js",
        "style": "/addons/jobs/web/jobs.css",
@@ -3618,7 +3628,8 @@
         "icon": "calendar",
         "label": "Calendar",
         "order": 70,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/calendar/web/calendar.js",
        "style": null,
@@ -4827,7 +4838,8 @@
         "icon": "check-square",
         "label": "Reminders",
         "order": 5,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/tasks/web/tasks.js",
        "style": "/addons/tasks/web/tasks.css",
@@ -4908,7 +4920,8 @@
         "icon": "shopping-cart",
         "label": "Shopping",
         "order": 10,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/shopping/web/shopping.js",
        "style": "/addons/shopping/web/shopping.css",
@@ -7688,7 +7701,8 @@
         "icon": "calendar",
         "label": "Calendar",
         "order": 70,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/calendar/web/calendar.js",
        "style": null,
@@ -9684,7 +9698,8 @@
         "icon": "calendar",
         "label": "Calendar",
         "order": 70,
-        "primary": false
+        "primary": false,
+        "text": ""
        },
        "panel": "/addons/calendar/web/calendar.js",
        "style": null,

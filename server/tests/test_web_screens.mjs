@@ -334,6 +334,10 @@ answer = () => ({ status: 200, body: F.detail });
 sb.openScreen("screens", "garden/other0");
 await settle();
 check("it opens once the server answers", $("h1").textContent === F.detail.title && !$(".dn-empty"));
+sb.DanaLive = { openTarget: (link) => ({ type: "screen", id: link.slice(1), arg: null }) };
+$$("button").find((b) => (b.getAttribute("aria-label") || "").endsWith(": What it cost")).click();
+await settle();
+check("a link opens its page, asking the server nothing", tab === "money" && location.pathname === "/" && !acts().length);
 
 console.log(`\n${pass}/${pass + failures.length} passed`);
 if (failures.length) process.exit(1);

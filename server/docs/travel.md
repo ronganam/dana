@@ -67,7 +67,7 @@ It is said through `core.speak` as `travel.leave` (`speak.md`), about 15 minutes
 ## Where it shows
 
 - **The day's line**: "Leave for Dentist" at the leaving time, by Dana, opening the event; only once it is known (`@addon.day_items`).
-- **The page** `/screens/travel/leave`: today's events with where from, how long, by "your own drives" or "Google, with traffic", and the leaving time, or why not; what is missing (the calendar, the phone's location, Home, a key); how they travel (car, public transport, walking) and the minutes to spare; what Google gets.
+- **The page** `/screens/travel/leave`: today's events, each with its time, where from, how long, by "your own drives" or "Google, with traffic", and the leaving time, or why not; what is missing (the calendar, the phone's location, Home, a key); how they travel (car, public transport, walking) and the minutes to spare; what Google gets.
 - **The self-check** fails when Google refuses the key, or has not answered for 3 hours.
 
 ## What is kept

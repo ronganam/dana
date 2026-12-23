@@ -557,8 +557,8 @@ async def test_users() -> None:
     check("a model is not told that Dana leaves", "Leave for Dentist (Dana worked this out)" in said[0]["items"], said)
     page = await _page(ROBIN)
     row = page["sections"][0]["rows"][0]
-    check("the page: from where, how long, how it is known", row["title"] == "12:00 Dentist"
-          and row["text"] == "From Home, 35 min by Google, with traffic" and row["trailing"] == {"value": "Leave 11:20"}
+    check("the page: from where, how long, how it is known", row["title"] == "Dentist"
+          and row["text"] == "12:00 · From Home, 35 min by Google, with traffic" and row["trailing"] == {"value": "Leave 11:20"}
           and "Yoga" not in json.dumps(page), page)
     check("the page: says plainly what Google gets", "are sent to Google Maps" in page["sections"][-1]["text"])
     with users.acting_as(ROBIN):

@@ -99,7 +99,8 @@ check("time triggers in words: today, relative to another (before / after, hours
 check("actions in words: tell me quoted, an agent that asks first, a tool that just acts",
   C.actionWords(transfer.on_match[0]) === "Tell me “The transfer arrived”"
   && C.actionWords(agentSpec.on_match[0]) === "Agent: Add it to my calendar (asks you first)"
-  && C.actionWords({ type: "tool", tool: "whatsapp_send", autonomy: "act_and_tell" }) === "Run whatsapp_send");
+  && C.actionWords({ type: "tool", tool: "whatsapp_send", autonomy: "act_and_tell", args_json: '{"chat":"Noa","text":"On my way"}' }) === "Whatsapp send “On my way”"
+  && C.actionWords({ type: "notify", text: "{sender}: {text}" }) === "Tell me what happened" && C.actionWords({ type: "notify", text: "Rent: {amount}" }) === "Tell me “Rent: …”");
 
 const chips = C.triggerChips(agentSpec, NOW);
 check("chips: an event trigger with its lane's icon and hue, the AI check flagged; time chips amber",
@@ -107,7 +108,7 @@ check("chips: an event trigger with its lane's icon and hue, the AI check flagge
   && C.triggerChips(reminder, NOW)[0].kind === "time" && C.triggerChips(reminder, NOW)[0].hue === "amber" && C.triggerChips(reminder, NOW)[0].ai === false, chips);
 check("action chips: an agent marked, a tool named",
   eq(C.actionChips(agentSpec).map((a) => [a.label, a.ai]), [["Agent", true], ["Tell me", false]])
-  && C.actionChips({ on_match: [{ type: "tool", tool: "whatsapp_send" }] })[0].label === "Run whatsapp_send");
+  && C.actionChips({ on_match: [{ type: "tool", tool: "whatsapp_send" }] })[0].label === "Whatsapp send");
 
 check("lanes: known event types, the clock for none, an unknown type by its name",
   C.laneOf("money.transaction.added").key === "money" && C.laneOf("phone.email.received").key === "email"
@@ -380,7 +381,7 @@ check("row line: source · AI check · what it does",
   && C.rowLine(transfer) === "Money of about 2,000 · Tell you"
   && C.rowLine({ triggers: [], on_match: [] }) === "",
   [C.rowLine(courier), C.rowLine(transfer)]);
-check("action short words", C.actionShort({ type: "agent", autonomy: "act_and_tell" }) === "Agent acts" && C.actionShort({ type: "tool", tool: "calendar_add_event" }) === "Run calendar_add_event");
+check("action short words", C.actionShort({ type: "agent", autonomy: "act_and_tell" }) === "Agent acts" && C.actionShort({ type: "tool", tool: "calendar_add_event" }) === "Calendar add event");
 check("row when: next for an active one, the last fire otherwise, nothing when there is nothing",
   C.rowWhen(watches[1], NOW) === "Next today 20:00" && C.rowWhen({ status: "paused", next_time: "2026-11-18 20:00", last_fired_at: "2026-11-18T07:30:00" }, NOW) === "Fired 2 h ago"
   && C.rowWhen(watches[3], NOW) === "Expired" && C.rowWhen(watches[0], NOW) === "",
@@ -409,6 +410,10 @@ check("steps: When → Rule → AI check → Then, each with words",
 check("steps: a time-only reminder has no rule or AI step; a deadline action adds its step",
   eq(C.steps({ ...reminder, triggers: reminder.triggers.slice(0, 2) }, NOW).map((x) => x.key), ["when", "then"]) && C.steps({ ...reminder, triggers: reminder.triggers.slice(0, 2) }, NOW)[0].icon === "clock"
   && C.steps({ ...transfer, on_deadline: [{ type: "notify", text: "Nothing came" }] }).slice(-1)[0].key === "deadline");
+const pageSteps = C.steps({ triggers: [{ id: "t", kind: "event", event_type: "pages.page.changed", where: [{ field: "url", op: "eq", value: "https://hall.example/winter" }] }],
+  on_match: [{ type: "tool", tool: "add_task", args_json: "{}" }] }, NOW, [{ on: true }]);
+check("steps: a page's address is said once, and a call the user let through says it does not ask",
+  eq(pageSteps.map((x) => [x.key, x.lines[0]]), [["when", "Web page hall.example/winter"], ["then", "Add task (without asking)"]]), pageSteps);
 const groupsOf = C.checkGroups([
   { outcome: "drop", at: "2026-11-18T09:00:00" }, { outcome: "fired", at: "2026-11-18T08:00:00" }, { outcome: "semantic_failed", at: "2026-11-18T07:00:00" }, { outcome: "cooldown", at: "2026-11-18T06:00:00" },
   { outcome: "semantic_no", at: "2026-11-18T09:20:00" }, { outcome: "something_new", at: "2026-11-18T05:00:00" },

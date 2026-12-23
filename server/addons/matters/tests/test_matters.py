@@ -450,8 +450,12 @@ async def test_fixes() -> None:
     check("mended meanwhile: the button changes nothing and says so", isinstance(got, screens.Refused) and got.status == 409 and len(CHANGES) == 1, got)
     EVENTS[ROBIN.id] = before
     await work.review(ROBIN, calendar=True)
-    await press(ROBIN, "fix", flag=flag["id"])
+    got = await press(ROBIN, "fix", flag=flag["id"])
     check("moved", CHANGES[1][1:] == ("move", "Appointment at Noga Clinic", "2027-01-05T12:00"), CHANGES)
+    await take_back(ROBIN, got)
+    check("Undo: the calendar as it was, and the button at once", EVENTS[ROBIN.id] == before and len(flags(ROBIN)) == 1, flags(ROBIN))
+    await press(ROBIN, "fix", flag=flag["id"])
+    CHANGES.pop()
     await chat(ROBIN, "w3", "Your appointment at Noga Clinic on Tuesday, 5 January at 12:00 was cancelled. Reference NC-4471.",
                {**MOVED, "status": "cancelled", "evidence": "on Tuesday, 5 January at 12:00 was cancelled"})
     check("cancelled: closed with its proof, and still compared", not open_(ROBIN) and flags(ROBIN) == ["cancelled"])

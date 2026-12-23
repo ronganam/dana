@@ -33,6 +33,7 @@ function panelEntries(payload) {
                 order: nav && Number.isFinite(nav.order) ? nav.order : 100,
                 nav: Boolean(nav),
                 primary: Boolean(nav && nav.primary),
+                text: (nav && nav.text) || "",
                 panel: page.panel,
                 style: page.style || null,
                 watch: Array.isArray(page.watch) ? page.watch.filter(t => typeof t === "string") : [],
@@ -46,7 +47,7 @@ function panelEntries(payload) {
  *  panelEntries: one whose add-on has its own page for the same thing (`web: false`) is left out. */
 function screenEntries(payload) {
     return ((payload && payload.screens) || []).filter(s => s && s.addon && s.id && s.title && s.web !== false).map(s => ({
-        addon: s.addon, id: `screens/${s.addon}/${s.id}`, label: s.title, icon: s.icon || "puzzle",
+        addon: s.addon, id: `screens/${s.addon}/${s.id}`, label: s.title, icon: s.icon || "puzzle", text: s.text || "",
         order: Number.isFinite(s.order) ? s.order : 100, nav: true, primary: false,
     }));
 }

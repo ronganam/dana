@@ -19,17 +19,19 @@ WAYS = {CAR: "Car", TRANSIT: "Public transport", WALKING: "Walking"}
 
 def _row(t: plan.Trip, mode: str) -> Row:
     e = t.event
-    title = clip(f"{local(e.start):%H:%M} {e.title}", MAX_TITLE)
+    title, icon, value = clip(e.title, MAX_TITLE), "map-pin", ""
     if t.why:
-        return Row(title, clip(t.why, MAX_TEXT), icon="map-pin")
-    if t.leave is not None and t.origin is not None:
+        words = t.why
+    elif t.leave is not None and t.origin is not None:
         words = f"From {clip(t.origin.name, 80)}, {t.minutes} min by {plan.source_words(t.source, mode)}"
-        return Row(title, clip(words, MAX_TEXT), icon=ICONS[mode], value=f"Leave {local(t.leave):%H:%M}")
-    if t.row is not None and t.row.trip == t.trip and not t.moved and t.row.why:
-        return Row(title, clip(t.row.why, MAX_TEXT), icon="map-pin")
-    at = plan.first_look(e)
-    return Row(title, f"Dana looks at the way from {local(at):%H:%M}" if at > clock.now() else "Dana is about to look at the way",
-               icon="map-pin")
+        icon, value = ICONS[mode], f"Leave {local(t.leave):%H:%M}"
+    elif t.row is not None and t.row.trip == t.trip and not t.moved and t.row.why:
+        words = t.row.why
+    else:
+        at = plan.first_look(e)
+        words = f"Dana looks at the way from {local(at):%H:%M}" if at > clock.now() else "Dana is about to look at the way"
+    # The time leads the second line: before a Hebrew title it would land at the wrong end.
+    return Row(title, clip(f"{local(e.start):%H:%M} · {words}", MAX_TEXT), icon=icon, value=value)
 
 
 def _missing(user: User, chosen: store.Choices, read: bool) -> List[Row]:
@@ -47,7 +49,7 @@ def _missing(user: User, chosen: store.Choices, read: bool) -> List[Row]:
     return rows
 
 
-@addon.screen("leave", title="Leave on time", icon="map-pin", order=35, description="When to leave for today's events")
+@addon.screen("leave", title="Leave on time", icon="map-pin", order=28, description="When to leave for today's events")
 async def leave_screen(user: User, ctx: ScreenContext) -> Screen:
     events, chosen = await plan.near(user), store.choices(user)
     today = [t for t in plan.trips(user, events, ctx.now) if routine.day_of(t.event.start) == routine.day_of(ctx.now)]

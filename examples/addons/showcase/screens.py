@@ -97,6 +97,7 @@ def plant_screen(user: User, ctx: ScreenContext) -> Screen:
             Row("Water every", icon="droplets", value=f"{p['every_days']} days"),
             Row("Needs water", icon="sprout", state="Yes" if thirsty else "No",
                 tone="warn" if thirsty else "good"),
+            Row("Remind me", "In your reminders", icon="bell", action=Action("Open", link="/tasks")),
         ]),
         Section("", rows=[Row("Forget this plant", "Its watering history goes too",
                               action=Action("Forget", tool="showcase_forget", args={"plant_id": p["id"]},

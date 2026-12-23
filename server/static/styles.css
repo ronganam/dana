@@ -2391,8 +2391,8 @@ body.chat-pane-on #panel-chat .aui { --aui-surface: var(--surface-high); }
 .modal-body { padding: 8px 24px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
 .modal-footer { padding: 8px 24px 24px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 @media (max-width: 599px) {
-  .modal-overlay, .ibx-modal { align-items: flex-end; padding: 0; }
-  .modal-sheet, .ibx-modal-card { max-width: none; border-radius: var(--r-28) var(--r-28) 0 0; max-height: 92vh; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .modal-overlay { align-items: flex-end; padding: 0; }
+  .modal-sheet { max-width: none; border-radius: var(--r-28) var(--r-28) 0 0; max-height: 92vh; padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 
 /* --- 12. Utility & Animations --- */

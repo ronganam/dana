@@ -43,11 +43,13 @@ class Nav:
     """The addon's entry in the web app's navigation: ``order`` places it
     among the others, ``primary`` asks for a place in the default navigation
     bar (Chat and up to three such pages; each user may choose their own:
-    docs/web-design.md, "Navigation")."""
+    docs/web-design.md, "Navigation"). ``text``: a few words under it in the
+    Library, for a name that does not explain itself."""
     label: str
     icon: str = ""
     order: int = 100
     primary: bool = False
+    text: str = ""
 
 
 # The web app's own screens: no addon page may take one of these ids (static/app-nav.js, CORE_SCREENS).

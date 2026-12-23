@@ -121,7 +121,8 @@ def choices(user: User) -> Tuple[int, List[Dict[str, Any]]]:
     with connection() as conn:
         own, levels = speak_store.chosen(conn, user), speak.levels(conn, user)
         per_day = speak_store.per_day(conn, user)
-    return per_day, [{"kind": name, "label": k.label, "level": levels[name], "why": own.get(name, {}).get("why") or ""}
+    return per_day, [{"kind": name, "label": k.label, "level": levels[name],
+                      "why": own.get(name, {}).get("why") or "" if levels[name] != k.level else ""}
                      for name, k in speak.kinds(user).items()]
 
 

@@ -583,7 +583,9 @@
 
   /** The circuit as a labelled step line: When → Rule → AI check → Then, each step a small node with its words. */
   function stepsHtml(spec, w) {
-    const st = C.steps(spec || {});
+    // What runs without asking is said of the watch as it is saved, not of a change being written.
+    const saved = w && JSON.stringify(w.spec) === JSON.stringify(spec);
+    const st = C.steps(spec || {}, new Date(), saved ? w.standing || [] : []);
     const s = spec || {};
     const win = s.window_end ? `Runs until ${C.whenWords(s.window_end)}` : "";
     const rep = (s.kind || "watch") === "reminder" ? "" : (s.repeat || "once") === "each"

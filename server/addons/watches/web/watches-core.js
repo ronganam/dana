@@ -76,7 +76,8 @@
     return cap(words(parts.slice(-2).join(" ")));
   }
 
-  const fieldWords = (f) => words(f) || "field";
+  const FIELD_WORDS = { url: "address", counterparty: "who" };
+  const fieldWords = (f) => FIELD_WORDS[f] || words(f) || "field";
 
   function num(v) {
     if (v === null || v === undefined || v === "") return null;
@@ -98,6 +99,7 @@
     const v = c.value == null ? "" : String(c.value);
     if (op === "exists") return `${f} ${OP_WORDS.exists}`;
     if (!v.trim()) return `${f} ${OP_WORDS[op] || op} …`;
+    if (c.field === "direction" && op === "eq" && (v === "in" || v === "out")) return v === "in" ? "money comes in" : "money goes out";
     if (op === "between") return `${f} is between ${fmtNum(v)} and ${c.value2 == null || c.value2 === "" ? "…" : fmtNum(c.value2)}`;
     if (op === "approx") return `${f} is about ${fmtNum(v)} (±${c.tolerance_pct || 10}%)`;
     if (NUMERIC_OPS.has(op)) return `${f} ${OP_WORDS[op]} ${fmtNum(v)}`;
@@ -208,13 +210,29 @@
     return out;
   }
 
-  /** An action in words: "Tell me “Rent arrived”", "Run ha.call_service", "Agent: … (asks you first)". */
-  function actionWords(a) {
+  /** A tool's call in words: its name, and what it is about when an argument says it ("Add task “Pay rent”"). */
+  function toolWords(a) {
+    if (!a.tool) return "Run a tool";
+    let args = null;
+    try { args = JSON.parse(a.args_json || "{}"); } catch (_) { /* the name alone */ }
+    const about = ["title", "text", "message", "name", "item"].map((k) => args && args[k]).find((v) => typeof v === "string" && v.trim());
+    return `${cap(words(a.tool))}${about ? ` ${quote(about.trim())}` : ""}`;
+  }
+
+  /** A message with places the event fills in ("{sender}: {text}") as a person reads it: "…: …"; "" when it is only those. */
+  function plainText(text) {
+    const s = String(text || "").replace(/\s+/g, " ").trim();
+    return /[\p{L}\p{N}]/u.test(s.replace(/\{+[^{}]*\}+/g, "")) ? s.replace(/\{+[^{}]*\}+/g, "…") : "";
+  }
+
+  /** An action in words: "Tell me “Rent arrived”", "Add task “Pay rent” (asks you first)", "Agent: …". `free`: the user
+   *  let the watch do it without asking. */
+  function actionWords(a, free = false) {
     if (!a) return "";
     const asks = (a.autonomy || "ask_first") === "ask_first";
     switch (a.type) {
-      case "notify": return a.text ? `Tell me ${quote(a.text)}` : "Tell me";
-      case "tool": return `Run ${a.tool || "a tool"}${asks ? " (asks you first)" : ""}`;
+      case "notify": return !a.text ? "Tell me" : plainText(a.text) ? `Tell me ${quote(plainText(a.text))}` : "Tell me what happened";
+      case "tool": return `${toolWords(a)}${free ? " (without asking)" : asks ? " (asks you first)" : ""}`;
       case "agent": return `Agent${a.instructions ? `: ${a.instructions}` : ""}${asks ? " (asks you first)" : ""}`;
       case "create_task": return a.text ? `Add the task ${quote(a.text)}` : "Add a task";
       case "complete_task": return "Complete the task";
@@ -248,7 +266,7 @@
   }
   function actionChips(spec) {
     return actionsOf(spec).map((a) => ({
-      type: a.type, label: a.type === "tool" && a.tool ? `Run ${a.tool}` : (ACTION_WORDS[a.type] || words(a.type)),
+      type: a.type, label: a.type === "tool" ? toolWords({ tool: a.tool }) : (ACTION_WORDS[a.type] || words(a.type)),
       title: actionWords(a), ai: a.type === "agent",
     }));
   }
@@ -317,6 +335,8 @@
     const app = where.find((c) => c.field === "app" && (c.op === "eq" || c.op === "contains") && firstVal(c));
     const who = where.find((c) => c.field !== "app" && SOURCE_FIELDS.includes(c.field) && ["eq", "contains", "in", "contains_any"].includes(c.op) && firstVal(c));
     const amount = where.find((c) => c.field === "amount" && NUMERIC_OPS.has(c.op) && num(c.value) !== null);
+    const url = where.find((c) => c.field === "url" && c.op === "eq" && firstVal(c));
+    if (url) return `${eventLabel(t.event_type)} ${firstVal(url).replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
     let out = app ? firstVal(app) : eventLabel(t.event_type);
     if (who) out += ` from ${firstVal(who)}`;
     if (amount) {
@@ -326,14 +346,14 @@
     return out;
   }
 
-  /** An action, short, for the row's line: "Tell you", "Agent asks first", "Run calendar_add_event". */
+  /** An action, short, for the row's line: "Tell you", "Agent asks first", "Calendar add event". */
   function actionShort(a) {
     if (!a) return "";
     const asks = (a.autonomy || "ask_first") === "ask_first";
     switch (a.type) {
       case "notify": return "Tell you";
       case "agent": return asks ? "Agent asks first" : "Agent acts";
-      case "tool": return `Run ${a.tool || "a tool"}`;
+      case "tool": return toolWords({ tool: a.tool });
       case "create_task": return "Add a task";
       case "complete_task": return "Close the task";
       default: return ACTION_WORDS[a.type] || cap(words(a.type));
@@ -413,8 +433,9 @@
   }
 
   /** The circuit as labelled steps: When → Rule → AI check → Then (→ If nothing happens by the end). Each step
-   *  {key, label, icon, lines: [text]}; Rule, AI check and the deadline step only when they say something. */
-  function steps(spec, now = new Date()) {
+   *  {key, label, icon, lines: [text]}; Rule, AI check and the deadline step only when they say something. `standing`
+   *  (the watch's payload): a call the user let it make without asking says so. */
+  function steps(spec, now = new Date(), standing = []) {
     const trigs = triggersOf(spec);
     const out = [];
     const when = trigs.map((t) => sourceWords(t, spec, now));
@@ -423,7 +444,8 @@
     const rules = [];
     for (const t of trigs) {
       if (t.kind === "time") continue;
-      const conds = (t.where || []).map(conditionWords).filter(Boolean);
+      // The page's address is said by the step before.
+      const conds = (t.where || []).filter((c) => !(c && c.field === "url" && c.op === "eq")).map(conditionWords).filter(Boolean);
       const kw = (t.keywords || []).filter((k) => String(k).trim());
       const bits = [];
       if (conds.length) bits.push(cap(conds.join(", ")));
@@ -435,9 +457,11 @@
     if (rules.length) out.push({ key: "rule", label: "Rule", icon: "filter", lines: rules });
     const sem = trigs.map((t) => String(t.semantic || "").trim()).filter(Boolean);
     if (sem.length) out.push({ key: "ai", label: "AI check", icon: "sparkles", lines: sem });
-    const then = actionsOf(spec).map(actionWords);
+    const calls = [...actionsOf(spec), ...actionsOf(spec, "on_deadline")].filter((a) => a.type === "tool");
+    const free = calls.length > 0 && standing.filter((s) => s && s.on).length >= calls.length;   // every call, or none is said
+    const then = actionsOf(spec).map((a) => actionWords(a, free));
     out.push({ key: "then", label: "Then", icon: "zap", lines: then.length ? then : ["Nothing to do yet"] });
-    const dl = actionsOf(spec, "on_deadline").map(actionWords);
+    const dl = actionsOf(spec, "on_deadline").map((a) => actionWords(a, free));
     if (dl.length) out.push({ key: "deadline", label: "If nothing happens by the end", icon: "hourglass", lines: dl });
     return out;
   }

@@ -343,7 +343,7 @@ Tables (`m0002_offers`): `job_offers` (one row per task: `open | accepted | decl
 
 ## The Jobs page
 
-Web: the add-on's page `jobs` (`Page("jobs", nav=Nav("Jobs", icon="briefcase", order=15))`, `addons/jobs/web/`;
+Web: the add-on's page `jobs` (`Page("jobs", nav=Nav("Jobs", icon="briefcase", order=22, text=…))`, `addons/jobs/web/`;
 `/jobs/<id>` opens the page with the id: `app-panels.js` `routeOf` takes a path's second part as the page's
 argument). Android: a native screen (route `jobs`, `jobs/<id>`), reached from Now, More and pushes.
 

@@ -1,6 +1,6 @@
 {
   "list": {
-    "version": 3,
+    "version": 4,
     "screens": [
       {
         "addon": "garden",
@@ -14,7 +14,7 @@
     ]
   },
   "screen": {
-    "version": 3,
+    "version": 4,
     "addon": "garden",
     "id": "beds",
     "title": "Garden",
@@ -240,7 +240,7 @@
     }
   },
   "detail": {
-    "version": 3,
+    "version": 4,
     "addon": "garden",
     "id": "bed",
     "title": "ערוגת עגבניות",
@@ -260,6 +260,15 @@
             "title": "Water",
             "trailing": {
               "value": "Daily"
+            }
+          },
+          {
+            "title": "What it cost",
+            "trailing": {
+              "action": {
+                "label": "Open",
+                "link": "/money"
+              }
             }
           }
         ]

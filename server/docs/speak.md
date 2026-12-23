@@ -140,7 +140,7 @@ A new message nobody asked for gets a kind, never a line in the second table.
 ## Where it shows
 
 - **The day's line** (`docs/day.md`): an `earlier` entry of kind `noticed` for each thing said or shown, but those of a kind with `own_entry`.
-- **What Dana noticed** (`/screens/essentials/noticed`, `docs/screens.md`): what waits, was told, shown quietly or left out in the last two weeks, each with why; the kinds whose level changed; how each kind is told; how many messages a day.
+- **What Dana noticed** (`/screens/essentials/noticed`, `docs/screens.md`): what waits, was told, shown quietly or left out in the last two weeks, each with why; then the kinds whose level changed, each with **Put back** (the level it started at). A thing opens with its text, how Dana knows, what became of it, **Open** (its `link`) and one button per answer. **How Dana tells you** (`noticed_how`, the last row) holds how many messages a day and how each kind is told.
 - **The weekly review**: one line of its summary, "Dana told you 9 things: 6 useful, 2 you knew".
 
 ## Tables

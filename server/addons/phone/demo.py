@@ -1,7 +1,9 @@
 """The phone addon's sample data for the demo household (core/demo.py): calls
-already transcribed and analysed (with a suggestion waiting) and notifications
-already sorted, so nothing is sent to the model or a phone."""
+already transcribed and analysed (with a suggestion waiting), notifications
+already sorted and two questions with a prepared answer, so nothing is sent to the
+model or a phone."""
 
+import datetime
 import hashlib
 import json
 import uuid
@@ -10,6 +12,7 @@ from typing import Any, Tuple
 from core.addons import DemoContext
 from core.db import get_db_connection
 from core.users import User
+from addons.phone import loops, parties
 from addons.phone.addon import addon
 
 # (minutes ago, caller, number, direction, seconds, title, summary, transcript, importance, suggestion or None)
@@ -45,14 +48,40 @@ NOTIFICATIONS: Tuple[Tuple[Any, ...], ...] = (
     (180, "org.example.news", "Daily News", "Morning headlines", "The city opens two new bike lanes.", "", "news", 1,
      "dismiss"),
 )
+# (hours ago, who, chat, their message, the prepared answers: (label, text), what Dana could not know)
+QUESTIONS: Tuple[Tuple[Any, ...], ...] = (
+    (3, "Riley Brooks", "15555550101@c.us", "Are you free for dinner on Friday? Taylor can come too, around seven",
+     (("Yes", "sounds good! seven works, I'll bring dessert"), ("No", "can't on friday, sorry. could we do sunday?")), ()),
+    (5, "נועה לוי", "15555550105@c.us", "היי! באיזו שעה מתחיל החוג בשבת, ומה הכתובת?",
+     (("", "היי! מתחילים ב-10:00, אפשר להגיע כבר ב-9:45. הכתובת היא"),), ("the address of the class",)),
+)
 PRIORITY = {0: "low", 1: "low", 2: "normal", 3: "high", 4: "urgent"}
+
+
+def _questions(user: User, ctx: DemoContext) -> int:
+    """People waiting for an answer, each with the one Dana prepared."""
+    for n, (hours, who, chat, text, options, missing) in enumerate(QUESTIONS):
+        message = f"demo{n}"
+        loop_id = loops.open_loop(
+            user, direction="waiting_on_me", source="notification", source_id="", source_key=f"demo:{n}",
+            who=parties.party(user, who, "+" + chat.split("@")[0]), title=f"Reply to {who}", detail=text, app="WhatsApp",
+            opened_at=ctx.ago(hours=hours), generic=True, chat={"channel": "whatsapp", "chat_id": chat, "message_id": message},
+            now=ctx.now)
+        draft = {"to": who, "options": [{"label": label, "text": answer} for label, answer in options], "missing": list(missing)}
+        made = ctx.ago(hours=hours - loops.SHOW_AFTER_HOURS).astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
+        with get_db_connection() as conn:
+            conn.execute("UPDATE phone_loops SET shown_at = ?, draft = ?, draft_at = ?, draft_for = ? WHERE id = ? AND user_id = ?",
+                         (made, json.dumps(draft, ensure_ascii=False), made, message, loop_id, user.id))
+            conn.commit()
+    return len(QUESTIONS)
 
 
 @addon.demo
 def demo_phone(user: User, ctx: DemoContext) -> int:
-    """Three calls (one suggestion each where there is something to do) and six
-    sorted notifications for the first demo user; one notification for the others."""
-    rows = 0
+    """Three calls (one suggestion each where there is something to do), six
+    sorted notifications and two questions with an answer ready for the first demo
+    user; one notification for the others."""
+    rows = _questions(user, ctx) if ctx.index == 0 else 0
     with get_db_connection() as conn:
         if ctx.index == 0:
             for ago, caller, number, direction, seconds, title, summary, transcript, importance, s in CALLS:

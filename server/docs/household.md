@@ -45,7 +45,11 @@ every enabled addon that has sample data and needs no credentials, then runs eve
 hook for each (in addon order). Today: people (made-up people with fictional 555-01xx numbers), phone (calls
 already transcribed and analysed with a suggestion waiting, notifications already sorted), tasks (open tasks,
 two with reminders), shopping (items with their aisle), money (a current account and a card with three months
-of transactions in their categories), about (facts). Loading again changes nothing.
+of transactions in their categories), about (facts), and what Dana does by herself: essentials (things said, shown
+quietly and left out), style (two learned cards with examples, from pasted samples), matters (an invoice above its quote,
+a late refund, a Hebrew booking, a closed delivery), phone (an answer ready with two options, one with something
+missing), watches (one that acts without asking, one on a web page), jobs (an offer). Travel has none: it needs a
+connected calendar, which a demo user has not. Loading again changes nothing.
 
 **Why separate users.** Every per-user table in Dana has `user_id ... REFERENCES users(id) ON DELETE
 CASCADE` (or hangs off such a row), so deleting the demo users removes exactly their rows and nothing of a

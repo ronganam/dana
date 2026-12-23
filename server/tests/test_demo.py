@@ -150,7 +150,7 @@ async def run(c: TestClient) -> None:
     demo_ids = [u.id for u in demo_users]
     check("admin: POST loads two demo users (201) with rows from each addon that has demo data",
           st == 201 and b["loaded"] and [u["id"] for u in b["users"]] == demo_ids and len(demo_ids) == 2
-          and {"people", "phone", "tasks", "shopping", "money", "about"} <= set(b["rows"])
+          and {"people", "phone", "tasks", "shopping", "money", "about", "essentials", "style", "matters", "watches", "jobs"} <= set(b["rows"])
           and all(n > 0 for n in b["rows"].values()), b)
     got = count_for(demo_ids)
     check("the demo users own their rows in every table the hooks wrote",

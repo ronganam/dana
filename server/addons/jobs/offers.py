@@ -198,13 +198,16 @@ async def look(user: User) -> Optional[Dict[str, Any]]:
     found = _checked(got, refs)
     if found is None:
         return None
-    task = found["task"]
+    return add(user, **found)
+
+
+def add(user: User, task: Mapping[str, Any], first_step: str, needs: str, confidence: float) -> Dict[str, Any]:
+    """Keep the offer to take ``task``; returns it."""
     with get_db_connection() as conn:
         conn.execute("DELETE FROM job_offers WHERE user_id = ? AND task_id = ? AND state = ?", (user.id, task["id"], LAPSED))
         conn.execute("INSERT INTO job_offers (user_id, task_id, title, first_step, needs, confidence, created_at) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                     (user.id, task["id"], str(task["title"])[:TITLE_CHARS], found["first_step"], found["needs"],
-                      found["confidence"], store.utc()))
+                     (user.id, task["id"], str(task["title"])[:TITLE_CHARS], first_step, needs, confidence, store.utc()))
         conn.commit()
     return _rows(user, " AND state = ?", OPEN)[0]
 

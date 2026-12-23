@@ -5,7 +5,7 @@
 - the day's line: each thing told or shown quietly, with its answers (``@addon.now_action("say")``);
 - a card that offers to say a quiet kind the user keeps finding useful, and the weekly review's one line;
 - the screen "What Dana noticed": what was said, waits, was shown quietly or left out, each with why, how each kind
-  is told, and how many messages a day.
+  is told, and how many messages a day ("How Dana tells you").
 """
 
 import datetime
@@ -23,6 +23,9 @@ from addons.essentials.addon import addon
 
 # How far back the page goes, and how many things each of its parts lists.
 PAGE_DAYS, PAGE_ROWS = 14, 30
+# What each answer means, beside its button.
+HELPED = {speak_choices.USEFUL: "It was good to know", speak_choices.KNEW: "You knew it already",
+          speak_choices.LATER: "It came at a bad time", speak_choices.LESS: "These should come quietly"}
 
 
 @addon.job(every=minutes(1))
@@ -137,8 +140,8 @@ def _input(kind: str) -> str:
     return "k_" + hashlib.sha256(kind.encode()).hexdigest()[:12]
 
 
-@addon.screen("noticed", title="What Dana noticed", icon="sparkles", order=20,
-              description="What Dana told you by herself, and how often she may")
+@addon.screen("noticed", title="What Dana noticed", icon="sparkles", order=29,
+              description="What Dana told you by herself")
 def noticed_screen(user: User, ctx: ScreenContext) -> Screen:
     rows = speak_store.listed(user, since=ctx.now - datetime.timedelta(days=PAGE_DAYS))
     per_day, kinds = speak_choices.choices(user)
@@ -146,21 +149,31 @@ def noticed_screen(user: User, ctx: ScreenContext) -> Screen:
     for title, state in (("Waiting", speak_store.HELD), ("Told you", speak_store.SAID),
                          ("Shown quietly", speak_store.QUIET), ("Left out", speak_store.DROPPED)):
         of = [_row(r, ctx.now) for r in rows if r["state"] == state][:PAGE_ROWS]
-        if of or state == speak_store.SAID:
+        if of or (rows and state == speak_store.SAID):
             parts.append(Part(title, rows=of, empty="Nothing in the last two weeks."))
-    changed = [Row(k["label"], k["why"], state=LEVELS[k["level"]]) for k in kinds if k["why"]]
+    if not rows:
+        parts.append(Part(empty="Nothing yet. When something is late, runs out or doesn't add up, Dana tells you, and you find it here."))
+    changed = [Row(k["label"], f"{LEVELS[k['level']]} now · {k['why']}",
+                   action=Action("Put back", action="say_put_back", args={"kind": k["kind"]})) for k in kinds if k["why"]]
     if changed:
         parts.append(Part("Changed", rows=changed))
+    parts.append(Part(rows=[Row("How Dana tells you", f"What at once, what quietly, and up to {per_day} messages a day",
+                                icon="bell", open=Open("noticed_how"))]))
+    return Screen("What Dana noticed", "What Dana told you by herself, and why", sections=parts)
+
+
+@addon.screen("noticed_how", title="How Dana tells you", icon="bell", nav=False)
+def noticed_how(user: User, ctx: ScreenContext) -> Screen:
+    per_day, kinds = speak_choices.choices(user)
     options = [Option(level, label) for level, label in LEVELS.items()]
+    parts = [Part("How often", text=f"What can't wait may still come, at most {speak.DEADLINES_PER_DAY} times a day.",
+                  inputs=[Input("per_day", "Messages a day, 0 to 6", type="number", value=per_day)],
+                  submit=Action("Save", action="say_number"))]
     for i in range(0, len(kinds), MAX_INPUTS):
-        parts.append(Part("How Dana tells you" if i == 0 else "", inputs=[
+        parts.append(Part("What and when" if i == 0 else "", inputs=[
             Input(_input(k["kind"]), k["label"], type="choice", value=k["level"], options=options)
             for k in kinds[i:i + MAX_INPUTS]], submit=Action("Save", action="say_levels")))
-    parts.append(Part("How often", text="What cannot wait may still come, at most "
-                                        f"{speak.DEADLINES_PER_DAY} times a day.",
-                      inputs=[Input("per_day", "Messages a day, 0 to 6", type="number", value=per_day)],
-                      submit=Action("Save", action="say_number")))
-    return Screen("What Dana noticed", "What she told you by herself, and why", sections=parts)
+    return Screen("How Dana tells you", "Quietly: only on your day and here", sections=parts)
 
 
 @addon.screen("noticed_one", title="What Dana noticed", icon="sparkles", nav=False)
@@ -175,10 +188,12 @@ def noticed_one(user: User, ctx: ScreenContext) -> Screen:
         ("What became of it", f"{_when(r['said_at'] or r['created_at'], ctx.now)} · {r['reason']}")) if text]
     takes = speak_choices.answers_of(r)
     if takes:
-        parts.append(Part("Did it help?", inputs=[Input("answer", "Your answer", type="choice", value=takes[0][0],
-                                                        options=[Option(a, label) for a, label in takes])],
-                          submit=Action("Send", action="say_answer", args={"id": r["id"]})))
-    return Screen(cards.clip(r["title"], 80), kind.label if kind else "", sections=parts)
+        parts.append(Part("Did it help?", rows=[
+            Row(HELPED[a], action=Action(label, action="say_answer", args={"id": r["id"], "answer": a})) for a, label in takes]))
+    elif r["answer"] in ANSWERED:
+        parts.append(Part("Did it help?", text=ANSWERED[r["answer"]]))
+    return Screen(cards.clip(r["title"], 80), kind.label if kind else "", sections=parts,
+                  primary=Action("Open", link=r["link"]) if r["link"] else None)
 
 
 @addon.screen_action("say_answer")
@@ -202,6 +217,15 @@ def _choose(user: User, levels: Dict[str, str], per_day: Optional[int] = None) -
 async def screen_levels(user: User, args: Dict[str, Any]) -> Done:
     names = {_input(kind): kind for kind in speak.kinds(user)}
     return _choose(user, {names[k]: str(v) for k, v in args.items() if k in names})
+
+
+@addon.screen_action("say_put_back")
+async def screen_put_back(user: User, args: Dict[str, Any]) -> Done:
+    kind = str(args.get("kind") or "")
+    known = speak.kinds(user).get(kind)
+    if known is None:
+        raise Refused("That choice is not here any more", 409)
+    return _choose(user, {kind: known.level})
 
 
 @addon.screen_action("say_number")

@@ -56,7 +56,7 @@ runs in the background; the page shows what it does.
    Dana wrote: every draft (by its hash) and every message or mail the user approved for Dana to send (from the action
    log, as long as it is kept). Whether the user dictated an approved text is not recorded, so dictated ones are left
    out too. A mail Dana drafted into Gmail and the user sent from there is not recognised.
-3. **Count** (`measure.py`), from 5 messages of a kind and language: usual length, messages in a row, emoji, closing
+3. **Count** (`measure.py`), from 5 messages of a kind and language: usual length, messages in a row (not of pasted samples, which have no times), emoji, closing
    punctuation, greetings, sign-offs, laughter, usual short answers.
 4. **Describe**, from 25: one call (`style_learn`, balanced) sees at most 120 masked messages taken in turns from every
    source and chat, the counts, and where the user changed Dana's drafts. It writes the **card** (at most 900
@@ -126,6 +126,8 @@ meaning, worded as a description. Never a card, an example or others' text. It i
 
 ## The screen
 
-"How you write" (`core/screens.py`): the sources with their switches; a source's page with its left-out chats, or the
-samples; the cards (editable); the examples (each removable, with Undo); "Try it" (paste a message, see the answer;
-nothing is sent or kept but the draft's hash and text as above); "Learn now"; "Forget everything".
+"How you write" (`core/screens.py`): what Dana learned comes first, the cards (editable) and the examples (each removable,
+with Undo); "Try it" (paste a message, see the answer; nothing is sent or kept but the draft's hash and text as above);
+the sources with their switches, a source's page with its left-out chats, or the samples; "Learn again"; "Forget
+everything". Before anything was learned the sources come first, and "Learn now" is the page's one filled button while a
+source that is on was not learned from yet. A card the user edited stays when its source is turned off.

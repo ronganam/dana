@@ -20,8 +20,8 @@ No code of the addon runs on a client: a screen is a header, sections of rows
 (leading icon or initials, title, one supporting line, ONE trailing thing: a
 value, a state word or one button), a paragraph, a small form, one primary
 button. An action calls the addon's ``@addon.screen_action``, runs one of its
-own tools (Dana's confirmation rules apply: a ``confirm`` tool asks first) or
-opens another of its screens. Dana validates everything (:class:`ScreenError`)
+own tools (Dana's confirmation rules apply: a ``confirm`` tool asks first),
+opens another of its screens or goes to another place in Dana. Dana validates everything (:class:`ScreenError`)
 before it leaves the server; :data:`VERSION` is the wire schema's version.
 
 ``core/screens_api.py`` serves them (``GET /api/screens``, the screen, its
@@ -38,7 +38,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from core import approval_text, clock, users
+from core import approval_text, clock, users, webpush
 from core.addons import registry
 from core.addons.addon import find_tool, get_addon
 from core.addons.hooks import Hook
@@ -47,7 +47,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 # The wire schema's version: a client that knows an older one still draws what it knows.
-VERSION = 3
+VERSION = 4
 TONES = ("neutral", "good", "warn", "bad", "muted")
 INPUT_TYPES = ("text", "multiline", "number", "choice", "toggle", "date", "time")
 SCREEN_ID = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
@@ -91,7 +91,8 @@ class Action:
     """A button. Exactly one of: ``action`` (the addon's ``@addon.screen_action``
     of that name, called with ``args``), ``tool`` (one of the addon's own tools,
     run as the person with ``args``; a tool that needs the person's OK asks with
-    its approval card's words) or ``open`` (another of its screens). ``confirm``:
+    its approval card's words), ``open`` (another of its screens) or ``link``
+    (version 4: another place in Dana by its path, "/money"; never on a form). ``confirm``:
     a question asked before it runs ("Stop watching the 17:59?");
     ``destructive``: drawn as a warning. On a form, the inputs' values join
     ``args`` (or ``open``'s params)."""
@@ -102,6 +103,7 @@ class Action:
     args: Mapping[str, Any] = field(default_factory=dict)
     confirm: str = ""
     destructive: bool = False
+    link: str = ""
 
 
 @dataclass(frozen=True)
@@ -277,9 +279,9 @@ class _Wire:
         if not isinstance(a, Action):
             raise ScreenError(f"{what} must be an Action")
         out: Dict[str, Any] = {"label": _words(f"{what} label", a.label, MAX_LABEL, required=True)}
-        kinds = [k for k in ("action", "tool", "open") if getattr(a, k)]
+        kinds = [k for k in ("action", "tool", "open", "link") if getattr(a, k)]
         if len(kinds) != 1:
-            raise ScreenError(f"{what} {a.label!r}: give exactly one of action, tool or open")
+            raise ScreenError(f"{what} {a.label!r}: give exactly one of action, tool, open or link")
         args = _args(f"{what} args", a.args)
         confirm = _words(f"{what} confirm", a.confirm, MAX_TEXT)
         if a.action:
@@ -294,6 +296,11 @@ class _Wire:
             if not confirm and registry.needs_confirmation(a.tool, args):
                 with users.acting_as(self.user):  # describe= reads the current user
                     confirm = confirm_words(a.tool, args)
+        elif a.link:
+            path = webpush.dana_path(a.link)
+            if path is None:
+                raise ScreenError(f"{what}: link {a.link!r} must be a path inside Dana (/money)")
+            out["link"] = path
         else:
             out["open"] = self.open(a.open, f"{what} open")
         if args:
@@ -395,6 +402,8 @@ class _Wire:
             raise ScreenError(f"{what}: submit goes with inputs")
         if isinstance(s.submit, Action) and s.submit.open and any(getattr(i, "type", "") == "multiline" for i in inputs):
             raise ScreenError(f"{what}: a multiline input is sent to an action or a tool, not to a screen's params")
+        if isinstance(s.submit, Action) and s.submit.link:
+            raise ScreenError(f"{what}: a form's values can't go to a link")
         names = [i.name for i in inputs if isinstance(i, Input)]
         if len(set(names)) != len(names):
             raise ScreenError(f"{what}: input names must differ")

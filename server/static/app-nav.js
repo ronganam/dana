@@ -192,7 +192,7 @@ function paintMoreBadges(badges) {
 function moreListHtml(editing, where) {
     const row = (p) => `<button type="button" class="dn-item nav-row" data-tab="${escapeHtml(p.id)}">`
         + `<span class="dn-item-lead"><i data-lucide="${escapeHtml(p.icon)}" aria-hidden="true"></i></span>`
-        + `<span class="nav-label">${escapeHtml(p.label)}</span>`
+        + `<span class="dn-item-text"><span class="nav-label">${escapeHtml(p.label)}</span>${p.text ? `<span class="dn-item-sub">${escapeHtml(p.text)}</span>` : ""}</span>`
         + `<span class="nav-badge hidden" data-badge="${escapeHtml(p.id)}"></span>`
         + `<i data-lucide="chevron-right" class="nav-row-chev" aria-hidden="true"></i></button>`;
     if (!editing) {

@@ -3,7 +3,7 @@
 
 /* Header: the primary button at its end; under the title on a narrow screen, where it would squeeze the words. */
 .ads-headbox { flex-shrink: 0; }
-.ads-head { align-items: flex-start; }
+.ads-head { align-items: flex-start; width: 100%; max-width: 720px; margin-inline: auto; }   /* over the rows, which are as wide */
 .ads-head.page-header { align-items: center; }
 .ads-head .top-bar-title { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .ads-head .ibx-kicker { margin: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; text-align: left; }
