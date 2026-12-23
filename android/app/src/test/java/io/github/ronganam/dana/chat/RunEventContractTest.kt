@@ -55,7 +55,7 @@ class RunEventContractTest {
         assertEquals(3, decoded.size)
         assertEquals(listOf(1, 3, 5), decoded.map { it.seq })
         assertEquals(listOf("typed", "typed", "spoken"), decoded.map { it.input })
-        assertEquals(listOf("app", "app", "overlay"), decoded.map { it.surface })
+        assertEquals(listOf("app", "app", "tv"), decoded.map { it.surface })
         assertFalse(decoded[0].ignored)
         assertFalse(decoded[1].ignored)
         assertTrue(decoded[2].ignored)
