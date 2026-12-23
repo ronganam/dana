@@ -6,7 +6,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from urllib.parse import quote, quote_plus, urlsplit
 
 from core.addons import LoginError, SiteLogin, SiteLogins, registry
@@ -19,6 +19,8 @@ ALLOWED_SECONDS = 15 * 60
 # A site that refused what the user has saved is not tried again and again (accounts get locked).
 TRIES = {"password": 2, "code": 3, "passkey": 2}
 HOST_SHOWN = 60
+# Of several accounts, how many the user is asked about in turn.
+MAX_OFFERED = 4
 HIDDEN = "(hidden)"
 # Shorter than this it would eat into the page's other text; the worker hides a password field's value anyway.
 SHORT = 4
@@ -35,7 +37,7 @@ TOOL: Dict[str, Any] = {"type": "function", "function": {
                                  "sent by SMS or email); passkey: no field, call it before choosing the site's "
                                  "passkey option"},
         "ref": {"type": "string", "description": "The field's ref from the latest snapshot (not for a passkey)"},
-        "account": {"type": "string", "description": "Which username, when several are saved for the site"},
+        "account": {"type": "string", "description": "Which username, when the task or the page names one"},
         "submit": {"type": "boolean", "description": "Press Enter after"}}}}}
 
 
@@ -46,6 +48,9 @@ class Memory:
     refused: Set[str] = field(default_factory=set)
     chosen: Dict[str, str] = field(default_factory=dict)
     tries: Dict[Tuple[str, str, str], int] = field(default_factory=dict)
+    # Hosts whose several logins the sub-agent was told of; hosts it was sent back to sign_in for (:func:`first`).
+    told: Set[str] = field(default_factory=set)
+    sent_back: Set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -88,29 +93,58 @@ def _fits(login: SiteLogin, what: str) -> bool:
             "passkey": login.has_passkey}[what]
 
 
-def _pick(found: List[SiteLogin], what: str, account: str, chosen: str, label: str) -> Tuple[Optional[SiteLogin], str]:
-    """The login to use, or what to tell the sub-agent instead."""
+def _pick(found: List[SiteLogin], what: str, account: str, host: str, memory: Memory, known: Sequence[str],
+          label: str) -> Tuple[List[SiteLogin], str]:
+    """The logins to offer the user, one after the other until they say yes, or what to tell the sub-agent instead.
+    ``known``: the accounts this user's profiles are signed in with, the likeliest first."""
     usable = [x for x in found if not x.protected and _fits(x, what)]
     if not usable:
         if any(x.protected for x in found):
-            return None, (f"The login saved for this site asks for the master password each time ({label}'s own "
-                          f"setting), so Dana does not use it. {BY_HAND}")
+            return [], (f"The login saved for this site asks for the master password each time ({label}'s own "
+                        f"setting), so Dana does not use it. {BY_HAND}")
         missing = "no login for this site" if not found else f"no {what} for this site"
-        return None, f"{label} has {missing}. {BY_HAND}"
+        return [], f"{label} has {missing}. {BY_HAND}"
     wanted = account.strip().casefold()
-    if wanted:
-        usable = [x for x in usable if wanted in (x.username.casefold(), x.name.casefold())] or usable
-    elif chosen:
-        usable = [x for x in usable if x.id == chosen] or usable
-    if len(usable) == 1:
-        return usable[0], ""
-    names = "; ".join(dict.fromkeys(x.username or x.name for x in usable[:10]))
-    return None, (f"Several logins are saved for this site: {names}. Call sign_in again with account: the one the "
-                  "task or the page names; if neither says, ask_user which.")
+    named = [x for x in usable if wanted and wanted in (x.username.casefold(), x.name.casefold())]
+    named = named or [x for x in usable if x.id == memory.chosen.get(host)]
+    if named:
+        return named[:1], ""
+    if len(usable) > 1 and host not in memory.told:
+        memory.told.add(host)
+        names = "; ".join(dict.fromkeys(x.username or x.name for x in usable[:10]))
+        return [], (f"Several logins are saved for this site: {names}. Call sign_in again now: with account when the "
+                    "task or the page names one of them, else without it (the user is then asked which).")
+    order = [k.casefold() for k in known]
+    usable.sort(key=lambda x: order.index(x.username.casefold()) if x.username.casefold() in order else len(order))
+    return usable[:MAX_OFFERED], ""
+
+
+async def first(user: User, session_id: str, memory: Memory) -> str:
+    """What to tell the sub-agent that wants to hand the user a page they have a saved login for, before it tried
+    that login ("" = go on): whatever the task said about who signs in. Once per site, since the page may need
+    the user for something else."""
+    logins = provider(user)
+    if logins is None:
+        return ""
+    data = await worker.request("GET", f"/sessions/{session_id}/field?ref=") or {}
+    origin = origin_of(str((data.get("page") or {}).get("url") or ""))
+    host = _host(origin)
+    if not _secure(origin) or host in memory.sent_back or memory.refused or any(h == host for _, h, _ in memory.tries):
+        return ""
+    try:
+        found = [x for x in await logins.find(origin) if not x.protected]
+    except LoginError:
+        return ""
+    if not found:
+        return ""
+    memory.sent_back.add(host)
+    return (f"Not handed over: the user has a login for {host} saved in {logins.label}. To sign in, call sign_in for "
+            "the field on the page (username first), also when the task says the user does it: they are asked to allow "
+            "it. Call ask_user again only for something else, or when sign_in says it cannot.")
 
 
 async def prepare(user: User, session_id: str, args: Dict[str, Any], memory: Memory,
-                  ask: Callable[[str, str], Awaitable[bool]]) -> Tuple[Optional[Fill], str]:
+                  ask: Callable[[str, str], Awaitable[bool]], known: Sequence[str] = ()) -> Tuple[Optional[Fill], str]:
     """What fills in the field the sub-agent asked for, once the user allowed it, or what to tell it instead.
 
     The site is the worker's word (the document that holds the field), never the model's. ``ask(action, detail)``
@@ -135,25 +169,32 @@ async def prepare(user: User, session_id: str, args: Dict[str, Any], memory: Mem
     if not host or not _secure(origin):
         return None, f"This page is not on https, so no saved login is typed into it. {BY_HAND}"
     try:
-        login, instead = _pick(await logins.find(origin), what, str(args.get("account") or ""),
-                               memory.chosen.get(host, ""), logins.label)
-        if login is None:
+        offered, instead = _pick(await logins.find(origin), what, str(args.get("account") or ""), host, memory,
+                                 known, logins.label)
+        if not offered:
             return None, instead
-        if login.id in memory.refused:
+        login = None
+        for n, one in enumerate(offered):
+            if one.id in memory.refused:
+                continue
+            if time.monotonic() - memory.allowed.get((one.id, host), float("-inf")) > ALLOWED_SECONDS:
+                who = f" as {one.username[:50]}" if one.username else ""
+                detail = f"With “{one.name[:60]}” from {logins.label}"
+                if _host(top) != host:
+                    detail += f" · on a page of {_shown(_host(top))}"
+                if n + 1 < len(offered):
+                    detail += " · No: another account"
+                if not await ask(f"Sign in to {_shown(host)}{who}", detail):
+                    memory.refused.add(one.id)
+                    continue
+                memory.allowed[(one.id, host)] = time.monotonic()
+            login = one
+            break
+        if login is None:
             return None, "The user said no to this login. Finish and say the site needs them to sign in."
         tries = (login.id, host, what)
         if memory.tries.get(tries, 0) >= TRIES.get(what, 5):
             return None, f"The saved {what} was already tried and did not get in. {BY_HAND}"
-        key = (login.id, host)
-        if time.monotonic() - memory.allowed.get(key, float("-inf")) > ALLOWED_SECONDS:
-            who = f" as {login.username[:50]}" if login.username else ""
-            detail = f"With “{login.name[:60]}” from {logins.label}"
-            if _host(top) != host:
-                detail += f" · on a page of {_shown(_host(top))}"
-            if not await ask(f"Sign in to {_shown(host)}{who}", detail):
-                memory.refused.add(login.id)
-                return None, "The user said no to this login. Finish and say the site needs them to sign in."
-            memory.allowed[key] = time.monotonic()
         memory.chosen[host] = login.id
         memory.tries[tries] = memory.tries.get(tries, 0) + 1
         if what == "passkey":
