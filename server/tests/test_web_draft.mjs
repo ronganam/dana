@@ -68,7 +68,7 @@ check("they wrote more: the new block, the words typed, the sentence beside them
 o = D.outcome(typed, "send", 503, { ok: false, error: "WhatsApp did not take the message. Nothing was sent." });
 check("it failed: the words stay and the reason shows", o.tell === null && D.view(o.state).text === "My own words" && D.view(o.state).canSend && o.state.error.startsWith("WhatsApp did not"));
 o = D.outcome(typed, "send", 0, null);
-check("no connection: said, the words stay", o.state.error.startsWith("No connection") && D.view(o.state).text === "My own words");
+check("no answer from Dana: it may have been sent, the words stay", /may have been sent/.test(o.state.error) && D.view(o.state).text === "My own words");
 o = D.outcome(typed, "send", 404, { ok: false, error: "This question is gone." });
 check("the question is gone: the block goes", o.state === null && o.tell.outcome === "gone");
 o = D.outcome({ ...typed, busy: "more" }, "more", 200, { ok: true, message: "Here is another one", block: later({ options: [{ label: "", text: "Another" }] }) });

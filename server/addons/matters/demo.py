@@ -72,7 +72,7 @@ def demo_matters(user: User, ctx: DemoContext) -> int:
         m = _matter(s, ctx)
         m = replace(m, id=store.create(user, m))
         store.add_source(user, m.id, Incoming(source=s.source, ref=f"demo-{n}", text="", sender=s.party, sender_key=f"demo-{n}",
-                                              at=""), ctx.ago(days=s.ago))
+                                              at=""), ctx.ago(days=s.ago), own=True)
         if s.proof:
             store.close(user, m.id, Proof("demo", s.proof))
         else:

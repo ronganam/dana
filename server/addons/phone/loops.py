@@ -22,8 +22,8 @@ Where loops come from (no model call of their own):
 
 A chat keeps one open ``waiting_on_me`` loop per person: a newer question or
 a reply item updates it. The same words arriving twice within
-:data:`SAME_TEXT_MINUTES` minutes are one loop even when the two sources name
-the person differently (:func:`open_loop`). A loop from a chat Dana can write in keeps
+:data:`SAME_TEXT_MINUTES` minutes are one loop when both are of the same party, or when
+neither has a chat and nothing says they are two (:func:`_may_be_one`). A loop from a chat Dana can write in keeps
 which chat that is (``channel``, ``chat_id``, ``message_id``), where its prepared answer
 goes (addons/phone/drafts.py): once set it is never another chat, so a question from
 another chat of someone with the same name is a loop of its own. Nothing shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
@@ -59,6 +59,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from core import clock, events, speak, undo
 from core.db import get_db_connection
+from core.text import norm_name
 from core.users import User
 from addons.phone import draft_block, parties
 from addons.phone.notifications import whatsapp as notif_whatsapp
@@ -225,9 +226,24 @@ def _open_like(conn, user: User, direction: str, sources: Sequence[str], who: Pa
     return next((dict(r) for r in rows if parties.same(dict(r), who) and not _other_chat(r, chat_id)), None)
 
 
-def _same_text(conn, user: User, detail: str, opened_at: datetime.datetime, chat_id: str = "") -> Optional[Dict[str, Any]]:
+def _may_be_one(user: User, row: Mapping[str, Any], who: Party, chat_id: str) -> bool:
+    """Whether the same words may make the loop ``row`` and a message of ``who`` one: they are the same party, or neither
+    is of a chat Dana can answer in and nothing says they are two (a number there, a name here). Two people can write
+    the same words, and an answer goes to a chat: a loop with one never takes anything of somebody else."""
+    if _other_chat(row, chat_id):
+        return False
+    if parties.same(row, who):
+        return True
+    if row["chat_id"] or chat_id:
+        return False
+    differ = any(row[k] and v and row[k] != v for k, v in (("person_id", who.person_id), ("phone", who.phone), ("who_key", who.who_key)))
+    return not differ and not any(pid and parties.not_theirs(user, pid, digits)
+                                  for pid, digits in ((row["person_id"], who.phone), (who.person_id, row["phone"])))
+
+
+def _same_text(conn, user: User, detail: str, opened_at: datetime.datetime, who: Party, chat_id: str = "") -> Optional[Dict[str, Any]]:
     """``user``'s open waiting_on_me loop opened within :data:`SAME_TEXT_MINUTES` of ``opened_at`` whose detail
-    is ``detail`` (case and spacing aside), not of another chat than ``chat_id``; None for an empty detail."""
+    is ``detail`` (case and spacing aside), and which may be of ``who`` too (:func:`_may_be_one`); None for an empty detail."""
     text = _clip(detail).casefold()
     if not text:
         return None
@@ -235,18 +251,16 @@ def _same_text(conn, user: User, detail: str, opened_at: datetime.datetime, chat
     rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND direction = 'waiting_on_me' "
                         "AND state IN ('open', 'snoozed') AND opened_at BETWEEN ? AND ? ORDER BY opened_at",
                         (user.id, _utc(opened_at - span), _utc(opened_at + span))).fetchall()
-    return next((dict(r) for r in rows if (r["detail"] or "").casefold() == text and not _other_chat(r, chat_id)), None)
+    return next((dict(r) for r in rows if (r["detail"] or "").casefold() == text and _may_be_one(user, dict(r), who, chat_id)), None)
 
 
 def _fold_same_text(conn, same: Mapping[str, Any], who: Party, title: str, generic: bool, stamp: str,
                     chat: Mapping[str, str]) -> None:
     """The loop ``same`` got the same words again from another source: keep the title that says more (what is
-    owed over "Reply to …", a name over a number) and the person / number either side knows. The chat is taken
-    only when it is surely the same person's: two people can write the same words."""
+    owed over "Reply to …", a name over a number), the person / number either side knows and the chat."""
     named = bool(who.who_key) and not same["who_key"]
     better = (same["generic"] and not generic) or (bool(same["generic"]) == generic and named)
-    if chat["chat_id"] and not same["chat_id"] and (
-            parties.same(same, who) or (same["phone"] and parties.tail(chat["chat_id"]) == same["phone"])):
+    if chat["chat_id"] and not same["chat_id"]:
         # scoped: same came from _same_text (user_id = ?)
         conn.execute("UPDATE phone_loops SET channel = ?, chat_id = ?, message_id = ? WHERE id = ?",
                      (chat["channel"], chat["chat_id"], chat["message_id"], same["id"]))
@@ -266,8 +280,8 @@ def open_loop(user: User, *, direction: str, source: str, source_id: str, source
     the ``merge`` sources: a newer detail / deadline, and the title unless it is
     ``generic`` ("Reply to …") while the open one says what is owed; ``fold``: count it).
     A waiting_on_me loop whose detail an open one opened within :data:`SAME_TEXT_MINUTES`
-    minutes already has is that loop, whatever the party (two apps naming one person
-    differently). ``chat`` (:func:`draft_block.chat_of`): where an answer to it goes; a newer question that
+    minutes already has is that loop when it may be the same party (two apps naming one person
+    differently: :func:`_may_be_one`). ``chat`` (:func:`draft_block.chat_of`): where an answer to it goes; a newer question that
     came from no known chat leaves the loop without one. Returns its id; None when ``source_key`` was seen before."""
     if direction not in DIRECTIONS or source not in SOURCES or not title.strip():
         raise ValueError("bad loop")
@@ -286,7 +300,7 @@ def open_loop(user: User, *, direction: str, source: str, source_id: str, source
                           chat["message_id"], stamp, same["id"]))
             conn.commit()
             return same["id"]
-        twin = _same_text(conn, user, detail, opened_at, chat["chat_id"]) if direction == "waiting_on_me" else None
+        twin = _same_text(conn, user, detail, opened_at, who, chat["chat_id"]) if direction == "waiting_on_me" else None
         if twin:
             _fold_same_text(conn, twin, who, title, generic, stamp, chat)
             conn.commit()
@@ -310,6 +324,9 @@ def _new_messages(n: Mapping[str, Any]) -> str:
 
 
 def _chat_party(user: User, n: Mapping[str, Any]) -> Party:
+    chat = draft_block.chat_of(n)
+    if chat["chat_id"]:
+        return parties.of_chat(user, chat["channel"], chat["chat_id"], (n.get("sender") or n.get("title") or "").strip())
     return parties.party(user, (n.get("sender") or n.get("title") or "").strip(), person_id=n.get("person_id") or "")
 
 
@@ -452,17 +469,24 @@ def _candidates(conn, user: User, direction: str, after: datetime.datetime,
         "AND opened_at <= ? AND source_id != ?", (user.id, direction, _utc(after), exclude_source_id)).fetchall()]
 
 
+def _under_name(user: User, row: Mapping[str, Any], who: Party, name: str) -> bool:
+    """A loop of no known chat that only its name (the phone's notification has no more) ties to the chat of ``who``,
+    which is called ``name``: enough to close it, not to answer in it."""
+    return bool(name) and not row["chat_id"] and parties.same(row, Party(who_key=norm_name(name))) \
+        and not (row["person_id"] and parties.not_theirs(user, row["person_id"], who.phone))
+
+
 def close_matching(user: User, who: Party, *, direction: str, closed_by: str, after: datetime.datetime,
-                   exclude_source_id: str = "", now: Optional[datetime.datetime] = None) -> int:
+                   exclude_source_id: str = "", name: str = "", now: Optional[datetime.datetime] = None) -> int:
     """Close ``user``'s open loops with ``who`` in ``direction`` opened before ``after``
-    (deleted when they never showed). Returns how many."""
+    (deleted when they never showed); with ``name``, also those :func:`_under_name`. Returns how many."""
     if not who:
         return 0
     stamp = _utc(_now(now))
     closed: List[Dict[str, Any]] = []
     with get_db_connection() as conn:
         for r in _candidates(conn, user, direction, after, exclude_source_id):
-            if not parties.same(r, who):
+            if not parties.same(r, who) and not _under_name(user, r, who, name):
                 continue
             if r["show_at"] > stamp:
                 # scoped: r came from _candidates (user_id = ?)
@@ -517,10 +541,9 @@ def on_own_message(user: User, chat: str, chat_id: str, is_group: bool,
     that person close. Group chats close nothing (who the answer is for is unknown)."""
     if is_group:
         return 0
-    phone = chat_id if chat_id.endswith("@c.us") or chat_id.endswith("@s.whatsapp.net") else ""
     now = _now(now)
-    return close_matching(user, parties.party(user, chat, phone), direction="waiting_on_me", closed_by="reply",
-                          after=now, now=now)
+    return close_matching(user, parties.of_chat(user, "whatsapp", chat_id, chat), direction="waiting_on_me", closed_by="reply",
+                          after=now, name=chat, now=now)
 
 
 def on_call(user: User, call: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> Dict[str, int]:

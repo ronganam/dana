@@ -44,6 +44,12 @@ def search_rows(user: User, query_lower: str, query_normalized: str) -> List[dic
     return [dict(r) for r in rows]
 
 
+def number_of(chat_id: str) -> str:
+    """The digits of the number a chat's id is made of; "" for a chat that shows none (``@lid``, a group)."""
+    digits, _, kind = str(chat_id or "").partition("@")
+    return digits if kind in ("c.us", "s.whatsapp.net") and digits.isdigit() else ""
+
+
 def saved_name(user: User, chat_id: str) -> Optional[str]:
     """The name the user saved for chat ``chat_id`` (a nickname or a preferred contact), or None."""
     if not chat_id:

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
 from core import clock
-from core.addons import Draft, DraftAsk, registry
+from core.addons import Draft, DraftAsk, MaybeSent, helpers, registry
 from core.addons.hooks import Hook
 from core.users import User
 from addons.matters import checks, records, store
@@ -63,12 +63,8 @@ async def target(user: User, matter_id: str) -> Optional[Target]:
     Raises:
         NotRead: the mail could not be read now.
     """
-    came = store.sources(user, matter_id)
-    if not came:
-        return None
-    first = min(came, key=lambda s: s["id"])
-    s = next(s for s in came if (s["source"], s["sender_key"]) == (first["source"], first["sender_key"]))
-    if s["source"] not in CHANNELS or not s["to_key"] or _sender(user, s["source"]) is None:
+    s = next((s for s in store.sources(user, matter_id) if s["own"]), None)
+    if s is None or s["source"] not in CHANNELS or not s["to_key"] or _sender(user, s["source"]) is None:
         return None
     if s["source"] == WHATSAPP:
         number, _, kind = s["to_key"].partition("@")
@@ -82,7 +78,11 @@ async def target(user: User, matter_id: str) -> Optional[Target]:
             raise NotRead() from None
         if not address:
             return None
-    return Target(s["source"], s["sender"] or s["sender_key"], s["to_key"], s["reply_to"], address)
+    # A chat without a number: the name is only what they call themselves, unless the user saved it.
+    known = next((h.func(user, s["to_key"])["own"] for h in registry.providers("chat_contact", user)
+                  if registry.source_of(h) == s["source"]), "") if not address else ""
+    name = helpers.shown_as(known, s["sender"]) if not address else s["sender"] or s["sender_key"]
+    return Target(s["source"], name, s["to_key"], s["reply_to"], address)
 
 
 def _sender(user: User, source: str) -> Optional[Hook]:
@@ -157,6 +157,7 @@ async def send(user: User, matter_id: str, text: str, shown: str, draft_id: str 
 
     Raises:
         NotShown: that is not where it would go now.
+        MaybeSent: nobody knows whether it was sent (plain words); the same words are not sent again for half an hour.
         ValueError: it was not sent (plain words).
     """
     text = text.strip()
@@ -173,16 +174,19 @@ async def send(user: User, matter_id: str, text: str, shown: str, draft_id: str 
         raise ValueError("Dana can't send there. Copy the text and send it yourself.")
     if shown != to.pin:
         raise NotShown()
-    if not store.claim_send(user, matter_id, hashlib.sha256(text.encode()).hexdigest(), clock.now() - TWICE):
-        raise ValueError("You just sent them this.")
+    words = hashlib.sha256(text.encode()).hexdigest()
+    if not store.claim_send(user, matter_id, words, clock.now() - TWICE):
+        raise ValueError("You just sent them this, or it may have been sent. Look there first.")
     try:
         await hook.func(user, to.to_key, text, reply_to=to.reply_to)
+    except MaybeSent:
+        raise
+    except ValueError:
+        store.not_sent(user, matter_id, words, e.wrote_at)
+        raise
     except Exception as err:
-        store.not_sent(user, matter_id, e.wrote_at)
-        if isinstance(err, ValueError):
-            raise
-        logger.warning(f"Matters: a message of user {user.id} was not sent: {type(err).__name__}: {err}")
-        raise ValueError("It was not sent. Try again in a minute.") from None
+        logger.warning(f"Matters: what became of a message of user {user.id} is not known: {type(err).__name__}: {err}")
+        raise MaybeSent("It may have been sent. Look there first.") from None
     learned = registry.provider("draft_sent", user)
     if draft_id and learned is not None:
         try:

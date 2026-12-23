@@ -7,7 +7,8 @@ user's own style, which they can change and send with one tap.
 - :func:`send` is the only way one leaves: the recipient is the loop's own chat and nothing else, the text is the one
   the user tapped Send on, and the chat is read again right before: an answer of theirs, a newer message, or (of a
   mail) another address than the one shown with it stops it.
-  ``sent_at`` is set before anything leaves, so a second tap sends nothing, and cleared when it was not sent.
+  ``sent_at`` is set before anything leaves, so a second tap sends nothing, and cleared when it was surely not sent: when
+  nobody knows (``MaybeSent``) it stays for :data:`STUCK`.
 - :func:`redraft` writes another one.
 
 The texts come from the add-on that knows how the user writes (``write_as_user``); without one, or with "Prepare
@@ -23,11 +24,11 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core import budget, cards, clock, routine
-from core.addons import DraftAsk, helpers, registry, store
+from core.addons import DraftAsk, MaybeSent, helpers, registry, store
 from core.db import get_db_connection
 from core.users import User
 from addons.people import store as people_store
-from addons.phone import draft_block, loops
+from addons.phone import draft_block, loops, parties
 from addons.phone.config import PREPARE_ANSWERS
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ READ_SECONDS = 25.0
 WRITE_SECONDS = 60.0
 SHOWN, OWN = 12, 16             # messages of the chat, and the user's own of those read, the writer gets
 MAX_TEXT = 4000
-STUCK = datetime.timedelta(minutes=10)  # a send that never came back (a restart): the answer can be sent again
+STUCK = datetime.timedelta(minutes=10)  # a send nobody knows the end of (no answer in time, a restart): after this it can be sent again
 MAX_DAYS = 3                    # dates of a message looked up in the calendar
 READ_TRIES = 2
 INTENT = "Answer their last message."
@@ -110,15 +111,17 @@ async def _busy(user: User, day: datetime.date, now: datetime.datetime) -> str:
     return f"{name}: busy {said} by the calendar, nothing else in it."
 
 
-async def facts(user: User, row: Mapping[str, Any], asked: Sequence[Mapping[str, Any]], now: datetime.datetime) -> List[str]:
+async def facts(user: User, contact: parties.Contact, asked: Sequence[Mapping[str, Any]], now: datetime.datetime) -> List[str]:
     """What the writer may use besides the chat: when the user is busy on the days the messages name (never with what),
-    and who the person is to them."""
+    and who the person is to them. Nothing of either for somebody the user does not know: they only say who they are."""
     out: List[str] = []
-    if row["person_id"] and people_store.has_people(user):
+    if not contact.known:
+        return out
+    if contact.person_id:
         with get_db_connection() as conn:
-            person = people_store.row(conn, user, row["person_id"])
+            person = people_store.row(conn, user, contact.person_id)
         if person is not None and person["relation"]:
-            out.append(f"Who {row['who']} is to them: {person['relation']}.")
+            out.append(f"Who {contact.who} is to them: {person['relation']}.")
     days: List[datetime.date] = []
     for m in asked:
         at = loops._parse(m.get("at")) or now
@@ -175,13 +178,19 @@ def _asked(messages: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
     return out[::-1]
 
 
-def _to(row: Mapping[str, Any], found: Mapping[str, Any]) -> str:
-    """Whom an answer goes to, as the user knows them: the chat's own name, else the loop's with the number it goes to."""
-    name, digits = str(found.get("name") or "").strip(), row["chat_id"].split("@")[0]
-    if name and name not in (row["chat_id"], digits):
-        return name
-    numbered = row["chat_id"].endswith(("@c.us", "@s.whatsapp.net")) and digits.isdigit() and digits not in row["who"]
-    return f"{row['who']} (+{digits})" if numbered else row["who"]
+def _contact(user: User, row: Mapping[str, Any], found: Mapping[str, Any]) -> parties.Contact:
+    return parties.contact(user, row["channel"], row["chat_id"], str(found.get("name") or ""))
+
+
+def _to(user: User, row: Mapping[str, Any], found: Mapping[str, Any]) -> str:
+    """Whom an answer goes to: a mail's address with its name; the chat's other side as the user knows them, else by the
+    name they chose, said to be that (:attr:`parties.Contact.who`)."""
+    if found.get("address"):
+        return str(found.get("name") or found["address"])
+    c = _contact(user, row, found)
+    if c.own or c.called or not row["who"]:
+        return c.who
+    return row["who"] if c.number in row["who"] else f"{row['who']} (+{c.number})"
 
 
 # --- Rows -------------------------------------------------------------------------------------
@@ -256,12 +265,12 @@ async def _write(user: User, row: Mapping[str, Any], found: Mapping[str, Any], n
     ``by_itself``: 1 for one Dana writes unasked, which counts in the day's :data:`PER_DAY`."""
     messages = found["messages"]
     asked = _asked(messages)
-    to = _to(row, found)
+    to = _to(user, row, found)
     newest = draft_block.message_key(messages[-1]["id"])
     draft = await registry.provider(WRITER, user).func(user, DraftAsk(
         row["channel"], to, row["chat_id"], intent,
         thread=tuple((ME if m["from_me"] else m["sender"] or to, m["text"]) for m in messages[-SHOWN:]),
-        own=tuple(m["text"] for m in messages if m["from_me"])[-OWN:], facts=tuple(await facts(user, row, asked, now))))
+        own=tuple(m["text"] for m in messages if m["from_me"])[-OWN:], facts=tuple(await facts(user, _contact(user, row, found), asked, now))))
     if draft is None or not draft.options:
         return None
     text = json.dumps({"id": draft.id, "to": to, "address": found.get("address") or "", "options": [{"label": o.label, "text": o.text} for o in draft.options],
@@ -346,7 +355,7 @@ async def _again(user: User, row: Mapping[str, Any], found: Mapping[str, Any], n
 # --- Acting ----------------------------------------------------------------------------------
 
 async def act(user: User, action: str, args: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
-    """``send_draft {loop_id, text, made_at?}`` / ``redraft {loop_id}`` of ``POST /api/now/act`` (docs/now.md)."""
+    """``send_draft {loop_id, text, made_at}`` / ``redraft {loop_id}`` of ``POST /api/now/act`` (docs/now.md)."""
     loop_id = str(args.get("loop_id") or "")
     if action == "redraft":
         return await redraft(user, loop_id, now)
@@ -381,7 +390,7 @@ async def _checked(user: User, row: Mapping[str, Any], now: datetime.datetime) -
 async def _moved_on(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime) -> cards.ActError:
     """They wrote more than the answer answers: a new one, or the same one again when none comes out, now that the user
     is told to read what is new."""
-    to = _to(row, found)
+    to = _to(user, row, found)
     block = await _again(user, row, found, now, INTENT) if enabled(user) else None
     if block is None:
         newest = draft_block.message_key(found["messages"][-1]["id"])
@@ -394,7 +403,7 @@ async def _moved_on(user: User, row: Mapping[str, Any], found: Mapping[str, Any]
 
 def _elsewhere(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime) -> cards.ActError:
     """The answer would go to another address than the one shown with it: the same answer again, with the one it goes to."""
-    draft = {**cards.loads(row["draft"], {}), "to": _to(row, found), "address": found.get("address") or ""}
+    draft = {**cards.loads(row["draft"], {}), "to": _to(user, row, found), "address": found.get("address") or ""}
     _set(user, row["id"], draft=json.dumps(draft, ensure_ascii=False), draft_at=loops._utc(now), draft_count=_count(row, now))
     with get_db_connection() as conn:
         block = draft_block.block(loops._row(conn, user, row["id"]))
@@ -404,12 +413,12 @@ def _elsewhere(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now
 async def send(user: User, loop_id: str, text: Any, *, made_at: str = "",
                now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
     """Send ``text``, which the user read whole and tapped Send on, to the chat of their loop (module docstring).
-    ``made_at``: the block's, when the client says which answer was on screen: an older one is not sent over a newer
-    message.
+    ``made_at``: the block's, which says which answer was on screen: without it, or with an older one's, nothing is sent.
 
     Raises:
         cards.ActError: nothing was sent, or it is not known to be, and why (409 ``answered`` / ``moved_on`` with the
-            new ``block``; 503 when the chat or the app does not answer: the answer stays).
+            new ``block``; 503 when the chat or the app does not answer: the answer stays; 503 ``maybe_sent`` when nobody
+            knows: the next tap does not send it either, for :data:`STUCK`).
     """
     now = now or clock.now()
     text = text.strip() if isinstance(text, str) else ""
@@ -424,25 +433,31 @@ async def send(user: User, loop_id: str, text: Any, *, made_at: str = "",
     if not row["draft"]:
         raise cards.ActError("There is no prepared answer here any more.", 409)
     if not _claim(user, loop_id, now):
-        raise cards.ActError("This answer is already being sent.", 409)
+        raise cards.ActError("This is being sent, or it may have been. Look in the chat first.", 409)
+    sending = False
     try:
         found = await _checked(user, row, now)
         moved = row["draft_for"] != row["message_id"] or bool(_after(found["messages"], row["draft_for"], row["draft_at"]))
         current = draft_block.block(row)
-        other = bool(made_at and current and helpers.parse_time(made_at) != helpers.parse_time(current["made_at"]))
+        other = current is not None and helpers.parse_time(made_at) != helpers.parse_time(current["made_at"])
         elsewhere = cards.loads(row["draft"], {}).get("address", "") != (found.get("address") or "")
         if not (moved or other or elsewhere):
+            sending = True
             await deliver(user, row["chat_id"], text, reply_to="")
     except cards.ActError:
         _release(user, loop_id)
         raise
+    except MaybeSent as e:
+        raise cards.ActError(str(e), 503, "maybe_sent") from e
     except ValueError as e:
         _release(user, loop_id)
         raise cards.ActError(str(e), 503)
     except Exception as e:
+        logger.exception(f"Prepared answers: one of user {user.id} not sent, as far as Dana knows")
+        if sending:
+            raise cards.ActError(str(MaybeSent()), 503, "maybe_sent") from e
         _release(user, loop_id)
-        logger.exception(f"Prepared answers: one of user {user.id} not sent")
-        raise cards.ActError("It could not be sent. Look at the chat before you try again.", 503) from e
+        raise cards.ActError("It could not be sent. Try again in a minute.", 503) from e
     if moved or other or elsewhere:
         _release(user, loop_id)
         if moved:

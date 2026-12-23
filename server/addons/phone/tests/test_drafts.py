@@ -23,12 +23,14 @@ from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 from core import budget, clock, day, db, events, now_api, users  # noqa: E402
-from core.addons import Draft, DraftOption, NowContext, registry, store  # noqa: E402
+from core.addons import Draft, DraftOption, MaybeSent, NowContext, registry, store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
+from addons.people import store as people_store  # noqa: E402
 from addons.phone import draft_block, drafts, hooks as phone_hooks, loops, loops_hooks  # noqa: E402,F401
 from addons.phone.notifications import processing, whatsapp as notif_whatsapp  # noqa: E402
+from addons.whatsapp import client as wa_client  # noqa: E402
 from addons.style import compose, store as style_store  # noqa: E402
 from testfakes import FakeWAHA  # noqa: E402
 
@@ -91,6 +93,12 @@ def row(user, loop_id: str) -> Dict[str, Any]:
         return loops._row(conn, user, loop_id)
 
 
+def save_contact(user, chat: str, name: str) -> None:
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO whatsapp_contacts (user_id, key, value, category) VALUES (?, ?, ?, 'contact')", (user.id, name, chat))
+        conn.commit()
+
+
 def reset(*fakes: FakeWAHA) -> None:
     with get_db_connection() as conn:
         conn.execute("DELETE FROM phone_loops")
@@ -114,6 +122,7 @@ async def main() -> None:
         store.connect(user, "style")
         store.connect(user, "whatsapp", credentials={"url": waha.url, "api_key": waha.key, "session": "default"})
         store.update(user, "whatsapp", account=me)
+        save_contact(user, NOA, "Noa")
     if store.is_connected(MAYA, "phone"):
         store.disconnect(MAYA, "phone")
     app = web.Application()
@@ -129,6 +138,11 @@ async def main() -> None:
     with patch.object(compose, "write", writer), patch.object(style_store, "note_sent", told):
         async with TestClient(TestServer(app)) as client:
             async def act(user, loop_id: str, action: str = "send_draft", card: str = "loops:open", **args: Any):
+                """A tap, as a client sends it: with the ``made_at`` of the block on screen (``None``: without one)."""
+                shown = (loops.get_loop(user, loop_id) or {}).get("draft")
+                if action == "send_draft" and "made_at" not in args and shown:
+                    args["made_at"] = shown["made_at"]
+                args = {k: v for k, v in args.items() if v is not None}
                 r = await client.post("/api/now/act", json={"id": card, "action": action, "args": {"loop_id": loop_id, **args}},
                                       headers={"Authorization": f"Bearer {TOKENS[user.id]}"})
                 return r.status, await r.json()
@@ -287,8 +301,87 @@ async def main() -> None:
                 status, out = await act(ROBIN, loop, text="At six")
             check("the app refuses it: said plainly, the answer stays, nothing is learned", status == 503 and out["error"].startswith("WhatsApp did not take")
                   and row(ROBIN, loop)["sent_at"] is None and loops.get_loop(ROBIN, loop)["draft"] == before and not sent_told, out)
+            for name, bad in (("without the answer that was on screen", None), ("with a time that is none", "yesterday")):
+                status, out = await act(ROBIN, loop, text="At six", made_at=bad)
+                check(f"{name}: not sent, with the one there is", (status, out["code"], out["block"]) == (409, "moved_on", before) and not a.sent, out)
             status, out = await act(ROBIN, loop, card=f"loop:{loop}", text="At six")
             check("the next tap sends it, on the question's own card too", status == 200 and [s["text"] for s in a.sent] == ["At six"], out)
+
+            # --- Nobody knows whether it left -------------------------------------------------
+            for name, end in (("no answer in time", MaybeSent()), ("an error nobody expected", RuntimeError("boom"))):
+                reset(a)
+                loop = ask_loop(ROBIN, "1", "What time?")
+                a.history = [msg("1", "What time?", 3 * HOUR)]
+                await show(ROBIN)
+                tried: List[str] = []
+
+                async def unclear(user, to_key, text, *, reply_to=""):
+                    tried.append(text)
+                    raise end
+                at = loops.get_loop(ROBIN, loop)["draft"]["made_at"]
+                with patch.object(drafts, "_of_channel", lambda key, user, channel: unclear if key == "send_text" else sender(key, user, channel)):
+                    status, out = await act(ROBIN, loop, text="At six", made_at=at)
+                    again, said = await act(ROBIN, loop, text="At six", made_at=at)
+                check(f"{name}: said plainly, and the next tap does not send it again", (status, out["code"], out["error"]) ==
+                      (503, "maybe_sent", "It may have been sent. Look in the chat first.") and again == 409 and "may have been" in said["error"]
+                      and tried == ["At six"] and row(ROBIN, loop)["state"] == "open", (out, said, tried))
+                await drafts.prepare(ROBIN, clock.now() + datetime.timedelta(minutes=9))
+                check("… nor nine minutes later", (await act(ROBIN, loop, text="At six", made_at=at))[0] == 409 and not a.sent)
+                await drafts.prepare(ROBIN, clock.now() + datetime.timedelta(minutes=11))
+                status, _ = await act(ROBIN, loop, text="At six")
+                check("after ten it can be sent, the chat read first", status == 200 and len(a.sent) == 1)
+
+            # --- Who they are ---------------------------------------------------------------
+            store.connect(ROBIN, "people")
+            maya = people_store.create_person(ROBIN, "Maya Levi", relation="sister", phones=["+972 50-000-0033"])["id"]
+            maya_chat, stranger, no_number = "972500000033@c.us", "972500000044@c.us", "123456789012345@lid"
+            for chat, called, to, known in ((maya_chat, "mayush", "Maya Levi", True), (stranger, "Maya Levi", "Maya Levi (+972500000044)", False),
+                                            (no_number, "Maya Levi", "someone who calls themselves Maya Levi", False)):
+                reset(a)
+                a.chat_name, a.contact_name, a.contact_id = called, called, chat
+                wa_client._name_maps.clear()
+                a.history = [msg("1", "Are you free tomorrow?", 3 * HOUR, chat=chat)]
+                loop = ask_loop(ROBIN, "1", "Are you free tomorrow?", chat=chat, who=called)
+                with patch.object(registry, "providers", with_calendar):
+                    await show(ROBIN)
+                got, ask = loops.get_loop(ROBIN, loop), asked[-1][1]
+                check(f"{called} from {chat}: shown as {to}", (got["who"], got["title"], got["draft"]["to"], ask.to) == (to, f"Reply to {to}", to, to), got)
+                check("… " + ("a person of theirs: who they are and when the user is busy may be used" if known else "nobody the user knows: nothing of the user goes to the writer"),
+                      bool(ask.facts) == known and got["person_id"] == (maya if known else None) and ("sister" in str(ask.facts)) == known, ask.facts)
+            a.chat_name, a.contact_name, a.contact_id = "Noa", "Noa", NOA
+            wa_client._name_maps.clear()
+
+            # --- The same words from two people -------------------------------------------------
+            elsewhere = {"chat": "", "source": "phone", "package": "org.telegram", "app_name": "Telegram"}
+            for first in ("chat", "app"):
+                reset(a)
+                for one in (first, "app" if first == "chat" else "chat"):
+                    if one == "chat":
+                        ask_loop(ROBIN, "1", "Can you send me the code?", chat=stranger, who="+972500000044")
+                    else:
+                        ask_loop(ROBIN, "2", "Can you send me the code?", who="Maya Levi", **elsewhere)
+                await loops.tick(ROBIN)
+                got = {r["who"]: row(ROBIN, r["id"]) for r in loops.list_loops(ROBIN)}
+                check(f"a stranger's chat and Maya's message in another app ({first} first): two questions, the chat with nothing of hers",
+                      set(got) == {"+972500000044", "Maya Levi"} and (got["+972500000044"]["chat_id"], got["+972500000044"]["person_id"]) == (stranger, "")
+                      and (got["Maya Levi"]["chat_id"], got["Maya Levi"]["person_id"]) == ("", maya), got)
+            reset(a)
+            for n, who in enumerate(("Maya Levi", "Tom Hadad")):
+                ask_loop(ROBIN, str(n), "Did you eat?", who=who, **elsewhere)
+            await loops.tick(ROBIN)
+            check("two named people with the same words are two questions", {(r["who"], r["person_id"]) for r in loops.list_loops(ROBIN)}
+                  == {("Maya Levi", maya), ("Tom Hadad", None)}, loops.list_loops(ROBIN))
+            reset(a)
+            ask_loop(ROBIN, "1", "Did you eat?", who="Maya Levi", **elsewhere)
+            ask_loop(ROBIN, "2", "Where are you?", chat=stranger, who="Maya Levi")
+            ask_loop(ROBIN, "3", "And now?", chat=maya_chat, who="mayush")
+            await loops.tick(ROBIN)
+            got = {r["who"]: (row(ROBIN, r["id"])["chat_id"], r["detail"]) for r in loops.list_loops(ROBIN)}
+            check("a stranger under Maya's name is not her newer question; her own chat is", got == {
+                "Maya Levi": (maya_chat, "And now?"), "Maya Levi (+972500000044)": (stranger, "Where are you?")}, got)
+            await phone_hooks.whatsapp_message(ROBIN, {"from_me": True, "chat": "Maya Levi", "chat_id": stranger, "chat_kind": "private", "text": "who is this?"})
+            check("what the user writes to the stranger does not answer her", [r["who"] for r in loops.list_loops(ROBIN)] == ["Maya Levi"], loops.list_loops(ROBIN))
+            store.disconnect(ROBIN, "people")
 
             # --- What is shown is where it goes (a mail's address) --------------------------
             reset(a)

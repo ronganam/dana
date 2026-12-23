@@ -19,6 +19,9 @@ import sys
 import time
 from types import SimpleNamespace
 from typing import Any, Dict, List
+from unittest.mock import AsyncMock, patch
+
+import httpx
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("style_sources_test")
@@ -33,7 +36,7 @@ db.migrate()
 users.bootstrap()
 import addons  # noqa: F401 — registers every addon
 
-from core.addons import registry, store
+from core.addons import MaybeSent, registry, store
 from addons.gmail import client as gmail_client, style as gmail_style
 from addons.telegram_account import client as tg
 from addons.whatsapp import messages as wa_messages, style as wa_style
@@ -50,6 +53,10 @@ def check(name: str, cond: Any, detail: Any = "") -> None:
     print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail and not cond else ""))
 
 
+def registry_contact(user, channel: str):
+    return next(h.func for h in registry.providers("chat_contact", user) if registry.source_of(h) == channel)
+
+
 def source(user, key: str):
     return next((s for h in registry.providers("style_source", user) if h.addon != "style" for s in h.func(user) if s.key == key), None)
 
@@ -64,6 +71,8 @@ async def send(user, channel: str, to_key: str, text: str) -> str:
     hook = next(h for h in registry.providers("send_text", user) if registry.source_of(h) == channel)
     try:
         return await hook.func(user, to_key, text, reply_to="")
+    except MaybeSent as e:
+        return f"maybe: {e}"
     except ValueError as e:
         return f"refused: {e}"
 
@@ -137,6 +146,18 @@ async def test_whatsapp() -> None:
     check("whatsapp: on the day's line the one that left is theirs by the chat's name, and one that failed didn't work",
           [(x["by"], x["kind"], x["title"].startswith("You sent")) for x in line] == [("you", "failed", False), ("you", "action", True)]
           and "Noa" in line[1]["title"], line)
+    for name, end in (("no answer in time", httpx.ReadTimeout("slow")), ("an error on its side", httpx.Response(500, text="boom"))):
+        with patch.object(httpx.AsyncClient, "post", AsyncMock(side_effect=[end])):
+            said = await send(ROBIN, "whatsapp", NOA, "On my way")
+        line = day._logged(ROBIN, dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1))[0]
+        check(f"whatsapp: {name}: it may have been sent, also on the day's line", said == "maybe: It may have been sent. Look in the chat first."
+              and (line["by"], line["kind"], line["note"]) == ("you", "action", "It may have been sent"), (said, line))
+    with patch.object(httpx.AsyncClient, "post", AsyncMock(side_effect=httpx.ConnectError("no"))):
+        said = await send(ROBIN, "whatsapp", NOA, "On my way")
+    check("whatsapp: one that was never reached sent nothing", said == "refused: WhatsApp could not be reached. Nothing was sent.", said)
+    known = registry_contact(ROBIN, "whatsapp")
+    check("whatsapp: whose a chat is: its number, and a name only when the user saved one", known(ROBIN, NOA) == {"own": "", "number": "972500000011"}
+          and known(ROBIN, "123456789012345@lid") == {"own": "", "number": ""}, known(ROBIN, NOA))
     try:
         await thread(ROBIN, "whatsapp", "Nobody Here")
         said = ""
@@ -174,9 +195,12 @@ async def test_telegram() -> None:
             return list(reversed(entity.msgs))[:limit]
 
         async def send_message(self, entity, text, **kw):
+            if broken and (e := broken.pop(0)):
+                raise e
             sent.append((entity.title, text, kw))
             return SimpleNamespace(id=70 + len(sent))
     sent: List[tuple] = []
+    broken: List[Any] = []
     tg.make_client = lambda session, **kw: Client()
     store.connect(ROBIN, "telegram_account", credentials={"session": "S-ROBIN"})
     got = await source(ROBIN, "telegram").items(set(), 400)
@@ -191,7 +215,22 @@ async def test_telegram() -> None:
     check("telegram: a text goes to the chat with that id, never to a name", said[0] == "71" and [x[:2] for x in sent] == [("Noa", "omw")]
           and all(x.startswith("refused: ") and "Nothing was sent" in x for x in said[1:]), (said, sent))
     title = action_log.entries(ROBIN, limit=1)[0][0]["title"]
-    check("telegram: What Dana did says who sent it, and to whom", title.startswith("You sent a Telegram message to ") and "Noa" in title, title)
+    check("telegram: What Dana did says who sent it, and to whom", title.startswith("You sent a Telegram message to ") and "calls themselves Noa" in title, title)
+    chats[0].entity.contact, chats[0].entity.phone = True, "15550107"
+    await thread(ROBIN, "telegram", "42")
+    known = registry_contact(ROBIN, "telegram")
+    check("telegram: whose a chat is: the user's own contact, and nothing for a chat that is not there", known(ROBIN, "42") == {"own": "Noa", "number": "15550107"}
+          and known(ROBIN, "43") == {"own": "", "number": ""}, known(ROBIN, "42"))
+    no = RuntimeError("too long")
+    no.code = 400
+    long = "a" * (tg.MAX_SEND + 10)
+    for name, ends, text, want in (("no answer in time", [asyncio.TimeoutError()], "omw", "maybe: It may have been sent. Look in the chat first."),
+                                   ("a broken connection", [ConnectionError()], "omw", "maybe: It may have been sent. Look in the chat first."),
+                                   ("the second half refused", [None, no], long, "maybe: Only a part of it was sent. Look in the chat first."),
+                                   ("refused", [no], "omw", "refused: ")):
+        broken[:] = ends
+        said = await send(ROBIN, "telegram", "42", text)
+        check(f"telegram: {name}: {want[:28]}", said.startswith(want) and (not want.startswith("refused") or "Nothing was sent" in said), said)
 
 
 def mail(n: int, to: str, subject: str, body: str, frm: str = "Robin <robin@example.com>", mime: str = "text/plain", thread_id: str = "") -> Dict[str, Any]:
@@ -199,6 +238,12 @@ def mail(n: int, to: str, subject: str, body: str, frm: str = "Robin <robin@exam
     return {"id": f"g{n}", "threadId": thread_id or f"t{n}", "internalDate": str(int((time.time() - 1000 + n) * 1000)),
             "payload": {"mimeType": mime, "filename": "", "body": {"data": data},
                         "headers": [{"name": "From", "value": frm}, {"name": "To", "value": to}, {"name": "Subject", "value": subject}]}}
+
+
+class GmailError(Exception):
+    def __init__(self, status: int) -> None:
+        super().__init__(f"HTTP {status}")
+        self.resp = SimpleNamespace(status=status)
 
 
 async def test_gmail() -> None:
@@ -213,6 +258,7 @@ async def test_gmail() -> None:
     every = {x["id"]: x for x in [*sent, theirs]}
     asked: List[str] = []
     out: List[Dict[str, Any]] = []
+    broken: List[Exception] = []
 
     def call(fn):
         return SimpleNamespace(execute=fn)
@@ -228,7 +274,12 @@ async def test_gmail() -> None:
 
         def send(self, userId, body):
             out.append(body)
-            return call(lambda: {"id": "sent1"})
+
+            def go():
+                if broken:
+                    raise broken.pop()
+                return {"id": "sent1"}
+            return call(go)
 
         def threads(self): return SimpleNamespace(get=lambda userId, id, **kw: call(lambda: {"messages": [x for x in every.values() if x["threadId"] == id]}))
 
@@ -262,6 +313,11 @@ async def test_gmail() -> None:
           and out[0]["threadId"] == "t7" and "maya@example.com" in raw and "Eight is fine" in raw and said[1].startswith("refused: "), (said, out))
     logged = action_log.entries(ROBIN, limit=1)[0][0]
     check("gmail: What Dana did says who sent it, and to whom", logged["title"] == "You sent a mail to Maya <maya@example.com>" and "Eight is fine" in logged["detail"], logged)
+    for name, e, want in (("no answer", TimeoutError(), "maybe: It may have been sent. Look in your sent mail first."),
+                          ("an error on its side", GmailError(500), "maybe: "), ("refused", GmailError(400), "refused: ")):
+        broken[:] = [e]
+        answer = await send(ROBIN, "gmail", question, "Eight is fine")
+        check(f"gmail: {name}: {want[:8]}", answer.startswith(want) and answer.endswith("Nothing was sent.") == (want == "refused: "), answer)
     # (from, Reply-To) → the one address a tapped answer goes to, "" for nobody
     noga, mine = "Noga <office@noga.example>", "Robin <robin@example.com>"
     for n, (frm, reply_to, to, want) in enumerate((

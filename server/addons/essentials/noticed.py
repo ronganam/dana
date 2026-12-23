@@ -166,7 +166,7 @@ def noticed_screen(user: User, ctx: ScreenContext) -> Screen:
 def noticed_how(user: User, ctx: ScreenContext) -> Screen:
     per_day, kinds = speak_choices.choices(user)
     options = [Option(level, label) for level, label in LEVELS.items()]
-    parts = [Part("How often", text=f"What can't wait may still come, at most {speak.DEADLINES_PER_DAY} times a day.",
+    parts = [Part("How often", text=f"After that, what can't wait may still come, up to {speak.DEADLINES_PER_DAY} more a day.",
                   inputs=[Input("per_day", "Messages a day, 0 to 6", type="number", value=per_day)],
                   submit=Action("Save", action="say_number"))]
     for i in range(0, len(kinds), MAX_INPUTS):

@@ -37,7 +37,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 TITLE_MAX, TEXT_MAX, WHY_MAX, KEY_MAX, DATA_MAX = 120, 300, 200, 200, 8000
-# How many messages a day may go out because they cannot wait, whatever the user's number.
+# How many messages a day may go out because they cannot wait once the user's number is used up.
 DEADLINES_PER_DAY = 3
 # While driving only what helps for less than this is said.
 DRIVING_URGENT = datetime.timedelta(minutes=20)
@@ -99,7 +99,7 @@ class Decision:
 @dataclass(frozen=True)
 class Facts:
     """What :func:`decide` goes by: the kind's ``level`` for the user, whether this was told before (``known``),
-    how many messages they want a day and got (``said_today``; ``hard_today``: those that could not wait), whether
+    how many messages they want a day and got (``said_today``; ``hard_today``: those that could not wait, said after the number was used up), whether
     they sleep or drive, and ``next_moment``: when something held now is said at the latest."""
     now: datetime.datetime
     level: str
@@ -134,6 +134,8 @@ def decide(say: Say, f: Facts) -> Decision:
     if f.driving and not (say.by is not None and say.by - f.now <= DRIVING_URGENT):
         return Decision(HELD, "You were driving, so it waits until you stop", DRIVE)
     if before_next:
+        if f.said_today < f.per_day:
+            return Decision(SAID, "It could not wait", NOW)
         if f.hard_today < DEADLINES_PER_DAY:
             return Decision(SAID, "It could not wait", DEADLINE)
         return Decision(QUIET, "Too many things could not wait today")
@@ -454,17 +456,18 @@ async def _sift(user: User, rows: Sequence[Row], now: datetime.datetime) -> List
 
 async def _release(user: User, rows: Sequence[Row], moment: str, hard: set, now: datetime.datetime) -> int:
     """Say ``rows`` together at ``moment``: all of them while the day's number allows one more message, else only
-    what cannot wait and what the user asked for again. The rest gets one more moment, then is only shown; what helps only
+    what cannot wait (marked :data:`DEADLINE`, one of the day's few extra) and what the user asked for again. The rest gets one more moment, then is only shown; what helps only
     until some time (``by``) goes on waiting instead: it is said when it cannot wait any more."""
     good = await _sift(user, rows, now) if rows else []
-    if not good:
+    if not good or briefing.composing(user):  # one began meanwhile: it says what waited
         return 0
+    _settle(user, now)
     with speak_store.write() as conn:
         waiting = {r["id"]: r for r in speak_store.held(conn, user)}  # as it is now: another event may have said it
         fresh = [waiting[i] for i in good if i in waiting]
         said, hard_said = speak_store.counts(conn, user, _day_start(now))
         may_hard = hard_said < DEADLINES_PER_DAY
-        room = said < speak_store.per_day(conn, user) and moment != DEADLINE
+        room = said < speak_store.per_day(conn, user)
         go = [r for r in fresh if room or r["moment"] == LATER or (r["id"] in hard and may_hard)]
         stay = [r for r in fresh if r not in go]
         ends = [r for r in stay if r["id"] in hard or r["moment"] == LAST and not r["by_at"]]
@@ -472,7 +475,10 @@ async def _release(user: User, rows: Sequence[Row], moment: str, hard: set, now:
         speak_store.move(conn, user, [r["id"] for r in stay if r["moment"] != LAST and r not in ends], HELD,
                          "You had enough messages, so it waits for one more moment", LAST, now)
         speak_store.move(conn, user, [r["id"] for r in ends], QUIET, "You had enough messages today", "", now)
-        speak_store.move(conn, user, [r["id"] for r in go], SAID, SAID_AT.get(moment, ""), moment, now)
+        extra = [r["id"] for r in go if not room and r["id"] in hard and r["moment"] != LATER]
+        speak_store.move(conn, user, extra, SAID, SAID_AT[DEADLINE], DEADLINE, now)
+        speak_store.move(conn, user, [r["id"] for r in go if r["id"] not in extra], SAID, SAID_AT.get(moment, ""),
+                         NOW if moment == DEADLINE else moment, now)
     if not go:
         return 0
     logger.info(f"{len(go)} thing(s) for user {user.id} said at {moment}")

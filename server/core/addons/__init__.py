@@ -22,7 +22,7 @@ from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon,
                                PromptPart, Tool)
 from core.addons.data import UserTable
 from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, Draft, DraftAsk,
-                               DraftOption, EventType, Fix, Follow, Hit, LearnItem, LlmJob, Nav, Need, NeedsUser, NowContext, Page, SayKind, Section, SessionOwner, StyleItem, StyleSource, Touches, Unread, WidgetContext, Worker,
+                               DraftOption, EventType, Fix, Follow, Hit, LearnItem, LlmJob, MaybeSent, Nav, Need, NeedsUser, NowContext, Page, SayKind, Section, SessionOwner, StyleItem, StyleSource, Touches, Unread, WidgetContext, Worker,
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
@@ -40,7 +40,7 @@ def framed(row, column: str, what: str, text=None) -> str:
 
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Color", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
            "Draft", "DraftAsk", "DraftOption",
-           "Emoji", "EventType", "Field", "Fix", "Follow", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NeedsUser", "NotConnected",
+           "Emoji", "EventType", "Field", "Fix", "Follow", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "MaybeSent", "NAME", "Nav", "Need", "NeedsUser", "NotConnected",
            "NowContext", "Page", "PromptPart", "SayKind", "Section", "SessionOwner", "StyleItem", "StyleSource", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "Unread", "UserTable",
            "WidgetContext", "Worker", "credential", "framed", "hmac_signature", "hours", "isolate", "may_see", "shown_to_app", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]

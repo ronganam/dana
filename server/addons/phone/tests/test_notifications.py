@@ -762,6 +762,14 @@ async def main():
         new = seen["summary_prompts"][calls:]
         check("summaries: after the debounce a poll rewrites the app; the briefing waits its own hour",
               [f for f, _ in new] == ["summary"], [f for f, _ in new])
+        with get_db_connection() as conn:  # times are whole seconds: the briefing is older than the app's text, however fast this ran
+            conn.execute("UPDATE notification_summaries SET updated_at = '2026-01-01T00:00:00' WHERE scope = ?", (ns.OVERALL,))
+            conn.commit()
+        calls = len(seen["summary_prompts"])
+        await client.get("/api/notifications/summaries?refresh=1")
+        await ns._tasks[OWNER.id]
+        new = seen["summary_prompts"][calls:]
+        check("summaries: asked for → the briefing that waited is written, from the app's new text", [f for f, _ in new] == ["overall"], [f for f, _ in new])
         await settle()  # nothing of the earlier posts still running (a busy machine finished them late)
         calls = len(seen["summary_prompts"])
         await client.post("/api/notifications/status", json={"ids": [row_by_key("s5")["id"]], "status": "dismissed"})

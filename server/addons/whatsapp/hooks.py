@@ -2,7 +2,7 @@
 
 - at start: report where each connected user's inbound voice transcripts go on Telegram;
 - every ``accounts.REFRESH_SECONDS``: learn the account of a connection that has none;
-- providers: ``style_source``, ``chat_thread`` and ``send_text`` (docs/style.md).
+- providers: ``style_source``, ``chat_thread``, ``chat_contact`` and ``send_text`` (docs/style.md).
 """
 
 import datetime
@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from core.addons import StyleSource, store
 from core.users import User
-from addons.whatsapp import accounts, config, style
+from addons.whatsapp import accounts, config, contacts, style
 from addons.whatsapp.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -58,6 +58,13 @@ async def chat_thread(user: User, to: str, limit: int) -> Dict[str, Any]:
     """The latest messages of the chat ``to`` names (a name or a ``to_key``), for a draft: ``{to_key, name, messages}`` (``messages``:
     ``{id, at, from_me, sender, text}``, oldest first; None: they could not be read). ValueError: none or several match."""
     return await style.thread(user, to, limit)
+
+
+@addon.provide("chat_contact", source="whatsapp")
+def chat_contact(user: User, chat_id: str) -> Dict[str, str]:
+    """What is known of the other side of a chat and they did not choose (docs/style.md, "Sending"): ``{own, number}``:
+    the name the user saved for it, its number's digits ("" when there is none)."""
+    return {"own": contacts.saved_name(user, chat_id) or "", "number": contacts.number_of(chat_id)}
 
 
 @addon.provide("send_text", source="whatsapp")

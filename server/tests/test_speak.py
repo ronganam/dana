@@ -153,9 +153,11 @@ def test_decide() -> None:
         ("asleep, by before the morning", dict(level="now", asleep=True), dict(by=m(60)), "quiet", ""),
         ("driving", dict(level="now", driving=True), {}, "held", "drive"),
         ("driving, an hour left", dict(level="now", driving=True), dict(by=m(60)), "held", "drive"),
-        ("driving, 20 minutes left", dict(driving=True), dict(by=m(20)), "said", "deadline"),
+        ("driving, 20 minutes left", dict(driving=True), dict(by=m(20)), "said", "now"),
+        ("by before the next moment: one of the day's number", dict(said_today=2, hard_today=3), dict(by=m(60)), "said", "now"),
         ("by before the next moment, number used up", dict(said_today=3), dict(by=m(60)), "said", "deadline"),
-        ("the fourth that could not wait", dict(level="now", hard_today=3), dict(by=m(60)), "quiet", ""),
+        ("the fourth that could not wait after the number", dict(level="now", said_today=6, hard_today=3), dict(by=m(60)), "quiet", ""),
+        ("the fourth of six a day", dict(per_day=6, said_today=3), dict(by=m(60)), "said", "now"),
         ("now", dict(level="now", said_today=2), {}, "said", "now"),
         ("now, number used up", dict(level="now", said_today=3), {}, "quiet", ""),
         ("now, number used up, by after the next moment", dict(level="now", said_today=3), dict(by=m(300)), "held", "next"),
@@ -361,11 +363,24 @@ async def test_drive_and_deadline() -> None:
     await noticed.parked(ROBIN, {"action": "leave"})
     check("parked: the rest at once", sent(ROBIN)[-1]["title"] == "2 things", sent(ROBIN))
     fresh("15:00")
-    for k in ("1", "2", "3", "4"):
+    for k in "1234567":
         await say(ROBIN, key=k, by=t("16:00"))
         at("15:01")
-    check("at most three a day because they cannot wait; the fourth is only shown", len(SENT) == 3
-          and [r["key"] for r in rows(ROBIN, "quiet")] == ["4"])
+    check("what cannot wait uses the day's number, then three more; the next is only shown", len(SENT) == 6
+          and [r["key"] for r in rows(ROBIN, "quiet")] == ["7"])
+    fresh("09:00")
+    for k in "123":
+        await say(ROBIN, "urgent", key=k)
+    for n, (start, stop) in enumerate((("09:30", "09:40"), ("10:20", "10:30"), ("11:10", "11:20"), ("13:00", "13:10"))):
+        signal(ROBIN, "car", "enter", at(start))
+        await say(ROBIN, key=f"d{n}", by=at(start) + datetime.timedelta(minutes=50))
+        signal(ROBIN, "car", "leave", at(stop))
+        await speak.tick(ROBIN)
+    at("13:30")
+    await say(ROBIN, key="late", by=t("14:30"))
+    check("… also when they were said at a moment (the end of a drive), not at once", len(SENT) == 6
+          and speak_store.counts(db.get_db_connection(), ROBIN, speak._day_start(_now[0])) == (6, 3)
+          and {r["key"] for r in rows(ROBIN, "quiet")} == {"d3", "late"}, (len(SENT), [(r["key"], r["state"], r["moment"]) for r in rows(ROBIN)]))
     fresh("16:00")
     await say(ROBIN, key="v", until=t("18:00"))
     await say(ROBIN, key="w", by=t("18:29", 1), until=t("20:00", 1))
@@ -424,6 +439,26 @@ async def test_number() -> None:
     speak_choices.choose(ROBIN, {}, 0)
     check("0 a day: everything only shown, for Robin alone", (await say(ROBIN, "urgent", key="none")).state == "quiet"
           and (await say(GAL, "urgent", key="none")).state == "said")
+
+
+async def test_briefing_begins() -> None:
+    """A briefing begins to be written while a moment asks whether what waits still holds: only one of them says it."""
+    fresh("09:00")
+    await say(ROBIN, key="k")
+    lock = briefing._build_locks.setdefault(ROBIN.id, asyncio.Lock())
+    hook = next(h for h in probe.hooks if h.kind == "still_true" and h.key == "late")
+
+    async def begins(user: Any, key: str, data: Dict[str, Any]) -> bool:
+        await lock.acquire()
+        return True
+    object.__setattr__(hook, "func", begins)
+    at("12:30")
+    try:
+        said = await speak.tick(ROBIN)
+    finally:
+        object.__setattr__(hook, "func", _true)
+        lock.release()
+    check("a briefing began meanwhile: the moment leaves it to the briefing", said == 0 and not SENT and rows(ROBIN)[0]["state"] == "held", SENT)
 
 
 async def test_restart() -> None:
@@ -616,7 +651,7 @@ async def main() -> None:
     test_decide()
     test_removed_user()
     for test in (test_declared, test_push, test_night_briefing, test_night_without_briefing, test_moments, test_still_true,
-                 test_drive_and_deadline, test_number, test_restart, test_unreached, test_answers, test_offer, test_surfaces):
+                 test_drive_and_deadline, test_number, test_briefing_begins, test_restart, test_unreached, test_answers, test_offer, test_surfaces):
         await test()
 
 

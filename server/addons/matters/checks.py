@@ -10,14 +10,14 @@ import datetime
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from core import clock, user_locale
+from core import cards, clock, user_locale
 from addons.matters import moments, records
 from addons.matters.moments import DAY, Moment
-from addons.matters.records import CANCELLED, DELIVERED, PAID, READY, REFUNDED, Matter, family, label
+from addons.matters.records import CANCELLED, DELIVERED, PAID, READY, REFUNDED, Claim, Matter, family, label
 
 # The kinds these are said as (``Addon(says=)``).
 MISMATCH, CANCEL_BY, LATE, EXPIRES = "mismatch", "cancel_by", "late", "expires"
-ADD, MOVE, REMOVE = "add", "move", "remove"
+ADD, MOVE, REMOVE, APPLY = "add", "move", "remove", "apply"
 
 MINUTE = datetime.timedelta(minutes=1)
 # Two starts this close are one thing told a little differently.
@@ -79,7 +79,8 @@ class Move:
 @dataclass(frozen=True)
 class Found:
     """Something to say: ``name`` the check, ``kind`` what it is said as. ``fix``: the one change that mends it
-    (``{"do": add | move | remove, "label", …}``). ``write``: writing to them helps."""
+    (``{"do": add | move | remove, "label", …}`` on the calendar, ``{"do": apply, "claim"}`` on the matter itself).
+    ``write``: writing to them helps. ``why``: how Dana knows, when it is not from the matter's own messages."""
     name: str
     key: str
     kind: str
@@ -89,6 +90,7 @@ class Found:
     until: Optional[datetime.datetime] = None
     fix: Optional[Dict[str, Any]] = None
     write: bool = False
+    why: str = ""
 
 
 def _found(m: Matter, name: str, kind: str, values: Sequence[Any], title: str, text: str, **more: Any) -> Found:
@@ -105,6 +107,41 @@ def live(m: Matter) -> bool:
 
 def dated(m: Matter) -> bool:
     return family(m.type) == "date" and m.starts_at is not None
+
+
+# --- What a message only says -------------------------------------------------------------------------
+
+def open_claims(m: Matter, now: datetime.datetime) -> List[Claim]:
+    """What was said of ``m`` that still waits for the user's word: not left, not over, and not what it says already."""
+    ahead = m.starts_at is None or family(m.type) != "date" or m.starts_at.passes > now
+    return [c for c in m.claims if not c.left and m.status != CANCELLED
+            and (m.state == "open" and ahead if c.record.status == CANCELLED else
+                 c.to is not None and c.to.passes > now and c.to != (m.starts_at if dated(m) else m.due_at)
+                 and (m.state == "open" or dated(m)))]
+
+
+_WHERE = {"gmail": "Mail", "whatsapp": "WhatsApp", "phone": "Message on your phone", "call": "Call"}
+
+
+def only_said(m: Matter, now: datetime.datetime) -> List[Found]:
+    """A message says it was cancelled or moved, and anybody could have written it: the user says whether it is so."""
+    found = []
+    for c in open_claims(m, now):
+        name, day = label(m.type, m.party), Moment(c.at.astimezone(clock.get_timezone()).date()).words(now)
+        if c.record.status == CANCELLED:
+            check, title, button = "told_cancelled", f"A message says it was cancelled: {name}", "It's cancelled"
+        else:
+            assert c.to is not None
+            moved = f"it moved to {c.to.words(now)}" if dated(m) else f"another day, {c.to.words(now)}"
+            check, title, button = "told_moved", f"A message says {moved}: {name}", "Use the new time" if dated(m) else "Use the new day"
+        where = f"{_WHERE.get(c.source, 'Message')} from {cards.clip(c.sender, 40)}, {day}"
+        why = ("A message on your phone can be faked" if c.own else "It came from another sender than the messages before") + ", so Dana asks you first"
+        times = [at for at in (m.starts_at, c.to) if at is not None and at.passes > now] if dated(m) else []
+        found.append(_found(m, check, MISMATCH, [c.key], title, f"{where}: “{c.record.evidence}”", why=why,
+                            by=min(at.begins for at in times) - BEFORE_START if times else None,
+                            until=max(at.passes for at in times) if times else None,
+                            fix={"do": APPLY, "label": button, "claim": c.key}))
+    return found
 
 
 # --- The calendar -----------------------------------------------------------------------------------
@@ -148,6 +185,8 @@ def against_calendar(m: Matter, events: Sequence[Event], known: Sequence[Known],
     at = m.starts_at
     if not dated(m) or at is None or at.passes <= now:
         return None
+    if open_claims(m, now):
+        return None     # first whether it is so, then the calendar
     name = label(m.type, m.party)
     about = [e for e in events if _about(m, e)]
     if m.status == CANCELLED:
@@ -155,7 +194,9 @@ def against_calendar(m: Matter, events: Sequence[Event], known: Sequence[Known],
         if len(there) != 1:
             return None
         e = there[0]
-        return _found(m, "cancelled", MISMATCH, [e.id, at], f"Cancelled, but still in your calendar: {name}",
+        unsure = any(c.record.status == CANCELLED for c in m.claims)     # all Dana ever had of it is one phone message
+        return _found(m, "cancelled", MISMATCH, [e.id, at], f"{'A message says it was cancelled' if unsure else 'Cancelled'}, "
+                      f"but {'it is ' if unsure else ''}still in your calendar: {name}",
                       f"{at.words(now)}: “{e.title}”", fix=_fix(REMOVE, "Remove from calendar", e), **_until(m))
     if m.state != "open":
         return None
@@ -371,7 +412,7 @@ def run(m: Matter, s: Seen) -> List[Found]:
     found = [against_calendar(m, s.events, s.known, s.now) if s.events is not None else None,
              booked_twice(m, s.others, s.now), over_quote(m, s.others), cancel_ends(m, s.now), expires(m, s.now),
              charged_twice(m, s.others, s.charges) if s.charges is not None else None,
-             late(m, s.now, others=s.others, through=s.through, charges=s.charges or ())]
+             late(m, s.now, others=s.others, through=s.through, charges=s.charges or ()), *only_said(m, s.now)]
     return [f for f in found if f is not None]
 
 
