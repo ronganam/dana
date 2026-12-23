@@ -268,6 +268,15 @@ class WatchingController(private val ctx: ControllerContext) {
         }
     }
 
+    /** One of its calls ("Without asking"): done without asking from now on ([on]), or asked about again. */
+    fun setStanding(id: String, standingId: String, on: Boolean) {
+        ctx.action("Couldn't change it") {
+            replace(ctx.api.watches.setStanding(id, standingId, on))
+            ctx.messages.post(if (on) "It does this without asking" else "It asks you first again")
+            true
+        }
+    }
+
     /** Rename a watch (its spec again with the new title: `PATCH {spec}`). */
     fun rename(id: String, title: String) {
         val w = _watches.value.firstOrNull { it.id == id } ?: _detail.value?.watch?.takeIf { it.id == id } ?: return

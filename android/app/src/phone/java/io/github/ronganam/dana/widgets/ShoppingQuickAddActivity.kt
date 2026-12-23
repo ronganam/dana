@@ -3,7 +3,6 @@ package io.github.ronganam.dana.widgets
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +37,7 @@ import io.github.ronganam.dana.ui.screens.shopping.SuggestionList
 import io.github.ronganam.dana.ui.screens.shopping.UsualsRow
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.theme.ThemeSettings
+import io.github.ronganam.dana.ui.theme.edgeToEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
  */
 class ShoppingQuickAddActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        edgeToEdge()
         super.onCreate(savedInstanceState)
         ThemeSettings.load(applicationContext)
         setContent { DanaTheme { QuickAddSheet(onClose = ::finish) } }

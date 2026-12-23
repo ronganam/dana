@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,6 +38,7 @@ import io.github.ronganam.dana.data.notifications.AppIcons
 import io.github.ronganam.dana.ui.components.*
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.theme.ThemeSettings
+import io.github.ronganam.dana.ui.theme.edgeToEdge
 import io.github.ronganam.dana.ui.viewmodels.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +61,7 @@ class SuggestionsPopupActivity : ComponentActivity() {
     private val vm: SuggestionsPopupViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        edgeToEdge()
         super.onCreate(savedInstanceState)
         ThemeSettings.load(applicationContext)
         load(intent)

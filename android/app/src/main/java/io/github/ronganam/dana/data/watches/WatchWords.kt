@@ -154,6 +154,7 @@ fun sourceLabel(spec: WatchSpec, now: ZonedDateTime): String {
             SourceKind.Call -> "Calls"
             SourceKind.Wake -> "Waking up"
             SourceKind.Home -> "Home"
+            SourceKind.Page -> "Web page"
         }
     }
 }
@@ -176,7 +177,8 @@ fun outcomeWords(a: WatchActionSpec?): String {
  * A watch's one line in the list: where it listens, the AI check when it has
  * one, what it does, and when it last fired: "Money · tells you · 2 h ago",
  * "WhatsApp · AI check · asks you first", "Every day at 22:45 · tells you"; a watch whose connected app can no
- * longer act: "Stays paused · Notes app can no longer act for you".
+ * longer act: "Stays paused · Notes app can no longer act for you"; one Dana paused herself: "Web page · tells you ·
+ * Dana paused it"; a followed page that never fired: "… · looked 20 min ago".
  */
 fun rowWords(w: Watch, now: ZonedDateTime): String {
     // Made by a connected app that can no longer act: no switch on its row, so the row says why.
@@ -193,7 +195,9 @@ fun rowWords(w: Watch, now: ZonedDateTime): String {
         acts.joinToString(", ").ifEmpty { outcomeWords(null) },
         // A reminder says when it comes next; a watch when it last fired.
         (if (w.isActive && isScheduled(w)) specTime(w.nextTime, now)?.let { "next ${dayTimeWords(it, now)}" } else null)
-            ?: w.lastFiredMs?.let { agoWords(it, now) },
+            ?: pausedWords(w)?.let { "Dana paused it" }
+            ?: w.lastFiredMs?.let { agoWords(it, now) }
+            ?: lookedWords(w, now),
     ).joinToString(" · ")
 }
 
@@ -214,7 +218,26 @@ fun statusWords(w: Watch, now: ZonedDateTime): String {
         when (w.firesCount) { 0 -> "not fired yet"; 1 -> "fired once"; else -> "fired ${w.firesCount} times" },
         w.lastFiredMs?.let { "last ${agoWords(it, now)}" },
         next,
+        lookedWords(w, now),
     ).joinToString(" · ")
+}
+
+/** "looked 20 min ago": when Dana last went to see what an active watch follows (a web page); null for the rest. */
+private fun lookedWords(w: Watch, now: ZonedDateTime): String? = w.lookedMs?.takeIf { w.isActive }?.let { "looked ${agoWords(it, now)}" }
+
+/** Why Dana paused a watch herself ("The page is gone…"); null for one the user paused, or one that is on. */
+fun pausedWords(w: Watch): String? = w.pausedWhy?.takeIf { w.isPaused }
+
+/** One call of "Without asking" in words (the web's `standingRows`): [button] asks for [turnOn]. */
+data class StandingRow(val id: String, val title: String, val note: String, val button: String, val turnOn: Boolean)
+
+fun standingRows(w: Watch): List<StandingRow> = w.standing.filter { it.id.isNotBlank() && it.words.isNotBlank() }.map { s ->
+    StandingRow(
+        s.id, s.words,
+        note = listOf(if (s.on) "Done without asking" else "Asks you first", s.detail).filter(String::isNotBlank).joinToString(" · "),
+        button = if (s.on) "Ask me again" else "Don't ask again",
+        turnOn = !s.on,
+    )
 }
 
 /**
@@ -264,7 +287,7 @@ fun ruleConditionWords(c: WatchCondition): String {
     // conditionWords says "Field: “a”, “b”" for lists; make it a sentence.
     return when (c.op) {
         "in", "contains_any" -> "${fieldWord(c.field)} is ${v.split('|').filter(String::isNotBlank).joinToString(" or ") { "“\u2068${it.trim()}\u2069”" }}"
-        "eq" -> if (c.field == "amount" || words.startsWith("A ") || words.startsWith("In ") || words.startsWith("Not ")) words else "${fieldWord(c.field)} is $q"
+        "eq" -> if (c.field == "amount" || c.field == "url" || words.startsWith("A ") || words.startsWith("In ") || words.startsWith("Not ")) words else "${fieldWord(c.field)} is $q"
         else -> words
     }
 }
@@ -318,6 +341,7 @@ private fun sourceWordsOf(t: WatchTrigger, src: String): String = when (sourceKi
     SourceKind.Wake -> "You wake up"
     SourceKind.Message -> "A $src message"
     SourceKind.Home -> "Something at home"
+    SourceKind.Page -> "A web page changes"
     else -> src
 }
 

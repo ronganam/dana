@@ -32,6 +32,7 @@ Run: bin/test test_watches
 
 import asyncio
 import contextlib
+import dataclasses
 import sqlite3
 from types import SimpleNamespace
 import datetime as dt
@@ -63,12 +64,13 @@ from addons import bootstrap as addons_bootstrap
 
 addons_bootstrap.bootstrap()
 
-from core import actions_api
+from core import actions_api, standing as standing_ok
 from core.addons import registry, store as addon_store
 from core.addons.hooks import BriefingContext, EventType, NowContext
 from core.auth import setup_auth
 from core.db import get_db_connection
 from core.connector import apps as connector_apps, scope as connector_scope
+from addons.pages import event_types as page_events, store as page_store
 from addons.watches import actions, api, compiler, engine, hooks, pipeline, service, store
 from addons.watches import spec as S
 from addons.watches.migrations import m0005_drop_evidence as m0005, m0007_app_watches_before as m0007, m0008_say_kind as m0008
@@ -126,8 +128,16 @@ TX = EventType("money.transaction.added", "A new bank or card transaction.",
                 "account": "account", "account_kind": "bank/card", "status": "status"}, _history("money.transaction.added"))
 
 
+async def _can_be_read(user: Any, trigger: Dict[str, Any]) -> str:
+    return ""
+
+
+PAGE = page_events.EVENTS[0]
+PAGE = dataclasses.replace(PAGE, follow=dataclasses.replace(PAGE.follow, start=_can_be_read))  # nothing goes out from here
+
+
 def fake_event_types(user: Any) -> List[EventType]:
-    extra = [NOTIF, EMAIL, TX] if "watches" in registry.active_addons(user) else []
+    extra = [NOTIF, EMAIL, TX, PAGE] if "watches" in registry.active_addons(user) else []
     return list(events.CORE_EVENTS) + extra
 
 
@@ -1164,6 +1174,24 @@ async def test_web_fixture(client: TestClient) -> None:
                             request="every Friday remind me to tidy my notes")
     connector_apps.update(BOB, notes_app, state="paused")
     store.update(BOB, by_app["id"], status=store.PAUSED)
+    # What a watch may do without asking: one call the user let it, one still offered (``standing``).
+    chores = [{"title": "Take the bins out"}, {"title": "Water the balcony"}]
+    alone = await make(BOB, watch_spec([{"id": "bins", "kind": "time", "at": at(60 * 24), "every": "weekly"}], repeat="each", title="Evening chores",
+                                       on_match=[{"type": "tool", "tool": "add_task", "args_json": json.dumps(a), "autonomy": "ask_first"} for a in chores]),
+                       "every week add my chores, the bins and the balcony")
+    for args in chores:
+        for _ in range(standing_ok.TIMES):
+            standing_ok.answered(BOB, "watch", alone["id"], "add_task", args, True)
+    standing_ok.choose(BOB, standing_ok.listing(BOB, "watch", alone["id"])[0]["id"], True)
+    # Pages Dana goes to look at: one she looked at, one she had to give up on (``looked_at``, ``paused_why``).
+    for url, title, request in (("https://hall.example/winter", "Winter concert tickets", "tell me when tickets go on sale on https://hall.example/winter"),
+                                ("https://shop.example/lamp", "The desk lamp gets cheaper", "tell me when https://shop.example/lamp drops under 300")):
+        where = [{"field": "url", "op": "eq", "value": url}] + ([{"field": "price", "op": "lt", "value": "300"}] if "lamp" in url else [])
+        await make(BOB, watch_spec([{"id": "p", "kind": "event", "event_type": PAGE.name, "where": where}], title=title,
+                                   on_match=[notify_action("{what}: {url}")]), request)
+        page_store.add(BOB, url)
+        page_store.save(BOB, page_store.Page(url=url, next_at=now(), title=title, looks=3, looked_at=now() - dt.timedelta(minutes=20)))
+    service.stop(BOB, PAGE.name, "url", "https://shop.example/lamp", "The page is gone, so Dana can't look at it any more.")
     MATCH_RULE["rule"] = lambda p: question_ids(p)
     await emit(BOB, "phone.notification.received", **notif(app="Bank", title="Transfer received",
                                                           text="2,000 ILS from Maya Cohen", amount=2000.0))
@@ -1186,6 +1214,11 @@ async def test_web_fixture(client: TestClient) -> None:
     check("fixture: a watch whose connected app can no longer act shows that app, not usable",
           shown["app"] == {"id": notes_app.id, "name": "Notes app", "usable": False} and shown["status"] == "paused",
           shown["app"])
+    pages = {w["title"]: w for w in captured["list"]["watches"]}
+    check("fixture: a call done without asking and one offered, a page looked at, one Dana paused with why",
+          [("bins" in s["words"], s["on"]) for s in pages["Evening chores"]["standing"]] == [(True, True), (False, False)]
+          and pages["Winter concert tickets"]["looked_at"] and not pages["The desk lamp gets cheaper"]["looked_at"]
+          and pages["The desk lamp gets cheaper"]["paused_why"].startswith("The page is gone"), pages["Evening chores"])
     connector_apps.remove(BOB, notes_app)
     text = json.dumps(captured, ensure_ascii=False, indent=1)
     if os.getenv("WRITE_WEB_FIXTURE"):

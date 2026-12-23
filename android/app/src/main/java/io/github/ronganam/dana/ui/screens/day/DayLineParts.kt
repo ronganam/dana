@@ -122,6 +122,8 @@ fun LineContent(
     titleLines: Int = 2,
     onClickLabel: String = "Open",
     onClick: (() -> Unit)? = null,
+    /** A 20dp glyph on the title's line. */
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val c = circuitColors
@@ -131,6 +133,7 @@ fun LineContent(
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (leading != null) Box(Modifier.align(Alignment.Top).padding(top = ROW_PAD + 2.dp, end = 8.dp)) { leading() }
         ContentTitle(
             title,
             Modifier.weight(1f).padding(vertical = ROW_PAD),

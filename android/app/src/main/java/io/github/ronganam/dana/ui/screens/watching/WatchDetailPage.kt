@@ -61,10 +61,13 @@ import io.github.ronganam.dana.data.watches.didRows
 import io.github.ronganam.dana.data.watches.fireOf
 import io.github.ronganam.dana.data.watches.limitWords
 import io.github.ronganam.dana.data.watches.noiseWords
+import io.github.ronganam.dana.data.watches.pausedWords
 import io.github.ronganam.dana.data.watches.saidLabel
+import io.github.ronganam.dana.data.watches.standingRows
 import io.github.ronganam.dana.data.watches.takeOverWords
 import io.github.ronganam.dana.data.watches.statusWords
 import io.github.ronganam.dana.data.watches.watchSteps
+import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
@@ -81,8 +84,9 @@ import java.time.ZonedDateTime
 /**
  * One watch (the web's watch page): its name with ⋯ (Rename, Delete), what
  * you said (or the connected app that asked), its status with the switch (a
- * watch whose app can no longer act: "Stays paused", why, and Delete), a run waiting or going on, **What it
- * does** as labelled rows (When, Rule, AI check, Then) with its limits under
+ * watch whose app can no longer act: "Stays paused", why, and Delete; one Dana paused: why), a run waiting or
+ * going on, **Without asking** (the calls it may do by itself, each with "Ask me again" or "Don't ask again"),
+ * **What it does** as labelled rows (When, Rule, AI check, Then) with its limits under
  * them, **Change it in words**, and **What it did** (fires, failures and the
  * latest misses, each in words with its time).
  */
@@ -152,6 +156,9 @@ fun WatchDetailPage(
                     }
                 }
                 if (stuck != null) Text(stuck, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
+                else pausedWords(watch)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium.content(), color = c.inkSoft, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp, end = 4.dp))
+                }
                 // A noisy watch: checked often, fired rarely; what it is narrowed to, and the choice (nothing is deleted).
                 noiseWords(watch)?.let { nz ->
                     GroupedSection(Modifier.padding(top = 12.dp)) {
@@ -178,6 +185,23 @@ fun WatchDetailPage(
                                 val s = steps[watchId].orEmpty()
                                 if (s.isNotEmpty()) StepLine(s.map { Step(it.label, it.state.toStepState()) }, Modifier.fillMaxWidth().padding(top = 12.dp))
                                 else Text(run.text, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
+                            }
+                        }
+                    }
+                }
+
+                val standing = standingRows(watch)
+                if (standing.isNotEmpty()) {
+                    SectionHeader("Without asking", Modifier.padding(top = 28.dp))
+                    GroupedSection {
+                        standing.forEach { s ->
+                            item(key = s.id) {
+                                PlaceRow(
+                                    title = s.title,
+                                    supporting = isolatedParts(s.note),
+                                    titleLines = Int.MAX_VALUE,  // what it may do by itself is read whole
+                                    trailing = { TextButton(onClick = { controller.setStanding(watch.id, s.id, s.turnOn) }) { Text(s.button) } },
+                                )
                             }
                         }
                     }

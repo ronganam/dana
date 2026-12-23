@@ -4,8 +4,12 @@ import io.github.ronganam.dana.data.models.Loop
 import io.github.ronganam.dana.data.models.LoopCounts
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.LoopsApi
+import io.github.ronganam.dana.data.network.NowApi
+import io.github.ronganam.dana.ui.screens.now.DraftModel
+import io.github.ronganam.dana.ui.screens.now.NowModel
 import io.github.ronganam.dana.ui.viewmodels.LoopMath
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,6 +46,27 @@ class LoopsContractTest {
         assertEquals("WhatsApp", meLoop.app)
         assertEquals("Reply to Dor Example", meLoop.title)
         assertNull(meLoop.proposal)
+        assertNull(callLoop.draft)
+        val draft = meLoop.draft!!
+        assertEquals(meLoop.id, draft.loopId)
+        assertEquals("loop:${meLoop.id}", meLoop.cardId)
+        assertEquals(listOf("Yes", "Not yet"), draft.options.map { it.label })
+    }
+
+    @Test
+    fun theDaysCardHoldsThePreparedAnswerInTheLoopsOption() {
+        val card = NowApi.parse("""{"items":[${fixture.getValue("now_card")}]}""").items.single()
+        val mine = NowModel.checkBlocks(card).first().options.single()
+        assertEquals("Did you see the plans?", mine.detail)
+        val draft = mine.draft!!
+        assertEquals((mine.value as JsonPrimitive).content, draft.loopId)
+        assertEquals("To Dor Example · WhatsApp", DraftModel.toWords(draft))
+        assertEquals(listOf("Yes" to "Yes, I looked at them last night. The kitchen", "Not yet" to "Not yet, I'll look tonight"), draft.options.map { it.label to it.text })
+        assertEquals("You need to add: what you think of the kitchen", DraftModel.missingWords(draft))
+        assertEquals("2026-12-05T10:59:10+00:00", draft.madeAt)
+        assertEquals("each drawn once, under its loop", listOf(draft), NowModel.drafts(card))
+        // The loops that wait for others have none.
+        assertTrue(NowModel.checkBlocks(card)[1].options.all { it.draft == null && it.detail == null })
     }
 
     @Test

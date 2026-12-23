@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.ui.screens.jobs
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,15 +19,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.jobs.JobsList
 import io.github.ronganam.dana.data.jobs.jobsKicker
+import io.github.ronganam.dana.data.jobs.offersView
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.components.content
 import io.github.ronganam.dana.ui.screens.common.EmptyNote
 import io.github.ronganam.dana.ui.screens.common.LoadingLine
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -47,7 +52,9 @@ const val JOBS_EMPTY = "Ask Dana to take care of something that takes a few days
 /**
  * The Jobs list (Library → Jobs): its page header (back to Library, "4 active · 2
  * need you"), the one filled "New job", the active jobs (needing you first,
- * as the server orders them) and "Closed" (title, outcome, when). Loading is
+ * as the server orders them), "Closed" (title, outcome, when) and, when there
+ * is something to change, "Tasks Dana offered to take" (paused, or the tasks
+ * the user said no to, each with "Offer again"). Loading is
  * a thin line, a failure one sentence with Try again, an empty list the
  * sentence that says what a job is.
  */
@@ -58,6 +65,8 @@ fun JobsListPane(
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
     onRetry: () -> Unit,
+    onResumeOffers: () -> Unit = {},
+    onOfferAgain: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = circuitColors
@@ -121,9 +130,25 @@ fun JobsListPane(
                             }
                         }
                     }
+                    offersView(list.offers)?.let { o ->
+                        SectionHeader("Tasks Dana offered to take", Modifier.padding(top = 24.dp))
+                        GroupedSection {
+                            o.pauseNote?.let { note -> item(key = "offers-paused") { OfferRow(note, onResumeOffers) } }
+                            o.declined.forEach { d -> item(key = "o" + d.id) { OfferRow(d.title) { onOfferAgain(d.id) } } }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                 }
             }
         }
+    }
+}
+
+/** One line of the offers part: what is so, and "Offer again". */
+@Composable
+private fun OfferRow(text: String, onAgain: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.bodyLarge.content(), color = circuitColors.ink, modifier = Modifier.weight(1f))
+        TextButton(onClick = onAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text("Offer again") }
     }
 }

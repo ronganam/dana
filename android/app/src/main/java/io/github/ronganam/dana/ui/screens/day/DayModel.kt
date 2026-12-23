@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.ui.screens.day
 
 import io.github.ronganam.dana.data.connector.HeldCall
+import io.github.ronganam.dana.data.models.CalendarEvent
 import io.github.ronganam.dana.data.models.DaySlotInfo
 import io.github.ronganam.dana.data.models.DaySlotItem
 import io.github.ronganam.dana.data.models.LineBriefing
@@ -15,7 +16,9 @@ import io.github.ronganam.dana.data.models.NowRef
 import io.github.ronganam.dana.data.models.PastEntry
 import io.github.ronganam.dana.data.models.QuietEntry
 import io.github.ronganam.dana.data.models.TodayLine
+import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.screens.now.NowModel
+import io.github.ronganam.dana.ui.screens.reminders.parseTriggerTime
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -132,14 +135,18 @@ object DayModel {
     // --- Words ---------------------------------------------------------------------------------
 
     private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
+    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
     /** The header's date: the line's own day (at one in the morning still the evening before), else [today]. */
     fun dateWords(line: TodayLine?, today: LocalDate): String =
         (line?.day?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: today).format(DATE)
 
-    /** An item's one supporting line: "Until 18:00 · Room 4", "Dana does this". */
+    /** When it is time to leave for an event (its note says how long the way takes); a tap opens the event. */
+    fun isLeave(i: LineItem): Boolean = i.kind == "leave"
+
+    /** An item's one supporting line: "Until 18:00 · Room 4", "Dana does this" (not of a time to leave: she only worked it out). */
     fun itemLine(i: LineItem): String? = listOfNotNull(
-        "Dana does this".takeIf { i.byDana },
+        "Dana does this".takeIf { i.byDana && !isLeave(i) },
         i.until?.let { "Until $it" },
         i.note?.trim()?.takeIf { it.isNotEmpty() }
     ).joinToString(" · ").ifEmpty { null }
@@ -170,19 +177,39 @@ object DayModel {
     /** Folded Tomorrow: the server's first thing, else how many there are. */
     fun tomorrowSummary(first: String, count: Int): String = when {
         first.isBlank() -> if (count == 1) "1 thing" else "$count things"
-        count > 1 -> "$first · ${count - 1} more"
+        count > 1 -> "${isolate(first)} · ${count - 1} more"
         else -> first
     }
 
     fun somedayWords(count: Int): String = if (count == 1) "1 reminder without a time" else "$count reminders without a time"
 
+    /** When a calendar event is: "Today 20:00 to 20:45", "Tomorrow, all day"; null when it has no time to read. */
+    fun eventWhen(e: CalendarEvent, today: LocalDate): String? {
+        val start = parseTriggerTime(e.start) ?: return null
+        val end = parseTriggerTime(e.end)
+        fun day(d: LocalDate) = when (d) {
+            today -> "Today"
+            today.plusDays(1) -> "Tomorrow"
+            today.minusDays(1) -> "Yesterday"
+            else -> d.format(DATE)
+        }
+        val from = start.toLocalDate()
+        if (e.allDay) {
+            // An all-day event ends on the day after its last one.
+            val last = end?.toLocalDate()?.minusDays(1)?.takeIf { it.isAfter(from) }
+            return if (last == null) "${day(from)}, all day" else "${day(from)} to ${day(last)}"
+        }
+        val until = end?.takeIf { it.isAfter(start) }?.let { if (it.toLocalDate() == from) " to ${it.format(CLOCK)}" else " to ${day(it.toLocalDate())} ${it.format(CLOCK)}" }
+        return "${day(from)} ${start.format(CLOCK)}${until.orEmpty()}"
+    }
+
     fun waitWords(n: Int): String = "$n can wait"
 
     // --- Opening -------------------------------------------------------------------------------
 
-    private val OPENS = setOf("task", "call", "watch", "shopping", "transaction", "action")
+    private val OPENS = setOf("task", "call", "watch", "shopping", "transaction", "action", "event")
 
-    /** Whether tapping something about [ref] leads anywhere (an event has no page on the phone). */
+    /** Whether tapping something about [ref] leads anywhere. */
     fun opens(ref: NowRef?): Boolean = ref != null && ref.type in OPENS
 
     // --- Short forms (the assistant sheet, the watch, the car, the TV) ----------------------------

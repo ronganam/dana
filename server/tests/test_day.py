@@ -2,7 +2,8 @@
 
 Covers: the queue (what asks, what can wait, a card the day already tells left out), the day so far (events, calls,
 finished by the user and by Dana with its way back, a watch's fire), what comes in one order (events and reminders at
-their time, moments where the routine puts them and said only when firm, once each), today without a time, tomorrow,
+their time, when to leave for one, moments where the routine puts them and said only when firm, once each), what Dana
+noticed with its answers, today without a time, tomorrow,
 the day turning at 04:00, usual times out of noisy transitions; Someday's one offer a day with its actions and undos;
 the same day for a model. WRITE_WEB_FIXTURE=1 rewrites tests/fixtures/day_web.json (read by the web's and the
 Android app's tests).
@@ -20,7 +21,7 @@ testenv.isolate("day_test")
 os.environ["TIMEZONE"] = "Asia/Jerusalem"
 os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
-from core import clock, db, now as now_mod, now_hidden, routine, undo, users, zones
+from core import clock, db, now as now_mod, now_hidden, routine, speak_store, undo, users, zones
 from core.db import get_db_connection
 from addons import bootstrap as addons_bootstrap
 from addons.tasks.groups import ensure_default_groups_for_everyone
@@ -35,7 +36,8 @@ from core.addons import store  # noqa: E402
 from addons.calendar import events as calendar_events, today as calendar_today  # noqa: E402
 from addons.shopping import items as shopping_items, lists as shopping_lists  # noqa: E402
 from addons.shopping.names import ItemInput  # noqa: E402
-for name in ("tasks", "phone", "watches", "shopping"):
+from addons.travel import plan as travel_plan, store as travel_store  # noqa: E402
+for name in ("tasks", "phone", "watches", "shopping", "travel"):
     if not store.is_connected(OWNER, name):
         store.connect(OWNER, name)
 
@@ -71,6 +73,7 @@ def event(eid, title, start, minutes=30, **more):
 EVENTS = [event("e-sync", "Team sync", at(15, 10)), event("e-one", "1:1 with Noa", at(15, 17, 30), location="Room 4"),
           event("e-now", "Planning", at(15, 16, 30), 60), event("e-late", "Stand-up", at(16, 9, 30)),
           event("e-old", "Yesterday's lunch", at(14, 13)),
+          event("e-dent", "Dentist", at(15, 20), 45, location="12 Harbour Street, Rivertown"),
           {"id": "e-day", "title": "Gal's birthday", "start": "2026-12-15", "end": "2026-12-16", "all_day": True}]
 
 
@@ -155,6 +158,23 @@ def seed():
     lst = shopping_lists.active_list(OWNER)
     shopping_items.add(OWNER, lst, [ItemInput("Milk"), ItemInput("Eggs")])
 
+    with speak_store.write() as conn:
+        def noticed(when, kind, title, text, link, state, answer=None):
+            said = speak_store.add(conn, OWNER, kind=kind, key=title, title=title, text=text, why="", link=link, data={},
+                                   message=None, state=state, reason="", moment="midday", by=None, until=None, now=when)
+            conn.execute("UPDATE says SET said_at = ?, answer = ?, answered_at = ? WHERE id = ?",
+                         (speak_store.utc(when), answer, speak_store.utc(when) if answer else None, said))
+        noticed(at(15, 12, 30), "money.renewal", "The home insurance renews soon", "On 29 December, 1,200 ₪", "/money",
+                speak_store.SAID)
+        noticed(at(15, 15, 20), "money.price", "The music service costs more", "25 ₪, it was 20 ₪", "", speak_store.QUIET,
+                "useful")
+
+
+def way_to_dentist():
+    """The way to it is known: 35 minutes from Work, by the user's own drives."""
+    trip = next(t for t in travel_plan.trips(OWNER, EVENTS, clock.now()) if t.event.id == "e-dent")
+    travel_store.save(OWNER, travel_store.Known(trip.event.key, trip.event.start, trip.place.key, trip.trip, 35, "drives"))
+
 
 async def line():
     return (await now_mod.build(OWNER))["line"]
@@ -166,18 +186,25 @@ def titles(point):
 
 async def test_line():
     stand(at(15, 17))
+    way_to_dentist()
     l = await line()
     check("queue: people and what just fired ask; an old app notice can wait",
           sorted(l["queue"]["first"]) == ["notif:n-gal", "task:t-fired"] and l["queue"]["rest"] == ["notif:n-ha"], l["queue"])
     e = {x["title"]: x for x in l["earlier"]["entries"]}
     check("earlier: today's event, call, finished reminders and the watch, oldest first; nothing of yesterday or still on",
           [x["title"] for x in l["earlier"]["entries"]] == ["Team sync", "Morning summary", "Order dog food",
-                                                           "Call with Maya", "Pay the plumber"], list(e))
+                                                           "The home insurance renews soon", "Call with Maya",
+                                                           "Pay the plumber", "The music service costs more"], list(e))
     check("earlier: Dana's own work says so, in plain words, and what she closed can be taken back",
           e["Morning summary"]["by"] == "dana" and e["Morning summary"]["note"] == "2 times, last: Rain after nine - Trains on time"
           and e["Pay the plumber"]["act"] == {"id": "taskauto:t-dana", "action": "undo", "label": "Not done"}
           and "taskauto:t-dana" not in l["queue"]["first"] + l["queue"]["rest"], e)
-    check("earlier: one sentence", l["earlier"]["summary"] == "Dana did 2 things, you finished 1, 1 call, 1 event",
+    told, answered = e["The home insurance renews soon"], e["The music service costs more"]
+    check("earlier: what Dana noticed has its answers and where it leads; once answered, the answer and no buttons",
+          [(a["action"], a["label"]) for a in told["answers"]] == [("useful", "Useful"), ("knew", "I knew"), ("less", "Less like this")]
+          and told["act"] == told["answers"][-1] and told["open"] == "/money" and told["note"] == "On 29 December, 1,200 ₪"
+          and answered["note"] == "Useful · 25 ₪, it was 20 ₪" and not answered.get("answers") and not answered.get("open"), (told, answered))
+    check("earlier: one sentence", l["earlier"]["summary"] == "Dana did 2 things, noticed 2, you finished 1, 1 call, 1 event",
           l["earlier"]["summary"])
     check("now: the event going on, with its end", [(x["title"], x["until"]) for x in l["happening"]] == [("Planning", "17:30")],
           l["happening"])
@@ -186,7 +213,12 @@ async def test_line():
           ahead == [("17:30", False, None, ["1:1 with Noa"]), ("18:00", False, None, ["Call the garage"]),
                     ("18:30", True, "When you leave Work", ["Take the parcel from the desk", "Trains home",
                                                             "Shopping: 2 things to buy"]),
+                    ("19:20", False, None, ["Leave for Dentist"]), ("20:00", False, None, ["Dentist"]),
                     (None, False, "When you get in the car", ["Check the tyre pressure"])], ahead)
+    leaving = l["ahead"][3]["items"][0]
+    check("ahead: when to leave says how long and from where, and opens the event",
+          leaving == {"title": "Leave for Dentist", "kind": "leave", "ref": {"type": "event", "id": "e-dent"},
+                      "note": "35 min from Work", "by": "dana"}, leaving)
     check("anytime: all-day and due today", [x["title"] for x in l["anytime"]] == ["Gal's birthday", "Pay the building fee"],
           l["anytime"])
     t = l["tomorrow"]
@@ -256,6 +288,12 @@ async def main():
     seed()
     shown = await test_line()
     shown["someday"]["suggestion"] = None  # whose turn it is changes with the seed: the clients' tests make their own
+    n = 0
+    for e in shown["earlier"]["entries"]:  # their ids are random
+        if e.get("answers"):
+            n += 1
+            for a in e["answers"] + [e["act"]]:
+                a["id"] = f"say:s{n}"
     if os.environ.get("WRITE_WEB_FIXTURE"):
         FIXTURE.write_text(json.dumps({"line": shown}, ensure_ascii=False, indent=1) + "\n")
     check("fixture: tests/fixtures/day_web.json is this day (WRITE_WEB_FIXTURE=1 rewrites it)",

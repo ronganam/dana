@@ -56,6 +56,12 @@ class WatchesApi(private val http: ApiClient) {
     suspend fun setAutoNarrow(id: String, on: Boolean): Watch =
         watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("auto_narrow", on) }))
 
+    /** `PATCH /api/watches/{id} {standing: {id, on}}`: do one of its calls without asking, or ask again. */
+    suspend fun setStanding(id: String, standingId: String, on: Boolean): Watch =
+        watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject {
+            put("standing", buildJsonObject { put("id", standingId); put("on", on) })
+        }))
+
     /** `PATCH /api/watches/{id} {change}`: change it in words (compiled again). */
     suspend fun change(id: String, words: String): Watch =
         watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("change", words) }))

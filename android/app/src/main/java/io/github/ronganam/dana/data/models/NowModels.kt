@@ -120,8 +120,11 @@ sealed class NowBlock {
 
     /** The checked values go as a list in `args[key]` with the primary. */
     data class Checks(override val label: String?, val key: String, val options: List<Option>) : NowBlock() {
-        /** [draft]: the answer Dana prepared for it (an open loop), drawn under it. */
-        data class Option(val label: String, val value: kotlinx.serialization.json.JsonElement, val checked: Boolean, val draft: Draft? = null)
+        /** An open loop with an answer Dana prepared: [detail] is their message, [draft] the answer, both drawn under it. */
+        data class Option(
+            val label: String, val value: kotlinx.serialization.json.JsonElement, val checked: Boolean,
+            val detail: String? = null, val draft: Draft? = null
+        )
     }
 
     /**

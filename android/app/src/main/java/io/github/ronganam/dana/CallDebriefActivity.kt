@@ -8,7 +8,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +49,7 @@ import io.github.ronganam.dana.ui.screens.calls.parseMarkdownToAnnotatedString
 import io.github.ronganam.dana.ui.theme.Danger
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.theme.ThemeSettings
+import io.github.ronganam.dana.ui.theme.edgeToEdge
 import io.github.ronganam.dana.ui.viewmodels.Texts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -68,7 +68,7 @@ class CallDebriefActivity : ComponentActivity() {
     private val vm: DebriefViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        edgeToEdge()
         super.onCreate(savedInstanceState)
         ThemeSettings.load(applicationContext)
         vm.load(intent.getStringExtra(EXTRA_CALL_ID).orEmpty())

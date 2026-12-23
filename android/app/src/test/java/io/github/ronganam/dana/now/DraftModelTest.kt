@@ -25,28 +25,23 @@ class DraftModelTest {
             "secondary":[{"action":"redraft","label":"Write another"},{"action":"snooze","label":"Tomorrow"}],"blocks":$blocks}]}"""
     ).items.single()
 
-    private val block = """{"type":"draft","loop_id":"l1","to":"Noa","app":"WhatsApp","made_at":"2026-12-22T18:05:00+02:00",
-        "options":[{"label":"Yes","text":"Yes, see you\nat 8"},{"label":"No","text":"Not today"}],"missing":["the address",""]}"""
+    @Test
+    fun `only the block sends`() {
+        // A button would send words nobody read.
+        val block = """{"type":"draft","loop_id":"l1","to":"Noa","options":[{"label":"Yes","text":"Hi"}]}"""
+        val item = card("""[{"type":"checks","key":"me","options":[{"label":"Reply to Noa","value":"l1","draft":$block}]}]""")
+        assertEquals(listOf("snooze"), NowModel.rowActions(item).overflow.map { it.action })
+        assertNull(NowModel.rowActions(card("[$block]", """{"action":"send_draft","label":"Send"}""")).primary)
+    }
 
     @Test
-    fun `a prepared answer reads in an option of the loops card and as its own block`() {
-        val inOption = card("""[{"type":"checks","label":"Waiting on you","key":"me","options":[
-            {"label":"Reply to Noa","value":"l1","draft":$block},{"label":"Reply to Gal","value":"l2"}]}]""")
-        val d = NowModel.drafts(inOption).single()
-        assertEquals(listOf("Yes" to "Yes, see you\nat 8", "No" to "Not today"), d.options.map { it.label to it.text })
-        assertEquals("To Noa · WhatsApp", DraftModel.toWords(d))
-        assertEquals("You need to add: the address", DraftModel.missingWords(d))
-        assertTrue(NowModel.looseDrafts(inOption).isEmpty())
-
-        // Beside the checks: it goes under the loop it is about; one of no listed loop is drawn after them.
-        val beside = card("""[{"type":"checks","key":"me","options":[{"label":"Reply to Noa","value":"l1"}]},$block,
-            {"type":"draft","loop_id":"l9","to":"Gal","options":[{"text":"Thanks"}]}]""")
-        val option = NowModel.checkBlocks(beside).single().options.single()
-        assertEquals("l1", NowModel.draftOf(beside, option)?.loopId)
-        assertEquals(listOf("l9"), NowModel.looseDrafts(beside).map { it.loopId })
-        // Only the block sends: a button would send words nobody read.
-        assertEquals(listOf("snooze"), NowModel.rowActions(beside).overflow.map { it.action })
-        assertNull(NowModel.rowActions(card("[$block]", """{"action":"send_draft","label":"Send"}""")).primary)
+    fun `of several one is open - picked, else typed in, else the first`() {
+        val other = served.copy(loopId = "l2")
+        val both = listOf(served, other)
+        assertEquals("l1", DraftModel.openOne(both, null) { null })
+        assertEquals("l2", DraftModel.openOne(both, "gone") { id -> if (id == "l2") DraftModel.typed(other, null, "Mine") else null })
+        assertEquals("l1", DraftModel.openOne(both, "l1") { id -> if (id == "l2") DraftModel.typed(other, null, "Mine") else null })
+        assertNull(DraftModel.openOne(emptyList(), "l1") { null })
     }
 
     @Test

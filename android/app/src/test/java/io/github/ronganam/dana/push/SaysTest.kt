@@ -17,11 +17,15 @@ class SaysTest {
 
     @Test
     fun `the push's answers become at most three buttons, in the server's words`() {
-        val say = Say.from(event("""{"title":"The refund is late","text":"120","tag":"say-5f0c","open":"/money","say":{"id":"5f0c","answers":[
-            {"answer":"useful","label":"Useful"},{"answer":"knew"},{"answer":"knew","label":"I knew"},{"answer":"less","label":"Less like this"},
-            {"answer":"later","label":"Later"}]}}"""))!!
-        assertEquals("5f0c", say.id)
-        assertEquals(listOf("useful" to "Useful", "knew" to "I knew", "less" to "Less like this"), say.answers.map { it.answer to it.label })
+        // The push as the server sends it (`server/tests/test_speak.py`).
+        val push = event(javaClass.classLoader!!.getResource("say_push_web.json")!!.readText())["with_link"] as JsonObject
+        val say = Say.from(push)!!
+        assertEquals("s1", say.id)
+        val words = listOf("useful" to "Useful", "knew" to "I knew", "less" to "Less like this")
+        assertEquals(words, say.answers.map { it.answer to it.label })
+        // One without words is no button, and there is no room for a fourth.
+        assertEquals(words, Say.from(event("""{"say":{"id":"s1","answers":[{"answer":"useful","label":"Useful"},{"answer":"knew"},{"answer":"knew","label":"I knew"},
+            {"answer":"less","label":"Less like this"},{"answer":"later","label":"Later"}]}}"""))!!.answers.map { it.answer to it.label })
         assertNull("an ordinary notification has none", Say.from(event("""{"title":"Digest","text":"3 new"}""")))
         assertNull(Say.from(event("""{"say":{"answers":[]}}""")))
     }

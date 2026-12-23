@@ -26,14 +26,18 @@ import io.github.ronganam.dana.data.watches.countChecks
 import io.github.ronganam.dana.data.watches.draftOf
 import io.github.ronganam.dana.data.watches.groupChecks
 import io.github.ronganam.dana.data.watches.groupCount
+import io.github.ronganam.dana.data.watches.pausedWords
 import io.github.ronganam.dana.data.watches.quietUntil
 import io.github.ronganam.dana.data.watches.reasonWords
 import io.github.ronganam.dana.data.watches.runSteps
+import io.github.ronganam.dana.data.watches.standingRows
+import io.github.ronganam.dana.data.watches.statusWords
 import io.github.ronganam.dana.data.watches.summaryWords
 import io.github.ronganam.dana.data.watches.todays
 import io.github.ronganam.dana.data.watches.trackMarks
 import io.github.ronganam.dana.data.watches.trackStart
 import io.github.ronganam.dana.data.watches.watchRuns
+import io.github.ronganam.dana.data.watches.watchSteps
 import io.github.ronganam.dana.data.watches.whenWords
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -98,6 +102,33 @@ class WatchesViewTest {
         list.filter { it.app == null }.forEach { w ->
             assertNull(takeOverWords(w)); assertEquals("You said", saidLabel(w)); assertEquals(!w.isClosed, w.switchable)
         }
+    }
+
+    @Test fun aWatchSaysWhatItDoesWithoutAskingAndWhenDanaLooked() {
+        val list = ApiJson.decodeFromJsonElement(io.github.ronganam.dana.data.watches.WatchList.serializer(), fixture().getValue("list")).watches
+        // Two calls it was offered to do by itself: each is the user's to turn round.
+        val rows = standingRows(list.single { it.title == "Evening chores" })
+        assertEquals(listOf("Done without asking" to "Ask me again", "Asks you first" to "Don't ask again"), rows.map { it.note to it.button })
+        assertEquals(listOf(false, true), rows.map { it.turnOn })
+        assertTrue(rows[0].title.contains("Take the bins out"))
+
+        // A web page: Dana goes to look, so the watch says when; the trigger reads as words.
+        val hall = list.single { it.title == "Winter concert tickets" }
+        val later = java.time.Instant.ofEpochMilli(hall.lookedMs!!).atZone(zone).plusMinutes(20)
+        assertTrue(statusWords(hall, later).endsWith(" · looked 20 min ago"))
+        assertEquals("Web page · tells you · looked 20 min ago", rowWords(hall, later))
+        assertEquals(SourceKind.Page, circuitOf(hall.parsed).sourceKind)
+        val steps = watchSteps(hall.parsed, later)
+        assertEquals(listOf("A web page changes"), steps[0].lines)
+        assertEquals(listOf("On \u2068hall.example/winter\u2069"), steps[1].lines)
+        assertNull(pausedWords(hall))
+
+        // Paused by Dana: why, until it is on again.
+        val lamp = list.single { it.title == "The desk lamp gets cheaper" }
+        assertEquals("The page is gone, so Dana can't look at it any more.", pausedWords(lamp))
+        assertEquals("Web page · tells you · Dana paused it", rowWords(lamp, later))
+        assertEquals(listOf("On \u2068shop.example/lamp\u2069, Price under 300"), watchSteps(lamp.parsed, later)[1].lines)
+        assertNull(pausedWords(lamp.copy(status = "active")))
     }
 
     @Test fun messageAppsAndBooleanConditionsReadAsWords() {
