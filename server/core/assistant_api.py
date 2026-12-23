@@ -30,13 +30,13 @@ from typing import Any, Dict, List, Optional, Union
 import aiohttp
 from aiohttp import web
 
-from core import answer_ui, device_screen, followup, llm
+from core import answer_ui, device_screen, followup, llm, spoken_answer
 from core.connector import scope as connector_scope
 from core.auth import request_user
 from core.images import get_image_path, save_image
 from core.models import catalog_payload, resolve_profile
 from core.realtime import assistant_realtime_ws_api
-from core.runs import SessionBusyError, runs
+from core.runs import Run, SessionBusyError, runs
 from core.session import find_ui, get_pending, set_session_status
 from core.session_runner import (
     cancel_agent_task,
@@ -92,6 +92,32 @@ def _requested_screen(data: Any = None, query: Any = None) -> Optional[Dict[str,
     if not screen and query is not None and query.get("screen_kind"):
         screen = {"kind": query.get("screen_kind"), "id": query.get("screen_id")}
     return normalize_screen(screen)
+
+
+class _NothingRan(Exception):
+    """A spoken yes or no that changes nothing (core/spoken_answer.py): ``left_open`` (a yes that may not approve; the
+    approval still waits) or ``answered`` (that call was answered already). ``event``: what the client gets instead of
+    a run."""
+
+    def __init__(self, said: str, reason: str) -> None:
+        super().__init__(reason)
+        self.event = {"type": "ignored", "text": said, "message_seq": None, "reason": reason}
+
+
+def _spoken_answer(user: User, session_id: str, said: str, data: Dict[str, Any], device: str) -> Optional[Run]:
+    """The run of a spoken yes / no to the approval ``data["answering"]`` names (the car read it aloud just before:
+    core/spoken_answer.py); None when it is an ordinary message.
+
+    Raises:
+        _NothingRan: a yes that may not approve this one, or an answer to one that no longer waits."""
+    action = spoken_answer.answer(user, session_id, said, str(data.get("answering") or ""),
+                                  tapped=data.get("confirmed") is True)
+    if action is None:
+        return None
+    if action in (spoken_answer.LEFT_OPEN, spoken_answer.ANSWERED):
+        raise _NothingRan(said, "left_open" if action == spoken_answer.LEFT_OPEN else "answered")
+    return start_resume_task(user, session_id, action, device=device,
+                             pre_events=[{"type": "transcription", "text": said}])
 
 
 def _requested_device_screen(data: Any = None, query: Any = None) -> Optional[Dict[str, Any]]:
@@ -168,7 +194,8 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
     ``session_id: "main"`` is the shared thread; ``device`` (phone|watch|tablet|tv|mac|desktop|web),
     ``input`` (spoken: transcribed on the device | typed) and ``surface`` are stored with the
     message there; a spoken message is checked to be meant for Dana first, unless
-    ``confirmed: true`` (the user said to run it); ``screen: {kind, id}`` is the item on screen
+    ``confirmed: true`` (the user said to run it); ``answering: id``: it may be the spoken yes / no to that
+    approval (core/spoken_answer.py); ``screen: {kind, id}`` is the item on screen
     (this turn only); ``device_screen: {app, package, title, url, text}`` is the
     phone screen the user shared with this message (this turn only, untrusted);
     ``tap: {ui, button}``: the message is the label of that ``ask`` button of a reply's
@@ -191,13 +218,17 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
             return tap
 
         images = _decode_data_uri_images(data.get("images"), user)
+        device = data.get("device") or ""
         try:
-            run = start_agent_task(user, session_id, message, is_voice=False,
+            run = _spoken_answer(user, session_id, message, data, device) or start_agent_task(
+                                   user, session_id, message, is_voice=False,
                                    images=images or None, model_id=model_id,
-                                   device=data.get("device") or "", screen=_requested_screen(data),
+                                   device=device, screen=_requested_screen(data),
                                    device_screen=_requested_device_screen(data),
                                    input=str(data.get("input") or ""), surface=str(data.get("surface") or ""),
                                    confirmed=data.get("confirmed") is True, tap=tap)
+        except _NothingRan as nothing:
+            return await relay_run(request, user, session_id, None, first=nothing.event)
         except SessionBusyError as busy:
             return _busy_response(busy)
         except SessionGone as gone:
@@ -292,7 +323,9 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
 
     Client → server: binary 16-bit mono PCM frames, then a text
     ``{"event": "stop", "sample_rate": 16000, "screen"?: {kind, id},
-    "device_screen"?: {app, package, title, url, text}}`` (both per utterance).
+    "device_screen"?: {app, package, title, url, text}, "confirmed"?: true, "answering"?: id}`` (all per
+    utterance; ``confirmed``: the user pressed the button to say it, so no speech check; ``answering``: the
+    approval read aloud just before it, core/spoken_answer.py).
 
     Server → client: JSON text frames with the same schema as the SSE
     stream — ``transcription``, then the run's events, then a closing
@@ -372,18 +405,27 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
                 continue
 
             try:
-                run = start_agent_task(
+                run = _spoken_answer(user, session_id, transcript, data, device) or start_agent_task(
                     user, session_id, transcript, is_voice=True, model_id=model_id,
                     pre_events=[{"type": "transcription", "text": transcript}],
+                    confirmed=data.get("confirmed") is True,
                     device=device, surface=surface,
                     # Per utterance: the stop frame may name what is on screen now.
                     screen=_requested_screen(data, query=request.query),
                     # Per utterance, stop frame only: the phone screen shared with it.
                     device_screen=_requested_device_screen(data),
                 )
+            except _NothingRan as nothing:
+                await ws.send_json(nothing.event)
+                await send_state()
+                continue
             except SessionBusyError:
                 await ws.send_json({"type": "error", "code": "session_busy",
                                     "message": "This chat is still working on the previous request."})
+                await send_state()
+                continue
+            except SessionGone as gone:
+                await ws.send_json({"type": "error", "message": str(gone)})
                 await send_state()
                 continue
 
@@ -409,11 +451,15 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     return ws
 
 
+ALREADY_ANSWERED = "That was already answered. Something else waits for you now."
+
+
 async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
-    """POST /api/assistant/approve {session_id, action, selection?, device?, read?} → SSE
+    """POST /api/assistant/approve {session_id, action, selection?, device?, read?, tool_call_id?} → SSE
 
     ``action``: approve | deny | extend_iterations | decline_iterations | select
-    | cancel (aliases: stop, interrupt — returns JSON, not a stream).
+    | cancel (aliases: stop, interrupt — returns JSON, not a stream). ``tool_call_id``: the call the user
+    answered; 409 ``answered`` when another one waits by now (the card on the screen was an old one).
     """
     request_user(request)
     try:
@@ -436,6 +482,12 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
         pending = get_pending(user.id, session_id)
         if pending is None:
             return web.json_response({"error": "No pending actions found or expired"}, status=400)
+
+        answered = str(data.get("tool_call_id") or "")
+        if action in ("approve", "deny", "select") and answered and answered != str(pending.get("tool_call_id") or ""):
+            logger.warning(f"Refused an answer ({action}) to a call that no longer waits ({session_id})")
+            return web.json_response({"error": "answered", "message": ALREADY_ANSWERED, "detail": ALREADY_ANSWERED},
+                                     status=409)
 
         device = data.get("device") or ""
         by_app = connector_scope.asking_app(session_id, pending) is not None

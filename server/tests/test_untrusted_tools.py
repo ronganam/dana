@@ -104,6 +104,8 @@ ALLOWED = {
     "get_weather": "the weather service's numbers", "use_tools": "the names of the user's own tools",
     "get_dashboard": "the user's own layout and entity names", "set_dashboard": "a confirmation",
     "send_telegram_message": "a send; asks first",
+    # The car (addons/essentials/drive.py): a confirmation; the user starts the call and drives.
+    "start_navigation": "a confirmation", "start_call": "a confirmation; only opens the dialer",
 }
 
 names = {t.name for t in all_tools()}

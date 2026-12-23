@@ -19,6 +19,7 @@ import io.github.ronganam.dana.EXTRA_OPEN_SCREEN
 import io.github.ronganam.dana.EXTRA_OPEN_SESSION
 import io.github.ronganam.dana.MainActivity
 import io.github.ronganam.dana.R
+import io.github.ronganam.dana.car.CarLinks
 import io.github.ronganam.dana.data.network.FollowupApi
 import kotlinx.serialization.json.JsonObject
 
@@ -28,10 +29,9 @@ import kotlinx.serialization.json.JsonObject
  * and the user's replies, one notification per session with its recent lines
  * ([ConversationModel], kept by [ConversationStore]).
  *
- * Built for Android Auto and the watch: a MessagingStyle conversation with Dana as a [Person]
+ * Built for the phone and the watch: a MessagingStyle conversation with Dana as a [Person]
  * (the app icon) and the user as self, a long-lived conversation shortcut, a Reply action with
- * a [RemoteInput] (semantic REPLY, no UI: Auto reads the message aloud and takes the answer by
- * voice; the watch offers voice and keyboard), an invisible Mark as read (semantic MARK_AS_READ),
+ * a [RemoteInput] (semantic REPLY, no UI: the watch offers voice and keyboard), an invisible Mark as read (semantic MARK_AS_READ),
  * and for an approval Approve (unlock first, no semantic action; only when the whole card fits
  * the notification, [ConversationModel.fitsNotification]) / Deny, else Deny / Open. Not
  * local-only, so it is bridged to the watch, but while an approval is open the watch gets only
@@ -58,11 +58,12 @@ object DanaConversation {
 
     /**
      * A line from Dana made on the phone ([alert]: the car brief alerts, a failed send doesn't);
-     * [keepAnswer] keeps an open approval's buttons (a stale button's "already answered" must not close a newer one).
+     * [keepAnswer] keeps an open approval's buttons (a stale button's "already answered" must not close a newer one);
+     * [carIntent]: what tapping it in the car opens, when that isn't this conversation.
      */
-    fun showLocal(context: Context, sessionId: String, text: String, alert: Boolean, keepAnswer: Boolean = false) {
+    fun showLocal(context: Context, sessionId: String, text: String, alert: Boolean, keepAnswer: Boolean = false, carIntent: PendingIntent? = null) {
         val conv = ConversationStore.update(context, sessionId) { ConversationModel.onLocal(it, sessionId, text, System.currentTimeMillis(), keepAnswer) }
-        if (conv != null) post(context, conv, alert)
+        if (conv != null) post(context, conv, alert, carIntent)
     }
 
     /** Change the session's conversation and repost it silently (a reply, an answer). */
@@ -78,7 +79,7 @@ object DanaConversation {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_TAG + sessionId, 1)
     }
 
-    private fun post(context: Context, conv: Conversation, alert: Boolean) {
+    private fun post(context: Context, conv: Conversation, alert: Boolean, carIntent: PendingIntent? = null) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.channel_conversation), NotificationManager.IMPORTANCE_HIGH)
             .apply { description = context.getString(R.string.channel_conversation_description) })
@@ -100,7 +101,12 @@ object DanaConversation {
             .setSilent(!alert)
             .setAutoCancel(false)
             .extend(
+                // In the car it is a card that opens the talk with this conversation: said whole, answered by voice
+                // (car/CarTalk.kt). Android Auto reads only messaging apps' notifications aloud, and Dana's app is not one there.
                 CarAppExtender.Builder()
+                    .setContentTitle(context.getString(R.string.conversation_shortcut))
+                    .setContentText(conv.messages.lastOrNull { !it.fromUser }?.text.orEmpty())
+                    .setContentIntent(carIntent ?: CarLinks.talkIntent(context, conv.sessionId))
                     .setImportance(if (alert) NotificationManagerCompat.IMPORTANCE_HIGH else NotificationManagerCompat.IMPORTANCE_LOW)
                     .build()
             )

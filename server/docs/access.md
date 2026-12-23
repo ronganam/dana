@@ -1017,8 +1017,12 @@ reading. An id Home Assistant does not know shows `state: "unavailable"`.
   (duplicates dropped; at most 24; something that is not an entity id → 400
   with `field: "entity_ids"`); `{entity_ids: null}` goes back to the
   defaults → the same payload as GET.
-- `POST /api/ha/pinned/toggle {entity_id}` → `{ok: true, tile}` (the tile
-  after `<domain>.toggle`, from Home Assistant's answer or a fresh read); a
+- `GET /api/ha/car` → the same payload for the car's Home tab: what the user
+  pinned; until they chose, the gate and the garage first, then the covers and
+  the air conditioning they used. There `climate` can be switched too.
+- `POST /api/ha/pinned/toggle {entity_id, on?}` → `{ok: true, tile}` (the tile
+  after `<domain>.toggle`, from Home Assistant's answer or a fresh read; with
+  `on` it is turned on / opened or off / closed, whatever it was); a
   domain without a toggle or not an entity id → 400; Home Assistant down or
   refusing → 502 `{error: "unreachable", detail}` with a plain sentence
   ("Home Assistant didn't answer."). Setting a level, a temperature or a
@@ -1028,7 +1032,7 @@ reading. An id Home Assistant does not know shows `state: "unavailable"`.
   at most 1.5 s for Home Assistant, then shows the last states read); no
   `home` key without it.
 
-All three answer 403 `not_connected` without `homeassistant`. The wire form
+All of them answer 403 `not_connected` without `homeassistant`. The wire form
 the clients read is `tests/fixtures/ha_pinned_web.json` (`WRITE_WEB_FIXTURE=1
 bin/test test_ha_pinned`). Test: `addons/homeassistant/tests/test_ha_pinned.py`.
 

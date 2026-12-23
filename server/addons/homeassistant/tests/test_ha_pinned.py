@@ -24,7 +24,7 @@ users.bootstrap()
 from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
-from addons.homeassistant import api as homeassistant_api, home_map, pinned  # noqa: E402
+from addons.homeassistant import api as homeassistant_api, client as ha_client, home_map, pinned  # noqa: E402
 from core import now as now_mod  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.addons import registry, store  # noqa: E402
@@ -134,6 +134,31 @@ async def test(client: TestClient) -> None:
     check("use: counted for Robin only", set(pinned.uses(ROBIN)) == {"cover.blinds", "climate.ac", "switch.kettle"}
           and pinned.uses(GAL) == {}, pinned.uses(ROBIN))
 
+    # The car's Home tab: the way in first, then the air that was used; the AC is a switch there.
+    HA_R.states["cover.gate"] = {"entity_id": "cover.gate", "state": "closed",
+                                 "attributes": {"friendly_name": "Gate", "device_class": "gate"}}
+    HA_R.exposed["cover.gate"] = "Gate"
+    ha_client.forget_cached_states(store.require(ROBIN, "homeassistant"))
+    await warm(ROBIN)
+    r = await client.get("/api/ha/car", headers=AUTH[ROBIN.id])
+    car = await r.json()
+    check("car: a gate first though never used, then the used cover and AC, then the rest, up to 8",
+          r.status == 200 and [t["entity_id"] for t in car["pinned"]][:4]
+          == ["cover.gate", "cover.blinds", "climate.ac", "switch.kettle"] and len(car["pinned"]) <= 8, car)
+    check("car: a tap switches the AC there, not on the phone's tiles",
+          next(t for t in car["pinned"] if t["entity_id"] == "climate.ac")["can_toggle"] is True)
+    HA_R.service_calls.clear()
+    r = await client.post("/api/ha/pinned/toggle", headers=AUTH[ROBIN.id], json={"entity_id": "climate.ac"})
+    check("car: the AC's tap calls climate.toggle", r.status == 200
+          and HA_R.service_calls[-1] == ("climate.toggle", {"entity_id": "climate.ac"}), HA_R.service_calls)
+    for eid, on, service in (("cover.gate", True, "cover.open_cover"), ("cover.gate", False, "cover.close_cover"),
+                             ("light.kitchen", False, "light.turn_off"), ("climate.ac", True, "climate.turn_on")):
+        r = await client.post("/api/ha/pinned/toggle", headers=AUTH[ROBIN.id], json={"entity_id": eid, "on": on})
+        check(f"toggle: on={on} for {eid} is {service}, whatever it was", r.status == 200
+              and HA_R.service_calls[-1] == (service, {"entity_id": eid}), HA_R.service_calls[-1])
+    r = await client.post("/api/ha/pinned/toggle", headers=AUTH[ROBIN.id], json={"entity_id": "light.kitchen", "on": "yes"})
+    check("toggle: on is a boolean", r.status == 400)
+
     # PUT: exactly these, in this order; bad input refused.
     status, body = await put(ROBIN, {"entity_ids": ["sensor.temp", "light.kitchen", "sensor.temp", "light.gone"]})
     check("PUT: pinned in order, duplicates dropped, an unknown entity shown unavailable, custom",
@@ -141,6 +166,9 @@ async def test(client: TestClient) -> None:
           and [t["entity_id"] for t in body["pinned"]] == ["sensor.temp", "light.kitchen", "light.gone"]
           and body["pinned"][0]["unit"] == "°C" and body["pinned"][0]["is_on"] is None
           and body["pinned"][2]["state"] == "unavailable" and body["pinned"][2]["can_toggle"] is False, body)
+    car = await (await client.get("/api/ha/car", headers=AUTH[ROBIN.id])).json()
+    check("car: what the user pinned, exactly, in their order", car["custom"] is True
+          and [t["entity_id"] for t in car["pinned"]] == ["sensor.temp", "light.kitchen", "light.gone"], car)
     status, body = await put(ROBIN, {"entity_ids": ["not an id"]})
     check("PUT: something that is not an entity id → 400 naming the field", status == 400
           and body.get("field") == "entity_ids", body)
@@ -173,7 +201,7 @@ async def test(client: TestClient) -> None:
           r.status == 200 and body["ok"] and body["tile"]["state"] == "on" and body["tile"]["is_on"] is True
           and body["tile"]["name"] == "גל desk" and HA_G.service_calls[-1] == ("light.toggle", {"entity_id": "light.gal_desk"})
           and not HA_R.service_calls, body)
-    r = await client.post("/api/ha/pinned/toggle", headers=AUTH[GAL.id], json={"entity_id": "climate.ac"})
+    r = await client.post("/api/ha/pinned/toggle", headers=AUTH[GAL.id], json={"entity_id": "sensor.temp"})
     check("toggle: a domain without a toggle → 400", r.status == 400, await r.json())
     r = await client.post("/api/ha/pinned/toggle", headers=AUTH[GAL.id], json={"entity_id": "../x"})
     check("toggle: not an entity id → 400", r.status == 400)
@@ -189,7 +217,7 @@ async def test(client: TestClient) -> None:
     HA_G.down = False
 
     # Maya: no addon.
-    for method, path in (("GET", "/api/ha/pinned"), ("PUT", "/api/ha/pinned"), ("POST", "/api/ha/pinned/toggle")):
+    for method, path in (("GET", "/api/ha/pinned"), ("GET", "/api/ha/car"), ("PUT", "/api/ha/pinned"), ("POST", "/api/ha/pinned/toggle")):
         r = await client.request(method, path, headers=AUTH[MAYA.id], json={"entity_ids": [], "entity_id": "light.x"})
         body = await r.json()
         check(f"Maya without the addon: {method} {path} → 403 not_connected", r.status == 403

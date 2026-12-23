@@ -28,14 +28,15 @@ private data class LoopWire(
     val openedAt: OptString = null,
     val closedAt: OptString = null,
     val snoozedUntil: OptString = null,
-    val draft: NowBlockWire? = null
+    val draft: NowBlockWire? = null,
+    val phone: OptString = null
 ) {
     fun toModel(): Loop? = id.takeIf { it.isNotBlank() }?.let {
         Loop(
             id = id, direction = direction, state = state, source = source, sourceId = sourceId, who = who.orEmpty(),
             personId = personId, app = app.orEmpty(), title = title ?: who.orEmpty(), detail = detail.orEmpty(),
             deadline = deadline, count = count.coerceAtLeast(1), proposal = proposal, closedBy = closedBy,
-            openedAt = openedAt, closedAt = closedAt, snoozedUntil = snoozedUntil, draft = draft?.toDraft()
+            openedAt = openedAt, closedAt = closedAt, snoozedUntil = snoozedUntil, draft = draft?.toDraft(), phone = phone
         )
     }
 }
@@ -66,6 +67,9 @@ class LoopsApi(private val http: ApiClient) {
         val qs = "?state=${enc(state)}&limit=$limit" + (direction?.let { "&direction=${enc(it)}" } ?: "")
         return parse(http.text(http.request("/api/loops$qs"), "Couldn't load your loops", "{}"))
     }
+
+    /** The open loops waiting on the user, as sent (the car keeps the text for a start without reception); read with [parse]. */
+    suspend fun waitingText(): String = http.text(http.request("/api/loops?state=open&direction=waiting_on_me&limit=50"), "Couldn't load who waits for you", "{}")
 
     /** [action]: done | dismiss | snooze | restore | reopen | keep ([minutes] for snooze; tomorrow 08:00 without). */
     suspend fun act(id: String, action: String, minutes: Int? = null): LoopActResult {

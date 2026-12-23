@@ -50,6 +50,10 @@ so a client can attach at any time, replay what it missed and keep following:
                                                       transaction; a forwarded message)
     selection_required {prompt, options, multiple, asker?}  asker: the connected app it was asked for
                                                       (picked only on its card: docs/connector.md)
+    car                {action, uri, label}           only in a run from the car: start the navigation
+                                                      (action ``navigate``, a geo: uri) or open the dialer
+                                                      (``call``, a tel: uri) on the car's screen
+                                                      (addons/essentials/drive.py)
     iterations_exceeded{iteration, max_iterations, summary}
     cancelled          {}
     ignored            {text, message_seq, reason}    a spoken message not meant for Dana
@@ -129,7 +133,7 @@ class SessionBusyError(Exception):
 
 class Run:
     def __init__(self, user: User, session_id: str, kind: str, model: Optional[Dict[str, Any]] = None,
-                 follow_up: bool = True, user_started: bool = True):
+                 follow_up: bool = True, user_started: bool = True, surface: str = ""):
         self.run_id = uuid.uuid4().hex[:16]
         self.user = user
         self.session_id = session_id
@@ -155,6 +159,8 @@ class Run:
         # A person started it (a message, an answer): it supersedes the previous run's push
         # (core/followup.py). False for work Dana starts on its own (a job's wake, a watch's run).
         self.user_started = user_started
+        # Where the user's message or answer came from (core/thread.py SURFACES).
+        self.surface = surface
 
     @property
     def last_seq(self) -> int:
@@ -263,11 +269,13 @@ class RunManager:
         pre_events: Iterable[Dict[str, Any]] = (),
         follow_up: bool = True,
         user_started: bool = True,
+        surface: str = "",
     ) -> Run:
         """Create a run for ``user`` and start ``body()`` as its task (with the
         run and the user bound in its context). ``follow_up``: push its end to
         the user when no client stream got it (see the module docstring);
-        ``user_started``: a person started it (:attr:`Run.user_started`).
+        ``user_started``: a person started it (:attr:`Run.user_started`);
+        ``surface``: where they did (:attr:`Run.surface`).
 
         Raises :class:`SessionBusyError` if the session already has a run.
         """
@@ -275,7 +283,7 @@ class RunManager:
         if existing is not None:
             raise SessionBusyError(existing)
 
-        run = Run(user, session_id, kind, model, follow_up=follow_up, user_started=user_started)
+        run = Run(user, session_id, kind, model, follow_up=follow_up, user_started=user_started, surface=surface)
         run.emit({"type": "run_start", "kind": kind, "session_id": session_id, "model": model})
         for event in pre_events:
             run.emit(event)
@@ -357,6 +365,12 @@ runs = RunManager()
 
 def current_run() -> Optional[Run]:
     return _current_run.get()
+
+
+def in_car() -> bool:
+    """The run bound to this context answers someone who is driving (surface ``car``: Android Auto)."""
+    run = _current_run.get()
+    return run is not None and run.surface == "car"
 
 
 def emit(event: Dict[str, Any]) -> None:

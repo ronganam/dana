@@ -62,8 +62,9 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from core import clock, events, speak, undo
 from core.db import get_db_connection
-from core.text import norm_name
+from core.text import norm_name, norm_phone, shown_phone
 from core.users import User
+from addons.people import store as people_store
 from addons.phone import draft_block, parties
 from addons.phone.notifications import whatsapp as notif_whatsapp
 from addons.phone.parties import Party
@@ -153,7 +154,17 @@ def _now(now: Optional[datetime.datetime]) -> datetime.datetime:
 
 # --- Reads ------------------------------------------------------------------------------
 
-def to_api(row: Mapping[str, Any]) -> Dict[str, Any]:
+def number_of(row: Mapping[str, Any], phones: Mapping[str, List[str]]) -> Optional[str]:
+    """The number to call the loop's person back on: the call's, the WhatsApp chat's, else the person's own
+    (``phones``: ``people_store.phones_by_person``). None: not known."""
+    chat = row["chat_id"] or ""
+    digits = norm_phone(row["phone"]) or (norm_phone(chat) if chat.endswith(("@c.us", "@s.whatsapp.net")) else "")
+    if not digits:
+        digits = next(iter(phones.get(row["person_id"] or "", ())), "")
+    return shown_phone(digits) or None
+
+
+def to_api(row: Mapping[str, Any], phones: Optional[Mapping[str, List[str]]] = None) -> Dict[str, Any]:
     """A loop as the API, the web panel and the apps read it (tests/fixtures/loops_web.json)."""
     r = dict(row)
     return {
@@ -163,7 +174,7 @@ def to_api(row: Mapping[str, Any]) -> Dict[str, Any]:
         "count": int(r["count"] or 1), "proposal": r["proposal"] or None, "closed_by": r["closed_by"] or None,
         "opened_at": _local(r["opened_at"]), "closed_at": _local(r["closed_at"]),
         "snoozed_until": _local(r["snoozed_until"]), "nudged": bool(r["nudged_at"]),
-        "draft": draft_block.block(r),
+        "phone": number_of(r, phones or {}), "draft": draft_block.block(r),
     }
 
 
@@ -195,7 +206,8 @@ def list_loops(user: User, state: Optional[str] = "open", direction: Optional[st
         # scoped: ``where`` starts with user_id = ?
         rows = conn.execute(f"SELECT * FROM phone_loops WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ?",
                             (*args, max(1, min(int(limit), 500)))).fetchall()
-    return [to_api(r) for r in rows]
+        phones = people_store.phones_by_person(conn, user) if any(r["person_id"] for r in rows) else {}
+    return [to_api(r, phones) for r in rows]
 
 
 def counts(user: User, now: Optional[datetime.datetime] = None) -> Dict[str, int]:

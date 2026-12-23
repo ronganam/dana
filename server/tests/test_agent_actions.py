@@ -30,7 +30,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from litellm.types.utils import (ChatCompletionDeltaToolCall, Delta, Function,
                                  ModelResponseStream, StreamingChoices)
 
-from core import db, users
+from core import approval_text, db, spoken_answer, users, zones
 from addons import bootstrap as addons_bootstrap
 from addons.tasks.groups import ensure_default_groups_for_everyone
 
@@ -657,6 +657,163 @@ from pathlib import Path
 CAR_FIXTURE = Path(__file__).parent / "fixtures" / "car_home_web.json"
 
 
+async def test_spoken_answers(client):
+    """A yes or no said in the car (core/spoken_answer.py): it counts for the very approval read aloud, only when it is
+    nothing but a yes or a no."""
+    read = spoken_answer.read
+    check("spoken answer: yes, in English and Hebrew",
+          all(read(t) == "approve" for t in ("Yes.", "yes, send it", "OK", "Sure, go ahead", "Yes please", "כן", "כן, תשלחי",
+                                            "שלחי את זה בבקשה", "יאללה, שלח")))
+    check("spoken answer: no wins over a yes word",
+          all(read(t) == "deny" for t in ("No.", "don't send it", "Don’t send", "no no", "cancel that", "לא", "לא תודה", "אל תשלחי",
+                                         "בטלי את זה")))
+    check("spoken answer: anything more is a message",
+          all(read(t) is None for t in ("", "yes but at eight", "send it to Maya too", "no, tell her eight", "כן אבל בשמונה",
+                                       "please", "now", "yes yes yes yes yes yes yes", "what did they say")))
+
+    check("spoken answer: the action's own word only for that action",
+          read("yes, delete it", "Delete") == "approve" and read("delete it", "Send") is None
+          and read("send it", "Delete") is None and read("תמחקי", "Delete") == "approve" and read("כן", "Go ahead") == "approve")
+    check("spoken answer: heard without a tap, only a plain yes counts; a loose one or the button's word leaves it open",
+          all(read(t, tapped=False) == "approve" for t in ("Yes.", "yes, send it", "send it", "Go ahead", "כן", "שלחי"))
+          and all(read(t, tapped=False) == "open" for t in ("ok", "Sure", "right", "Send?", "go", "נכון", "סבבה", "יאללה"))
+          and read("no", tapped=False) == "deny" and read("ok but later", tapped=False) is None)
+    long = {"title": "Send a message", "body": "x" * 700, "facts": []}
+    check("spoken answer: a card too long to read aloud is approved only where it is read",
+          not approval_text.approve_by_voice(long) and approval_text.approve_by_voice({**long, "body": "x" * 300})
+          and not approval_text.approve_by_voice({**long, "body": "ok", "asker": "Claude"}))
+
+    def ask(call_id):
+        return [tool_chunk(0, call_id, "delete_task", {"task_id": "nope"}, finish="tool_calls")]
+    car = {"input": "spoken", "surface": "car", "confirmed": True}
+    fake.load(ask("say1"), answer("Done."))
+    _, frames = await send(client, "main", "delete that reminder", **car)
+    asked = frame(frames, "approval_required")
+    check("spoken answer: the approval names its call", asked and asked.get("id") == "say1", json.dumps(asked)[:300])
+    _, frames = await send(client, "main", "yes", answering="say1", **car)
+    check("spoken answer: a yes to the call read aloud approves it, the words shown",
+          frame(frames, "run_start")["kind"] == "approve" and (frame(frames, "transcription") or {}).get("text") == "yes"
+          and frames[-1]["state"]["pending_approval"] is None, json.dumps(frames)[:600])
+
+    fake.load(ask("say2"), answer("Left as it is."))
+    await send(client, "main", "delete that reminder", **car)
+    _, frames = await send(client, "main", "no thanks", answering="say2", **car)
+    check("spoken answer: a no denies it", frame(frames, "run_start")["kind"] == "deny"
+          and frames[-1]["state"]["pending_approval"] is None)
+
+    fake.load(ask("say2b"))
+    await send(client, "main", "delete that reminder", **car)
+    _, frames = await send(client, "main", "yes", answering="say1", **car)
+    check("spoken answer: a yes to a call answered already runs nothing and leaves the one that waits",
+          frame(frames, "run_start") is None and frame(frames, "ignored")["reason"] == "answered"
+          and frames[-1]["state"]["pending_approval"]["tool_call_id"] == "say2b", json.dumps(frames)[:500])
+
+    for name, said, extra in (("a message naming another call", "yes but later", {"answering": "say1"}), ("a yes naming none", "yes", {}),
+                              ("a yes with more", "yes but the other one", {"answering": "say3"})):
+        fake.load(ask("say3"), answer("What do you mean?"))
+        await send(client, "main", "delete that reminder", **car)
+        _, frames = await send(client, "main", said, **extra, **car)
+        check(f"spoken answer: {name} is a message: nothing is approved",
+              frame(frames, "run_start")["kind"] not in ("approve", "deny")
+              and frames[-1]["state"]["pending_approval"] is None)
+
+    fake.load(ask("say4"), answer("What do you mean?"))
+    await send(client, "main", "delete that reminder", **car)
+    scope = spoken_answer.connector_scope
+    real, scope.asking_app = scope.asking_app, lambda *a, **k: "an app"
+    try:
+        _, frames = await send(client, "main", "yes", answering="say4", **car)
+    finally:
+        scope.asking_app = real
+    check("spoken answer: a connected app's request is never approved by voice: it still waits",
+          frame(frames, "run_start") is None and frame(frames, "ignored")["reason"] == "left_open"
+          and frames[-1]["state"]["pending_approval"]["tool_call_id"] == "say4", json.dumps(frames)[:500])
+    by_voice, approval_text.approve_by_voice = approval_text.approve_by_voice, lambda card: False
+    try:
+        _, frames = await send(client, "main", "yes", answering="say4", **car)
+    finally:
+        approval_text.approve_by_voice = by_voice
+    check("spoken answer: nor a card too long to hear: it still waits",
+          frame(frames, "run_start") is None and frames[-1]["state"]["pending_approval"]["tool_call_id"] == "say4")
+    _, frames = await send(client, "main", "ok", answering="say4", **{**car, "confirmed": False})
+    check("spoken answer: a loose yes nobody tapped to say changes nothing",
+          frame(frames, "run_start") is None and frames[-1]["state"]["pending_approval"]["tool_call_id"] == "say4")
+
+    # A tap names its call too: the card on the screen may be an old one.
+    res = await client.post("/api/assistant/approve", json={"session_id": "main", "action": "approve", "tool_call_id": "say3"})
+    body = await res.json()
+    check("approve: a call that no longer waits → 409, the one that does is untouched", res.status == 409
+          and body["error"] == "answered" and (await (await client.get("/api/sessions/main")).json())["pending_approval"]["tool_call_id"] == "say4", body)
+
+    # A chat of its own moves on too when something else is said in the car.
+    fake.load(ask("say8"), answer("Which one?"))
+    await send(client, "s_car_own", "delete that reminder", **car)
+    _, frames = await send(client, "s_car_own", "what's the weather", **car)
+    check("spoken answer: in an ordinary chat an unanswered approval is dropped by the next thing said",
+          frames[-1]["state"]["pending_approval"] is None, json.dumps(frames[-1])[:400])
+
+    # The voice WebSocket: the stop frame names the approval too.
+    said = []
+    real_transcribe = assistant_api.llm.transcribe
+
+    async def transcribe(*a, **k):
+        return said[-1]
+    assistant_api.llm.transcribe = transcribe
+    ws = await client.ws_connect("/api/assistant/voice_stream?session_id=main&device=phone&surface=car")
+
+    async def utter(text, **stop):
+        said.append(text)
+        await ws.send_bytes(b"\x00\x01" * 1600)
+        await ws.send_str(json.dumps({"event": "stop", "sample_rate": 16000, **stop}))
+        out = []
+        while not out or out[-1]["type"] != "state":
+            out.append(json.loads((await asyncio.wait_for(ws.receive(), timeout=10)).data))
+        return out
+    try:
+        fake.load(ask("say5"), answer("Done."))
+        await utter("delete that reminder", confirmed=True)
+        out = await utter("Yes, delete... the other one.", answering="say5")
+        check("spoken answer/ws: more than a yes is a message",
+              frame(out, "run_start")["kind"] != "approve")
+        fake.load(ask("say6"), answer("Done."))
+        await utter("delete that reminder", confirmed=True)
+        out = await utter("Okay.", answering="say6")
+        check("spoken answer/ws: a loose yes leaves it open", frame(out, "ignored")["reason"] == "left_open"
+              and out[-1]["state"]["pending_approval"]["tool_call_id"] == "say6", json.dumps(out)[:500])
+        out = await utter("Yes.", answering="say6")
+        check("spoken answer/ws: approved over the voice socket", frame(out, "run_start")["kind"] == "approve"
+              and out[-1]["state"]["pending_approval"] is None, json.dumps(out)[:500])
+    finally:
+        await ws.close()
+        assistant_api.llm.transcribe = real_transcribe
+
+
+async def test_car_tools(client):
+    """start_navigation / start_call (addons/essentials/drive.py): offered only in a run from the car, emitting ``car``."""
+    def offered(call):
+        return {t["function"]["name"] for t in call.get("tools") or []}
+    zones.create(OWNER, "Climbing gym", 32.5, 34.75, 100)
+
+    async def drive(call_id, tool, args):
+        fake.load([tool_chunk(0, call_id, tool, args, finish="tool_calls")], answer("On it."))
+        _, frames = await send(client, "s_drive", "go", input="spoken", surface="car", confirmed=True)
+        return frame(frames, "car")
+    event = await drive("d1", "start_navigation", {"destination": "climbing gym"})
+    check("car tools: offered in the car", {"start_navigation", "start_call"} <= offered(fake.calls[-1]))
+    check("car tools: a place of the user's → its point", event and event["action"] == "navigate"
+          and event["uri"] == "geo:32.500000,34.750000" and event["label"] == "Climbing gym", event)
+    event = await drive("d2", "start_navigation", {"destination": "1 Example St, Haifa & more"})
+    check("car tools: an address → a search, escaped", event
+          and event["uri"] == "geo:0,0?q=1%20Example%20St%2C%20Haifa%20%26%20more", event)
+    event = await drive("d3", "start_call", {"number": "+972 50-000-0301", "name": "Noa"})
+    check("car tools: a call opens the dialer with the number", event and event["action"] == "call"
+          and event["uri"].startswith("tel:") and "50" in event["uri"] and event["label"] == "Noa", event)
+    check("car tools: no number, no dialer", await drive("d4", "start_call", {"number": "Noa"}) is None)
+    fake.load(answer("Hi."))
+    await send(client, "s_drive", "hi", surface="app")
+    check("car tools: not offered anywhere else", not {"start_navigation", "start_call"} & offered(fake.calls[-1]))
+
+
 async def test_car(client):
     fake.load(answer("It closes at eight."))
     await send(client, "s_car", "when does the pharmacy close", input="spoken", surface="car", confirmed=True)
@@ -1115,6 +1272,8 @@ async def main():
         await test_screen(client)
         await test_shortcuts(client)
         await test_car(client)
+        await test_spoken_answers(client)
+        await test_car_tools(client)
         test_device_screen_unit()
         await test_device_screen_turn(client)
         await test_untrusted_context_turn(client)

@@ -14,8 +14,9 @@ object Chime {
     private val listen by lazy { render(listOf(784.0 to 0.09, 1175.0 to 0.16)) } // G5 → D6
     private val close by lazy { render(listOf(988.0 to 0.08, 659.0 to 0.14)) }   // B5 → E5
 
-    fun listening() = play(listen)
-    fun closing() = play(close)
+    /** [usage]: `USAGE_ASSISTANT` in the car, whose speakers play what Dana says and not the phone's own sounds. */
+    fun listening(usage: Int = AudioAttributes.USAGE_ASSISTANCE_SONIFICATION) = play(listen, usage)
+    fun closing(usage: Int = AudioAttributes.USAGE_ASSISTANCE_SONIFICATION) = play(close, usage)
 
     private fun render(notes: List<Pair<Double, Double>>): ShortArray {
         val out = ArrayList<Short>()
@@ -32,13 +33,13 @@ object Chime {
         return out.toShortArray()
     }
 
-    private fun play(pcm: ShortArray) {
+    private fun play(pcm: ShortArray, usage: Int) {
         Thread {
             runCatching {
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setUsage(usage)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                     )

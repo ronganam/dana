@@ -88,7 +88,7 @@ def set_agent(orchestrator: AgentOrchestrator) -> None:
 EXTRA_ITERATIONS_PER_EXTENSION = 10
 
 # Kinds a message's `screen` may name ("the user is looking at this").
-SCREEN_KINDS = ("suggestion", "call", "task", "person", "notification", "review", "transaction", "saving")
+SCREEN_KINDS = ("suggestion", "call", "task", "person", "notification", "loop", "review", "transaction", "saving")
 
 def _convert_image_urls_in_content(content):
     """Convert relative image URLs to base64 data URIs in content (only the
@@ -169,8 +169,16 @@ def _untrusted_context(user: User, session_id: str, screen: Optional[Dict[str, s
 
 
 # This turn's context when the message came from the car (surface ``car``: Android Auto).
-DRIVING = ("The user is driving: answer in one or two short spoken sentences, no lists, no links; "
-           "ask before anything that needs reading.")
+DRIVING = (
+    "## THE USER IS DRIVING\n"
+    "They hear your answer and can't read it: one or two short sentences the way people talk, no lists, links, "
+    "emoji or markup, times and numbers as they are said. Never tell them to look at a screen. "
+    "Ask at most one question, as the last sentence: the car listens for the answer right after it. "
+    "Asked what's new or to catch them up: call whats_up, say in one sentence what matters most now (someone "
+    "waiting for an answer comes first, with what they asked), then ask about that one thing; go to the next "
+    "only after they answered. To send a message, call the tool at once with the exact words: they are read "
+    "aloud and wait for the user's yes, so don't ask first yourself, and never leave a draft to look at. "
+    "'Take me to …' / 'navigate to …': start_navigation. 'Call …': find the number, then start_call.")
 
 
 def _extra_context(user: User, session_id: str, screen: Optional[Dict[str, str]],
@@ -481,6 +489,9 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
             # When it was asked (epoch seconds): a connected app's session's prompt expires like a held call.
             "asked_at": time.time(),
         }
+        run = current_run()
+        if run is not None and run.surface:
+            payload["surface"] = run.surface
         doing_for = registry.acting_for()
         if doing_for is not None:  # the run that resumes it is that app's work too (core/connector/scope.py)
             payload["for_app"] = doing_for.app_id
@@ -939,7 +950,7 @@ def start_agent_task(
                 owner[1].before_message(user, session_id, user_text)
             except Exception:
                 logger.exception(f"The {owner[0]} session owner failed before a message in {session_id}")
-        if thread.is_thread(session_id):
+        if thread.is_thread(session_id) or surface == "car":  # the car moves on in any chat: nobody looks back at a card
             _drop_unanswered_prompt(user, session_id, device)
         append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
         shortcut = None
@@ -969,6 +980,7 @@ def start_agent_task(
             pre_events=pre_events or (),
             follow_up=follow_up,
             user_started=user_started,
+            surface=surface,
         )
 
 
@@ -1001,8 +1013,13 @@ def cancel_agent_task(user: User, session_id: str) -> bool:
     return runs.cancel(user.id, session_id)
 
 
+def _pending_surface(user: User, session_id: str) -> str:
+    """Where the turn that waits was asked from: its resume goes on there (the car's own tools)."""
+    return str((get_pending(user.id, session_id) or {}).get("surface") or "")
+
+
 def start_resume_task(user: User, session_id: str, action: str, device: str = "", follow_up: bool = True,
-                      purpose: str = "chat") -> Run:
+                      purpose: str = "chat", pre_events: Optional[List[Dict[str, Any]]] = None) -> Run:
     """Start a run resuming the user's session after approve/deny/extend/decline
     (``follow_up`` / ``purpose`` and a session an addon owns: as for :func:`start_agent_task`;
     an answer is the user's, so ``chat`` by default)."""
@@ -1019,6 +1036,7 @@ def start_resume_task(user: User, session_id: str, action: str, device: str = ""
         body = lambda: resume_agent_background(user, session_id, action, device=device, purpose=purpose)
     with _run_context(user, session_id, owner):
         return runs.start(user, session_id, action, body, model=_model_info(user, _pending_model_id(user, session_id)),
+                          pre_events=pre_events or (), surface=_pending_surface(user, session_id),
                           follow_up=follow_up or owner is not None,
                           user_started=not purposes.is_background(purpose))
 
@@ -1039,6 +1057,7 @@ def start_resume_selection_task(user: User, session_id: str, selection: List[int
             user, session_id, "select",
             lambda: resume_selection_background(user, session_id, selection, device=device, purpose=purpose),
             model=_model_info(user, _pending_model_id(user, session_id)),
+            surface=_pending_surface(user, session_id),
             follow_up=follow_up or owner is not None,
             user_started=not purposes.is_background(purpose),
         )

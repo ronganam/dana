@@ -204,7 +204,10 @@
             android:resource="@xml/automotive_app_desc" />
         <meta-data
             android:name="androidx.car.app.minCarApiLevel"
-            android:value="1" />
+            android:value="8" />
+        <meta-data
+            android:name="androidx.car.app.theme"
+            android:resource="@style/CarTheme" />
 
         <service
             android:name=".car.DanaCarService"
@@ -215,6 +218,11 @@
                 <category android:name="androidx.car.app.category.IOT" />
             </intent-filter>
         </service>
+
+        <!-- A reminder that rang in the car: Done, When I park (push/CarReminders.kt) -->
+        <receiver
+            android:name=".push.CarReminderReceiver"
+            android:exported="false" />
 
         <!-- "Retry" on a failed call-recording upload notification -->
         <receiver

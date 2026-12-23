@@ -29,7 +29,9 @@ data class Loop(
     val closedAt: String?,
     val snoozedUntil: String?,
     /** The answer Dana prepared to it, while it can still be sent. */
-    val draft: NowBlock.Draft? = null
+    val draft: NowBlock.Draft? = null,
+    /** The number to call back on, when the server knows one. */
+    val phone: String? = null
 ) {
     val isOpen: Boolean get() = state == "open" || state == "snoozed"
     /** What its answer is sent as (`POST /api/now/act`, server docs/now.md). */
