@@ -13,6 +13,8 @@ import io.github.ronganam.dana.ui.screens.now.DraftNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 
 /**
  * The answers Dana prepared (on the Open loops card and page): what the user
@@ -91,7 +93,13 @@ class DraftsController(
             } catch (e: Exception) {
                 Log.w("Drafts", "$busy failed: $e")
                 val said = (e as? ApiException)?.takeIf { it.code != 401 && it.code != 403 }?.message
-                val why = said ?: if (e is IOException) "Can't reach Dana. Your text is still here." else ctx.texts.reason(e)
+                val why = said ?: when {
+                    e !is IOException -> ctx.texts.reason(e)
+                    // The request may have arrived before the connection broke.
+                    busy == DraftBusy.SENDING && e !is ConnectException && e !is UnknownHostException ->
+                        "Dana did not answer. It may have been sent. Look in the chat first."
+                    else -> "Can't reach Dana. Your text is still here."
+                }
                 edits[loop] = DraftModel.stopped(edits[loop], DraftNote(why, failed = true))
             }
         }
