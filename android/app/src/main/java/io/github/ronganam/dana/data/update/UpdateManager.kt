@@ -2,6 +2,7 @@ package io.github.ronganam.dana.data.update
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,8 @@ private data class VersionEntry(
  */
 object UpdateManager {
     private const val TAG = "UpdateManager"
+    private const val PLAY_STORE = "com.android.vending"
+    private const val SYSTEM_INSTALLER = "com.google.android.packageinstaller"
     private val client get() = io.github.ronganam.dana.data.network.HttpClients.download
 
     /** Fetch the manifest; returns the artifact entry or null on any failure. */
@@ -157,6 +160,9 @@ object UpdateManager {
      * Hand the downloaded APK to the system package installer.
      * Requires REQUEST_INSTALL_PACKAGES; the user confirms the install on the
      * system dialog. Returns false when the intent cannot be resolved.
+     *
+     * The Play Store is named as the installer because Android Auto shows a car app only
+     * then ([hiddenInAndroidAuto]). An installer app that refuses the name ignores it.
      */
     fun installApk(context: Context, apkFile: File): Boolean {
         return try {
@@ -167,6 +173,7 @@ object UpdateManager {
             )
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
+                putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, PLAY_STORE)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -176,6 +183,35 @@ object UpdateManager {
             Log.e(TAG, "Failed to launch installer for ${apkFile.name}", e)
             false
         }
+    }
+
+    /**
+     * Whether Android Auto (18.2) hides a car app installed this way: it goes by the package
+     * that started the install, or by the named installer when the system's package installer
+     * started it, and wants the Play Store (docs/car.md). `adb install -i` never passes: adb
+     * itself (com.android.shell) stays the one that started it.
+     */
+    fun hiddenInAndroidAuto(initiating: String?, installing: String?): Boolean =
+        (if (initiating == SYSTEM_INSTALLER) installing else initiating) != PLAY_STORE
+
+    /** [hiddenInAndroidAuto] for this app as it is installed now; false where the system can't say. */
+    fun hiddenInAndroidAuto(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        return runCatching {
+            val source = context.packageManager.getInstallSourceInfo(context.packageName)
+            hiddenInAndroidAuto(source.initiatingPackageName, source.installingPackageName)
+        }.getOrDefault(false)
+    }
+
+    /** Install the running version again through [installApk], so that Android Auto shows it. */
+    suspend fun reinstall(context: Context): Boolean {
+        val copy = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                File(context.applicationInfo.sourceDir).copyTo(File(dir, "reinstall.apk"), overwrite = true)
+            }.onFailure { Log.e(TAG, "Couldn't copy the installed APK", it) }.getOrNull()
+        } ?: return false
+        return installApk(context, copy)
     }
 
     /** Delete all previously downloaded APKs (safe to call any time). */

@@ -38,4 +38,18 @@ class UpdateManagerTest {
     fun missingArtifactIsNull() {
         assertNull(UpdateManager.parseManifest("{}", "phone"))
     }
+
+    @Test
+    fun androidAutoShowsOnlyWhatThePlayStoreInstalled() {
+        val play = "com.android.vending"
+        val system = "com.google.android.packageinstaller"
+        assertFalse(UpdateManager.hiddenInAndroidAuto(play, play))
+        // Dana's own update, naming the Play Store
+        assertFalse(UpdateManager.hiddenInAndroidAuto(system, play))
+        // Dana's own update without a name
+        assertTrue(UpdateManager.hiddenInAndroidAuto(system, system))
+        // adb install -i com.android.vending
+        assertTrue(UpdateManager.hiddenInAndroidAuto("com.android.shell", play))
+        assertTrue(UpdateManager.hiddenInAndroidAuto(null, null))
+    }
 }

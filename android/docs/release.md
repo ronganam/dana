@@ -44,7 +44,7 @@ bin/deploy-app.sh --watch-ip <watch-ip>:5555    # wear APK; uses adb wireless de
 
 ### Dev builds between releases
 
-`bin/deploy-app.sh --dev` builds only the phone app (release-signed, R8 kept, the release lint pass skipped) as a dev build: its `versionCode` is the release number in `build.gradle.kts` × 1000 + a counter kept per release in `~/.cache/dana-ship/` (passed as `-PdanaBuild=N`; a release is `× 1000 + 0`), its name `<version>-dev<N>`. It is published to your server (the phone offers it as an update) and adb-installed when `PHONE_SERIAL` (site `android.env`) is connected. No version bump, no tag; the next release (`<n+1> × 1000`) is newer than every dev build of `<n>`.
+`bin/deploy-app.sh --dev` builds only the phone app (release-signed, R8 kept, the release lint pass skipped) as a dev build: its `versionCode` is the release number in `build.gradle.kts` × 1000 + a counter kept per release in `~/.cache/dana-ship/` (passed as `-PdanaBuild=N`; a release is `× 1000 + 0`), its name `<version>-dev<N>`. It is published to your server (the phone offers it as an update), never adb-installed on its own: Android Auto hides an adb-installed Dana (`car.md`). No version bump, no tag; the next release (`<n+1> × 1000`) is newer than every dev build of `<n>`.
 
 ## Wear ↔ Phone companion signing (CRITICAL — do not break)
 
