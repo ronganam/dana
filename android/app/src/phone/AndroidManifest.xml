@@ -188,6 +188,11 @@
             android:name=".push.SayReceiver"
             android:exported="false" />
 
+        <!-- An answer Dana prepared, sent from "… is waiting for your answer": Yes, No, Write (push/ReadyAnswers.kt) -->
+        <receiver
+            android:name=".push.AnswerReceiver"
+            android:exported="false" />
+
         <!-- The "Dana" conversation notification's actions: Reply, Approve, Deny, Mark as read (push/DanaConversation.kt) -->
         <receiver
             android:name=".push.ConversationReceiver"

@@ -6,6 +6,7 @@
  *
  *   POST /api/now/act {id: "loop:<id>", action: "send_draft", args: {loop_id, text, made_at}}  → {ok, message}
  *                                       action: "redraft",    args: {loop_id}                  → {ok, message, block}
+ *   POST /api/chat/context {kind: "loop", id} → {session_id}: "Ask Dana to find it", when something is missing
  *   refused: {ok: false, error, code: "answered" | "moved_on" (block: the answer as it is now) | "maybe_sent", block?}
  *
  * After each answer of the server the document gets a "dana:draft" event {loopId, outcome: "sent" | "answered" |
@@ -15,6 +16,7 @@
   "use strict";
 
   const MAX_TEXT = 4000;           // addons/phone/drafts.py, MAX_TEXT
+  const FIND = "Find what's missing and write my answer";
   const drafts = new Map();        // loop id → {block, picked, texts: [typed text or undefined], busy, error, reread}
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const optionsOf = (b) => (Array.isArray(b.options) ? b.options.filter((o) => o && typeof o.text === "string") : []);
@@ -64,10 +66,12 @@
     return `<div class="dn-draft" data-draft="${esc(b.loop_id)}"${d.busy ? ' aria-busy="true"' : ""}>
       <div class="dn-draft-head"><label class="dn-draft-to" for="${id}">To <bdi>${esc(b.to)}</bdi> on ${esc(b.app)}</label>${seg}</div>
       <textarea class="form-control" id="${id}" dir="auto" rows="2" maxlength="${MAX_TEXT}" data-draft-text${d.busy ? " readonly" : ""}>${esc(v.text)}</textarea>
+      ${b.note ? `<p class="dn-draft-note" dir="auto">${esc(b.note)}</p>` : ""}
       ${missing.length ? `<p class="dn-draft-missing">You need to add: <bdi>${missing.map(esc).join("</bdi>, <bdi>")}</bdi></p>` : ""}
       <p class="dn-draft-err" role="alert"${d.error ? "" : " hidden"}>${esc(d.error)}</p>
       <div class="dn-draft-acts"><button type="button" class="dn-pill solid" data-draft-send${busy || (v.canSend ? "" : " disabled")}>${d.busy === "send" ? "Sending…" : "Send"}</button>
-        <button type="button" class="btn-text" data-draft-more${busy}>${d.busy === "more" ? "Writing…" : "Write another"}</button></div>
+        <button type="button" class="btn-text" data-draft-more${busy}>${d.busy === "more" ? "Writing…" : "Write another"}</button>
+        ${missing.length ? `<button type="button" class="btn-text" data-draft-find${busy}>${d.busy === "find" ? "Opening…" : "Ask Dana to find it"}</button>` : ""}</div>
     </div>`;
   }
 
@@ -94,7 +98,7 @@
   function spot(el) {
     const box = el && el.closest ? el.closest("[data-draft]") : null;
     if (!box) return null;
-    const name = ["data-draft-text", "data-draft-send", "data-draft-more", "data-draft-pick"].find((a) => el.hasAttribute(a));
+    const name = ["data-draft-text", "data-draft-send", "data-draft-more", "data-draft-find", "data-draft-pick"].find((a) => el.hasAttribute(a));
     if (!name) return null;
     return { id: box.dataset.draft, sel: name === "data-draft-pick" ? `[${name}="${el.dataset.draftPick}"]` : `[${name}]`,
              from: el.selectionStart, to: el.selectionEnd, top: el.scrollTop };
@@ -143,6 +147,23 @@
     if (out.tell) document.dispatchEvent(new CustomEvent("dana:draft", { detail: { loopId: id, ...out.tell } }));
   }
 
+  /** The chat about the question, where Dana looks for what is missing. */
+  async function find(id) {
+    const d = drafts.get(id);
+    if (!d || d.busy) return;
+    drafts.set(id, { ...d, busy: "find", error: "" });
+    redraw(id);
+    let sid = "";
+    try {
+      const r = await fetch("/api/chat/context", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "loop", id }) });
+      sid = r.ok ? (await r.json()).session_id : "";
+    } catch (_) { /* said below */ }
+    drafts.set(id, { ...(drafts.get(id) || d), busy: "", error: sid ? "" : "The chat didn't open. Try again." });
+    redraw(id);
+    if (sid) globalThis.danaOpenSession(sid, FIND);
+  }
+
   if (typeof document !== "undefined") {
     document.addEventListener("input", (e) => {
       const field = e.target.closest && e.target.closest("[data-draft-text]");
@@ -160,7 +181,8 @@
       if (b.dataset.draftPick !== undefined) {
         const d = drafts.get(id);
         if (d && !d.busy) { d.picked = Number(b.dataset.draftPick); redraw(id); }
-      } else ask(id, b.hasAttribute("data-draft-send") ? "send" : "more");
+      } else if (b.hasAttribute("data-draft-find")) find(id);
+      else ask(id, b.hasAttribute("data-draft-send") ? "send" : "more");
     });
   }
 

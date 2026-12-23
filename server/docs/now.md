@@ -89,16 +89,17 @@ Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, th
 | `week` | `label`, `cells: [{label, value, ok}]` | 7 cells, oldest first. `ok: null` = today, not known yet. |
 | `choices` | `label`, `key`, `options: [{label, value, selected, action_label?, message?}]` | Picking one changes the primary: send the chosen `value` as `args[key]` with the primary action; show `action_label` on the primary button (and `message` is what the confirmation will say). |
 | `checks` | `label`, `key`, `options: [{label, value, checked}]` | Send the checked `value`s as `args[key]` (a list) with the primary action. An option may carry `detail` (the message it is about) and `draft` (a `draft` block, below), drawn under it. |
-| `draft` | `loop_id`, `to`, `app`, `made_at`, `options: [{label, text}]` (one or two), `missing: [string]` | A prepared answer: "The draft block", below. |
+| `draft` | `loop_id`, `to`, `app`, `made_at`, `options: [{label, text}]` (one or two), `missing: [string]`, `note` | A prepared answer: "The draft block", below. |
 
 **The draft block.** An answer the user can change and send with one tap, inside a loop's option on the Open loops card and as the `draft` of a loop in `GET /api/loops`:
 
 ```json
 {"type": "draft", "loop_id": "…", "to": "Noa", "app": "WhatsApp", "made_at": "2026-12-22T18:05:00+02:00",
- "options": [{"label": "Yes", "text": "…"}, {"label": "No", "text": "…"}], "missing": ["the address"]}
+ "options": [{"label": "Yes", "text": "…"}, {"label": "No", "text": "…"}], "missing": ["the address"],
+ "note": "Tomorrow: 09:00–11:30 Dentist"}
 ```
 
-Drawn as: the message it answers, "To Noa on WhatsApp", a text field holding the first option (editable, `dir="auto"`), a small switch between the options when there are two, "You need to add: the address" when something is missing, **Send** and "Write another". What the user typed stays while the screen refreshes, also when a newer block (`made_at`) comes. Send posts `send_draft` with the text of the field and the block's `made_at`; there is no Undo. The web draws it in `static/app-draft.js` (`tests/test_web_draft.mjs`). Where answers come from: `docs/notifications.md`, "Prepared answers".
+Drawn as: the message it answers, "To Noa on WhatsApp", a text field holding the first option (editable, `dir="auto"`), a small switch between the options when there are two, the `note` (what the user has on the days asked about; never sent, "" for none), "You need to add: the address" when something is missing, **Send**, "Write another", and with something missing "Ask Dana to find it": a chat about the question (`POST /api/chat/context {kind: "loop", id}`). What the user typed stays while the screen refreshes, also when a newer block (`made_at`) comes. Send posts `send_draft` with the text of the field and the block's `made_at`; there is no Undo. The web draws it in `static/app-draft.js` (`tests/test_web_draft.mjs`). Where answers come from: `docs/notifications.md`, "Prepared answers".
 
 ### Kinds: what they carry and accept
 

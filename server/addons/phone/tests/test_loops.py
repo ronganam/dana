@@ -155,7 +155,7 @@ async def test_question_and_reply_item() -> None:
     check("Bob sees none of Ann's loops", loops.list_loops(BOB, now=later(3)) == [])
 
     await phone_hooks.whatsapp_message(ANN, {"from_me": True, "chat": "Gal Example", "chat_id": "972500000401@c.us",
-                                             "is_group": False, "text": "sure"})
+                                             "chat_kind": "person", "text": "sure"})
     check("the user's reply in the chat before the loop showed: it is gone (never seen)", rows(ANN) == [], rows(ANN))
 
 
@@ -251,7 +251,7 @@ async def test_actions_api(client: TestClient) -> None:
     with get_db_connection() as conn:  # with a prepared answer (addons/phone/drafts.py; test_drafts.py)
         conn.execute("UPDATE phone_loops SET channel = 'whatsapp', chat_id = '972500000011@c.us', message_id = '3EB0', draft_for = '3EB0', "
                      "draft_at = ?, draft = ? WHERE user_id = ? AND who = 'Dor Example' AND state = 'open'",
-                     (clock.now().isoformat(), json.dumps({"id": "d1", "to": "Dor Example", "missing": ["what you think of the kitchen"], "options": [
+                     (clock.now().isoformat(), json.dumps({"id": "d1", "to": "Dor Example", "missing": ["what you think of the kitchen"], "note": "Tomorrow: 17:00–18:30 Parents' evening", "options": [
                          {"label": "Yes", "text": "Yes, I looked at them last night. The kitchen"},
                          {"label": "Not yet", "text": "Not yet, I'll look tonight"}]}), ANN.id))
         conn.commit()

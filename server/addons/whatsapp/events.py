@@ -203,7 +203,11 @@ async def _process(conn: Connection, data: Dict[str, Any]) -> None:
                 accounts.start_over(conn.user.id)
                 await accounts.learn(conn.user)
             return
-        if event != "message":
+        if event == "message.reaction":
+            event_types.announce_reaction(conn.user, data.get("payload") or {})
+            return
+        # ``message`` leaves out what the user writes, ``message.any`` has it; with both on, each comes once (below).
+        if event not in ("message", "message.any"):
             logger.debug(f"Ignoring WAHA event '{event}'")
             return
 

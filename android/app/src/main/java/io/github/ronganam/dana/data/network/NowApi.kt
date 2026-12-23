@@ -100,7 +100,8 @@ internal data class NowBlockWire(
     val to: OptString = null,
     val app: OptString = null,
     val missing: TextList = emptyList(),
-    val madeAt: OptString = null
+    val madeAt: OptString = null,
+    val note: OptString = null
 ) {
     fun toModel(): NowBlock = when (type) {
         "lines" -> NowBlock.Lines(label, lines.mapNotNull { l -> l.text?.let { NowBlock.Lines.Line(it, l.who, l.hit) } })
@@ -121,7 +122,7 @@ internal data class NowBlockWire(
         val texts = options.mapNotNull { o -> o.text?.takeIf { it.isNotBlank() }?.let { NowBlock.Draft.Option(o.label.trim(), it) } }
         val loop = loopId?.takeIf { it.isNotBlank() } ?: return null
         return if (type != "draft" || texts.isEmpty()) null
-        else NowBlock.Draft(label, loop, to.orEmpty(), app.orEmpty(), texts, missing.filter { it.isNotBlank() }, madeAt)
+        else NowBlock.Draft(label, loop, to.orEmpty(), app.orEmpty(), texts, missing.filter { it.isNotBlank() }, madeAt, note?.trim().orEmpty())
     }
 }
 
@@ -284,12 +285,14 @@ class NowApi(private val http: ApiClient) {
 
     /**
      * Send the text the user read and edited as the answer to [loopId] (the server knows to whom). [madeAt] says which
-     * prepared answer was on screen: the server does not send one over a message that came after it.
+     * prepared answer was on screen: the server does not send one over a message that came after it. [brief]: from a
+     * notification, which shows no new answer, so the server doesn't write one first.
      */
-    suspend fun sendDraft(id: String, loopId: String, text: String, madeAt: String?): DraftAnswer =
+    suspend fun sendDraft(id: String, loopId: String, text: String, madeAt: String?, brief: Boolean = false): DraftAnswer =
         draftAct(id, "send_draft", buildJsonObject {
             put("loop_id", loopId); put("text", text)
             madeAt?.let { put("made_at", it) }
+            if (brief) put("brief", true)
         }, "Couldn't send it")
 
     /** Another text for [loopId]'s answer. */

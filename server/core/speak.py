@@ -229,6 +229,12 @@ async def say(user: User, s: Say) -> Decision:
     return replace(d, id=say_id)
 
 
+def told(user: User, kind: str, about: str) -> bool:
+    """Whether something of ``kind`` whose key starts with ``about`` + ":" went out to ``user`` (kept 60 days)."""
+    with connection() as conn:
+        return speak_store.said_about(conn, user, kind, f"{about}:")
+
+
 # --- Sending ----------------------------------------------------------------------------
 
 UNREACHED = "Dana could not reach you, so it is only shown"

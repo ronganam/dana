@@ -132,6 +132,7 @@ sealed class NowBlock {
      * one text or two to choose from ("Yes" / "No"), the user edits it and sends
      * it to [to] in [app] (`send_draft`), or asks for another (`redraft`).
      * [missing]: what the text needs that Dana doesn't know ("the address").
+     * [note]: what the user has on the day asked about, for their eyes only.
      */
     data class Draft(
         override val label: String?,
@@ -140,7 +141,8 @@ sealed class NowBlock {
         val app: String,
         val options: List<Option>,
         val missing: List<String>,
-        val madeAt: String?
+        val madeAt: String?,
+        val note: String = ""
     ) : NowBlock() {
         data class Option(val label: String, val text: String)
     }

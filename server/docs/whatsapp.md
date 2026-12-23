@@ -107,7 +107,8 @@ Docs/knowledge.md → Sections, decisions and files.
 
 ## Inbound events (`/webhook/whatsapp/waha`)
 
-- WAHA forwards `message` events (and `session.status`, when listed: a
+- WAHA forwards `message.any` events (every new message, the user's own too, which is how Dana
+  knows a question was answered; plain `message` leaves those out), `message.reaction` (and `session.status`, when listed: a
   signed-out session then shows as a Reconnect card at once instead of at
   the next check) to `POST /webhook/whatsapp/waha`, **signed**: the addon's
   webhook (`addons/whatsapp/webhook.py`, `@addon.webhook("waha",
@@ -117,7 +118,7 @@ Docs/knowledge.md → Sections, decisions and files.
 
   ```
   WHATSAPP_HOOK_URL=http://<dana's address>/webhook/whatsapp/waha   # e.g. the in-cluster Service
-  WHATSAPP_HOOK_EVENTS=message,session.status
+  WHATSAPP_HOOK_EVENTS=message.any,message.reaction,session.status
   WHATSAPP_HOOK_HMAC_KEY=<the same value as Dana's webhook key>
   ```
 
@@ -227,7 +228,9 @@ Docs/knowledge.md → Sections, decisions and files.
   notifications (docs/notifications.md, "WhatsApp through WAHA"). Names come from
   the connection's chat-id map (`client.get_chat_id_to_name_map`, cached 5
   min). Redeliveries are deduped by message id per connection (the same set
-  as the voice notes', in memory). Watches usually want `from_me eq false`.
+  as the voice notes', in memory). A watch gets the
+  user's own messages only when its trigger names `from_me`. `whatsapp.message.reacted` `{message_id}`
+  (inside Dana, not in the catalog): the user put a reaction on a message.
   The data is other people's text: the watches engine frames it
   (`core.text.untrusted`), and so does the phone addon's extraction prompt.
   No history: Dana keeps no copy of messages (dry runs see none; the phone

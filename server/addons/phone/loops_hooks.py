@@ -60,10 +60,14 @@ def _due(loop: Dict[str, Any], now: datetime.datetime) -> bool:
     return bool(loop.get("deadline")) and str(loop["deadline"])[:10] <= now.date().isoformat()
 
 
+def on_card(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
+    """What waits on ``user`` as the card shows it: at most :data:`NOW_MAX`, those with an answer to send first."""
+    return sorted(loops.list_loops(user, "open", "waiting_on_me", now=now), key=lambda l: not l["draft"])[:NOW_MAX]
+
+
 def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
     """The Now section of ``user``'s open loops (None when none is open)."""
-    mine = loops.list_loops(user, "open", "waiting_on_me", limit=NOW_MAX, now=now)
-    theirs = loops.list_loops(user, "open", "waiting_on_them", limit=NOW_MAX, now=now)
+    mine, theirs = on_card(user, now), loops.list_loops(user, "open", "waiting_on_them", limit=NOW_MAX, now=now)
     if not mine and not theirs:
         return None
     c = loops.counts(user, now)
@@ -151,10 +155,10 @@ async def act_one(user: User, ref: str, action: str, args: Dict[str, Any], now: 
     return cards.result(res["message"], res["undo_id"], loop=res["loop"])
 
 
-@addon.job(every=minutes(5))
+@addon.job(every=minutes(1))
 async def loops_tick(user: User) -> Dict[str, int]:
     """``user``'s loops over time (loops.tick): snoozed back, shown, one word at a deadline, expiry."""
-    return await loops.tick(user)
+    return await loops.tick(user, nudge=drafts.say_due)
 
 
 @addon.still_true("loop_due")
@@ -162,7 +166,18 @@ async def still_due(user: User, key: str, data: Dict[str, Any]) -> bool:
     return loops.still_open(user, str(data["id"]))
 
 
-@addon.job(every=minutes(5), delay=60, timeout=900)
+@addon.still_true("answer_ready")
+async def still_waits(user: User, key: str, data: Dict[str, Any]) -> bool:
+    return await drafts.still_waits(user, str(data["id"]), str(data["made_at"]))
+
+
+@addon.on("phone.loop.closed")
+async def loop_closed(user: User, data: Dict[str, Any]) -> None:
+    """Answered, done or put aside, anywhere: the notification that offered an answer goes."""
+    await drafts.clear(user, str(data["loop_id"]))
+
+
+@addon.job(every=minutes(1), delay=30, timeout=900)
 async def prepare_answers(user: User) -> int:
     """``user``'s questions that just showed (or changed) get a prepared answer (addons/phone/drafts.py)."""
     return await drafts.prepare(user)

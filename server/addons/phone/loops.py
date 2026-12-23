@@ -26,7 +26,9 @@ a reply item updates it. The same words arriving twice within
 neither has a chat and nothing says they are two (:func:`_may_be_one`). A loop from a chat Dana can write in keeps
 which chat that is (``channel``, ``chat_id``, ``message_id``), where its prepared answer
 goes (addons/phone/drafts.py): once set it is never another chat, so a question from
-another chat of someone with the same name is a loop of its own. Nothing shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
+another chat of someone with the same name is a loop of its own. A question in such a chat shows (and gets its answer
+prepared) :data:`ASK_AFTER` after it was asked, :data:`ASK_SOON` when it can't wait, and never when the user wrote in the
+chat meanwhile (:func:`on_own_message`). Nothing else shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
 2 h after the source): most questions are answered in minutes.
 
 What closes them (the counter-events):
@@ -41,7 +43,7 @@ What closes them (the counter-events):
 
 A loop closed before it was shown is deleted (the user never saw it). Every
 other change is kept: done, dismissed and snoozed loops stay listed and can be
-restored (:func:`act`). The tick (:func:`tick`, every 5 minutes) brings back
+restored (:func:`act`). The tick (:func:`tick`, every minute) brings back
 snoozed loops, emits ``phone.loop.opened`` when one shows, says once that a loop
 is due (``phone.loop_due``, docs/speak.md; ``LOOPS_NUDGE=0``: never) and moves loops left open past
 ``LOOPS_EXPIRE_DAYS`` (7; with a deadline, 3 days after it) to the dismissed
@@ -52,10 +54,11 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import json
 import logging
 import os
 import uuid
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from core import clock, events, speak, undo
 from core.db import get_db_connection
@@ -85,6 +88,13 @@ def _hours(name: str, default: float) -> float:
 
 
 SHOW_AFTER_HOURS = _hours("LOOPS_SHOW_AFTER_HOURS", 2)
+# A question in a chat Dana can answer in: what is answered at all is mostly answered in this long, the rest takes hours.
+ASK_AFTER = datetime.timedelta(minutes=_hours("LOOPS_ASK_AFTER_MINUTES", 15))
+ASK_SOON = min(ASK_AFTER, datetime.timedelta(minutes=5))
+# (user id, chat id) → when the user last wrote there, as far as Dana heard, and (user id, a message they reacted to) → when;
+# for a question whose judging ends after its answer.
+_wrote: Dict[Tuple[str, str], datetime.datetime] = {}
+WROTE_KEPT = 500
 EXPIRE_DAYS = _hours("LOOPS_EXPIRE_DAYS", 7)
 DEADLINE_GRACE_DAYS = 3
 # How long after a deadline with a time a word about it still helps.
@@ -275,16 +285,20 @@ def _fold_same_text(conn, same: Mapping[str, Any], who: Party, title: str, gener
 def open_loop(user: User, *, direction: str, source: str, source_id: str, source_key: str, who: Party,
               title: str, opened_at: datetime.datetime, detail: str = "", deadline: Optional[str] = None,
               app: str = "", merge: Sequence[str] = (), fold: bool = False, generic: bool = False,
-              chat: Mapping[str, str] = NO_CHAT, now: Optional[datetime.datetime] = None) -> Optional[str]:
+              chat: Mapping[str, str] = NO_CHAT, show_after: Optional[datetime.timedelta] = None,
+              now: Optional[datetime.datetime] = None) -> Optional[str]:
     """Open a loop for ``user`` (or update the open one of the same party among
     the ``merge`` sources: a newer detail / deadline, and the title unless it is
     ``generic`` ("Reply to …") while the open one says what is owed; ``fold``: count it).
     A waiting_on_me loop whose detail an open one opened within :data:`SAME_TEXT_MINUTES`
     minutes already has is that loop when it may be the same party (two apps naming one person
     differently: :func:`_may_be_one`). ``chat`` (:func:`draft_block.chat_of`): where an answer to it goes; a newer question that
-    came from no known chat leaves the loop without one. Returns its id; None when ``source_key`` was seen before."""
+    came from no known chat leaves the loop without one. ``show_after``: how long after ``opened_at`` it shows. Returns
+    its id; None when ``source_key`` was seen before, or the user already wrote in the chat after ``opened_at`` (or reacted)."""
     if direction not in DIRECTIONS or source not in SOURCES or not title.strip():
         raise ValueError("bad loop")
+    if chat["chat_id"] and (_wrote.get((user.id, chat["chat_id"]), opened_at) > opened_at or (user.id, chat["message_id"]) in _wrote):
+        return None
     stamp = _utc(_now(now))
     with get_db_connection() as conn:
         same = _open_like(conn, user, direction, merge, who, chat["chat_id"]) if merge and who else None
@@ -312,7 +326,7 @@ def open_loop(user: User, *, direction: str, source: str, source_id: str, source
             "channel, chat_id, message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (loop_id, user.id, direction, source, source_id, source_key, who.person_id, who.who, who.who_key,
              who.phone, app, _clip(title, 200), 1 if generic else 0, _clip(detail), deadline, _utc(opened_at),
-             _utc(opened_at + datetime.timedelta(hours=SHOW_AFTER_HOURS)), stamp, stamp,
+             _utc(opened_at + (datetime.timedelta(hours=SHOW_AFTER_HOURS) if show_after is None else show_after)), stamp, stamp,
              chat["channel"], chat["chat_id"], chat["message_id"]))
         conn.commit()
     return loop_id if cur.rowcount else None
@@ -331,7 +345,9 @@ def _chat_party(user: User, n: Mapping[str, Any]) -> Party:
 
 
 def is_question(n: Mapping[str, Any], decision: Mapping[str, Any]) -> bool:
-    """A person asking the user for something in a one-to-one chat (from the triage's answers)."""
+    """A person asking the user for something in a one-to-one chat (from the triage's answers). In a chat Dana knows to
+    be one person's, what is written is to the user: "are you free tomorrow?" names nobody, and the judge is unsure. Only a
+    judge sure of the opposite (a forwarded announcement) counts there."""
     s = decision.get("signals") or {}
 
     def v(name: str) -> float:
@@ -340,8 +356,19 @@ def is_question(n: Mapping[str, Any], decision: Mapping[str, Any]) -> bool:
         except (TypeError, ValueError):
             return 0.5
     return (not n.get("is_group") and bool((n.get("sender") or "").strip()) and decision.get("bucket") != "dismiss"
-            and v("needs_action") >= YES and v("from_person") >= YES and v("addressed_to_owner") >= YES
+            and v("needs_action") >= YES and v("from_person") >= YES
+            and (v("addressed_to_owner") > NO if draft_block.chat_of(n)["chat_id"] else v("addressed_to_owner") >= YES)
             and v("owner_wrote_it") < YES and v("promotional") < YES and v("tracked_elsewhere") < YES)
+
+
+def _show_after(n: Mapping[str, Any]) -> Optional[datetime.timedelta]:
+    """How soon the question of the (judged) notification ``n`` shows; None: like any other loop (no chat to answer in)."""
+    if not draft_block.chat_of(n)["chat_id"]:
+        return None
+    try:
+        return ASK_SOON if float(json.loads(n.get("triage") or "{}")["time_sensitive"]) >= YES else ASK_AFTER
+    except (KeyError, TypeError, ValueError):
+        return ASK_AFTER
 
 
 def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any],
@@ -385,7 +412,8 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
     source = "chat" if (n.get("source") or "phone") != "phone" else "notification"
     return open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"], source_key=f"notification:{n['id']}",
                      who=who, title=f"Reply to {who.who}", detail=_new_messages(n), app=n.get("app_name") or "",
-                     opened_at=when, merge=CHAT_SOURCES, generic=True, chat=draft_block.chat_of(n), now=now)
+                     opened_at=when, merge=CHAT_SOURCES, generic=True, chat=draft_block.chat_of(n),
+                     show_after=_show_after(n), now=now)
 
 
 def from_reply_items(user: User, n: Mapping[str, Any], items: Iterable[Mapping[str, Any]],
@@ -404,7 +432,7 @@ def from_reply_items(user: User, n: Mapping[str, Any], items: Iterable[Mapping[s
                             source_key=f"notification:{n['id']}:{i}", who=who, title=str(it.get("text") or ""),
                             detail=it.get("evidence") or _new_messages(n), deadline=it.get("due_date"),
                             app=n.get("app_name") or "", opened_at=when, merge=CHAT_SOURCES,
-                            chat=draft_block.chat_of(n), now=now)
+                            chat=draft_block.chat_of(n), show_after=_show_after(n), now=now)
         if loop_id:
             out.append(loop_id)
     return out
@@ -477,8 +505,9 @@ def _under_name(user: User, row: Mapping[str, Any], who: Party, name: str) -> bo
 
 
 def close_matching(user: User, who: Party, *, direction: str, closed_by: str, after: datetime.datetime,
-                   exclude_source_id: str = "", name: str = "", now: Optional[datetime.datetime] = None) -> int:
-    """Close ``user``'s open loops with ``who`` in ``direction`` opened before ``after``
+                   exclude_source_id: str = "", name: str = "", sources: Sequence[str] = SOURCES,
+                   now: Optional[datetime.datetime] = None) -> int:
+    """Close ``user``'s open loops with ``who`` in ``direction`` (of these ``sources``) opened before ``after``
     (deleted when they never showed); with ``name``, also those :func:`_under_name`. Returns how many."""
     if not who:
         return 0
@@ -486,7 +515,7 @@ def close_matching(user: User, who: Party, *, direction: str, closed_by: str, af
     closed: List[Dict[str, Any]] = []
     with get_db_connection() as conn:
         for r in _candidates(conn, user, direction, after, exclude_source_id):
-            if not parties.same(r, who) and not _under_name(user, r, who, name):
+            if r["source"] not in sources or not parties.same(r, who) and not _under_name(user, r, who, name):
                 continue
             if r["show_at"] > stamp:
                 # scoped: r came from _candidates (user_id = ?)
@@ -517,15 +546,15 @@ def close_one(user: User, loop_id: str, closed_by: str, now: Optional[datetime.d
     return bool(done)
 
 
-def propose_matching(user: User, who: Party, reason: str, *, after: datetime.datetime,
+def propose_matching(user: User, who: Party, reason: str, *, after: datetime.datetime, direction: str = "waiting_on_them",
                      exclude_source_id: str = "", now: Optional[datetime.datetime] = None) -> int:
-    """Ask "done?" on ``user``'s waiting_on_them loops with ``who`` opened before ``after``."""
+    """Ask "done?" on ``user``'s loops with ``who`` in ``direction`` opened before ``after``."""
     if not who:
         return 0
     stamp = _utc(_now(now))
     n = 0
     with get_db_connection() as conn:
-        for r in _candidates(conn, user, "waiting_on_them", after, exclude_source_id):
+        for r in _candidates(conn, user, direction, after, exclude_source_id):
             if parties.same(r, who) and not r["proposal"]:
                 # scoped: r came from _candidates (user_id = ?)
                 conn.execute("UPDATE phone_loops SET proposal = ?, updated_at = ? WHERE id = ?",
@@ -535,15 +564,52 @@ def propose_matching(user: User, who: Party, reason: str, *, after: datetime.dat
     return n
 
 
-def on_own_message(user: User, chat: str, chat_id: str, is_group: bool,
+def _remember(key: Tuple[str, str], at: datetime.datetime) -> None:
+    at = max(at, _wrote.pop(key, at))
+    _wrote[key] = at  # the newest last, so the oldest is the one forgotten
+    while len(_wrote) > WROTE_KEPT:
+        del _wrote[next(iter(_wrote))]
+
+
+def on_own_message(user: User, chat: str, chat_id: str, is_group: bool, at: Optional[str] = None,
                    now: Optional[datetime.datetime] = None) -> int:
-    """The user wrote in a chat (WhatsApp through WAHA): their waiting_on_me loops with
-    that person close. Group chats close nothing (who the answer is for is unknown)."""
+    """The user wrote in a chat (WhatsApp through WAHA) ``at`` a time (default now): what was asked there before it is
+    answered, so their waiting_on_me loops with that person close, and a question still being judged opens none. A
+    promise made on a call is not kept by any message: it only gets "done?". Group chats close nothing (who the answer
+    is for is unknown)."""
     if is_group:
         return 0
     now = _now(now)
-    return close_matching(user, parties.of_chat(user, "whatsapp", chat_id, chat), direction="waiting_on_me", closed_by="reply",
-                          after=now, name=chat, now=now)
+    wrote = min(_parse(at) or now, now)  # not when Dana heard: they may have asked in between
+    if chat_id:
+        _remember((user.id, chat_id), wrote)
+    who = parties.of_chat(user, "whatsapp", chat_id, chat)
+    propose_matching(user, who, f"You wrote to {who.who or chat} after this", after=wrote, direction="waiting_on_me", now=now)
+    return close_matching(user, who, direction="waiting_on_me", closed_by="reply", after=wrote, name=chat,
+                          sources=(*CHAT_SOURCES, "missed_call"), now=now)
+
+
+def reacted(user: User, message_id: Any) -> bool:
+    """Whether the user put a reaction on the message, as far as Dana heard since it started."""
+    return (user.id, draft_block.message_key(message_id)) in _wrote
+
+
+def on_own_reaction(user: User, message_id: str, now: Optional[datetime.datetime] = None) -> int:
+    """The user put a reaction on a WhatsApp message: the question it asked is answered, and nothing else of that person's."""
+    key, now = draft_block.message_key(message_id), _now(now)
+    if not key:
+        return 0
+    _remember((user.id, key), now)
+    with get_db_connection() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT id, show_at FROM phone_loops WHERE user_id = ? AND channel = 'whatsapp' AND message_id = ? "
+                                              "AND direction = 'waiting_on_me' AND state IN ('open', 'snoozed')", (user.id, key)).fetchall()]
+        for r in rows:
+            if r["show_at"] > _utc(now):  # it never showed
+                # scoped: r is the user's (user_id = ? above)
+                conn.execute("DELETE FROM phone_loops WHERE id = ?", (r["id"],))
+        conn.commit()
+    return sum(1 for r in rows if r["show_at"] <= _utc(now) and close_one(user, r["id"], "reply", now)) \
+        + sum(1 for r in rows if r["show_at"] > _utc(now))
 
 
 def on_call(user: User, call: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> Dict[str, int]:

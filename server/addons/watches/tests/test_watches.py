@@ -346,6 +346,9 @@ def test_spec() -> None:
     check("keywords: Hebrew with punctuation matches its plain form",
           S.structured_ok({"event_type": e.type, "keywords": ["תז"]}, e)
           and not S.structured_ok({"event_type": e.type, "keywords": ["passport"]}, e))
+    mine, any_text = S.Event(e.type, {**e.data, "from_me": True}, e.ts, "own"), {"event_type": e.type}
+    check("what the user wrote never sets a watch off, unless its trigger names from_me", S.structured_ok(any_text, e) and not S.structured_ok(any_text, mine)
+          and S.structured_ok({**any_text, "where": [{"field": "from_me", "op": "eq", "value": True}]}, mine))
 
     tz = clock.get_timezone()
     thu = dt.datetime(2026, 11, 26, 9, 0, tzinfo=tz)   # a Thursday

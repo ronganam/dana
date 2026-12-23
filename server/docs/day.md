@@ -34,7 +34,7 @@ A client that does not know `line` keeps working: every older key of the payload
 | A person's message that can be answered | 24 h |
 | A security notice · any other app's notice | 12 h · 3 h |
 | A call's suggestion | 12 h |
-| Open loops | only while one is due or looks done |
+| Open loops | only while one is due, looks done or has an answer ready to send |
 | The weekly review, savings, the model budget, watch offers, people proposals | never: they wait |
 
 Nothing expires for good: what stopped asking is in `rest`, under "can wait". A task Dana closed herself is not a question: it is an entry of `earlier` with "Not done".

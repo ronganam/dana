@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import authorship, user_profile
+from core import authorship, cards, user_profile
 from core.text import untrusted
 from core.db import get_db_connection
 from core.users import User
-from addons.phone import suggestions as phone_suggestions
+from addons.phone import loops, suggestions as phone_suggestions
 from addons.phone.calls import store as calls_store
 from addons.phone.calls.labels import label_text
 from addons.phone.notifications import store as notification_store
@@ -144,6 +144,24 @@ def notification_card(user: Optional[User], ref_id: str) -> Dict[str, Any]:
     }
 
 
+def _asked(user: Optional[User], ref: str) -> Optional[Dict[str, Any]]:
+    """``user``'s open loop as it is shown, None when it is not theirs."""
+    return loops.get_loop(user, ref) if user is not None else None
+
+
+def loop_card(user: Optional[User], ref_id: str) -> Dict[str, Any]:
+    q = _asked(user, ref_id)
+    if not q:
+        raise LookupError("Question not found")
+    mine = q["direction"] == "waiting_on_me"
+    return {
+        "kind": "loop", "ref_id": q["id"], "call_id": None, "emoji": "💬", "title": q["who"] or q["title"],
+        "subtitle": cards.clip(q["detail"] or q["title"], 120),
+        "quick_prompts": ["Find what's missing and write my answer", "Say yes", "Say no", "Say I'll get back to them"] if mine
+        else ["What did they promise?", "Write them a reminder"],
+    }
+
+
 # --- Prompts ----------------------------------------------------------------------------
 
 def suggestion_prompt(user: Optional[User], ref: str) -> Optional[str]:
@@ -181,6 +199,26 @@ def notification_prompt(user: Optional[User], ref: str) -> str:
         f"{who.first_name} opened this chat from notification {ref}. Answer about it directly. To take a pending "
         "suggestion use accept_call_suggestion; for a new task use add_task.\n"
         f"Pending suggestions:\n{sugg}\n\n### The notification\n{_notification_block(user, ref)}"
+    )
+
+
+def loop_prompt(user: Optional[User], ref: str) -> Optional[str]:
+    q = _asked(user, ref)
+    if not q:
+        return None
+    who, draft = user_profile.for_user(user), q["draft"]
+    lines = [f"From: {q['who']} ({q['app']})", f"What it is about: {q['title']}", f"Their words: {q['detail']}"]
+    if draft:
+        lines += [f"Prepared answer, not sent ({o['label']}): {o['text']}" for o in draft["options"]]
+        lines += [f"Not known yet: {m}" for m in draft["missing"]]
+    return (
+        "## Opened from a question somebody asked\n"
+        f"{who.first_name} opened this chat from an open question ({'they owe an answer' if q['direction'] == 'waiting_on_me' else 'somebody owes them'}). "
+        f"When {who.pronoun} {who.agree('asks', 'ask')} to find what is missing, look it up in {who.possessive} own things with your "
+        "tools (messages, mail, calls, money, the calendar, knowledge) and say where you found it; what you don't find, say so. "
+        "Then write the answer with draft_as_me, with only what the question needs of what you found. "
+        "Never put into an answer something private they did not ask about, and nothing is sent without approval.\n\n"
+        + untrusted("the question", "\n".join(lines))
     )
 
 

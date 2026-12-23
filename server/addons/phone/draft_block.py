@@ -56,4 +56,5 @@ def block(row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     d = cards.loads(row["draft"], {})
     made = datetime.datetime.fromisoformat(row["draft_at"]).astimezone(clock.get_timezone())
     return {"type": "draft", "loop_id": row["id"], "to": d.get("to") or row["who"], "app": CHANNELS[row["channel"]],
-            "made_at": made.isoformat(timespec="seconds"), "options": d.get("options") or [], "missing": d.get("missing") or []}
+            "made_at": made.isoformat(timespec="seconds"), "options": d.get("options") or [], "missing": d.get("missing") or [],
+            "note": d.get("note") or ""}

@@ -33,8 +33,10 @@ check("the fixture's block: whom it goes to and where, the first answer in the f
   html.includes("To <bdi>Dor Example</bdi> on WhatsApp") && />Yes, I looked at them last night\. The kitchen<\/textarea>/.test(html) && html.includes('dir="auto"')
   && (html.match(/data-draft-pick/g) || []).length === 2 && html.includes("You need to add: <bdi>what you think of the kitchen</bdi>")
   && />Send<\/button>/.test(html) && /data-draft-more>Write another<\/button>/.test(html), html);
-const one = D.html({ ...BLOCK, loop_id: "one", options: [{ label: "", text: "ok" }], missing: [] });
-check("one answer: no switch, nothing missing", !one.includes("dn-seg") && !one.includes("You need to add"));
+const one = D.html({ ...BLOCK, loop_id: "one", options: [{ label: "", text: "ok" }], missing: [], note: "" });
+check("one answer: no switch, nothing missing", !one.includes("dn-seg") && !one.includes("You need to add") && !one.includes("data-draft-find"));
+check("what the user has that day shows with the answer, as text", D.html({ ...BLOCK, loop_id: "n", note: "Tomorrow: 09:00–11:30 <b>Dentist</b>" }).includes("Tomorrow: 09:00–11:30 &lt;b&gt;Dentist") && !one.includes("dn-draft-note"));
+check("with something missing, Dana can be asked to find it", />Ask Dana to find it<\/button>/.test(html));
 const evil = D.html({ ...BLOCK, loop_id: '"><img src=x>', to: "<b>Dor</b>", options: [{ label: "<i>", text: "</textarea><script>x</script>" }], missing: ["<u>"] });
 check("the words of others and the model's are text, never markup", !/<img|<b>|<i>|<script|<u>/.test(evil), evil);
 check("nothing to draw without an answer", D.html(null) === "" && D.html({ ...BLOCK, options: [] }) === "");

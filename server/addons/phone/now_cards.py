@@ -8,24 +8,26 @@ import difflib
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core import cards, clock, now as now_screen, now_hidden, undo
 from core.addons import Card, DayItem, NowContext, helpers, store
 from core.db import get_db_connection
 from core.users import User
 from addons.calendar import config as calendar_config, tools as calendar_tools
-from addons.phone import suggestions as phone_suggestions
+from addons.phone import loops_hooks, suggestions as phone_suggestions
 from addons.phone.addon import addon
 from addons.phone.calls import actions as suggestion_actions
 from addons.phone.calls import store as calls_store
 from addons.phone.calls.store import parse_call_time
 from addons.phone.notifications import (format as notif_format, overview as notification_overview,
-                                        shade as notification_shade, store as notification_store)
+                                        shade as notification_shade, store as notification_store, whatsapp as notif_whatsapp)
 
 MAX_NOTIFICATIONS = int(os.getenv("NOW_MAX_NOTIFICATIONS", "3"))
 MAX_SUGGESTIONS = int(os.getenv("NOW_MAX_SUGGESTIONS", "4"))
 MAX_QUIET = 20
+SAME_TIME = datetime.timedelta(minutes=30)
+SAME_WORDS = 8  # characters: a part of a question shorter than this may be anybody's
 QUIET_CONFIDENCE = float(os.getenv("NOW_QUIET_CONFIDENCE", "0.7"))
 _SUGGESTION_OVERRIDES = ("title", "triggers", "due_date", "priority", "group", "description",
                          "start", "end", "location")
@@ -81,10 +83,27 @@ def _asks_until(at: Optional[datetime.datetime], hours: float, now: datetime.dat
 
 # --- Notification cards ---------------------------------------------------------------------
 
+def _answer_is_ready(user: User, ctx: NowContext) -> Callable[[Dict[str, Any]], bool]:
+    """Whether a WhatsApp notification of the phone is a question the Open loops card shows with an answer: one question
+    is one card, the one with the answer. In doubt whether it is the same person, both show."""
+    ready = [(_norm(q["detail"]), q["person_id"], _norm(q["who"]), cards.parse_local(q["opened_at"]))
+             for q in (loops_hooks.on_card(user, ctx.now) if loops_hooks.SECTION_ID not in ctx.hidden else ()) if q["draft"] and q["detail"]]
+
+    def answered(n: Dict[str, Any]) -> bool:
+        text, at = _norm(n.get("text") or ""), cards.parse_local(n.get("posted_at"))
+        if not text or not at or n["package"] not in notif_whatsapp.PACKAGES or n.get("is_group"):
+            return False
+        return any((text == d or (min(len(text), len(d)) >= SAME_WORDS and (text in d or d in text)))
+                   and (person == n["person_id"] if person and n.get("person_id") else _norm(n.get("sender") or n.get("title") or "") == who)
+                   and asked and abs(at - asked) < SAME_TIME for d, person, who, asked in ready)
+    return answered
+
+
 @addon.now_cards(order=20)
 def notification_cards(user: User, ctx: NowContext) -> List[Card]:
     now = ctx.now
     out: List[Card] = []
+    answered = _answer_is_ready(user, ctx)
     with get_db_connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT * FROM notifications WHERE user_id = ? AND status = 'active' AND bucket = 'needs_you' "
@@ -101,7 +120,7 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
             posted = cards.parse_local(n.get("posted_at"))
             parts = notif_format.notification_parts(n)
             same = (n["package"], _norm(parts["headline"]))
-            if same in seen:
+            if same in seen or answered(n):
                 continue
             seen.add(same)
             chatty = bool(n.get("sender") or n.get("conversation"))

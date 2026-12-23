@@ -47,6 +47,7 @@ import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.LoopMath
 import io.github.ronganam.dana.ui.viewmodels.LoopView
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
+import io.github.ronganam.dana.ui.viewmodels.ThreadContext
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.CompositionLocalProvider
@@ -81,7 +82,8 @@ fun LoopsScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
             type = { _, d, text -> nc.replies.type(d, text) },
             choose = { _, d, i -> nc.replies.choose(d, i) },
             send = nc.replies::send,
-            another = nc.replies::another
+            another = nc.replies::another,
+            find = { d -> viewModel.shellController.openThread(ThreadContext("loop", d.loopId, d.to)) }
         )
     }
 
@@ -112,7 +114,7 @@ fun LoopsScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
                 modifier = Modifier.padding(16.dp))
             list.isEmpty() -> QuietEmptyState(
                 view.empty,
-                "Loops show two hours after a question, a missed call or a promise, and clear themselves when you reply or talk.",
+                "A question shows after 15 minutes without your answer, a missed call or a promise after two hours. They clear themselves when you reply or talk.",
                 hue = hues.teal
             )
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),

@@ -577,9 +577,15 @@ def keywords_ok(keywords: Sequence[str], data: Mapping[str, Any]) -> bool:
     return any(k in blob for k in kws)
 
 
+def wants_own(t: Mapping[str, Any]) -> bool:
+    """The trigger names ``from_me`` itself, so it also sees messages the user (or Dana for them) wrote. One that does not
+    never fires on them: a watch that answers in a chat would start itself with its own answer."""
+    return any(c.get("field") == "from_me" for c in t.get("where") or [])
+
+
 def structured_ok(t: Mapping[str, Any], e: Event) -> bool:
     """An event trigger's cheap filters pass for ``e``: its type, time of day, every condition and the keywords."""
-    return (e.type == t.get("event_type") and in_during(t.get("during"), e.ts)
+    return (e.type == t.get("event_type") and (e.data.get("from_me") is not True or wants_own(t)) and in_during(t.get("during"), e.ts)
             and all(cond_ok(c, e.data) for c in t.get("where") or [])
             and keywords_ok(t.get("keywords") or [], e.data))
 

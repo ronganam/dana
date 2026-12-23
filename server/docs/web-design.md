@@ -190,7 +190,7 @@ line, times at its left.
 - **Header**: "Today", the date of `line.day` ("Updated 2 min ago" when a refresh failed), the `lede` as one plain
   line, refresh at the end (`DanaNow.header`).
 - **A prepared answer** (`static/app-draft.js`, a `draft` block: `docs/now.md`): `DanaDraft.html(block)` draws it on
-  a card and on the Open loops page (`api.draft`), keeps what the user typed by question whatever is redrawn around
+  a card and on the Open loops page (`api.draft`), shows what the user has that day and what is missing, keeps what the user typed by question whatever is redrawn around
   it, sends, and tells the host with the document's `dana:draft` event. A card that has one comes with its details
   open. While the user types in it, a refresh that did not change it leaves the card alone.
 - **Earlier** (`#day-earlier`): one folded row with the server's summary; opened, the entries with their note and

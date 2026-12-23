@@ -218,7 +218,8 @@ async def flush(user: User, chat_id: str, burst: List[Mapping[str, Any]]) -> Opt
                    chat_id, message_id)
                VALUES (?, ?, NULL, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'archived', 'whatsapp', ?, ?, ?, ?)""",
             (nid, user.id, PACKAGE, APP_NAME, chat or sender, text, sender,
-             chat if group else "", 1 if group else 0, now, digest, now, SOURCE,
+             # When it was written, not when the chat went quiet: an answer in between is one.
+             chat if group else "", 1 if group else 0, str(last.get("at") or "") or now, digest, now, SOURCE,
              chat_id, str(last.get("message_id") or "")))
         conn.commit()
     logger.info(f"WhatsApp: {len(burst)} message(s) in one chat stored as notification {nid} for user {user.id}")

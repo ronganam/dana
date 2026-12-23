@@ -40,7 +40,9 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
 - ``notification_action``: request_id (the app fetches the request itself)
 - ``otp_request``: request_id (a money sync waits for an SMS sign-in code: the app
   fetches ``GET /api/money/code-requests/{id}`` and posts the code; 4 minutes)
-- ``notify``: title, text, tag, channel (``messages`` | ``digest`` | ``important``)
+- ``notify``: title, text, tag, channel (``messages`` | ``digest`` | ``important``); a question with an answer ready
+  also has ``answer`` (addons/phone/drafts.py: the texts to send with one tap)
+- ``notify_clear``: tag (silent: that notification is settled and goes away)
 - ``shopping``: list_id, version (silent: a shopping list the user is on changed;
   the widget / watch read it again; at most one per user per 10 seconds,
   addons/shopping/events.py)
@@ -98,6 +100,7 @@ TTL = {
     "reminder": 12 * 3600,
     "reminder_clear": 12 * 3600,
     "notify": 24 * 3600,
+    "notify_clear": 24 * 3600,
     "briefing": 14 * 3600,
     "context_card": 20 * 60,
     "weekly_review": 3 * 24 * 3600,
@@ -493,11 +496,13 @@ async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = Fal
 
 async def notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages",
                  wait_while_asleep: bool = False, open: Optional[str] = None,
-                 say: Optional[Dict[str, Any]] = None) -> bool:
+                 say: Optional[Dict[str, Any]] = None, answer: Optional[Dict[str, Any]] = None) -> bool:
     """A plain notification on ``user``'s phone (posted by the app). ``open``: the path inside Dana it opens;
-    ``say``: ``{id, answers: [{answer, label}]}``, the answers of something Dana says unasked (core/speak.py)."""
+    ``say``: ``{id, answers: [{answer, label}]}``, the answers of something Dana says unasked (core/speak.py);
+    ``answer``: a prepared answer the app can send from the notification (addons/phone/drafts.py)."""
     return await send(user, "notify", {"title": title[:200], "text": text[:4000], "tag": tag[:120] or None,
-                                       "channel": channel, "open": open, "say": say}, wait_while_asleep=wait_while_asleep)
+                                       "channel": channel, "open": open, "say": say,
+                                       **({"answer": answer} if answer else {})}, wait_while_asleep=wait_while_asleep)
 
 
 def _hold(user: User, type_: str, data: Dict[str, Any]) -> None:

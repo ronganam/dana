@@ -1,13 +1,14 @@
-"""Prepared answers (addons/phone/drafts.py): a question that waited two hours gets one, sent with a tap to its own chat only; not when the user answered, they wrote more, it is being sent, or sending fails; groups, no chat, the switch, the budget, the daily limit; two users.
+"""Prepared answers (addons/phone/drafts.py): a question not answered in a quarter of an hour gets one, told once, sent with a tap to its own chat only; not when the user answered, they wrote more, it is being sent, or sending fails; groups, no chat, the switch, the budget, the daily limit; two users.
 
 Robin and Gal have phone, whatsapp (each their own fake WAHA) and How you write; Maya has no phone. The writer
 is a fake that records what it was asked. Every name and number is made up.
 
-Run: bin/test test_drafts
+Run: bin/test test_drafts  (WRITE_WEB_FIXTURE=1 rewrites tests/fixtures/answer_push_web.json)
 """
 
 import asyncio
 import datetime
+import json
 import os
 import sys
 import time
@@ -22,13 +23,13 @@ os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from core import budget, clock, day, db, events, now_api, users  # noqa: E402
+from core import budget, clock, day, db, events, notify, now_api, speak, users  # noqa: E402
 from core.addons import Draft, DraftOption, MaybeSent, NowContext, registry, store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
 from addons.people import store as people_store  # noqa: E402
-from addons.phone import draft_block, drafts, hooks as phone_hooks, loops, loops_hooks  # noqa: E402,F401
+from addons.phone import draft_block, drafts, hooks as phone_hooks, loops, loops_hooks, now_cards as phone_cards, push  # noqa: E402,F401
 from addons.phone.notifications import processing, whatsapp as notif_whatsapp  # noqa: E402
 from addons.whatsapp import client as wa_client  # noqa: E402
 from addons.style import compose, store as style_store  # noqa: E402
@@ -44,10 +45,11 @@ NOA, NOA_TOO, GROUP = "972500000011@c.us", "972500000022@c.us", "120363000000000
 ASKS = {"bucket": "now", "signals": {"needs_action": 0.95, "from_person": 0.95, "addressed_to_owner": 0.9,
                                      "owner_wrote_it": 0.02, "promotional": 0.02, "tracked_elsewhere": 0.05}}
 HOUR = 3600
+FIXTURE = testenv.FIXTURES / "answer_push_web.json"
 results: List[bool] = []
 CLOSED: List[tuple] = []
 asked: List[Any] = []
-answer: Dict[str, Any] = {"options": ["Yes, see you there", "Sorry, I can't"], "missing": ()}
+answer: Dict[str, Any] = {"options": ["Yes, see you there", "Sorry, I can't"], "missing": (), "about": ""}
 sent_told: List[tuple] = []
 
 
@@ -62,7 +64,7 @@ async def writer(user, ask) -> Optional[Draft]:
     if not answer["options"]:
         return None
     labels = ("Yes", "No")
-    return Draft(f"d{len(asked)}", tuple(DraftOption(labels[i], t) for i, t in enumerate(answer["options"])), tuple(answer["missing"]))
+    return Draft(f"d{len(asked)}", tuple(DraftOption(labels[i], t) for i, t in enumerate(answer["options"])), tuple(answer["missing"]), about=answer["about"])
 
 
 async def tap(name: str, user, data: Dict[str, Any]) -> None:
@@ -110,7 +112,9 @@ def reset(*fakes: FakeWAHA) -> None:
     CLOSED.clear()
     sent_told.clear()
     drafts._unread.clear()
-    answer.update(options=["Yes, see you there", "Sorry, I can't"], missing=())
+    drafts._later.clear()
+    loops._wrote.clear()
+    answer.update(options=["Yes, see you there", "Sorry, I can't"], missing=(), about="")
 
 
 async def main() -> None:
@@ -175,16 +179,22 @@ async def main() -> None:
                   and ask.intent == drafts.INTENT and ask.thread[-1] == ("Noa", "Are you free tomorrow at 5?")
                   and ask.thread[1] == ("Me", "hello!") and ask.own == ("hello!",), asked)
             check("when they are busy on the day the message names is a fact, times only",
-                  ask and len(ask.facts) == 1 and "busy 09:00 to 11:30" in ask.facts[0] and tomorrow.strftime("%A") in ask.facts[0]
+                  ask and len(ask.facts) == 2 and ask.facts[0].startswith("It is ") and "busy 09:00 to 11:30" in ask.facts[1] and tomorrow.strftime("%A") in ask.facts[1]
                   and len(busy_asked) == 1, ask and ask.facts)
             check("the same question is not written for again", await show(ROBIN) == 0 and len(asked) == 1)
             card = loops_hooks.section_card(ROBIN, clock.now()).to_json()
             option = card["blocks"][0]["options"][0]
             check("the card's option carries the block and the message it answers; the card asks", option["detail"] == "Are you free tomorrow at 5?"
                   and {k: v for k, v in option["draft"].items() if k != "made_at"} == {
-                      "type": "draft", "loop_id": loop, "to": "Noa", "app": "WhatsApp", "missing": [],
+                      "type": "draft", "loop_id": loop, "to": "Noa", "app": "WhatsApp", "missing": [], "note": "Tomorrow: busy 09:00–11:30",
                       "options": [{"label": "Yes", "text": "Yes, see you there"}, {"label": "No", "text": "Sorry, I can't"}]}
                   and not card.get("can_wait") and loops.get_loop(ROBIN, loop)["draft"] == option["draft"], card)
+            asked_at = clock.now() - datetime.timedelta(hours=3)
+            shade = {"package": "com.whatsapp", "text": "Are you free tomorrow at 5?", "is_group": 0, "posted_at": asked_at.isoformat(), "person_id": None, "sender": "Noa"}
+            same = phone_cards._answer_is_ready(ROBIN, NowContext(now=clock.now(), hidden={}, since=None))
+            check("the phone's notification of that question is not a card of its own; the same words in a group, later, of somebody else or in another app are", same(shade)
+                  and not any(same({**shade, **x}) for x in ({"is_group": 1}, {"posted_at": clock.now().isoformat()}, {"package": "org.telegram"}, {"sender": "Tom"}, {"text": "Are you ok?"})))
+            check("… and with the Open loops card put off it is one again", not phone_cards._answer_is_ready(ROBIN, NowContext(now=clock.now(), hidden={"loops:open": None}, since=None))(shade))
             check("nothing was sent without a tap", not a.sent)
 
             status, out = await act(GAL, loop, text="hi")
@@ -202,7 +212,7 @@ async def main() -> None:
             check("the answer says who got it, with no undo", good["message"] == "Sent to Noa" and "undo_id" not in good, good)
             closed = row(ROBIN, loop)
             check("the question closed as answered", (closed["state"], closed["closed_by"]) == ("done", "reply") and closed["sent_at"], closed)
-            await phone_hooks.whatsapp_message(ROBIN, {"from_me": True, "chat": "Noa", "chat_id": NOA, "chat_kind": "private", "text": "Yes! See you at 5"})
+            await phone_hooks.whatsapp_message(ROBIN, {"from_me": True, "chat": "Noa", "chat_id": NOA, "chat_kind": "person", "text": "Yes! See you at 5"})
             await events.drain()
             check("WhatsApp's own word of it changes nothing more", len(CLOSED) == 1 and len(a.sent) == 1 and row(ROBIN, loop) == closed, CLOSED)
             check("the writer learns what was really sent", sent_told == [(ROBIN.id, "d1", "Yes! See you at 5")], sent_told)
@@ -379,7 +389,7 @@ async def main() -> None:
             got = {r["who"]: (row(ROBIN, r["id"])["chat_id"], r["detail"]) for r in loops.list_loops(ROBIN)}
             check("a stranger under Maya's name is not her newer question; her own chat is", got == {
                 "Maya Levi": (maya_chat, "And now?"), "Maya Levi (+972500000044)": (stranger, "Where are you?")}, got)
-            await phone_hooks.whatsapp_message(ROBIN, {"from_me": True, "chat": "Maya Levi", "chat_id": stranger, "chat_kind": "private", "text": "who is this?"})
+            await phone_hooks.whatsapp_message(ROBIN, {"from_me": True, "chat": "Maya Levi", "chat_id": stranger, "chat_kind": "person", "text": "who is this?"})
             check("what the user writes to the stranger does not answer her", [r["who"] for r in loops.list_loops(ROBIN)] == ["Maya Levi"], loops.list_loops(ROBIN))
             store.disconnect(ROBIN, "people")
 
@@ -422,6 +432,146 @@ async def main() -> None:
             status, out = await act(ROBIN, loop, "redraft")
             check("none came out: it says so and the last one stays", status == 503
                   and loops.get_loop(ROBIN, loop)["draft"]["options"][0]["text"] == "Of course, one moment", out)
+
+            # --- Told once, with the answer to send ------------------------------------------
+            said: List[Any] = []
+            pushed: List[tuple] = []
+            real_say = speak.say
+
+            async def say(user, s):
+                said.append(s)
+                return await real_say(user, s)
+
+            async def push_send(user, kind, data, **kw):
+                pushed.append((kind, data))
+                return True
+
+            async def events_between(user, start, end):
+                return [{"title": "Dentist with Tom", "start": spans[0][0].isoformat(), "end": spans[0][1].isoformat(), "all_day": False}]
+            real_provider = registry.provider
+
+            def named_events(key, user):
+                h = real_provider("write_as_user", user)
+                return type(h)(**{**h.__dict__, "func": events_between, "key": key}) if key == "events_between" else real_provider(key, user)
+            with patch.object(speak, "say", say), patch.object(speak, "told", lambda user, kind, about: any(s.key.startswith(about) for s in said)), \
+                    patch.object(push, "send", push_send), patch.object(push, "devices", lambda user: [{}]), \
+                    patch.object(notify, "send", lambda *x, **kw: asyncio.sleep(0, {"push": True})):
+                reset(a)
+                answer["about"] = "plan"
+                a.history = [msg("1", "Are you free tomorrow?", 600)]
+                loop = ask_loop(ROBIN, "1", "Are you free tomorrow?", hours=1 / 6)
+                check("ten minutes after they asked: nothing yet", await show(ROBIN) == 0 and not asked)
+                a.history = [msg("1", "Are you free tomorrow?", 960), msg("2", "or on Friday", 120)]
+                with get_db_connection() as conn:
+                    conn.execute("UPDATE phone_loops SET show_at = ?, opened_at = ?", (loops._utc(clock.now() - datetime.timedelta(minutes=1)),
+                                                                                      loops._utc(clock.now() - datetime.timedelta(minutes=16))))
+                    conn.commit()
+                check("a quarter of an hour, but they wrote again two minutes ago: it waits", await show(ROBIN) == 0 and not asked and not said)
+                a.history = [msg("1", "Are you free tomorrow?", 960)]
+                drafts._later.clear()
+                spans[0] = tuple(x + datetime.timedelta(days=(clock.now().date() - spans[0][0].date()).days + 1) for x in spans[0])
+                with patch.object(registry, "providers", with_calendar), patch.object(registry, "provider", named_events):
+                    await show(ROBIN)
+                block = loops.get_loop(ROBIN, loop)["draft"]
+                check("then it is written, the note says what the user has, the writer only when", block and block["note"] == "Tomorrow: 09:00–11:30 Dentist with Tom"
+                      and "Dentist" not in repr(asked), (block, asked))
+                data = said[0].message.data if said else {}
+                check("the user is told once, with the texts that a tap sends and nothing else", len(said) == 1 and said[0].title == "Noa is waiting for your answer"
+                      and data.get("answer") == {"loop_id": loop, "to": "Noa", "made_at": block["made_at"], "options": block["options"]}
+                      and "Dentist with Tom" in data["text"] and "Yes: Yes, see you there" in data["text"], data)
+                pushed_as = {**data, "tag": "answer-l1", "answer": {**data["answer"], "loop_id": "l1", "made_at": "2026-12-05T11:30:00+00:00"}} if data else {}
+                if os.environ.get("WRITE_WEB_FIXTURE"):
+                    FIXTURE.write_text(json.dumps(pushed_as, ensure_ascii=False, indent=1) + "\n")
+                check("fixture: tests/fixtures/answer_push_web.json is this push, which the phone's tests read (WRITE_WEB_FIXTURE=1 rewrites it)",
+                      FIXTURE.exists() and json.loads(FIXTURE.read_text()) == pushed_as, pushed_as)
+                key = {"id": loop, "made_at": block["made_at"]}
+                check("it is still true while that answer is there", await loops_hooks.still_waits(ROBIN, "", key)
+                      and not await loops_hooks.still_waits(ROBIN, "", {**key, "made_at": "x"}) and not await loops_hooks.still_waits(GAL, "", key))
+                a.history.append(msg("9", "never mind, sorted", 5))
+                check("… and not once they wrote after it", not await loops_hooks.still_waits(ROBIN, "", key))
+                a.history.pop()
+                with patch.object(phone_hooks.push, "send", push_send):
+                    await phone_hooks.push_channel(ROBIN, said[0].message)
+                check("the phone gets the answer with the notification", pushed and pushed[0][0] == "notify" and pushed[0][1]["answer"] == data["answer"], pushed)
+                pushed.clear()
+                a.history.append(msg("3", "?", 950))
+                ask_loop(ROBIN, "3", "?", hours=0.27)
+                await show(ROBIN)
+                check("a newer question of theirs is not told again; the old answer's notification goes", len(said) == 1
+                      and pushed == [("notify_clear", {"tag": f"answer-{loop}"})] and len(asked) == 2, (said, pushed))
+                pushed.clear()
+                await phone_hooks.whatsapp_reaction(ROBIN, {"message_id": f"false_{NOA}_photo"})
+                check("a reaction to something else of theirs settles nothing", row(ROBIN, loop)["state"] == "open")
+                await phone_hooks.whatsapp_reaction(ROBIN, {"message_id": "false_123@lid_3"})
+                await events.drain()
+                check("a reaction to the question settles it, and the notification goes", row(ROBIN, loop)["state"] == "done" and len(pushed) == 1
+                      and not await loops_hooks.still_waits(ROBIN, "", key), (pushed, row(ROBIN, loop)))
+                reset(a)
+                said.clear()
+                answer.update(about="plan", options=["Yes", "No"])
+                a.history = [msg("1", "Can you pick up Tom?", 3 * HOUR), msg("2", "thanks!", 3 * HOUR - 9)]
+                loop = ask_loop(ROBIN, "2", "Can you pick up Tom?\nthanks!")
+                loops.on_own_reaction(ROBIN, f"false_{NOA}_1")
+                await show(ROBIN)
+                check("a reaction to one of several unanswered messages: the answer is there, without a word", loops.get_loop(ROBIN, loop)["draft"] and not said, said)
+                for about, missing, told_too, with_answer in (("fact", ("the address",), True, False), ("talk", (), False, False), ("opinion", (), False, False)):
+                    reset(a)
+                    said.clear()
+                    answer.update(about=about, missing=missing)
+                    a.history = [msg("1", "Well?", 3 * HOUR)]
+                    ask_loop(ROBIN, "1", "Well?")
+                    await show(ROBIN)
+                    check(f"{about}{' with something missing' if missing else ''}: {'told, nothing to send by a tap' if told_too else 'not told, it waits on the day'}",
+                          len(asked) == 1 and bool(said) == told_too and (not said or bool(said[0].message.data["answer"]["options"]) == with_answer), said)
+                reset(a)
+                loops.on_own_reaction(ROBIN, "false_x@lid_7")
+                check("a reaction before it is judged: none either", ask_loop(ROBIN, "7", "Ok?", hours=0.1) is None)
+                early = (clock.now() - datetime.timedelta(minutes=8)).isoformat()
+                loops.on_own_message(ROBIN, "Noa", NOA, False, at=early)
+                asked_after = ask_loop(ROBIN, "8", "Did you get it?", hours=0.1)
+                loops.on_own_message(ROBIN, "Noa", NOA, False, at=early)
+                check("what the user wrote before they asked, heard late, answers nothing", asked_after and row(ROBIN, asked_after)["state"] == "open")
+                await phone_hooks.whatsapp_message(ROBIN, {"from_me": True, "chat": "Noa", "chat_id": GROUP, "chat_kind": "group", "text": "hi all"})
+                check("nor does a word in a group of her name", row(ROBIN, asked_after)["state"] == "open")
+                loops.on_own_message(ROBIN, "Noa", NOA, False)
+                check("the user's answer before it shows: it is gone", row(ROBIN, asked_after) is None)
+                check("judged only after the user answered: no question is opened", ask_loop(ROBIN, "1", "Are you there?", hours=0.1) is None
+                      and ask_loop(GAL, "1", "Are you there?", hours=0.1) is not None)
+                unsure = {"bucket": "now", "signals": {**ASKS["signals"], "addressed_to_owner": 0.5}}
+                known = {"sender": "Noa", "is_group": False, "source": "whatsapp", "chat_id": NOA, "message_id": "1"}
+                check("in a one-to-one chat a question is to the user; elsewhere, or surely to others, it is not", loops.is_question(known, unsure)
+                      and not loops.is_question({**known, "chat_id": ""}, unsure)
+                      and not loops.is_question(known, {"bucket": "now", "signals": {**ASKS["signals"], "addressed_to_owner": 0.1}}))
+                minutes = [loops._show_after({**known, "triage": t}) for t in ('{"time_sensitive": 0.9}', '{"time_sensitive": 0.2}', None)]
+                check("five minutes when it can't wait, else fifteen", [m.total_seconds() / 60 for m in minutes] == [5, 15, 15], minutes)
+
+            # --- Many, and one that is due ------------------------------------------------------
+            reset(a)
+            a.history = [msg("1", "Are you there?", 3 * HOUR)]
+            for n in range(6):
+                ask_loop(ROBIN, str(n), f"Are you there number {n}?", who=f"Friend {n}", hours=9 - n, source="phone", package="org.telegram", app_name="Telegram", chat="")
+            loop = ask_loop(ROBIN, "1", "Are you there?")
+            await show(ROBIN)
+            check("the question with an answer is on the card, also with many older ones", loops_hooks.on_card(ROBIN, clock.now())[0]["id"] == loop
+                  and len(loops_hooks.on_card(ROBIN, clock.now())) == loops_hooks.NOW_MAX)
+            for wrote in (True, False):
+                reset(a)
+                a.history = [msg("1", "Can you send it today?", 3 * HOUR)]
+                answer["options"] = ["Sure"] if wrote else []
+                loop = ask_loop(ROBIN, "1", "Can you send it today?")
+                with get_db_connection() as conn:
+                    conn.execute("UPDATE phone_loops SET deadline = ? WHERE id = ?", ((clock.now() - datetime.timedelta(days=1)).date().isoformat(), loop))
+                    conn.commit()
+                told_as: List[str] = []
+
+                async def count_say(user, s):
+                    told_as.append(s.kind)
+                with patch.object(speak, "say", count_say):
+                    await loops_hooks.loops_tick(ROBIN)
+                    await drafts.prepare(ROBIN)
+                    await loops_hooks.loops_tick(ROBIN)
+                check(f"due already when it shows, an answer {'came' if wrote else 'did not come'}: one word, not two",
+                      told_as == ["phone.answer_ready" if wrote else "phone.loop_due"], told_as)
 
             # --- When there is none -----------------------------------------------------
             reset(a)

@@ -134,6 +134,19 @@ async def test_messages() -> None:
           len(got) == 1 and (data["from_me"], data["sender"], data["chat"], data["text"])
           == (True, "Me", "Noa chat", "On my way"), got)
 
+    own = body(A_ACCOUNT, "default", id=f"true_{NOA}_M2", **{"from": A_ACCOUNT, "to": NOA}, fromMe=True, body="See you")
+    got = await deliver({**own, "event": "message.any"})
+    check("WAHA's message.any (what the user writes comes only there): one event, and none for the same message again",
+          len(got) == 1 and got[0][3]["from_me"] is True and await deliver(own) == [], got)
+
+    def reaction(chat: str, text: str, me: bool = True) -> Dict[str, Any]:
+        return {**body(A_ACCOUNT, "default", id=f"true_{chat}_R{len(text)}{me}", **{"from": A_ACCOUNT if me else chat, "to": chat}, fromMe=me,
+                       reaction={"text": text, "messageId": f"false_{chat}_3EB0"}), "event": "message.reaction"}
+    got = await deliver(reaction(NOA, "👍"))
+    check("the user's reaction is said, with the message it is on", [(n, d) for n, _, _, d in got] == [("whatsapp.message.reacted", {"message_id": f"false_{NOA}_3EB0"})], got)
+    got = [await deliver(r) for r in (reaction(NOA, ""), reaction(NOA, "👍", me=False))]
+    check("one taken back and somebody else's: nothing", got == [[], []], got)
+
     got = await deliver(body(A_ACCOUNT, "default", id=f"false_{NOA}_P1", **{"from": NOA}, body="The invitation",
                              hasMedia=True, media={"url": None, "mimetype": "image/jpeg"},
                              _data={"pushName": "Noa Example", "message": {"imageMessage": {}}}))
@@ -189,8 +202,8 @@ def test_catalog() -> None:
           et is not None and et.history is None and set(et.fields) == {
               "message_id", "chat", "chat_id", "sender", "chat_kind", "business", "at", "from_me", "text", "reply_to", "transcript",
               "has_media", "media_type"}, ann.keys())
-    check("catalog: the from_me field says watches usually want from_me eq false",
-          et is not None and "from_me eq false" in et.fields["from_me"])
+    check("catalog: the from_me field says a watch gets one's own messages only when it asks",
+          et is not None and "only with a from_me condition" in et.fields["from_me"])
     check("catalog: chat_kind's known values are the four kinds (a closed set for watches)",
           et is not None and et.values is not None
           and et.values(ANN) == {"chat_kind": ["person", "group", "channel", "broadcast"]})

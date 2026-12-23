@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from typing import Any, Dict, List, Tuple
 from unittest.mock import patch
 
@@ -79,7 +80,7 @@ async def fake_complete_json(prompt: str, schema: Dict[str, Any], **kw: Any) -> 
 
 def body(**payload: Any) -> Dict[str, Any]:
     return {"event": "message", "session": "default", "engine": "NOWEB", "me": {"id": A_ACCOUNT, "pushName": "Ann"},
-            "payload": {"timestamp": 1792271419, "fromMe": False, "hasMedia": False, "from": NOA,
+            "payload": {"timestamp": int(time.time()), "fromMe": False, "hasMedia": False, "from": NOA,
                         "_data": {"pushName": "Noa Example"}, **payload}}
 
 
