@@ -237,7 +237,9 @@ def describe_delete(user: User, a: dict) -> Approval:
 @addon.tool(is_write=True, confirm=True, describe=describe_delete)
 ```
 
-Other flags: `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `available`, `shortcut` / `shortcut_prep` / `shortcut_describe` (learned phrases); each is described in `Addon.tool`'s docstring. An unknown flag is a `TypeError`.
+Other flags: `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `available`, `shortcut` / `shortcut_prep` / `shortcut_describe` (learned phrases), `lookup`; each is described in `Addon.tool`'s docstring. An unknown flag is a `TypeError`.
+
+**Dana looks things up with your tools on her own.** When somebody asks the user something, she looks for the answer with every tool that only reads, yours too (`find-out.md`). A tool with no flag of a change or an act counts as reading, so set those flags truthfully, and `lookup=False` on one that reads but starts work or costs money. Nothing else to do: a clear first line of the docstring is what makes her find it.
 
 **How the model gets your tools.** A chat turn does not carry every tool (docs/usage.md, "Where the tokens go"): it carries everyone's add-ons' tools, the user's most-called tools and the meta-tool `use_tools`. Every other add-on the user has is one line of the system prompt: its name, `title`, `description` and the names of its tools. The model calls `use_tools(addons=["<name>"])` (the name or the title) and your tools are in its next calls for as long as a call of theirs is in the conversation; calling one of your tools by name loads them too. So the manifest's `description` says what the add-on is for in a few words, and the tool names say what each does. Nothing to declare: every tool of a connected add-on is loadable, and the ones the user calls most become always-on by themselves. Realtime voice and `AGENT_TOOLS=all` send every tool.
 

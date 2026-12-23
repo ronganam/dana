@@ -823,11 +823,13 @@ class DraftOption:
 class Draft:
     """What was written: its ``id`` (``draft_sent`` takes it), one or two ``options`` (the likelier first) and what the
     writer did not know (``missing``: "what time you arrive"), never invented. ``about``: what the message it answers is
-    about (:data:`DRAFT_ABOUT`; "" when it did not say)."""
+    about (:data:`DRAFT_ABOUT`; "" when it did not say). ``by``: the last day (YYYY-MM-DD) an answer is of use, "" when
+    the message names none."""
     id: str
     options: Sequence[DraftOption]
     missing: Sequence[str] = ()
     about: str = ""
+    by: str = ""
 
 
 # A plan (when, where, are you coming, can we talk), a favour, a fact they need, what the user thinks, anything else said.

@@ -285,7 +285,7 @@ or trivial posts; skip chats with nothing of substance in one short line ("nothi
 {focus}Write in the language most of the messages are in. No introduction and no closing remarks."""
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(lookup=False, untrusted_result=True)
 async def summarize_telegram_unread(conn: Connection, chat_type: str = "all", include_muted: bool = False,
                                     include_archived: bool = False, max_chats: int = 15,
                                     focus: Optional[str] = None) -> str:

@@ -58,7 +58,7 @@ def ask_from(found: Dict[str, Any], about: str) -> DraftAsk:
     return DraftAsk(found["channel"], found["name"], found["to_key"], about, tuple(thread), tuple(own))
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(lookup=False, untrusted_result=True)
 async def draft_as_me(conn: Connection, to: str, about: str, channel: str = "") -> str:
     """Write a message the way the user writes, for them to approve: when they ask to write to or answer
     someone and didn't give the exact words. Reads the chat's latest messages itself. Sends nothing: after

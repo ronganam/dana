@@ -256,6 +256,8 @@ async def test_glance() -> None:
         check("glance: reminders that ring together are one glance, counted, the titles in the body",
               ev and ev["data"]["title"] == "2 reminders" and ev["data"]["body"] == "Buy stamps · Take the bins out"
               and ev["data"]["tag"] == "reminder-t8" and robin_q.empty(), ev)
+        await notify.send(ROBIN, notify.Message(kind="notify", data={"title": "Noa is waiting", "text": "Yes", "answer": {"loop_id": "l1"}}))
+        check("glance: an answer to somebody is not for a room", robin_q.empty())
         shown = webpush.render("reminder", notify.reminder_data([both["reminders"][1]]))
         check("render: a reminder message of one reads as one", shown and shown["title"] == "Reminder"
               and shown["body"] == "Take the bins out" and shown["tag"] == "reminder-t9", shown)

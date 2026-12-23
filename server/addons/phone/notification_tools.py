@@ -96,7 +96,7 @@ async def list_notifications(conn: Connection, bucket: Optional[Bucket] = None, 
     return head + "\n".join(_line(n) for n in items)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(lookup=False, untrusted_result=True)
 async def summarize_notifications(conn: Connection) -> str:
     """Summarize what is waiting in the user's phone notifications Inbox: a short briefing plus one summary per app (who wrote what, what needs the user). Use for "what did I miss?" or "anything important on my phone?".
     """

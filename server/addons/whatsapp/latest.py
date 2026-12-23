@@ -14,7 +14,7 @@ from addons.whatsapp.addon import addon
 logger = logging.getLogger(__name__)
 
 
-@addon.tool(untrusted_result=True, connector=Connector(
+@addon.tool(untrusted_result=True, lookup=False, connector=Connector(
     "read_latest_whatsapp_messages", "Read latest WhatsApp messages", gives="the latest messages across all your chats", model=True,
     description=("Recent messages across the user's WhatsApp chats, filtered by read status (unread or read) and chat "
                  "type (direct or groups). Voice messages are transcribed, other files listed by name and type "

@@ -1,6 +1,6 @@
 {
  "title": "Noa is waiting for your answer",
- "text": "Are you free tomorrow?\nTomorrow: 09:00–11:30 Dentist with Tom\nYes: Yes, see you there\nNo: Sorry, I can't",
+ "text": "Are you free tomorrow?\nGoogle Calendar: Dentist with Tom, 16:30\nYes: Yes, see you there\nNo: Sorry, I can't",
  "tag": "answer-l1",
  "channel": "messages",
  "open": "/loops",

@@ -94,7 +94,7 @@ and not its words. With every source off it writes plainly and short.
 It answers only from the thread, the facts and the request. What it does not know comes back in `missing`, never
 invented. When the very thing they asked for is missing, the text is a holding line ("I'll check and let you know"), without
 saying when. A yes or no question or a request ("can you send me…?") gets two options, "Yes" and "No" (the one the facts point to first: `likely`), the no without a
-reason nobody gave; a choice between times or things does not. `Draft.about` says what their message is about (plan, favour, fact, opinion, talk). It answers the moment first (sorrow, a complaint) and
+reason nobody gave; a choice between times or things does not. `Draft.about` says what their message is about (plan, favour, fact, opinion, talk), `Draft.by` the last day an answer is of use. Asked for a code, an account's password or a card number, it says no. It answers the moment first (sorrow, a complaint) and
 fits the other side's grammatical gender, as far as it shows. Code then checks each text: the language, at most 2.5
 times the usual length (with a floor), no blank to fill in, no link and no number that was not given, and a mail longer
 than 60 characters not all on one line. What fails is

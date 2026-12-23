@@ -241,6 +241,17 @@ class Tool:
     stores: Optional[Mapping[str, str]] = None
     # The calls the user may let their own watch make without asking (core/standing.py; registry.may_stand).
     standing: StandingRule = False
+    # Offered when Dana looks something up on her own (core/find_out.py); None: as its flags say (looks_up).
+    lookup: Optional[bool] = None
+
+    @property
+    def looks_up(self) -> bool:
+        """It only reads, so Dana may call it on her own to find something out (core/find_out.py): its own ``lookup``
+        when said, else that no flag of it tells of a change, an act or a card."""
+        if self.lookup is not None:
+            return self.lookup
+        return not (self.is_write or self.confirm or self.acts_outside or self.wary or self.describe or self.shortcut
+                    or self.standing or self.stores)
 
     @property
     def in_voice(self) -> bool:
@@ -637,7 +648,7 @@ class Addon:
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
              connector: Optional[Connector] = None, wary: ConfirmRule = False,
              realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None,
-             standing: StandingRule = False) -> Callable[[F], F]:
+             standing: StandingRule = False, lookup: Optional[bool] = None) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -714,12 +725,17 @@ class Addon:
                 (user, the call's arguments) saying which calls. Never for what sends to people, pays, deletes,
                 or unlocks, opens or disarms; a call that ``confirm`` asks about never can, whatever this says.
                 The default (False), a rule that raises, and any tool made at run time (``add_tool``): never.
+            lookup: Dana may call the tool on her own while she finds out what an answer needs (core/find_out.py).
+                None (the default): when it only reads by its other flags. False: it reads, but starts work, costs a
+                model call, or has nothing an answer could need. True is refused on a tool that changes or acts.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
         is refused.
         """
         needs_t = tuple(needs)
+        if lookup and (is_write or confirm or acts_outside):
+            raise ValueError(f"{self.name}: lookup=True is for a tool that only reads")
         if connector is not None and not isinstance(connector, Connector):
             raise ValueError(f"{self.name}: connector= takes a Connector(name, title, ...)")
 
@@ -739,7 +755,7 @@ class Addon:
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
                               shortcut_describe=shortcut_describe, connector=connector, wary=wary,
                               realtime=None if realtime is None else bool(realtime),
-                              stores=dict(stores) if stores is not None else None, standing=standing)
+                              stores=dict(stores) if stores is not None else None, standing=standing, lookup=lookup)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")
@@ -757,17 +773,20 @@ class Addon:
     def add_tool(self, name: str, func: Callable[..., Any], *, description: str, parameters: Mapping[str, Any],
                  confirm: ConfirmRule = False, acts_outside: bool = False, untrusted_result: bool = False,
                  available: Optional[AvailabilityRule] = None, describe: Optional[DescribeRule] = None,
-                 realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None) -> Tool:
+                 realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None,
+                 lookup: Optional[bool] = None) -> Tool:
         """Register a tool whose JSON schema is given instead of read from a signature
         (one known only at run time: an MCP server's; one a signature can't describe:
         essentials' ``show``). ``func(conn, **arguments)`` (async or not); ``parameters``:
         a JSON Schema object. The flags are those of :meth:`tool`; ``realtime=False``
-        keeps it out of realtime voice; ``stores``: where its free text is kept, as for :meth:`tool`. Re-adding a name of this addon replaces that
+        keeps it out of realtime voice; ``stores`` and ``lookup``: as for :meth:`tool`. Re-adding a name of this addon replaces that
         tool; :meth:`remove_tool` takes it away.
 
         Raises:
             ValueError: a bad name, or a name another addon owns.
         """
+        if lookup and (confirm or acts_outside):
+            raise ValueError(f"{self.name}: lookup=True is for a tool that only reads")
         if not TOOL_NAME.match(name or ""):
             raise ValueError(f"{self.name}: tool name {name!r} must be letters, digits, _ or - (at most 64)")
         existing = _tools.get(name)
@@ -781,7 +800,7 @@ class Addon:
                           confirm=confirm, acts_outside=bool(acts_outside), needs=(), available=available,
                           untrusted_result=bool(untrusted_result), describe=describe,
                           realtime=None if realtime is None else bool(realtime),
-                          stores=dict(stores) if stores is not None else None)
+                          stores=dict(stores) if stores is not None else None, lookup=lookup)
         if existing is not None:
             self.tools[self.tools.index(existing)] = registered
         else:

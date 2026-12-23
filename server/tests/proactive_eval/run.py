@@ -5,6 +5,7 @@
     .venv/bin/python tests/proactive_eval/run.py matters [--only 'hotel*'] [--runs 2] --out before.json
     .venv/bin/python tests/proactive_eval/run.py stories --out stories.json
     .venv/bin/python tests/proactive_eval/run.py style --cards cards.json --out style.json
+    .venv/bin/python tests/proactive_eval/run.py lookups --out lookups.json
 
 A process of its own on a temporary database with a clean environment (tests/testenv.py). Only the model providers' keys
 are taken, from the environment or from ``--env-file`` (default: the ``server/.env`` of the main checkout), and only the
@@ -38,7 +39,7 @@ def main_env_file() -> Path:
 
 def arguments() -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="tests/proactive_eval/run.py")
-    p.add_argument("part", choices=("matters", "stories", "style"))
+    p.add_argument("part", choices=("matters", "stories", "style", "lookups"))
     p.add_argument("--only", default="*", help="a glob over ids")
     p.add_argument("--runs", type=int, default=1)
     p.add_argument("--set", choices=("all", "tuning", "aside"), default="all", help="which samples run")

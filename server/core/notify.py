@@ -254,6 +254,8 @@ def _webpush_wanted(user: User, message: Message) -> bool:
 
 
 def _glance(user: User, message: Message) -> None:
+    if message.data.get("answer"):  # an answer to somebody, with what only the user should see: not for a room
+        return
     if message.kind not in KIND_NAMES or message.kind not in prefs(user)["glance_kinds"]:
         return
     shown = webpush.render(message.kind, message.data)

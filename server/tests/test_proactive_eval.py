@@ -20,6 +20,7 @@ os.environ["TIMEZONE"] = "Asia/Jerusalem"
 sys.path[:0] = [str(testenv.SERVER), str(testenv.SERVER / "tests" / "proactive_eval")]
 
 import grade  # noqa: E402
+import lookups  # noqa: E402
 import runner  # noqa: E402
 from core import llm  # noqa: E402
 from addons.matters import extract  # noqa: E402
@@ -58,6 +59,9 @@ async def model(prompt: str, schema: Any, *, purpose: str, **kw: Any) -> Any:
 
 
 async def test_samples() -> None:
+    asks = lookups.load()
+    check("lookups: every question has its own id, and what must not be told is not in the question itself", len({a["id"] for a in asks}) == len(asks)
+          and not any("never" in a and re.search(a["never"], " ".join(a["chat"])) for a in asks if a["id"] != "secret"))
     llm.complete_json = model
     runner.setup()
     args = argparse.Namespace(only="*", set="all")
