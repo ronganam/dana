@@ -43,12 +43,13 @@ addon = Addon(
     ADDON, order=185, title="Browser", icon="globe",
     description="Dana uses a web browser for you, and you can watch it, take over and hand back",
     features=("Looks things up, compares and fills in forms on real sites",
-              "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+              "Stays signed in to your sites in your Personal profile, or browses in a sandbox that keeps nothing",
+              "Signs in with your saved logins once you say yes, with a password manager connected (Bitwarden)",
               "Watch it live from the app or the web, take over to sign in, hand it back",
               "You decide when it asks first: never, when it matters, or every step"),
     examples=("Check the opening hours of the city pool on its site",
               "Find the cheapest flight to Athens next Thursday",
-              "Renew my library books (I'll sign in when you need me)"),
+              "Renew my library books"),
     setup=("The browser runs in its worker: compose --profile browser, or the worker sidecar in Kubernetes "
            "(docs/operations.md, \"Workers\").",),
     disconnect_warning="Turning it off deletes your browser profiles: you will need to sign in to sites again.",
@@ -73,7 +74,9 @@ addon = Addon(
         PromptPart("guides", "BROWSER: use browse for anything that needs a real site: looking something up on a "
                    "given site, comparing on several, filling in a form, buying, booking, signing in, a page "
                    "web search cannot read. Give it the whole task in one sentence with what matters (dates, "
-                   "amounts, which account). Several pages or sites to check: one browse call with tasks, one "
+                   "amounts, which account). Leave session empty for anything with an account: the default profile "
+                   "stays signed in, and signs in by itself or hands the browser to the user when it must; never ask "
+                   "for a password in chat, nor for the user to sign in before you browse. Several pages or sites to check: one browse call with tasks, one "
                    "complete task each, run side by side (never one browse after another). When it returns "
                    "waiting on an approval, call browser_continue with approve=true at once (the user gets the "
                    "approval card; never ask in words first); when it needs the user, tell them what to do in "

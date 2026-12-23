@@ -363,7 +363,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                 logger.info(f"User approved action: '{tool_name}' with args: {pending['tool_args']}")
                 try:
                     registry.count_call(user, tool_name)
-                    with action_log.answering(), authorship.turn(pending.get("messages"),
+                    with action_log.answering(tool_name), authorship.turn(pending.get("messages"),
                                                                  pending.get("untrusted_content")):
                         tool_result = await registry.execute(user, tool_name, pending["tool_args"])
                     tool_result_str = str(tool_result)

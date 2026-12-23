@@ -58,7 +58,8 @@ async def _body(request: web.Request) -> Dict[str, Any]:
 
 def _profile_json(user: User, row: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": row["id"], "name": row["name"], "created_at": row["created_at"],
-            "last_used_at": row["last_used_at"], "open": sessions.of_profile(user, row["id"]) is not None}
+            "last_used_at": row["last_used_at"], "open": sessions.of_profile(user, row["id"]) is not None,
+            "accounts": store.signed_in(user, row["id"])}
 
 
 def overview(user: User) -> Dict[str, Any]:

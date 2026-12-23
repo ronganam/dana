@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 from core import clock, user_locale, users
 from core.addons import store as addon_store
 from core.users import User
-from addons.browser import store, worker
+from addons.browser import signin, store, worker
 from addons.browser.addon import ADDON, ASK_MODES, DEFAULT_ASK, addon
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,10 @@ class Session:
     viewers: int = 0
     # Opened for a task that is about to start: not idle, so never closed to make room.
     held: bool = False
+    # The home network is open to it (the user's setting, or off for a task that may not reach it).
+    lan: bool = True
+    # What a saved login typed into this browser: taken out of every text its pages give a model.
+    secrets: Set[str] = field(default_factory=set)
     # Dana's own messages to the session's viewers ({type: session | task}), one queue per viewer.
     queues: Set[asyncio.Queue] = field(default_factory=set)
     # Set whenever control changes, so a waiting task looks again.
@@ -138,10 +142,20 @@ def changed(s: Session) -> None:
 
 
 def set_page(s: Session, page: Optional[Dict[str, Any]]) -> None:
-    if isinstance(page, dict) and page != s.page:
+    """The page the browser shows now, as Dana may tell it (without what a saved login typed)."""
+    page = signin.redact_page(page, s.secrets) if isinstance(page, dict) else None
+    if page is not None and page != s.page:
         s.page = {"url": str(page.get("url") or ""), "title": str(page.get("title") or ""),
                   "loading": bool(page.get("loading")), "tabs": list(page.get("tabs") or [])}
         changed(s)
+
+
+async def _set_lan(s: Session, lan: bool) -> None:
+    """An open browser follows the task (or the person) it is opened for: the home network on or off."""
+    if s.lan == lan:
+        return
+    await worker.request("POST", f"/sessions/{s.id}/lan", body={"lan": lan})
+    s.lan = lan
 
 
 def _locale(user: User) -> str:
@@ -157,7 +171,9 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
     (:func:`agent.start` takes it), so nothing closes it meanwhile. Raises
     :class:`store.StoreError` (no such profile; ``too_many``: all of the user's are busy) or
     :class:`worker.WorkerError` (``too_many``: the server's are). ``lan=False``: this browser never reaches the
-    home network, whatever the user's setting (a task from a conversation that read others' words)."""
+    home network, whatever the user's setting (a task from a conversation that read others' words); an open
+    profile's browser is switched to it, except while a task works in it."""
+    reach = settings(user)["lan"] and lan is not False
     profile: Optional[Dict[str, Any]] = None
     if not fresh:
         profile = store.get_profile(user, profile_id or "") if profile_id else store.ensure_default_profile(user)
@@ -169,6 +185,8 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
         if profile is not None:
             found = of_profile(user, profile["id"])
             if found is not None:
+                if found.task_id is None and not found.held:
+                    await _set_lan(found, reach)
                 found.held = found.held or hold
                 return found
         mine = for_user(user)
@@ -184,7 +202,7 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
         sid = store.new_id("s", 8)
         body = {"id": sid, "owner": {"user": user.id, "profile": pid},
                 "profile_dir": None if pid is None else store.profile_rel(user, pid),
-                "viewport": dict(VIEWPORT), "lan": settings(user)["lan"] and lan is not False, "locale": _locale(user),
+                "viewport": dict(VIEWPORT), "lan": reach, "locale": _locale(user),
                 "timezone": str(clock.get_timezone())}
         try:
             info = await worker.request("POST", "/sessions", body=body, timeout=60)
@@ -196,7 +214,7 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
             await close(user, min(spare, key=lambda s: s.last_active).id, "Closed to make room for a new one")
             info = await worker.request("POST", "/sessions", body=body, timeout=60)
         s = Session(id=sid, user_id=user.id, kind=FRESH if pid is None else PERSISTENT, profile_id=pid,
-                    control=control, created_at=store.stamp(), held=hold)
+                    control=control, created_at=store.stamp(), held=hold, lan=reach)
         set_page(s, (info or {}).get("page"))
         s.viewport = dict((info or {}).get("viewport") or VIEWPORT)
         _sessions[sid] = s
@@ -260,7 +278,8 @@ async def adopt() -> int:
             continue
         pid = owner.get("profile") or None
         s = Session(id=sid, user_id=user.id, kind=PERSISTENT if pid else FRESH, profile_id=pid,
-                    control=USER, created_at=str(info.get("created_at") or store.stamp()))
+                    control=USER, created_at=str(info.get("created_at") or store.stamp()),
+                    lan=bool(info.get("lan")))
         set_page(s, info.get("page"))
         s.viewport = dict(info.get("viewport") or VIEWPORT)
         _sessions[sid] = s

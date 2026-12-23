@@ -78,6 +78,7 @@ Another module of the addon imports the manifest as `from addons.<name>.addon im
 | `examples` | list of str | `()` | Things to say to Dana once it is on ("Turn off the living room lights"): shown after connecting. |
 | `disconnect_warning` | str | `''` | What disconnecting deletes, in one sentence (`money`: the logins and transactions); empty: nothing is deleted. |
 | `reconnect_fix` | Fix or None | `None` | Where its Reconnect button goes when `needs_reconnect` says a connection's credentials stopped working (a `Fix`); None: its own page on the Addons page (`Fix.connect`). `money` sends it to the Money page, where each bank login is fixed. |
+| `sign_in` | function | `None` | `async (user, given, stored) -> {credential: value or None}`: signs in at the service with the credentials someone just typed (`given`; `stored`: the ones kept until now) and returns what to keep in their place, so a password is never stored (`bitwarden`: the master password becomes an API key and the vault's key). Runs before anything is stored, after the values' own rules; raises `InvalidValue` for what the service refused. The typed values are gone afterwards. |
 
 From [`examples/addons/showcase/addon.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/addon.py):
 

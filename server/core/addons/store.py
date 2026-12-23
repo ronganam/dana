@@ -461,6 +461,24 @@ def connect_first_admin_defaults() -> List[str]:
     return turned_on
 
 
+async def signed_in(user: User, name: str, credentials: Mapping[str, Any], by: Optional[User] = None
+                    ) -> Dict[str, Any]:
+    """What to store of the ``credentials`` someone typed for ``name``: as they are, or what the addon's own
+    sign-in made of them (``Addon(sign_in=)``). Checks who may set them, and each value's rule, first: nothing is
+    sent to an address that could not be stored. Raises as :func:`connect` / :func:`update` do."""
+    addon = get_addon(name)
+    if addon.sign_in is None or not any(credentials.values()):
+        return dict(credentials)
+    current = get(user, name)
+    if current is None:
+        _connectable(user, name, by)
+    else:
+        _changeable(addon, by)
+    check_values(addon, credentials, None)
+    return dict(await addon.sign_in(user, _checked(addon, user, credentials, by),
+                                    current.credentials if current is not None else {}))
+
+
 def connect(user: User, name: str, *, credentials: Optional[Mapping[str, Any]] = None,
             settings: Optional[Mapping[str, Any]] = None, account: Optional[str] = None,
             by: Optional[User] = None) -> Connection:

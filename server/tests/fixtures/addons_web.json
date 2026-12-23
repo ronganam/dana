@@ -2519,11 +2519,12 @@
      "examples": [
       "Check the opening hours of the city pool on its site",
       "Find the cheapest flight to Athens next Thursday",
-      "Renew my library books (I'll sign in when you need me)"
+      "Renew my library books"
      ],
      "features": [
       "Looks things up, compares and fills in forms on real sites",
-      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Stays signed in to your sites in your Personal profile, or browses in a sandbox that keeps nothing",
+      "Signs in with your saved logins once you say yes, with a password manager connected (Bitwarden)",
       "Watch it live from the app or the web, take over to sign in, hand it back",
       "You decide when it asks first: never, when it matters, or every step"
      ],
@@ -2612,6 +2613,128 @@
      "webhooks": [],
      "why_not": null,
      "worker": true
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": true,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [
+      {
+       "can_change": true,
+       "description": "Where your vault is: your own Vaultwarden, or Bitwarden's",
+       "help": "The address you open your vault at. Bitwarden's own: https://vault.bitwarden.com (or .eu).",
+       "label": "Address",
+       "name": "url",
+       "placeholder": "https://vault.bitwarden.com",
+       "required": true,
+       "rule": "An http:// or https:// address, without a user name, ? or #.",
+       "secret": false,
+       "set": false,
+       "type": "address",
+       "url": null,
+       "value": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The email of your Bitwarden account",
+       "help": "For less to lose, use a second account you share only some logins with (docs/bitwarden.md).",
+       "label": "Email",
+       "name": "email",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The account's master password, used once to sign in",
+       "help": "Used once and not kept. Dana keeps an API key and the vault's key, encrypted.",
+       "label": "Master password",
+       "name": "password",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The two-step code your authenticator app shows now",
+       "help": "Only when the account has two-step login with an authenticator app.",
+       "label": "Two-step code",
+       "name": "code",
+       "placeholder": "",
+       "required": false,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      }
+     ],
+     "description": "Dana signs in to sites in her browser with your saved logins, each time you say yes",
+     "disconnect_warning": "Dana forgets her key to your vault. Your vault itself does not change.",
+     "everyone": false,
+     "examples": [
+      "Raise my API budget in the Claude console",
+      "Check when my library books are due"
+     ],
+     "features": [
+      "Fills in your username, password and one-time code on the site they are saved for",
+      "Signs in with a passkey you keep in Bitwarden",
+      "Asks you before every sign-in, whatever the browser's ask mode",
+      "Never shows a password to a model, in a log or in what she did"
+     ],
+     "icon": "key-round",
+     "name": "bitwarden",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "browser",
+       "why": "Your logins are used in Dana's browser"
+      },
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "a Bitwarden or Vaultwarden account",
+       "why": "Your saved logins come from it"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Bitwarden",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "your Bitwarden server"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
     },
     {
      "account": null,
@@ -4583,11 +4706,12 @@
      "examples": [
       "Check the opening hours of the city pool on its site",
       "Find the cheapest flight to Athens next Thursday",
-      "Renew my library books (I'll sign in when you need me)"
+      "Renew my library books"
      ],
      "features": [
       "Looks things up, compares and fills in forms on real sites",
-      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Stays signed in to your sites in your Personal profile, or browses in a sandbox that keeps nothing",
+      "Signs in with your saved logins once you say yes, with a password manager connected (Bitwarden)",
       "Watch it live from the app or the web, take over to sign in, hand it back",
       "You decide when it asks first: never, when it matters, or every step"
      ],
@@ -4676,6 +4800,128 @@
      "webhooks": [],
      "why_not": null,
      "worker": true
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": true,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [
+      {
+       "can_change": true,
+       "description": "Where your vault is: your own Vaultwarden, or Bitwarden's",
+       "help": "The address you open your vault at. Bitwarden's own: https://vault.bitwarden.com (or .eu).",
+       "label": "Address",
+       "name": "url",
+       "placeholder": "https://vault.bitwarden.com",
+       "required": true,
+       "rule": "An http:// or https:// address, without a user name, ? or #.",
+       "secret": false,
+       "set": false,
+       "type": "address",
+       "url": null,
+       "value": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The email of your Bitwarden account",
+       "help": "For less to lose, use a second account you share only some logins with (docs/bitwarden.md).",
+       "label": "Email",
+       "name": "email",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The account's master password, used once to sign in",
+       "help": "Used once and not kept. Dana keeps an API key and the vault's key, encrypted.",
+       "label": "Master password",
+       "name": "password",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The two-step code your authenticator app shows now",
+       "help": "Only when the account has two-step login with an authenticator app.",
+       "label": "Two-step code",
+       "name": "code",
+       "placeholder": "",
+       "required": false,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      }
+     ],
+     "description": "Dana signs in to sites in her browser with your saved logins, each time you say yes",
+     "disconnect_warning": "Dana forgets her key to your vault. Your vault itself does not change.",
+     "everyone": false,
+     "examples": [
+      "Raise my API budget in the Claude console",
+      "Check when my library books are due"
+     ],
+     "features": [
+      "Fills in your username, password and one-time code on the site they are saved for",
+      "Signs in with a passkey you keep in Bitwarden",
+      "Asks you before every sign-in, whatever the browser's ask mode",
+      "Never shows a password to a model, in a log or in what she did"
+     ],
+     "icon": "key-round",
+     "name": "bitwarden",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "browser",
+       "why": "Your logins are used in Dana's browser"
+      },
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "a Bitwarden or Vaultwarden account",
+       "why": "Your saved logins come from it"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Bitwarden",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "your Bitwarden server"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
     },
     {
      "account": null,
@@ -6653,11 +6899,12 @@
      "examples": [
       "Check the opening hours of the city pool on its site",
       "Find the cheapest flight to Athens next Thursday",
-      "Renew my library books (I'll sign in when you need me)"
+      "Renew my library books"
      ],
      "features": [
       "Looks things up, compares and fills in forms on real sites",
-      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Stays signed in to your sites in your Personal profile, or browses in a sandbox that keeps nothing",
+      "Signs in with your saved logins once you say yes, with a password manager connected (Bitwarden)",
       "Watch it live from the app or the web, take over to sign in, hand it back",
       "You decide when it asks first: never, when it matters, or every step"
      ],
@@ -6746,6 +6993,128 @@
      "webhooks": [],
      "why_not": null,
      "worker": true
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": true,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [
+      {
+       "can_change": true,
+       "description": "Where your vault is: your own Vaultwarden, or Bitwarden's",
+       "help": "The address you open your vault at. Bitwarden's own: https://vault.bitwarden.com (or .eu).",
+       "label": "Address",
+       "name": "url",
+       "placeholder": "https://vault.bitwarden.com",
+       "required": true,
+       "rule": "An http:// or https:// address, without a user name, ? or #.",
+       "secret": false,
+       "set": false,
+       "type": "address",
+       "url": null,
+       "value": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The email of your Bitwarden account",
+       "help": "For less to lose, use a second account you share only some logins with (docs/bitwarden.md).",
+       "label": "Email",
+       "name": "email",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The account's master password, used once to sign in",
+       "help": "Used once and not kept. Dana keeps an API key and the vault's key, encrypted.",
+       "label": "Master password",
+       "name": "password",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The two-step code your authenticator app shows now",
+       "help": "Only when the account has two-step login with an authenticator app.",
+       "label": "Two-step code",
+       "name": "code",
+       "placeholder": "",
+       "required": false,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      }
+     ],
+     "description": "Dana signs in to sites in her browser with your saved logins, each time you say yes",
+     "disconnect_warning": "Dana forgets her key to your vault. Your vault itself does not change.",
+     "everyone": false,
+     "examples": [
+      "Raise my API budget in the Claude console",
+      "Check when my library books are due"
+     ],
+     "features": [
+      "Fills in your username, password and one-time code on the site they are saved for",
+      "Signs in with a passkey you keep in Bitwarden",
+      "Asks you before every sign-in, whatever the browser's ask mode",
+      "Never shows a password to a model, in a log or in what she did"
+     ],
+     "icon": "key-round",
+     "name": "bitwarden",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "browser",
+       "why": "Your logins are used in Dana's browser"
+      },
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "a Bitwarden or Vaultwarden account",
+       "why": "Your saved logins come from it"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Bitwarden",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "your Bitwarden server"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
     },
     {
      "account": null,
@@ -8645,11 +9014,12 @@
      "examples": [
       "Check the opening hours of the city pool on its site",
       "Find the cheapest flight to Athens next Thursday",
-      "Renew my library books (I'll sign in when you need me)"
+      "Renew my library books"
      ],
      "features": [
       "Looks things up, compares and fills in forms on real sites",
-      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Stays signed in to your sites in your Personal profile, or browses in a sandbox that keeps nothing",
+      "Signs in with your saved logins once you say yes, with a password manager connected (Bitwarden)",
       "Watch it live from the app or the web, take over to sign in, hand it back",
       "You decide when it asks first: never, when it matters, or every step"
      ],
@@ -8738,6 +9108,128 @@
      "webhooks": [],
      "why_not": null,
      "worker": true
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": true,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [
+      {
+       "can_change": false,
+       "description": "Where your vault is: your own Vaultwarden, or Bitwarden's",
+       "help": "The address you open your vault at. Bitwarden's own: https://vault.bitwarden.com (or .eu).",
+       "label": "Address",
+       "name": "url",
+       "placeholder": "https://vault.bitwarden.com",
+       "required": true,
+       "rule": null,
+       "secret": false,
+       "set": false,
+       "type": "address",
+       "url": null,
+       "value": null,
+       "why_not": "Set by an admin"
+      },
+      {
+       "can_change": true,
+       "description": "The email of your Bitwarden account",
+       "help": "For less to lose, use a second account you share only some logins with (docs/bitwarden.md).",
+       "label": "Email",
+       "name": "email",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The account's master password, used once to sign in",
+       "help": "Used once and not kept. Dana keeps an API key and the vault's key, encrypted.",
+       "label": "Master password",
+       "name": "password",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The two-step code your authenticator app shows now",
+       "help": "Only when the account has two-step login with an authenticator app.",
+       "label": "Two-step code",
+       "name": "code",
+       "placeholder": "",
+       "required": false,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      }
+     ],
+     "description": "Dana signs in to sites in her browser with your saved logins, each time you say yes",
+     "disconnect_warning": "Dana forgets her key to your vault. Your vault itself does not change.",
+     "everyone": false,
+     "examples": [
+      "Raise my API budget in the Claude console",
+      "Check when my library books are due"
+     ],
+     "features": [
+      "Fills in your username, password and one-time code on the site they are saved for",
+      "Signs in with a passkey you keep in Bitwarden",
+      "Asks you before every sign-in, whatever the browser's ask mode",
+      "Never shows a password to a model, in a log or in what she did"
+     ],
+     "icon": "key-round",
+     "name": "bitwarden",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "browser",
+       "why": "Your logins are used in Dana's browser"
+      },
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "a Bitwarden or Vaultwarden account",
+       "why": "Your saved logins come from it"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Bitwarden",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "your Bitwarden server"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
     },
     {
      "account": null,
@@ -10643,11 +11135,12 @@
      "examples": [
       "Check the opening hours of the city pool on its site",
       "Find the cheapest flight to Athens next Thursday",
-      "Renew my library books (I'll sign in when you need me)"
+      "Renew my library books"
      ],
      "features": [
       "Looks things up, compares and fills in forms on real sites",
-      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Stays signed in to your sites in your Personal profile, or browses in a sandbox that keeps nothing",
+      "Signs in with your saved logins once you say yes, with a password manager connected (Bitwarden)",
       "Watch it live from the app or the web, take over to sign in, hand it back",
       "You decide when it asks first: never, when it matters, or every step"
      ],
@@ -10736,6 +11229,128 @@
      "webhooks": [],
      "why_not": null,
      "worker": true
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": true,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [
+      {
+       "can_change": false,
+       "description": "Where your vault is: your own Vaultwarden, or Bitwarden's",
+       "help": "The address you open your vault at. Bitwarden's own: https://vault.bitwarden.com (or .eu).",
+       "label": "Address",
+       "name": "url",
+       "placeholder": "https://vault.bitwarden.com",
+       "required": true,
+       "rule": null,
+       "secret": false,
+       "set": false,
+       "type": "address",
+       "url": null,
+       "value": null,
+       "why_not": "Set by an admin"
+      },
+      {
+       "can_change": true,
+       "description": "The email of your Bitwarden account",
+       "help": "For less to lose, use a second account you share only some logins with (docs/bitwarden.md).",
+       "label": "Email",
+       "name": "email",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The account's master password, used once to sign in",
+       "help": "Used once and not kept. Dana keeps an API key and the vault's key, encrypted.",
+       "label": "Master password",
+       "name": "password",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The two-step code your authenticator app shows now",
+       "help": "Only when the account has two-step login with an authenticator app.",
+       "label": "Two-step code",
+       "name": "code",
+       "placeholder": "",
+       "required": false,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      }
+     ],
+     "description": "Dana signs in to sites in her browser with your saved logins, each time you say yes",
+     "disconnect_warning": "Dana forgets her key to your vault. Your vault itself does not change.",
+     "everyone": false,
+     "examples": [
+      "Raise my API budget in the Claude console",
+      "Check when my library books are due"
+     ],
+     "features": [
+      "Fills in your username, password and one-time code on the site they are saved for",
+      "Signs in with a passkey you keep in Bitwarden",
+      "Asks you before every sign-in, whatever the browser's ask mode",
+      "Never shows a password to a model, in a log or in what she did"
+     ],
+     "icon": "key-round",
+     "name": "bitwarden",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "browser",
+       "why": "Your logins are used in Dana's browser"
+      },
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "a Bitwarden or Vaultwarden account",
+       "why": "Your saved logins come from it"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Bitwarden",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "your Bitwarden server"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
     },
     {
      "account": null,
@@ -12627,11 +13242,12 @@
      "examples": [
       "Check the opening hours of the city pool on its site",
       "Find the cheapest flight to Athens next Thursday",
-      "Renew my library books (I'll sign in when you need me)"
+      "Renew my library books"
      ],
      "features": [
       "Looks things up, compares and fills in forms on real sites",
-      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Stays signed in to your sites in your Personal profile, or browses in a sandbox that keeps nothing",
+      "Signs in with your saved logins once you say yes, with a password manager connected (Bitwarden)",
       "Watch it live from the app or the web, take over to sign in, hand it back",
       "You decide when it asks first: never, when it matters, or every step"
      ],
@@ -12720,6 +13336,128 @@
      "webhooks": [],
      "why_not": null,
      "worker": true
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": true,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [
+      {
+       "can_change": false,
+       "description": "Where your vault is: your own Vaultwarden, or Bitwarden's",
+       "help": "The address you open your vault at. Bitwarden's own: https://vault.bitwarden.com (or .eu).",
+       "label": "Address",
+       "name": "url",
+       "placeholder": "https://vault.bitwarden.com",
+       "required": true,
+       "rule": null,
+       "secret": false,
+       "set": false,
+       "type": "address",
+       "url": null,
+       "value": null,
+       "why_not": "Set by an admin"
+      },
+      {
+       "can_change": true,
+       "description": "The email of your Bitwarden account",
+       "help": "For less to lose, use a second account you share only some logins with (docs/bitwarden.md).",
+       "label": "Email",
+       "name": "email",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The account's master password, used once to sign in",
+       "help": "Used once and not kept. Dana keeps an API key and the vault's key, encrypted.",
+       "label": "Master password",
+       "name": "password",
+       "placeholder": "",
+       "required": true,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "description": "The two-step code your authenticator app shows now",
+       "help": "Only when the account has two-step login with an authenticator app.",
+       "label": "Two-step code",
+       "name": "code",
+       "placeholder": "",
+       "required": false,
+       "rule": null,
+       "secret": true,
+       "set": false,
+       "type": "text",
+       "url": null,
+       "why_not": null
+      }
+     ],
+     "description": "Dana signs in to sites in her browser with your saved logins, each time you say yes",
+     "disconnect_warning": "Dana forgets her key to your vault. Your vault itself does not change.",
+     "everyone": false,
+     "examples": [
+      "Raise my API budget in the Claude console",
+      "Check when my library books are due"
+     ],
+     "features": [
+      "Fills in your username, password and one-time code on the site they are saved for",
+      "Signs in with a passkey you keep in Bitwarden",
+      "Asks you before every sign-in, whatever the browser's ask mode",
+      "Never shows a password to a model, in a log or in what she did"
+     ],
+     "icon": "key-round",
+     "name": "bitwarden",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "browser",
+       "why": "Your logins are used in Dana's browser"
+      },
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "a Bitwarden or Vaultwarden account",
+       "why": "Your saved logins come from it"
+      }
+     ],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Bitwarden",
+     "touches": {
+      "acts_outside": false,
+      "hosts": [
+       "your Bitwarden server"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
     },
     {
      "account": null,

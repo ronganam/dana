@@ -4,6 +4,8 @@
  * Run: npm test */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -30,6 +32,23 @@ const PAGES = {
     <button onclick="document.title = confirm('Sure?') ? 'yes' : 'no'">Ask</button>
     <a href="/file" download="report.txt">Get report</a>`,
   '/other': '<!doctype html><title>Other</title><p>The other page</p>',
+  '/login': `<!doctype html><title>Login</title>
+    <form action="/hello" method="get"><label>Email <input name="user" type="email"></label>
+    <label>Password <input id="pw" name="pw" type="password"></label><label>Again <input id="again" type="password" placeholder="Once more"></label><label>Search <input name="q"></label>
+    <label>Code <input name="code" autocomplete="one-time-code"></label><button>Sign in</button>
+    <button type="button" onclick="pw.type = pw.type === 'text' ? 'password' : 'text'">Show</button></form>
+    <iframe src="http://other.localhost:PORT/login-frame" title="ad"></iframe>`,
+  '/login-frame': '<!doctype html><label>Frame password <input type="password"></label>',
+  '/passkey': `<!doctype html><title>Passkey</title><p id="out">waiting</p><button onclick="signIn()">Use a passkey</button>
+    <button onclick="save()">Save a passkey</button><script>
+    const challenge = new Uint8Array(32), show = (t) => { out.textContent = t; };
+    const signIn = () => navigator.credentials.get({ publicKey: { challenge, rpId: 'app.localhost', timeout: 50000 } })
+      .then((c) => show('signed in ' + new TextDecoder().decode(c.response.userHandle)
+        + ', count ' + new DataView(c.response.authenticatorData).getUint32(33)), (e) => show('refused ' + e.name));
+    const save = () => navigator.credentials.create({ publicKey: { challenge, rp: { id: 'app.localhost', name: 'App' },
+      user: { id: new Uint8Array(4), name: 'robin', displayName: 'Robin' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] } })
+      .then((c) => show('present ' + (new Uint8Array(c.response.getAuthenticatorData())[32] & 1)), (e) => show('refused ' + e.name));
+    </script>`,
   '/typing': `<!doctype html><title>Typing</title>
     <input id="f" style="position:absolute;left:10px;top:10px;width:300px;height:40px" aria-label="Field">
     <p id="out"></p>
@@ -55,8 +74,13 @@ before(async () => {
       res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="report.txt"' });
       return res.end('the report\n');
     }
+    if (url.pathname === '/visit') {               // a site that keeps its sign-in in a session cookie
+      const known = /sid=robin/.test(req.headers.cookie ?? '');
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Set-Cookie': 'sid=robin; HttpOnly' });
+      return res.end(`<!doctype html><title>${known ? 'Signed in' : 'First visit'}</title>`);
+    }
     res.writeHead(PAGES[url.pathname] ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(PAGES[url.pathname] ?? 'not found');
+    res.end((PAGES[url.pathname] ?? 'not found').replace('PORT', String(site.address().port)));
   });
   await new Promise((r) => site.listen(0, siteHost, r));
   siteUrl = `http://${siteHost}:${site.address().port}`;
@@ -65,7 +89,9 @@ before(async () => {
   await writeFile(path.join(dataDir, 'worker.key'), key);
   const { startWorker } = await import('../src/worker.js');
   // BROWSER_TEST_EXTENSION: an unpacked extension folder (the image's ad blocker) to load in every session.
-  worker = await startWorker({ dataDir, maxSessions: 3, version: 'test', extensions: extension ? [extension] : [] });
+  worker = await startWorker({ dataDir, maxSessions: 3, version: 'test', extensions: extension ? [extension] : [],
+    // *.localhost is a secure context (passkeys need one) and here the test site.
+    resolve: async (host) => (host.endsWith('.localhost') ? [{ address: siteHost, family: 4 }] : lookup(host, { all: true })) });
   base = `http://127.0.0.1:${worker.port}`;
 });
 
@@ -260,6 +286,85 @@ test('persistent profiles: one session each, kept on disk; the session limit', o
   assert.ok(existsSync(path.join(dataDir, 'profiles', 'u1', 'p1', 'Default')));
   assert.equal((await persistent('p2', 'profiles/u1/p1')).status, 200);   // free again
   await call('DELETE', '/sessions/p2');
+});
+
+test('a passkey request is answered at once and never takes the page over; a released one signs in', opts, async () => {
+  assert.equal((await fresh('k1')).status, 200);
+  const at = `http://app.localhost:${site.address().port}`;
+  const press = async (name) => act('k1', { action: 'click', ref: refOf((await snap('k1')).snapshot, name) });
+  const says = async (pattern) => {
+    for (let i = 0; i < 30; i++) {
+      const { text } = (await call('GET', '/sessions/k1/text')).body;
+      if (pattern.test(text)) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.match((await call('GET', '/sessions/k1/text')).body.text, pattern);
+  };
+  await act('k1', { action: 'navigate', url: `${at}/passkey` });
+  await press(/button "Use a passkey"/);
+  await says(/refused NotAllowedError/);
+  await press(/button "Save a passkey"/);          // a key that is thrown away must not pass for a real one
+  await says(/refused|present 0/);
+
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const credential = { id: Buffer.from('robin-passkey-01').toString('base64'), rp_id: 'app.localhost',
+    key: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'), user_handle: Buffer.from('robin').toString('base64') };
+  let r = await act('k1', { action: 'passkey', credential: { ...credential, rp_id: 'bank.example' } });
+  assert.match(r.error, /not bank\.example/);
+  r = await act('k1', { action: 'passkey', credential });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  await press(/button "Use a passkey"/);
+  await says(/signed in robin, count 0/);   // a count that moved would lock the passkey's real owner out
+  await call('DELETE', '/sessions/k1');
+});
+
+test('a login goes only into a field of its own site, a password only into a password field', opts, async () => {
+  assert.equal((await fresh('l1')).status, 200);
+  const at = `http://app.localhost:${site.address().port}`;
+  await act('l1', { action: 'navigate', url: `${at}/login` });
+  const { snapshot } = await snap('l1');
+  const ref = (name) => refOf(snapshot, name);
+  const fieldOf = async (r) => (await call('GET', `/sessions/l1/field?ref=${r}`)).body.field;
+  assert.deepEqual(await fieldOf(ref(/textbox "Password"/)), { origin: at, tag: 'input', type: 'password' });
+  assert.equal((await fieldOf(ref(/textbox "Frame password"/))).origin, at.replace('app.', 'other.'));
+  assert.equal(await fieldOf('e999'), null);
+  const login = (r, field, text, extra = {}) => act('l1', { action: 'login', ref: r, field, text, origin: at, ...extra });
+  assert.match((await login(ref(/textbox "Frame password"/), 'password', 'pw-made-up')).error, /another site/);
+  const wrong = await login(ref(/textbox "Search"/), 'password', 'pw-made-up');
+  assert.match(wrong.error, /not a password field/);
+  assert.ok(!JSON.stringify(wrong).includes('pw-made-up'));
+  assert.equal((await login(ref(/textbox "Email"/), 'username', 'robin@example.com')).ok, true);
+  await login(ref(/textbox "Password"/), 'password', 'pw-made: "up"');
+  assert.match((await snap('l1')).snapshot, /textbox "Password".*: \(hidden\)/);
+  assert.equal((await login(ref(/textbox "Again"/), 'password', 'pw-made: "up"')).ok, true);   // its value is on a line of its own
+  assert.ok(!(await snap('l1')).snapshot.includes('pw-made'), (await snap('l1')).snapshot);
+  await act('l1', { action: 'click', ref: ref(/button "Show"/) });   // the page's own "show password"
+  const shown = (await snap('l1')).snapshot;
+  assert.match(shown, /textbox "Password".*: \(hidden\)/);
+  assert.ok(!shown.includes('pw-made'), shown);
+  assert.match(shown, /robin@example\.com/);
+  await act('l1', { action: 'click', ref: ref(/button "Show"/) });
+  const r = await login(ref(/textbox "Password"/), 'password', 'pw-made-up', { submit: true });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.page.title, 'Hello');
+  assert.match(r.page.url, /user=robin%40example.com&pw=pw-made-up&q=&/);
+  await call('DELETE', '/sessions/l1');
+});
+
+test('a profile stays signed in after it closes, on sites that use session cookies too', opts, async () => {
+  const open = (id) => call('POST', '/sessions', { id, owner: { user: 'u1', profile: 'p9' }, profile_dir: 'profiles/u1/p9', lan: true });
+  assert.equal((await open('c1')).status, 200);
+  assert.equal((await act('c1', { action: 'navigate', url: `${siteUrl}/visit` })).page.title, 'First visit');
+  await call('DELETE', '/sessions/c1');
+  assert.equal((await open('c2')).status, 200);
+  assert.equal((await act('c2', { action: 'navigate', url: `${siteUrl}/visit` })).page.title, 'Signed in');
+  if (refusal(siteHost, false) === 'private') {    // the home network can be taken away from an open browser
+    assert.equal((await call('POST', '/sessions/c2/lan', { lan: false })).body.lan, false);
+    assert.equal((await act('c2', { action: 'navigate', url: `${siteUrl}/other` })).ok, false);
+    await call('POST', '/sessions/c2/lan', { lan: true });
+    assert.equal((await act('c2', { action: 'navigate', url: `${siteUrl}/other` })).ok, true);
+  }
+  await call('DELETE', '/sessions/c2');
 });
 
 test('an extension (the ad blocker) runs in fresh sessions too', { ...opts, skip: opts.skip || (!extension && 'no BROWSER_TEST_EXTENSION') }, async () => {

@@ -568,6 +568,7 @@ async def put_addon_api(request: web.Request) -> web.Response:
     try:
         credentials, settings = parse_changes(addon, body, connecting=connecting)
         with users.acting_as(target):
+            credentials = await store.signed_in(target, addon.name, credentials, caller)
             if connecting:
                 store.connect(target, addon.name,
                               credentials={k: v for k, v in credentials.items() if v is not None},

@@ -16,6 +16,9 @@ workflow; Dana reaches it on `127.0.0.1:8093` with the key in `<data>/browser/wo
 | `src/server.js` | the HTTP API and the live view's WebSocket upgrade |
 | `src/sessions.js` | sessions: Chromium, tabs, dialogs, downloads, the idle safety net (60 min) |
 | `src/actions.js` | the actions, snapshot, text, screenshot; settling after each action |
+| `src/passkeys.js` | each tab's virtual security key: a passkey request never opens a window over the page |
+| `src/cookies.js` | a profile's session cookies, kept when its browser closes |
+| `policies/dana.json` | Chromium's own windows turned off (printing, screen sharing, saving passwords, device pickers) |
 | `src/view.js` | the live view: CDP screencast, viewers' input |
 | `src/proxy.js`, `src/ip.js` | the egress proxy and its address rules |
 | `src/display.js` | the virtual screen (Xvfb) Chromium runs headful on |

@@ -1,7 +1,7 @@
 // The worker's HTTP API and the live view WebSocket (docs/browser.md, "HTTP").
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
-import { act, screenshot, snapshot, text } from './actions.js';
+import { act, field, screenshot, snapshot, text } from './actions.js';
 import { log, logError } from './log.js';
 import { Invalid, newSession, viewport } from './messages.js';
 import { HttpError, firstLine } from './sessions.js';
@@ -91,6 +91,14 @@ export function createServer({ manager, keys, version }) {
         const jpeg = await session.run(() => screenshot(session));
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length }).end(jpeg);
         return;
+      }
+      case 'GET field':
+        return json(res, 200, await session.run(() => field(session, url.searchParams.get('ref') ?? '')));
+      case 'POST lan': {
+        const { lan } = await readJson(req);
+        if (typeof lan !== 'boolean') throw new Invalid('lan must be true or false');
+        session.setLan(lan);
+        return json(res, 200, await session.info());
       }
       case 'POST act': {
         const body = await readJson(req);

@@ -53,6 +53,8 @@ ConnectionBlock = Callable[[Any], Optional[str]]
 # A cheap request that tells whether a stored connection works: None when it
 # does, else a short reason without secrets.
 ConnectionTest = Callable[[Any], Awaitable[Optional[str]]]
+# Signs in with what was just typed (user, given, stored) and returns what to keep instead (Addon(sign_in=)).
+SignIn = Callable[[User, Mapping[str, Any], Mapping[str, str]], Awaitable[Dict[str, Optional[str]]]]
 # Values a client can offer for the addon's settings, read from the user's own
 # service: {setting name: [{"value": ..., "label": ...}]}.
 SettingOptions = Callable[[Any], Awaitable[Dict[str, List[Dict[str, Any]]]]]
@@ -391,6 +393,11 @@ class Addon:
             credentials stopped working (a :class:`~core.addons.hooks.Fix`);
             None: its own page on the Addons page (``Fix.connect``). ``money``
             sends it to the Money page, where each bank login is fixed.
+        sign_in: ``async (user, given, stored) -> {credential: value or None}``: signs in at the service with the
+            credentials someone just typed (``given``; ``stored``: the ones kept until now) and returns what to
+            keep in their place, so a password is never stored (``bitwarden``: the master password becomes an API
+            key and the vault's key). Runs before anything is stored, after the values' own rules; raises
+            :class:`InvalidValue` for what the service refused. The typed values are gone afterwards.
 
     Hooks are declared with the decorators below (``@addon.job``,
     ``@addon.on``, ``@addon.now_cards``, ``@addon.live_refresh``…);
@@ -415,7 +422,7 @@ class Addon:
                  blocked: Optional[ConnectionBlock] = None, connect_url: Optional[str] = None,
                  connect_label: str = "", realtime: bool = True, icon: str = "", features: Sequence[str] = (),
                  setup: Sequence[str] = (), examples: Sequence[str] = (), disconnect_warning: str = "",
-                 reconnect_fix: Optional[Fix] = None) -> None:
+                 reconnect_fix: Optional[Fix] = None, sign_in: Optional[SignIn] = None) -> None:
         if not name.isidentifier():
             raise ValueError(f"Addon {name!r} must be an identifier")
         owner = f"Addon {name!r}"
@@ -518,6 +525,7 @@ class Addon:
         self.setup: Tuple[str, ...] = tuple(setup)
         self.examples: Tuple[str, ...] = tuple(examples)
         self.disconnect_warning = disconnect_warning
+        self.sign_in = sign_in
         self.reconnect_fix: Fix = reconnect_fix or Fix(CONNECT, name, "Reconnect")
         self.tools: List[Tool] = []
         self.jobs: List[Job] = []

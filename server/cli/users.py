@@ -38,6 +38,7 @@ setting back to its default. Stored secrets are never printed.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sqlite3
 from pathlib import Path
@@ -434,8 +435,9 @@ def _change(args: argparse.Namespace, out: TextIO, stdin: TextIO, *, connecting:
     credentials = _read_credentials(args, stdin)
     settings = parse_settings(args.settings)
     try:
+        credentials = asyncio.run(store.signed_in(user, args.addon, credentials))
         if connecting:
-            store.connect(user, args.addon, credentials=credentials or None,
+            store.connect(user, args.addon, credentials={k: v for k, v in credentials.items() if v is not None} or None,
                           settings={k: v for k, v in settings.items() if v is not None})
         else:
             store.update(user, args.addon, credentials=credentials or None, settings=settings or None)

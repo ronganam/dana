@@ -92,6 +92,8 @@ _origin: contextvars.ContextVar[Union[Why, _Interactive, None]] = contextvars.Co
                                                                                          default=None)
 # The undo ids of the logged call running in this context (nested writes add theirs to it).
 _open: contextvars.ContextVar[Optional[List[str]]] = contextvars.ContextVar("action_log_open", default=None)
+# The tool whose call the user just approved on its card, while that call runs (:func:`answering`).
+_approved: contextvars.ContextVar[str] = contextvars.ContextVar("action_approved", default="")
 _last_prune = 0.0
 
 
@@ -129,13 +131,21 @@ def turn() -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def answering() -> Iterator[None]:
-    """Run a call the user just approved: its approval row records it, so it is not logged again."""
-    token = _origin.set(INTERACTIVE)
+def answering(tool: str = "") -> Iterator[None]:
+    """Run a call the user just approved: its approval row records it, so it is not logged again.
+    ``tool``: the call's tool, which can then tell (:func:`approved`) that its card was answered."""
+    token, said = _origin.set(INTERACTIVE), _approved.set(tool)
     try:
         yield
     finally:
+        _approved.reset(said)
         _origin.reset(token)
+
+
+def approved(tool: str) -> bool:
+    """The user said yes to this very call of ``tool`` on its card. False for a call that ran without one,
+    and for calls another approved tool makes."""
+    return bool(tool) and _approved.get() == tool
 
 
 def chat_why(session_id: str) -> Why:

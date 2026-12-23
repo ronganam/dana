@@ -758,6 +758,41 @@ class MaybeSent(ValueError):
         super().__init__(plain)
 
 
+class LoginError(RuntimeError):
+    """A saved login that cannot be given: a sentence for the user, never a secret."""
+
+
+@dataclass(frozen=True)
+class SiteLogin:
+    """A saved login as it may be named before the user says yes: never its password, code or passkey.
+    ``protected``: the password manager wants the user's own hand each time, so Dana does not use it."""
+    id: str
+    name: str
+    username: str
+    has_password: bool = True
+    has_code: bool = False
+    has_passkey: bool = False
+    protected: bool = False
+
+
+@dataclass(frozen=True)
+class SiteLogins:
+    """The user's password manager, for signing in to sites in Dana's browser
+    (``@addon.provide("site_logins")``: ``def f(user) -> SiteLogins``; docs/browser.md, "Signing in with a saved
+    login"). The browser asks the user before every sign-in, whatever their ask mode; what it is given never
+    reaches a model, a log or the task's steps.
+
+    ``label``: its name ("Bitwarden"). ``find``: ``async (origin) -> list[SiteLogin]``, the logins saved for the
+    page at ``origin`` (``https://accounts.example.com``) and nothing about any other. ``secret``:
+    ``async (login_id, what, origin) -> str``, ``what`` one of ``username`` | ``password`` | ``code``.
+    ``passkey``: ``async (login_id, origin) -> dict`` (``rp_id``; ``id``, ``key``, ``user_handle`` in base64), only
+    of one that does not count its uses. Each checks the page again and raises :class:`LoginError`."""
+    label: str
+    find: Callable[..., Any]
+    secret: Callable[..., Any]
+    passkey: Callable[..., Any]
+
+
 @dataclass(frozen=True)
 class DraftAsk:
     """What to write as the user (``registry.provider("write_as_user", user)``:

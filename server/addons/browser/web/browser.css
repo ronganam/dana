@@ -30,6 +30,7 @@
 .dn-item-lead.brw-tone-warm { background: var(--warm-surface); }
 
 .brw-profile { gap: 12px; }
+.brw-profile .brw-accounts { white-space: normal; overflow-wrap: anywhere; }
 .brw-profile .dn-item-trail { gap: 0; }
 
 /* Defaults: a row's control at its end; the ask switch takes the row's width under its words. */

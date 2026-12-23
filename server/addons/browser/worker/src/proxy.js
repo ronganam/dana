@@ -9,7 +9,7 @@ import net from 'node:net';
 import { refusal } from './ip.js';
 
 /**
- * @typedef {{id: string, lan: boolean, blocked: number}} ProxySession
+ * @typedef {{id: string, lan: boolean, blocked: number, lanSockets?: Set<net.Socket>}} ProxySession
  * @typedef {(host: string) => Promise<{address: string, family: number}[]>} Resolve
  */
 
@@ -140,6 +140,10 @@ export class EgressProxy {
       const status = checked.refused === 'unresolved' ? '502 Bad Gateway' : '403 Forbidden';
       socket.end(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
       return;
+    }
+    if (refusal(checked.address, false)) {            // the home network: cut when the session loses it
+      session.lanSockets?.add(socket);
+      socket.on('close', () => session.lanSockets?.delete(socket));
     }
     const upstream = net.connect({ host: checked.address, port: target.port });
     let connected = false;

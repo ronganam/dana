@@ -102,6 +102,9 @@ const prof = B.profileRowHtml(ov.profiles[0], NOW);
 check("a profile row: Show when open, ⋯ with its name", prof.includes(">Show<") && prof.includes('aria-label="More for Default"')
       && prof.includes(">Open now<") && B.profileRowHtml(ov.profiles[1], NOW).includes("Not used yet")
       && B.profileRowHtml(ov.profiles[1], NOW).includes(">Open<"));
+check("a profile row says where it is signed in, and nothing when nowhere",
+      prof.includes("Signed in: <bdi>shop.example</bdi> as <bdi>robin@example.com</bdi>, <bdi>library.example</bdi><")
+      && !B.profileRowHtml(ov.profiles[1], NOW).includes("Signed in"));
 check("the stage's line says who drives", B.stageLine(cart) === "Your cart · Dana is browsing" && B.stageLine(library) === "New tab · You're in control"
       && B.stageLine(null) === "");
 const evil = B.taskRowHtml({ ...pool, text: `<img src=x onerror=alert(1)>` }, NOW);

@@ -105,6 +105,7 @@ Each feature is an addon you turn on per user. Before you turn one on, this says
 | Web pages | Tells you when a web page you name changes | the Watches addon | — | Any |
 | Leave on time | Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and where you leave from, are sent to Google to ask how long the way takes | the Google Calendar addon | the Phone addon; a Google Maps key (a server setting) | Any |
 | Browser | Dana uses a web browser for you, and you can watch it, take over and hand back | the browser worker | `BROWSER_WORKER_URL` | Any |
+| Bitwarden | Dana signs in to sites in her browser with your saved logins, each time you say yes | the Browser addon; a Bitwarden or Vaultwarden account | — | Any |
 <!-- addons-table:end -->
 
 Some parts need something without being an addon:

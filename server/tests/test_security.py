@@ -836,8 +836,10 @@ async def test_change_rules(http: TestClient) -> None:
                     if f["can_change"]:
                         continue
                     locked.append(f"{addon}.{f['name']}")
+                    # Every other field an addon needs to connect is there, so the refusal is about this one.
+                    others = {o["name"]: LOCKED_TRIES[o["type"]] for o in item[group] if o.get("required")}
                     r = await http.put(f"/api/addons/{addon}{query}",
-                                       json={group: {f["name"]: LOCKED_TRIES[f["type"]]}}, headers=h(token))
+                                       json={group: {**others, f["name"]: LOCKED_TRIES[f["type"]]}}, headers=h(token))
                     body = await r.json()
                     if r.status not in (400, 403) or (r.status == 400 and body.get("field") != f["name"]):
                         leaked.append((addon, f["name"], r.status, body))

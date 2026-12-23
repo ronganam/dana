@@ -1,0 +1,177 @@
+{
+  "PrintingEnabled": false,
+  "ScreenCaptureAllowed": false,
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "BrowserSignin": 0,
+  "DefaultNotificationsSetting": 2,
+  "DefaultWebBluetoothGuardSetting": 2,
+  "DefaultWebUsbGuardSetting": 2,
+  "DefaultSerialGuardSetting": 2,
+  "DefaultWebHidGuardSetting": 2,
+  "AutoLaunchProtocolsFromOrigins": [
+    {
+      "protocol": "zoommtg",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "zoomus",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "msteams",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "ms-teams",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "slack",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "whatsapp",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "tg",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "spotify",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "vscode",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "cursor",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "skype",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "discord",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "figma",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "notion",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "linear",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "steam",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "itms-apps",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "itms-appss",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "market",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "intent",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "mailto",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "tel",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "sms",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "callto",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "webcal",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "facetime",
+      "allowed_origins": [
+        "*"
+      ]
+    },
+    {
+      "protocol": "bitwarden",
+      "allowed_origins": [
+        "*"
+      ]
+    }
+  ]
+}
