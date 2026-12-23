@@ -686,6 +686,8 @@ internal fun UpdatePage(viewModel: MainViewModel, onBack: () -> Unit) {
             } else Toast.makeText(context, R.string.toast_download_failed, Toast.LENGTH_LONG).show()
         }
     }
+    // A pending update fixes this by itself, so the row waits until there is none.
+    val hiddenInCar = BuildConfig.FLAVOR == "phone" && update == null && remember { UpdateManager.hiddenInAndroidAuto(context) }
     val wearBehind = latestWear != null && wearVersion != null && latestWear!!.versionCode > wearVersion!!.versionCode
     val words = updateWords(BuildConfig.VERSION_NAME, update?.versionName, updateCheckDone, updateCheckFailed, if (downloading) downloadProgress else null)
     SettingsPageFrame("App update", onBack) {
@@ -709,6 +711,19 @@ internal fun UpdatePage(viewModel: MainViewModel, onBack: () -> Unit) {
             if (downloading) item { BlockRow { LinearProgressIndicator(progress = { downloadProgress / 100f }, modifier = Modifier.fillMaxWidth()) } }
             if (update != null && update.releaseNotes.isNotEmpty()) item {
                 BlockRow { Text(update.releaseNotes, style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft) }
+            }
+            if (hiddenInCar) item {
+                ValueRow(
+                    "Android Auto",
+                    "Hidden in the car because of how this version was installed. Install it again to show it.",
+                    action = {
+                        TonalAction("Show", onClick = {
+                            scope.launch {
+                                if (!UpdateManager.reinstall(context)) Toast.makeText(context, R.string.toast_couldnt_launch_installer, Toast.LENGTH_LONG).show()
+                            }
+                        })
+                    }
+                )
             }
             item {
                 ValueRow(

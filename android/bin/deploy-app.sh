@@ -9,10 +9,10 @@
 # Usage:
 #   bin/deploy-app.sh --bump 6.1.0 --notes "Bug fixes"
 #   bin/deploy-app.sh                       # rebuild + republish current version
-#   bin/deploy-app.sh --install-phone       # also adb-install if device connected
+#   bin/deploy-app.sh --install-phone       # also adb-install if device connected (Android Auto hides
+#                                           # Dana until App update > Android Auto > Show; docs/car.md)
 #   bin/deploy-app.sh --dev                 # fast: the phone app only, a dev build between releases
-#                                           # (a higher versionCode, no bump), adb-installed when the
-#                                           # phone is connected, else offered as an in-app update
+#                                           # (a higher versionCode, no bump), offered as an in-app update
 #   bin/deploy-app.sh --watch-ip 10.0.0.5:5555   # install wear APK on the watch
 #   bin/deploy-app.sh --skip-upload --watch-ip <adb serial>   # watch over USB
 #
@@ -54,7 +54,7 @@ while [[ $# -gt 0 ]]; do
     --token)       PUBLISH_TOKEN="$2"; shift 2 ;;
     --watch-ip)    WATCH_IP="$2"; shift 2 ;;
     --install-phone) INSTALL_PHONE=1; shift ;;
-    --dev)         DEV=1; INSTALL_PHONE=1; shift ;;
+    --dev)         DEV=1; shift ;;
     --skip-build)  SKIP_BUILD=1; shift ;;
     --skip-upload) SKIP_UPLOAD=1; shift ;;
     -h|--help)     usage 0 ;;
@@ -136,7 +136,8 @@ if [[ $INSTALL_PHONE -eq 1 ]]; then
   phone=(); [[ -n "${PHONE_SERIAL:-}" ]] && phone=(-s "$PHONE_SERIAL")
   if adb "${phone[@]}" get-state >/dev/null 2>&1; then
     echo "==> Installing phone APK via adb"
-    adb "${phone[@]}" install -i com.android.vending -r "$PHONE_APK"
+    adb "${phone[@]}" install -r "$PHONE_APK"
+    echo "    Android Auto hides Dana after an adb install: on the phone, Settings > App update > Android Auto > Show."
   else
     echo "==> No adb device connected — skipping phone install (use in-app update instead)"
   fi

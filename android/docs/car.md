@@ -34,15 +34,21 @@ Declared in `src/phone/AndroidManifest.xml` under `androidx.car.app.category.IOT
 
 `PhoneSignals.watch` observes `CarConnection(context).type` (and `DanaCarSession` triggers it on open). On transition to `CONNECTION_TYPE_PROJECTION`, Dana checks for waiting approvals, car reminders, a calendar event within 2 hours, and due open loops. If any exist — and at least one hour has passed since the last brief (`CarBriefRules.INTERVAL_MS`) — it posts a short local "Dana" conversation notification; otherwise it stays quiet.
 
-## Enabling Dana in Android Auto (sideloaded builds)
+## Showing Dana in Android Auto (it is not on Google Play)
 
-Dana is distributed outside Google Play (`docs/permissions.md`). Android Auto hides sideloaded template apps unless **Unknown sources** is enabled on the phone and the APK carries Play Store installer provenance (`bin/deploy-app.sh` passes `adb install -i com.android.vending -r`):
+In a car, Android Auto (read from 18.2) lists a template app only when it takes it for a Play Store install:
 
-1. Open phone **Settings → Connected devices → Connection preferences → Android Auto** (or **Settings → Apps → Android Auto → Configure in Android Auto**).
-2. Scroll to **Version**, tap it 10 times, and accept enabling developer settings.
-3. Open the **⋮** menu → **Developer settings** and enable **Unknown sources**.
+- It reads `InstallSourceInfo.initiatingPackageName`; only when that is the system's package installer (`com.google.android.packageinstaller`) does it read `installingPackageName` instead. The result must be `com.android.vending`.
+- `adb install`, also with `-i com.android.vending`, never passes: the initiating package stays `com.android.shell`.
+- **Unknown sources** in Android Auto's developer settings covers media, messaging and the like, not template apps. It does not help.
+
+So Dana is installed by its own update (Settings → App update): `UpdateManager.installApk` hands the APK to the system's installer with `EXTRA_INSTALLER_PACKAGE_NAME` = the Play Store. After any other install (adb, a browser) that page has an **Android Auto** row whose **Show** installs the same version again this way. The row goes by the same rule (`UpdateManager.hiddenInAndroidAuto`). Then disconnect the phone from the car and connect it again.
+
+This relies on the installer keeping the name an ordinary app gives it; one that refuses leaves Dana hidden and the row in place. To check a phone: `adb shell dumpsys package io.github.ronganam.dana | grep -E 'initiatingPackageName|installerPackageName'`.
 
 ## Testing with the Desktop Head Unit (DHU)
+
+The DHU skips the install check above: Dana showing there says nothing about a real car.
 
 Debug builds use `HostValidator.ALLOW_ALL_HOSTS_VALIDATOR`; release builds trust `androidx.car.app.R.array.hosts_allowlist_sample` plus the Android Auto 18+ V3 Gearhead signing certificate.
 
