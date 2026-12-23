@@ -1098,7 +1098,7 @@ class Addon:
     # --- Screens (core/screens.py, docs/screens.md) -------------------------------
 
     def screen(self, id: str, *, title: str, icon: str = "", description: str = "", order: int = 100,
-               nav: bool = True, web: bool = True, refresh: int = 0) -> Callable[[F], F]:
+               nav: bool = True, web: Optional[bool] = None, refresh: int = 0) -> Callable[[F], F]:
         """``def f(user, ctx: screens.ScreenContext) -> screens.Screen`` (or async):
         a screen of this addon that Dana's phone app and web app draw
         (``from core import screens``; server/docs/screens.md): header, sections
@@ -1108,14 +1108,15 @@ class Addon:
         ``screens.Open``), with ``title``, ``icon`` (one of ``core.live.ICONS``),
         ``description`` (one line) and ``order``. ``web=False``: the web's
         Library leaves it out, because a page of the addon (``web=(Page(…),)``)
-        already shows the same thing there; its links still open it.
+        already shows the same thing there; its links still open it. Not said:
+        left out when a page of the addon has the same name in the navigation.
         ``refresh``: seconds between reloads while it is on screen (0: when
         opened and after an action). Only for users who have the addon active."""
         owner = f"{self.name}: @addon.screen({id!r})"
         from core import screens  # core.screens imports this module
         screens.check_screen_declaration(owner, id, title, icon, description, refresh)
         return self._hook("screen", id, title=title, icon=icon, description=description, order=int(order),
-                          nav=bool(nav), web=bool(web), refresh=refresh)
+                          nav=bool(nav), web=web, refresh=refresh)
 
     def screen_action(self, name: str) -> Callable[[F], F]:
         """``async def f(user, args) -> screens.Done | str | None``: a button of

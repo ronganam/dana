@@ -1,6 +1,6 @@
 # Add-on screens
 
-An addon can give Dana a screen of its own without any client code: it describes the screen as data (`core/screens.py`), the server validates it, and the phone app and the web draw it with their own components, in Dana's look (`../../docs/design.md`). A page is written once and works on both. Each lists the screens of the user's addons in its **Library**; none is named in a client. An addon that needs more than this on the web writes a page (`../../docs/addons.md`, "Web"); when that page shows the same thing, the screen says `web=False` and the web's Library lists only the page.
+An addon can give Dana a screen of its own without any client code: it describes the screen as data (`core/screens.py`), the server validates it, and the phone app and the web draw it with their own components, in Dana's look (`../../docs/design.md`). A page is written once and works on both. Each lists the screens of the user's addons in its **Library**; none is named in a client. An addon that needs more than this on the web writes a page (`../../docs/addons.md`, "Web"); when that page shows the same thing, the web's Library lists only the page: by itself when both have the same name, else the screen says `web=False`.
 
 A screen is deliberately small: what Dana's own list screens are made of, nothing an addon could use to look or behave unlike Dana.
 
@@ -107,7 +107,7 @@ The wire form (version 2 added `filters` and option `hint`s, version 3 the `mult
 
 ## The web
 
-`static/addon-screen.js` (+ `addon-screen.css`) draws the same payload in the core screen `screens` (`#panel-screens`), with the kit's classes (`web-design.md`). `/screens/<addon>/<id>?<params>` opens one, from the address bar, a link, a push, a chat's `open` button or `api.open("screens/<addon>/<id>")` in an addon's page. The Library lists the `nav` screens beside the pages, except those with `web=False`; such a screen still opens by its link.
+`static/addon-screen.js` (+ `addon-screen.css`) draws the same payload in the core screen `screens` (`#panel-screens`), with the kit's classes (`web-design.md`). `/screens/<addon>/<id>?<params>` opens one, from the address bar, a link, a push, a chat's `open` button or `api.open("screens/<addon>/<id>")` in an addon's page. The Library lists the `nav` screens beside the pages, except those with `web=False` and those named like one of their add-on's own pages; such a screen still opens by its link.
 
 - **Text**: every value goes in with `textContent` or `setAttribute`, never as HTML; an icon is only a name. Titles, texts and fields are `dir="auto"`.
 - **A link** (`{"label": "Open", "link": "/money"}`): another described screen opens over this one, a page opens as from the navigation; Back returns here.
