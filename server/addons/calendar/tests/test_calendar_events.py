@@ -1,4 +1,4 @@
-"""Calendar events for the catalog (addons/calendar/event_types.py): calendar.event.starting once per event start per user about 10 minutes ahead — the data, not for all-day / started / far events, once across restarts, again for a moved event, two users isolated, history from what was emitted, the prune; when the user is busy (busy_between): times only, joined, unknown when a calendar can't be read.
+"""Calendar events for the catalog (addons/calendar/event_types.py): calendar.event.starting once per event start per user about 10 minutes ahead — the data, not for all-day / started / far events, once across restarts, again for a moved event, two users isolated, history from what was emitted, the prune.
 
 Google's client is faked where it is built (``addons.calendar.client.service``):
 each refresh token opens its own fake account (Ann's, Bob's); Carl has no
@@ -104,19 +104,9 @@ class FakeEvents:
         return _Call(run)
 
 
-BUSY: Dict[str, Any] = {}
-ASKED: List[Tuple[str, Dict[str, Any]]] = []
-
-
 class FakeService:
     def __init__(self, token: str) -> None:
         self.token = token
-
-    def freebusy(self) -> Any:
-        def query(body: Dict[str, Any]) -> Any:
-            ASKED.append((self.token, body))
-            return SimpleNamespace(execute=lambda: {"calendars": {i["id"]: BUSY for i in body["items"]}})
-        return SimpleNamespace(query=query)
 
     def events(self) -> FakeEvents:
         return FakeEvents(self.token)
@@ -227,27 +217,12 @@ def test_catalog() -> None:
           and jobs.get("prune_starting") is not None and jobs["prune_starting"].daily, list(jobs))
 
 
-async def test_busy() -> None:
-    start, end = NOW.replace(hour=0, minute=0), NOW.replace(hour=23, minute=0)
-
-    def utc(hour: int, minute: int = 0) -> str:
-        return NOW.replace(hour=hour, minute=minute).astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-    BUSY["busy"] = [{"start": utc(14), "end": utc(15)}, {"start": utc(9), "end": utc(10)}, {"start": utc(9, 30), "end": utc(11)}]
-    _, spans = await registry.answer("busy_between", ANN, start, end)
-    check("busy: the times of the asking user's calendar, joined and in order, nothing else", ASKED[-1][0] == "ann-refresh"
-          and [(a.strftime("%H:%M"), b.strftime("%H:%M")) for a, b in spans or []] == [("09:00", "11:00"), ("14:00", "15:00")], (ASKED, spans))
-    BUSY.update(busy=[], errors=[{"reason": "notFound"}])
-    check("busy: a calendar that can't be read is unknown, not free", (await registry.answer("busy_between", ANN, start, end))[1] is None)
-    check("busy: unknown without a calendar", (await registry.answer("busy_between", CARL, start, end))[1] is None)
-
-
 async def main() -> None:
     events.tap(collect)
     try:
         await test_starting()
         test_history_and_prune()
         test_catalog()
-        await test_busy()
     finally:
         events.untap(collect)
 

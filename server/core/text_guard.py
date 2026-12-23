@@ -32,9 +32,10 @@ agent reads every message as it is.
 
 from __future__ import annotations
 
+import bisect
 import json
 import re
-from typing import Any, List, Optional, Set, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
 HIDDEN = "[A verification or login message was hidden from this app.]"
 SECRET_HIDDEN = "[a secret key or token was hidden from this app]"
@@ -42,6 +43,9 @@ SECRET_HIDDEN = "[a secret key or token was hidden from this app]"
 TELEGRAM_SERVICE_ID = 777000
 # How far (characters) a word may be from a code-like group to count as about it.
 NEAR = 60
+# How much of a line is read on each side of a code-like group or a link: longer than any message a service sends, and
+# one endless line full of them doesn't take seconds.
+LINE = 400
 # How much a code-like group must weigh for its message to be hidden.
 ENOUGH = 2
 
@@ -175,7 +179,11 @@ def _card_in(run: str) -> str:
     groups, seps = parts[0::2], parts[1::2]
     best: Optional[Tuple[int, int]] = None
     for i in range(len(groups)):
-        for j in range(len(groups), i, -1):
+        end, size = i, 0  # no further than a card is long, or a long run of short groups takes seconds
+        while end < len(groups) and size + len(groups[end]) <= 19:
+            size += len(groups[end])
+            end += 1
+        for j in range(end, i, -1):
             digits = "".join(groups[i:j])
             if 13 <= len(digits) <= 19 and len(set(digits)) > 1 and _luhn(digits):
                 if best is None or j - i > best[1] - best[0]:
@@ -235,6 +243,14 @@ def _strong_before(words: str, at: int) -> bool:
     return bool(re.search(rf"(?:{_STRONG.pattern})\W*(?:is|הוא|es|est)?\W*$", before, re.IGNORECASE))
 
 
+def _line(text: str, start: int, end: int) -> Tuple[int, int]:
+    """Where the line of ``text`` around ``start``..``end`` is, about :data:`LINE` characters on each side at most, the same
+    for neighbours in a long line (in steps of 100, so that it is read once for all of them)."""
+    floor, top = max(0, start // 100 * 100 - LINE), min(len(text), (end // 100 + 1) * 100 + LINE)
+    after = text.find("\n", end, top)
+    return text.rfind("\n", floor, start) + 1 or floor, after if after >= 0 else top
+
+
 def _is_reference(words: str, start: int) -> bool:
     """A number at ``start`` names a reference or an amount: such a word just before it ("order 4829157",
     "deposit is 4500", "אישור הזמנה 482915"), with no word for a code between."""
@@ -284,9 +300,7 @@ def _code_runs(base: str, words: str) -> List[Tuple[int, int]]:
             continue
         found.append((m.start(), m.end()))
     for m in _MATCH_NUMBER.finditer(words):  # a sign-in's number to match ("Approve with 73 on your phone")
-        line_start = words.rfind("\n", 0, m.start()) + 1
-        line_end = words.find("\n", m.end())
-        if _STRONG.search(words[line_start:line_end if line_end >= 0 else len(words)]):
+        if _STRONG.search(words[slice(*_line(words, m.start(), m.end()))]):
             found.append((m.start(1), m.end(1)))
     for m in _CODE_IS.finditer(words):
         token = base[m.start(1):m.end(1)]
@@ -314,7 +328,24 @@ def _sentence(line: str, code: str) -> str:
     return line[start:min(ends) + 1 if ends else len(line)]
 
 
-def _weight(base: str, words: str, line: str, line_words: str, code: Tuple[int, int], service: bool,
+class _Signs(NamedTuple):
+    """What the words of a line say about any code in it."""
+    strong: bool
+    dress: bool
+    no_share: bool
+    valid: bool
+    automated: bool
+    sale: bool
+    first_person: bool
+    money: bool
+
+
+def _signs(line: str, line_words: str) -> _Signs:
+    return _Signs(*(bool(p.search(line_words)) for p in (_STRONG, _DRESS, _NO_SHARE, _VALID, _AUTOMATED, _SALE, _FIRST_PERSON)),
+                  bool(_MONEY.search(line)))
+
+
+def _weight(base: str, words: str, line: str, signs: _Signs, code: Tuple[int, int], service: bool,
             near: List[Tuple[int, int, int]]) -> int:
     """How much the code-like group ``code`` in ``line`` weighs as a verification code (:data:`ENOUGH` hides)."""
     cs, ce = code
@@ -322,22 +353,22 @@ def _weight(base: str, words: str, line: str, line_words: str, code: Tuple[int, 
     strong = [w for w in near if w[2] == 2]
     if strong:
         weight += 2
-    elif _STRONG.search(line_words) and not _DRESS.search(line_words):
+    elif signs.strong and not signs.dress:
         weight += 1
     if any(w[2] == 1 for w in near) or _USE.search(words[max(0, cs - 12):cs]):
         weight += 1
     around = words[max(0, cs - NEAR):ce + NEAR]
-    if _NO_SHARE.search(line_words) or _NO_SHARE.search(around):
+    if signs.no_share or _NO_SHARE.search(around):
         weight += 2
-    if _VALID.search(line_words):
+    if signs.valid:
         weight += 1
     if service:
         weight += 2
-    if _AUTOMATED.search(line_words):
+    if signs.automated:
         weight += 1  # a service's automated text ("Reply STOP to unsubscribe")
     head = _sentence(_LIST_HEAD.sub("", line, count=1), base[cs:ce])
     rest = head.replace(base[cs:ce], " ", 1).strip(" .!:-–—")
-    if _DRESS.search(line_words) or _SALE.search(line_words) and not base[cs:ce].replace(" ", "").isdigit():
+    if signs.dress or signs.sale and not base[cs:ce].replace(" ", "").isdigit():
         weight -= 2  # a promo code, a discount (SUMMER2024: an OTP is digits)
     elif not rest or (len(rest.split()) <= 2 and not re.search(r"\d", rest) and head.split(base[cs:ce])[0].rstrip()
                     .endswith((":", "-", "–"))):
@@ -345,11 +376,11 @@ def _weight(base: str, words: str, line: str, line_words: str, code: Tuple[int, 
         weight += 2 if len(re.sub(r"\W", "", base[cs:ce])) >= 5 else 1
     elif weight > 0 and len(line.split()) <= 12:
         weight += 1  # a short message with a sign of a code
-    if _FIRST_PERSON.search(line_words):
+    if signs.first_person:
         weight -= 1
     if _PHYSICAL.search(around):
         weight -= 2  # a code for a gate, a door, a locker: not an account's
-    if _MONEY.search(line):
+    if signs.money:
         weight -= 1
     return weight
 
@@ -363,9 +394,7 @@ def _secret_link(base: str, words: str, m: re.Match) -> bool:
         return False
     if _RESET_WORDS.search(url) or _LINK_HOST.search(url) or _LINK_PARAM.search(url):
         return True
-    line_start = words.rfind("\n", 0, m.start()) + 1
-    line_end = words.find("\n", m.end())
-    line = words[line_start:line_end if line_end >= 0 else len(words)]
+    line = words[slice(*_line(words, m.start(), m.end()))]
     if _MEETING.search(line):
         return False  # a meeting's link ("Login to the meeting: …zoom…?pwd=…")
     around = words[max(0, m.start() - NEAR):m.start()] + " " + words[m.end():m.end() + 30]
@@ -379,7 +408,6 @@ def _hidden_lines(text: str, sender: Optional[str] = None) -> Set[int]:
         return set()
     base, words = _read(text.replace(HIDDEN, " "))  # what was hidden already is no word near a code
     starts = [0] + [i + 1 for i, c in enumerate(base) if c == "\n"]
-    lines = base.split("\n")
 
     def line_of(at: int) -> int:
         lo, hi = 0, len(starts) - 1
@@ -397,12 +425,17 @@ def _hidden_lines(text: str, sender: Optional[str] = None) -> Set[int]:
     if codes:
         found = [(m.start(), m.end(), 2) for m in _STRONG.finditer(words) if not _DRESS.search(
             words[max(0, m.start() - 14):m.end() + 8])] + [(m.start(), m.end(), 1) for m in _WEAK.finditer(words)]
+        found.sort()
+        at_start, longest = [w[0] for w in found], max((w[1] - w[0] for w in found), default=0)
+        read: Dict[Tuple[int, int], _Signs] = {}
         for cs, ce in codes:
-            near = [w for w in found if w[0] - NEAR <= ce and cs <= w[1] + NEAR]
-            at = line_of(cs)
-            line = lines[at]
-            line_words = words[starts[at]:starts[at] + len(line)]
-            if _weight(base, words, line, line_words, (cs, ce), service, near) >= ENOUGH:
+            close = found[bisect.bisect_left(at_start, cs - NEAR - longest):bisect.bisect_right(at_start, ce + NEAR)]
+            near = [w for w in close if cs <= w[1] + NEAR]
+            at = _line(base, cs, ce)
+            line = base[slice(*at)]
+            if at not in read:
+                read[at] = _signs(line, words[slice(*at)])
+            if _weight(base, words, line, read[at], (cs, ce), service, near) >= ENOUGH:
                 first = min([cs] + [w[0] for w in near])
                 last = max([ce] + [w[1] for w in near])
                 hidden.update(range(line_of(first), line_of(max(first, last - 1)) + 1))

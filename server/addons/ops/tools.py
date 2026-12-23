@@ -314,7 +314,7 @@ def _number(value: str) -> str:
     return str(int(f)) if f.is_integer() and abs(f) < 1e15 else f"{f:.4g}"
 
 
-@addon.tool(available=_has_metrics)
+@addon.tool(lookup=False, available=_has_metrics)
 async def query_prometheus(conn: Connection, query: str, minutes: Optional[int] = None) -> str:
     """Run a PromQL query against Prometheus (read-only): current values, or how a series moved over the last minutes. For investigating an alert (its expression from list_alerts), resource use, errors, restarts. Every series carries a cluster label when several clusters write to it.
 
@@ -369,7 +369,7 @@ async def _manager_alerts() -> List[Dict[str, Any]]:
     return await _get(base, "/api/v2/alerts", {"active": "true", "silenced": "true", "inhibited": "true"}) if base else []
 
 
-@addon.tool(available=_has_metrics)
+@addon.tool(lookup=False, available=_has_metrics)
 async def list_alerts(conn: Connection, hours: Optional[int] = None, alertname: Optional[str] = None) -> str:
     """The monitoring alerts: what is firing or pending now (with summaries and silences), and with hours what fired recently and when it resolved. With alertname, also that alert's rule: its PromQL expression, for-duration and annotations — the start of an investigation (then query_prometheus on the expression, run_kubectl for events and logs). Read-only; only when the user asks.
 

@@ -45,7 +45,7 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
            Need("account", "a TypeSafe key (a server setting)", "Sorts notifications in the Inbox; without it they stay unsorted", optional=True)),
     settings=(Field(PREPARE_ANSWERS, "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
                     required=False, default=True, label="Prepare answers",
-                    help="A question you did not answer in 15 minutes gets an answer in your words, and Dana tells you when it matters. Nothing is sent until you tap Send. Needs the add-on How you write."),),
+                    help="In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write."),),
     validate=check_values,
     on_change=_changed,
     server_settings=(Field("typesafe_api_key", "TypeSafe's key: notifications in the Inbox are sorted by TypeSafe (without it, by the LLM)",

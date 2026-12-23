@@ -51,12 +51,13 @@ How to iterate on Dana quickly without losing quality. It covers the inner loop,
 .venv/bin/python tests/proactive_eval/run.py matters --runs 2 --out m.json     # messages.yaml: records right, missed, made up; the alarms they raise
 .venv/bin/python tests/proactive_eval/run.py stories --out s.json              # stories.yaml: messages with a calendar and statements, and exactly which alarms must come
 .venv/bin/python tests/proactive_eval/run.py style --cards cards.json --out y.json   # people.yaml: two people's messages, what is learned, 12 drafts each
+.venv/bin/python tests/proactive_eval/run.py lookups --out l.json              # lookups.yaml: questions whose answer is somewhere in a made-up life, or is nobody's business
 ```
 
 - **Read the drafts.** Code sees an invented number, a wrong language or a missing No; whether a person would send it, only a reader sees.
 - **False alarms count most** (aim for none), then missed ones. A record made up without an alarm still stands in the list of matters.
 - **Samples marked `aside: true`** are for the final number: only their totals are printed (`--show-aside` for more). Don't write a rule for one of them; once looked at and worked on, a sample belongs to the others (remove the mark) and new ones take its place. The last ones (`end_*`) were read only after the rules were settled.
-- **Money**: every call is counted in `--spent` (default `~/.cache/dana-proactive-eval/spent.json`, over all runs) and none is made past `--limit` (1.50 USD). Delete the file to start again. Everything once is about $0.25 on Gemini, most of it drafts.
+- **Money**: every call is counted in `--spent` (default `~/.cache/dana-proactive-eval/spent.json`, over all runs) and none is made past `--limit` (1.50 USD). Delete the file to start again. Everything once is about $0.25 on Gemini, most of it drafts; `lookups` about $0.12 on Claude, 4 questions at a time (a key shared with a running Dana shares its rate limit).
 - **Where it runs**: its own process, a temporary database, a clean environment; only the model providers' keys are taken from the environment or `server/.env` of the main checkout, and only the chosen provider's address can be reached. `--provider`, `--fast` and `--balanced` choose other models.
 - `bin/test test_proactive_eval` checks the samples and the grading with a scripted model (no key, no cost). `results/` keeps the totals, the faults and the drafts before and after the first round (December 2026, Gemini).
 

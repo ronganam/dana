@@ -96,7 +96,7 @@ async def showcase_tip(conn: Connection, plant: str) -> str:
 
 
 # --- reference: llm ---
-@addon.tool()
+@addon.tool(lookup=False)  # it reads, but costs a model call: not one to look an answer up with
 async def showcase_poem(conn: Connection, plant_id: int) -> str:
     """A two-line poem about one of the user's plants.
 

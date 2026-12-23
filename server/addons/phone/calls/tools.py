@@ -204,7 +204,7 @@ def _call_extras(user: User, call_id: str, analysis_raw) -> str:
 
 
 # Suggestions are written by the model from calls and notifications (others' words).
-@addon.tool(untrusted_result=True, connector=Connector("list_call_suggestions", "List call suggestions",
+@addon.tool(lookup=False, untrusted_result=True, connector=Connector("list_call_suggestions", "List call suggestions",
             gives="the tasks and events Dana suggests from your calls and notifications"))
 async def list_call_suggestions(conn: Connection,
                                 status: Literal["pending", "accepted", "dismissed", "all"] = "pending") -> str:

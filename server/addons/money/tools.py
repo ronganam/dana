@@ -652,7 +652,7 @@ async def categorize_transaction(conn: Connection, transaction_id: str, category
     return text + "."
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(lookup=False, untrusted_result=True)
 async def sync_money(conn: Connection, account: Optional[str] = None) -> str:
     """Fetch new transactions from the bank and card sites now (at most every 10 minutes per login). New transactions appear a minute or two later.
 

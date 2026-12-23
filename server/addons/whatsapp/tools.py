@@ -569,7 +569,7 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
     return f"Successfully sent WhatsApp message to **{resolved_name}** (ID: `{resolved_id}`). Message ID: {msg_id or 'Unknown ID'}"
 
 
-@addon.tool()
+@addon.tool(lookup=False)
 async def check_whatsapp_number(conn: Connection, phone: str) -> str:
     """Check if a phone number is registered on WhatsApp and get its chat ID.
 

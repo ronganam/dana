@@ -34,6 +34,7 @@ from addons.matters import extract, hooks, moments, store, work  # noqa: E402
 from addons.phone.drafts import INTENT, ME  # noqa: E402
 from addons.style import compose, learner, store as style_store  # noqa: E402
 import grade  # noqa: E402
+import lookups  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 START = datetime.datetime(2027, 1, 3, 12, 0, tzinfo=clock.get_timezone())       # a Sunday
@@ -392,6 +393,9 @@ async def run_part(args: argparse.Namespace) -> List[Dict[str, Any]]:
             elif args.part == "stories":
                 for s in chosen(load("stories"), args):
                     rows.append({**await one_story(s), "run": n})
+            elif args.part == "lookups":
+                user = person("Robin", "he", other_names="רובין", languages="he, en")
+                rows += [{**r, "run": n} for r in await lookups.run(user, chosen(lookups.load(), args))]
             else:
                 for p in load("people"):
                     mine = chosen(p["asks"], args)
@@ -418,7 +422,7 @@ def summary(part: str, rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
             out[name] = {"stories": len(mine), "alarms": sum(r["wanted"] for r in mine), "false_alarms": sum(len(r["false_alarms"]) for r in mine),
                          "missed_alarms": sum(len(r["missed_alarms"]) for r in mine)}
         else:
-            out[name] = {"drafts": len(mine), "without_a_fault_code_can_see": sum(not r["faults"] for r in mine)}
+            out[name] = {"answers" if part == "lookups" else "drafts": len(mine), "without_a_fault_code_can_see": sum(not r["faults"] for r in mine)}
     return out
 
 
@@ -431,7 +435,7 @@ async def main(args: argparse.Namespace, provider: str) -> int:
     litellm.acompletion = purse.wrap(litellm.acompletion)
     setup()
     rows = await run_part(args)
-    show(rows, args, {"matters": message_line, "stories": story_line, "style": draft_line}[args.part])
+    show(rows, args, {"matters": message_line, "stories": story_line, "style": draft_line, "lookups": lookups.line}[args.part])
     result = {"part": args.part, "models": models, "summary": summary(args.part, rows), "calls": purse.report()}
     for name, sums in result["summary"].items():
         for kind, values in (sums.items() if args.part == "matters" else [("", sums)]):

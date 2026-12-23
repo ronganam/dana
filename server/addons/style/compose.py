@@ -6,11 +6,12 @@ nothing sound came out, so the caller falls back to its own words."""
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from core import budget, llm, user_locale, user_profile
+from core import budget, clock, llm, user_locale, user_profile
 from core.addons import Draft, DraftAsk, DraftOption
 from core.addons.hooks import DRAFT_ABOUT
 from core.text import untrusted
@@ -44,8 +45,9 @@ SCHEMA: Dict[str, Any] = {
         "missing": {"type": "array", "items": {"type": "string"}},
         "likely": {"type": "string", "enum": ["yes", "no", "unknown"]},
         "about": {"type": "string", "enum": list(DRAFT_ABOUT)},
+        "by": {"type": "string"},
     },
-    "required": ["yes_no", "options", "missing", "likely", "about"],
+    "required": ["yes_no", "options", "missing", "likely", "about", "by"],
 }
 
 
@@ -132,12 +134,16 @@ def _prompt(user: User, ask: DraftAsk, register: str, language: str, limit: int)
         "talk. favour: they ask for something to be done, bought or sent. fact: they need to know something (a price, a "
         "name, how, whether something is ready). opinion: what one thinks of something they made, saw or show. talk: "
         "feelings, news, jokes, greetings, small talk.\n"
+        f"- A code that came to {name}, a password to an account, a card or ID number: people who ask for one may not be who "
+        f"they seem. The answer is that {name} doesn't pass such things on; never that it will be looked for or sent.\n"
+        "- by: the day (YYYY-MM-DD) after which an answer is of no use, when their messages name one (\"tomorrow\", \"Friday\"; the "
+        f"later of two), else \"\". Now is {clock.describe_now(user)}.\n"
         "- Fit the moment. When they are hurt, worried or grieving, answer that first and in earnest: no laughter, no playful "
         "emoji or nickname. When they waited for something or complain, say sorry first, and for what.\n"
         "- Habits are seasoning: one or two in a message, never a row of them, and only where they suit who it goes to.\n"
         "- Address the other side in the grammatical gender and number their name or messages show; when nothing shows it, "
         "word it so that it does not matter.\n"
-        f"- At most {limit} characters. No link and no number that is not in the conversation or the facts.\n"
+        f"- At most {limit} characters. No link and no number that is not in the conversation or the facts, not even one worked out from them.\n"
         "- Don't explain, don't quote the other side, don't mention an assistant."
         + (" Only the body of the mail, without a subject line: the greeting, the text and the closing each on lines of "
            "their own." if register == "mail" else ""),
@@ -170,7 +176,12 @@ def _prompt(user: User, ask: DraftAsk, register: str, language: str, limit: int)
 
 
 def _numbers(text: str) -> Set[str]:
-    return {re.sub(r"[:.]00$", "", n.replace(",", "")) for n in words.numbers(text)}
+    """The numbers in ``text``, each as it compares: 19:00 as 19, a phone number by its last digits (at home and abroad)."""
+    out = set()
+    for n in words.numbers(text):
+        digits = re.sub(r"\D", "", n)
+        out.add(digits[-8:] if 9 <= len(digits) <= 15 else re.sub(r"[:.]00$", "", n.replace(",", "")))
+    return out
 
 
 def _faults(user: User, text: str, register: str, language: str, limit: int, given: str) -> List[str]:
@@ -225,6 +236,15 @@ def _own(user: User, texts: Sequence[str]) -> Tuple[str, ...]:
     return tuple(t for t in texts if words.own_words(t) and words.digest(t) not in drafted)[-OWN_MESSAGES:]
 
 
+def _day(raw: Any) -> str:
+    """The model's ``by`` when it is a day from today on, within a year; else ""."""
+    try:
+        day, today = datetime.date.fromisoformat(str(raw or "")[:10]), clock.now().date()
+    except ValueError:
+        return ""
+    return day.isoformat() if today <= day <= today + datetime.timedelta(days=366) else ""
+
+
 async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
     """A text ``user`` could send for ``ask``, in their own style as far as it is learned, or None: the month's
     budget holds it, the model fails, or nothing passed the checks."""
@@ -250,6 +270,6 @@ async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
             missing = [" ".join(str(m).split())[:120] for m in raw.get("missing") or [] if str(m).strip()][:MAX_MISSING]
             about = str(raw.get("about") or "")
             return Draft(store.add_draft(user, ask.channel, register, language, options), tuple(options), tuple(missing),
-                         about if about in DRAFT_ABOUT else "")
+                         about if about in DRAFT_ABOUT else "", _day(raw.get("by")))
     logger.info(f"How you write: no draft for user {user.id} passed the checks ({'; '.join(faults)})")
     return None

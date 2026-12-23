@@ -7,7 +7,9 @@ from typing import Any, Dict, Literal, Optional
 from core import answer_ui, authorship
 from core.addons import Approval, Connection, Connector
 from core.addons.hooks import quoted
+from core.addons import registry
 from core.db import get_db_connection
+from core.runs import current_run
 from addons.people.addon import addon
 from core.undoable import UndoConflict, safe_record
 from core.users import User
@@ -114,7 +116,8 @@ async def get_person(conn: Connection, person: str) -> str:
         person: The person's name (in any language or script, partial is fine), phone number or id.
     """
     pid = store.resolve(conn.user, person)
-    p = detail.get_person(conn.user, pid, schedule_brief=True) if pid else None
+    # A brief costs a model call: rewritten when the user or their app asked, not when Dana looks something up herself.
+    p = detail.get_person(conn.user, pid, schedule_brief=bool(current_run() or registry.acting_for())) if pid else None
     if not p:
         return f"Error: no person matching '{person}'. Use list_people to search."
     _offer_person(p)

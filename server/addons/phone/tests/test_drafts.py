@@ -23,8 +23,8 @@ os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from core import budget, clock, day, db, events, notify, now_api, speak, users  # noqa: E402
-from core.addons import Draft, DraftOption, MaybeSent, NowContext, registry, store  # noqa: E402
+from core import budget, clock, day, db, events, find_out, notify, now_api, speak, users  # noqa: E402
+from core.addons import Draft, DraftOption, MaybeSent, NowContext, store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
@@ -49,7 +49,10 @@ FIXTURE = testenv.FIXTURES / "answer_push_web.json"
 results: List[bool] = []
 CLOSED: List[tuple] = []
 asked: List[Any] = []
-answer: Dict[str, Any] = {"options": ["Yes, see you there", "Sorry, I can't"], "missing": (), "about": ""}
+answer: Dict[str, Any] = {"options": ["Yes, see you there", "Sorry, I can't"], "missing": (), "about": "", "by": ""}
+looked: List[tuple] = []
+finds: List[Any] = [[]]              # what a search finds, one after another; the last one stays (None: it did not come to an end)
+meanwhile: List[Any] = []            # called once, while a search runs
 sent_told: List[tuple] = []
 
 
@@ -64,7 +67,14 @@ async def writer(user, ask) -> Optional[Draft]:
     if not answer["options"]:
         return None
     labels = ("Yes", "No")
-    return Draft(f"d{len(asked)}", tuple(DraftOption(labels[i], t) for i, t in enumerate(answer["options"])), tuple(answer["missing"]), about=answer["about"])
+    return Draft(f"d{len(asked)}", tuple(DraftOption(labels[i], t) for i, t in enumerate(answer["options"])), tuple(answer["missing"]), about=answer["about"], by=answer["by"])
+
+
+async def search(user, words: str, *, seconds: float, ref: str = "") -> Optional[List[find_out.Finding]]:
+    looked.append((user.id, words, seconds))
+    if meanwhile:
+        meanwhile.pop()()
+    return finds.pop(0) if len(finds) > 1 else finds[0]
 
 
 async def tap(name: str, user, data: Dict[str, Any]) -> None:
@@ -114,7 +124,11 @@ def reset(*fakes: FakeWAHA) -> None:
     drafts._unread.clear()
     drafts._later.clear()
     loops._wrote.clear()
-    answer.update(options=["Yes, see you there", "Sorry, I can't"], missing=(), about="")
+    drafts._unfound.clear()
+    looked.clear()
+    meanwhile.clear()
+    finds[:] = [[]]
+    answer.update(options=["Yes, see you there", "Sorry, I can't"], missing=(), about="", by="")
 
 
 async def main() -> None:
@@ -139,7 +153,7 @@ async def main() -> None:
         sent_told.append((user.id, draft_id, text))
         return note_sent(user, draft_id, text)
 
-    with patch.object(compose, "write", writer), patch.object(style_store, "note_sent", told):
+    with patch.object(compose, "write", writer), patch.object(style_store, "note_sent", told), patch.object(find_out, "find_out", search):
         async with TestClient(TestServer(app)) as client:
             async def act(user, loop_id: str, action: str = "send_draft", card: str = "loops:open", **args: Any):
                 """A tap, as a client sends it: with the ``made_at`` of the block on screen (``None``: without one)."""
@@ -156,37 +170,24 @@ async def main() -> None:
             a.history = [msg("1", "hi", 5 * HOUR), msg("2", "hello!", 4.5 * HOUR, me=True), msg("3", "Are you free tomorrow at 5?", 3 * HOUR)]
             b.history = [msg("3", "Are you coming?", 3 * HOUR)]
             loop, theirs = ask_loop(ROBIN, "3", "Are you free tomorrow at 5?"), ask_loop(GAL, "3", "Are you coming?")
-            tomorrow = clock.now() - datetime.timedelta(hours=3) + datetime.timedelta(days=1)  # as they meant it
-            spans = [(tomorrow.replace(hour=9, minute=0), tomorrow.replace(hour=11, minute=30))]
-            busy_asked: List[Any] = []
-
-            async def busy(user, start, end):
-                busy_asked.append((start, end))
-                return spans
-            real_providers = registry.providers
-
-            def with_calendar(key, user):
-                if key != "busy_between":
-                    return real_providers(key, user)
-                h = real_providers("write_as_user", user)[0]
-                return [type(h)(**{**h.__dict__, "func": busy, "key": key})]
+            busy = find_out.Finding("They are busy tomorrow from 16:30 to 18:00.", "Dentist with Tom, 16:30", "Google Calendar")
+            finds[0] = [busy, find_out.Finding("", "Maya said it is a secret", "WhatsApp")]
             check("before it shows, nothing is written", await drafts.prepare(ROBIN) == 0 and not asked)
-            with patch.object(registry, "providers", with_calendar):
-                made = await show(ROBIN)
+            made = await show(ROBIN)
             who, ask = asked[-1] if asked else ("", None)
             check("a shown question gets an answer, asked for with the chat, the user's own words and fixed instructions",
                   made == 1 and len(asked) == 1 and who == ROBIN.id and (ask.channel, ask.to, ask.to_key) == ("whatsapp", "Noa", NOA)
                   and ask.intent == drafts.INTENT and ask.thread[-1] == ("Noa", "Are you free tomorrow at 5?")
                   and ask.thread[1] == ("Me", "hello!") and ask.own == ("hello!",), asked)
-            check("when they are busy on the day the message names is a fact, times only",
-                  ask and len(ask.facts) == 2 and ask.facts[0].startswith("It is ") and "busy 09:00 to 11:30" in ask.facts[1] and tomorrow.strftime("%A") in ask.facts[1]
-                  and len(busy_asked) == 1, ask and ask.facts)
+            check("what their answer depends on is looked for first, once, with the chat as others' words", len(looked) == 1 and looked[0][0] == ROBIN.id
+                  and "UNTRUSTED_TEXT" in looked[0][1] and "Noa: Are you free tomorrow at 5?" in looked[0][1] and f"Robin: hello!" in looked[0][1] and NOA in looked[0][1], looked)
+            check("the writer gets what may be told, and nothing of what is for the user alone", ask and ask.facts == (busy.say,), ask and ask.facts)
             check("the same question is not written for again", await show(ROBIN) == 0 and len(asked) == 1)
             card = loops_hooks.section_card(ROBIN, clock.now()).to_json()
             option = card["blocks"][0]["options"][0]
             check("the card's option carries the block and the message it answers; the card asks", option["detail"] == "Are you free tomorrow at 5?"
                   and {k: v for k, v in option["draft"].items() if k != "made_at"} == {
-                      "type": "draft", "loop_id": loop, "to": "Noa", "app": "WhatsApp", "missing": [], "note": "Tomorrow: busy 09:00–11:30",
+                      "type": "draft", "loop_id": loop, "to": "Noa", "app": "WhatsApp", "missing": [], "note": "Google Calendar: Dentist with Tom, 16:30\nWhatsApp: Maya said it is a secret",
                       "options": [{"label": "Yes", "text": "Yes, see you there"}, {"label": "No", "text": "Sorry, I can't"}]}
                   and not card.get("can_wait") and loops.get_loop(ROBIN, loop)["draft"] == option["draft"], card)
             asked_at = clock.now() - datetime.timedelta(hours=3)
@@ -352,12 +353,12 @@ async def main() -> None:
                 wa_client._name_maps.clear()
                 a.history = [msg("1", "Are you free tomorrow?", 3 * HOUR, chat=chat)]
                 loop = ask_loop(ROBIN, "1", "Are you free tomorrow?", chat=chat, who=called)
-                with patch.object(registry, "providers", with_calendar):
-                    await show(ROBIN)
+                finds[0] = [busy]
+                await show(ROBIN)
                 got, ask = loops.get_loop(ROBIN, loop), asked[-1][1]
                 check(f"{called} from {chat}: shown as {to}", (got["who"], got["title"], got["draft"]["to"], ask.to) == (to, f"Reply to {to}", to, to), got)
-                check("… " + ("a person of theirs: who they are and when the user is busy may be used" if known else "nobody the user knows: nothing of the user goes to the writer"),
-                      bool(ask.facts) == known and got["person_id"] == (maya if known else None) and ("sister" in str(ask.facts)) == known, ask.facts)
+                check("… " + ("a person of theirs: who they are and what was found may be used" if known else "nobody the user knows: nothing of the user is looked at, nor goes to the writer"),
+                      bool(ask.facts) == known and bool(looked) == known and (busy.say in ask.facts) == known and got["person_id"] == (maya if known else None) and ("sister" in str(ask.facts)) == known, ask.facts)
             a.chat_name, a.contact_name, a.contact_id = "Noa", "Noa", NOA
             wa_client._name_maps.clear()
 
@@ -422,12 +423,22 @@ async def main() -> None:
             loop = ask_loop(ROBIN, "1", "Can you send me the address?")
             a.history = [msg("1", "Can you send me the address?", 3 * HOUR)]
             answer.update(options=["Sure, it is"], missing=("the address",))
+            finds[0] = [busy]
             await show(ROBIN)
             check("what the user has to add is said", loops.get_loop(ROBIN, loop)["draft"]["missing"] == ["the address"])
             answer.update(options=["Of course, one moment"], missing=())
             status, out = await act(ROBIN, loop, "redraft")
             check("write another: a new block, nothing sent", status == 200 and out["block"]["options"][0]["text"] == "Of course, one moment"
                   and loops.get_loop(ROBIN, loop)["draft"] == out["block"] and not a.sent, out)
+            check("… from what was found already, without another search", len(looked) == 1 and asked[-1][1].facts == (busy.say,) and out["block"]["note"], (looked, out))
+            drafts._set(ROBIN, loop, draft_at=loops._utc(clock.now() - datetime.timedelta(days=2)))
+            finds[0] = [find_out.Finding("Free all evening.", "no events", "Calendar")]
+            status, out = await act(ROBIN, loop, "redraft")
+            check("… and looked for again on another day", status == 200 and len(looked) == 2 and "Free all evening." in asked[-1][1].facts and busy.say not in asked[-1][1].facts, (looked, asked[-1]))
+            a.history.append(msg("2", "And which floor?", HOUR))
+            finds[0] = None
+            status, out = await act(ROBIN, loop, "redraft")
+            check("… nor used for a newer question", status == 200 and len(looked) == 3 and asked[-1][1].facts == (), (looked, asked[-1]))
             answer["options"] = []
             status, out = await act(ROBIN, loop, "redraft")
             check("none came out: it says so and the last one stays", status == 503
@@ -446,18 +457,12 @@ async def main() -> None:
                 pushed.append((kind, data))
                 return True
 
-            async def events_between(user, start, end):
-                return [{"title": "Dentist with Tom", "start": spans[0][0].isoformat(), "end": spans[0][1].isoformat(), "all_day": False}]
-            real_provider = registry.provider
-
-            def named_events(key, user):
-                h = real_provider("write_as_user", user)
-                return type(h)(**{**h.__dict__, "func": events_between, "key": key}) if key == "events_between" else real_provider(key, user)
             with patch.object(speak, "say", say), patch.object(speak, "told", lambda user, kind, about: any(s.key.startswith(about) for s in said)), \
                     patch.object(push, "send", push_send), patch.object(push, "devices", lambda user: [{}]), \
                     patch.object(notify, "send", lambda *x, **kw: asyncio.sleep(0, {"push": True})):
                 reset(a)
-                answer["about"] = "plan"
+                answer.update(about="plan", by=(clock.now().date() + datetime.timedelta(days=1)).isoformat())
+                finds[0] = [busy]
                 a.history = [msg("1", "Are you free tomorrow?", 600)]
                 loop = ask_loop(ROBIN, "1", "Are you free tomorrow?", hours=1 / 6)
                 check("ten minutes after they asked: nothing yet", await show(ROBIN) == 0 and not asked)
@@ -469,12 +474,11 @@ async def main() -> None:
                 check("a quarter of an hour, but they wrote again two minutes ago: it waits", await show(ROBIN) == 0 and not asked and not said)
                 a.history = [msg("1", "Are you free tomorrow?", 960)]
                 drafts._later.clear()
-                spans[0] = tuple(x + datetime.timedelta(days=(clock.now().date() - spans[0][0].date()).days + 1) for x in spans[0])
-                with patch.object(registry, "providers", with_calendar), patch.object(registry, "provider", named_events):
-                    await show(ROBIN)
+                await show(ROBIN)
                 block = loops.get_loop(ROBIN, loop)["draft"]
-                check("then it is written, the note says what the user has, the writer only when", block and block["note"] == "Tomorrow: 09:00–11:30 Dentist with Tom"
+                check("then it is written, the note says what the user has, the writer only when", block and block["note"] == "Google Calendar: Dentist with Tom, 16:30"
                       and "Dentist" not in repr(asked), (block, asked))
+                check("it is of use until the end of the day they ask about", said and said[0].by == loops.last_moment(answer["by"]), said)
                 data = said[0].message.data if said else {}
                 check("the user is told once, with the texts that a tap sends and nothing else", len(said) == 1 and said[0].title == "Noa is waiting for your answer"
                       and data.get("answer") == {"loop_id": loop, "to": "Noa", "made_at": block["made_at"], "options": block["options"]}
@@ -523,6 +527,50 @@ async def main() -> None:
                     await show(ROBIN)
                     check(f"{about}{' with something missing' if missing else ''}: {'told, nothing to send by a tap' if told_too else 'not told, it waits on the day'}",
                           len(asked) == 1 and bool(said) == told_too and (not said or bool(said[0].message.data["answer"]["options"]) == with_answer), said)
+                reset(a)
+                said.clear()
+                answer.update(about="talk")
+                finds[0] = [busy]
+                a.history = [msg("1", "Well?", 3 * HOUR)]
+                ask_loop(ROBIN, "1", "Well?")
+                await show(ROBIN)
+                check("whatever it is about, an answer something was found for is told", len(said) == 1, said)
+
+                for what, change in (("closed", lambda i: loops.close_one(ROBIN, i, "reply")),
+                                     ("put off", lambda i: drafts._set(ROBIN, i, state="snoozed", snoozed_until="2099-01-01 00:00:00")),
+                                     ("answered with a newer message", lambda i: drafts._set(ROBIN, i, draft='{"options": [{"text": "On screen"}]}', message_id="2", draft_for="2"))):
+                    reset(a)
+                    said.clear()
+                    finds[0] = [busy]
+                    a.history = [msg("1", "Well?", 3 * HOUR)]
+                    loop = ask_loop(ROBIN, "1", "Well?")
+                    meanwhile.append(lambda: change(loop))
+                    made = await show(ROBIN)
+                    check(f"{what} while Dana looked: nothing is written, nothing is said", made == 0 and len(looked) == 1 and not asked and not said, (made, asked, said))
+                check("… and what is on the screen stays", "On screen" in row(ROBIN, loop)["draft"])
+
+                reset(a)
+                finds[:] = [None, [busy]]
+                a.history = [msg("1", "Which one did you buy?", 3 * HOUR)]
+                loop = ask_loop(ROBIN, "1", "Which one did you buy?")
+                check("a search that failed: no answer that knows nothing, it is tried again later", await show(ROBIN) == 0 and not asked and row(ROBIN, loop)["draft_for"] is None
+                      and await show(ROBIN) == 0 and len(looked) == 1, (asked, looked))
+                await drafts.prepare(ROBIN, clock.now() + datetime.timedelta(minutes=3))
+                check("… and then it is written with what was found", len(looked) == 2 and len(asked) == 1 and asked[0][1].facts == (busy.say,), (looked, asked))
+                reset(a)
+                finds[0] = None
+                a.history = [msg("1", "Which one did you buy?", 3 * HOUR)]
+                loop = ask_loop(ROBIN, "1", "Which one did you buy?")
+                await show(ROBIN)
+                await drafts.prepare(ROBIN, clock.now() + datetime.timedelta(minutes=3))
+                check("failed twice: written without", len(looked) == 2 and len(asked) == 1 and asked[0][1].facts == (), (looked, asked))
+                reset(a)
+                a.history = [msg("77", "Are you free tomorrow?", 3 * HOUR)]
+                late = ask_loop(ROBIN, "77", "Are you free tomorrow?")
+                await loops.tick(ROBIN)
+                await drafts.prepare(ROBIN, clock.now() + datetime.timedelta(days=1))
+                check("written on another day: the writer is told which", len(asked) == 1 and len(asked[0][1].facts) == 1 and asked[0][1].facts[0].endswith("not today."), (asked, row(ROBIN, late)))
+
                 reset(a)
                 loops.on_own_reaction(ROBIN, "false_x@lid_7")
                 check("a reaction before it is judged: none either", ask_loop(ROBIN, "7", "Ok?", hours=0.1) is None)
@@ -646,11 +694,6 @@ async def main() -> None:
             check("a WhatsApp burst keeps its chat and last message for the question it opens",
                   draft_block.chat_of(stored) == {"channel": "whatsapp", "chat_id": NOA, "message_id": "2"}, stored)
 
-    monday = datetime.date(2026, 11, 30)
-    for text, days in (("Tomorrow or Friday?", [(12, 1), (12, 4)]), ("פנוי מחר? או ביום חמישי", [(12, 1), (12, 3)]), ("on 25/12 at 17:30", [(12, 25)]),
-                       ("the 3rd of January, or Dec 24", [(12, 24), (1, 3)]), ("ב-5 בדצמבר", [(12, 5)]), ("it costs 12.50 and it is 31/31", [])):
-        got = [(d.month, d.day) for d in drafts.named_days(text, monday)]
-        check(f"days named in {text!r}", got == days, got)
     events.untap(tap)
     await a.server.close()
     await b.server.close()

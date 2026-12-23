@@ -6,6 +6,8 @@ hour gets an answer in their own style, which they can change and send with one 
   for each newest message. It reads the chat first; the user answered there → the loop closes instead; they are still
   writing → later. An answer about a plan, a favour or a fact is told once (``phone.answer_ready``, :func:`_tell`), with
   the texts in the message, so it can be sent from the notification; the notification goes when the question closes.
+  What an answer depends on (when the user is free, what they bought, what was said before) is looked for first, in
+  everything the user has connected (:func:`_look`, core/find_out.py); nothing here knows a kind of question.
 - :func:`send` is the only way one leaves: the recipient is the loop's own chat and nothing else, the text is the one
   the user tapped Send on, and the chat is read again right before: an answer of theirs, a newer message, or (of a
   mail) another address than the one shown with it stops it.
@@ -19,15 +21,17 @@ answers" off, nothing is read and nothing is written. The messaging add-ons read
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
 import json
 import logging
-import re
+import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from core import budget, cards, clock, notify, routine, signal_history, speak
+from core import budget, cards, clock, find_out, notify, routine, speak, user_profile
 from core.addons import DraftAsk, MaybeSent, helpers, registry, store
 from core.db import get_db_connection
+from core.text import untrusted
 from core.users import User
 from addons.people import store as people_store
 from addons.phone import draft_block, loops, parties, push
@@ -35,17 +39,19 @@ from addons.phone.config import PREPARE_ANSWERS
 
 logger = logging.getLogger(__name__)
 
-WRITER, THREAD, SENDER, SENT, BUSY = "write_as_user", "chat_thread", "send_text", "draft_sent", "busy_between"
+WRITER, THREAD, SENDER, SENT = "write_as_user", "chat_thread", "send_text", "draft_sent"
 ACTIONS = ("send_draft", "redraft")
 PER_DAY = 6
 READ = 40                       # the latest messages read of a chat
 READ_SECONDS = 25.0
 WRITE_SECONDS = 60.0
+LOOK_SECONDS = 150.0
+LOOK_NOW_SECONDS = 15.0         # … while the user waits for the new answer on their screen
+LOOK_AGAIN = datetime.timedelta(minutes=2)
+PASS_SECONDS = 240.0            # after this no other answer is begun in this pass (the job has a quarter of an hour)
 SHOWN, OWN = 12, 16             # messages of the chat, and the user's own of those read, the writer gets
 MAX_TEXT = 4000
 STUCK = datetime.timedelta(minutes=10)  # a send nobody knows the end of (no answer in time, a restart): after this it can be sent again
-MAX_DAYS = 3                    # dates of a message looked up in the calendar
-NOTE_SPANS = 3                  # busy times of one day shown next to an answer
 READY = "phone.answer_ready"
 TOLD = ("plan", "favour", "fact")  # what an answer has to be about to be told; an opinion or a chat waits on the day
 READ_TRIES = 2
@@ -55,155 +61,46 @@ ME = "Me"
 
 # (user id, loop id, message) → how often its chat could not be read
 _unread: Dict[Tuple[str, str, str], int] = {}
+# (user id, loop id, message) whose search did not come to an end once
+_unfound: Set[Tuple[str, str, str]] = set()
 # Answers being written after a notification's button (kept, or the loop would drop them)
 _writing: Set[asyncio.Task] = set()
 # (user id, loop id) → when its chat is read again: they wrote a moment ago
 _later: Dict[Tuple[str, str], datetime.datetime] = {}
 
 
-# --- What a message names ---------------------------------------------------------------------
+# --- What the answer needs --------------------------------------------------------------------
 
-_WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6,
-             "יום שני": 0, "ביום שני": 0, "יום שלישי": 1, "ביום שלישי": 1, "יום רביעי": 2, "ביום רביעי": 2, "יום חמישי": 3, "חמישי": 3,
-             "בחמישי": 3, "יום שישי": 4, "שישי": 4, "בשישי": 4, "שבת": 5, "בשבת": 5, "יום ראשון": 6, "ביום ראשון": 6}
-_NEAR = {"today": 0, "tonight": 0, "this evening": 0, "היום": 0, "הערב": 0, "הלילה": 0, "tomorrow": 1, "מחר": 1, "למחר": 1,
-         "day after tomorrow": 2, "מחרתיים": 2}
-_MONTHS = {name: n for n, names in enumerate((
-    "january jan ינואר", "february feb פברואר", "march mar מרץ", "april apr אפריל", "may מאי", "june jun יוני", "july jul יולי",
-    "august aug אוגוסט", "september sep ספטמבר", "october oct אוקטובר", "november nov נובמבר", "december dec דצמבר"), 1)
-    for name in names.split()}
-_WORDS = re.compile(r"(?<!\w)(" + "|".join(sorted((*_WEEKDAYS, *_NEAR), key=len, reverse=True)) + r")(?!\w)", re.I)
-_DIGITS = re.compile(r"(?<![\d./:])(\d{1,2})[./](\d{1,2})(?:[./](\d{4}|\d{2}))?(?![\d:])")
-_MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
-_NAMED = re.compile(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?[בל]?({_MONTH})(?!\w)|(?<!\w)({_MONTH})\s+(\d{{1,2}})(?!\d)", re.I)
+def _known(user: User, contact: parties.Contact) -> List[str]:
+    """Who the person is to ``user``, as a fact; nothing for somebody the user does not know."""
+    if not contact.known or not contact.person_id:
+        return []
+    with get_db_connection() as conn:
+        person = people_store.row(conn, user, contact.person_id)
+    return [f"Who {contact.who} is to them: {person['relation']}."] if person is not None and person["relation"] else []
 
 
-def named_days(text: str, base: datetime.date) -> List[datetime.date]:
-    """The days ``text``, written on ``base``, names ("tomorrow", "Friday", "25/12", "3 May"; Hebrew too), in order."""
-    out: List[datetime.date] = []
-
-    def add(day: int, month: int, year: int = 0) -> None:
-        try:
-            found = datetime.date(year + 2000 if 0 < year < 100 else year or base.year, month, day)
-            if not year and found < base:
-                found = found.replace(year=base.year + 1)
-        except ValueError:
-            return
-        out.append(found)
-
-    for m in _WORDS.finditer(text):
-        word = " ".join(m.group(1).lower().split())
-        ahead = _NEAR[word] if word in _NEAR else (_WEEKDAYS[word] - base.weekday()) % 7
-        out.append(base + datetime.timedelta(days=ahead))
-    for m in _DIGITS.finditer(text):
-        add(int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
-    for m in _NAMED.finditer(text):
-        day, month = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
-        add(int(day), _MONTHS[month.lower()])
-    return sorted(dict.fromkeys(out))
+def _written(asked: Sequence[Mapping[str, Any]], now: datetime.datetime) -> List[str]:
+    """On which day they wrote, when that was not today: their "tomorrow" is counted from it."""
+    at = loops._parse(asked[-1].get("at")) if asked else None
+    day = at.astimezone(now.tzinfo) if at else now
+    return [] if day.date() == now.date() else [f"They wrote this on {day.strftime('%A')} {day.day} {day.strftime('%B')}, not today."]
 
 
-Span = Tuple[datetime.datetime, datetime.datetime]
-# "Where are you", "are you home", "are you coming": then where the user is answers it.
-_WHERE = re.compile(r"(?<!\w)(where|home|office|at work|coming|arriv\w*|on (?:the|your) way|left|איפה|[בה]?בית|הביתה|[במ]?משרד|[בם]?עבודה|"
-                    r"מגיע\w*|הגעת\w*|יצאת\w*|בדרך)(?!\w)", re.I)
-
-
-def _days(asked: Sequence[Mapping[str, Any]], now: datetime.datetime) -> List[datetime.date]:
-    """The days ahead the messages name, at most :data:`MAX_DAYS`."""
-    days: List[datetime.date] = []
-    for m in asked:
-        at = loops._parse(m.get("at")) or now
-        days += named_days(str(m.get("text") or ""), at.astimezone(now.tzinfo).date())
-    return [d for d in dict.fromkeys(days) if d >= now.date()][:MAX_DAYS]
-
-
-def _bounds(day: datetime.date, now: datetime.datetime) -> Span:
-    """``day`` as two moments, today's from now on."""
-    start = datetime.datetime.combine(day, datetime.time(), tzinfo=now.tzinfo)
-    return max(start, now), start + datetime.timedelta(days=1)
-
-
-async def _busy(user: User, days: Sequence[datetime.date], now: datetime.datetime) -> Dict[datetime.date, List[Span]]:
-    """When the calendar says ``user`` is busy on each of ``days``; a day it could not tell is left out."""
-    out: Dict[datetime.date, List[Span]] = {}
-    for day in days:
-        _, spans = await registry.answer(BUSY, user, *_bounds(day, now))
-        if spans is not None:
-            out[day] = list(spans)
-    return out
-
-
-def _span(a: datetime.datetime, b: datetime.datetime, day: datetime.date, now: datetime.datetime) -> Tuple[str, str]:
-    start, end = _bounds(day, now)
-    return max(a, start).strftime("%H:%M"), "midnight" if b >= end else b.strftime("%H:%M")
-
-
-def _busy_words(day: datetime.date, spans: Sequence[Span], now: datetime.datetime) -> str:
-    """One sentence for the writer on when they are busy on ``day``; times only."""
-    name = f"{day.strftime('%A')} {day.day} {day.strftime('%B')}"
-    start, end = _bounds(day, now)
-    if not spans:
-        return f"{name}: nothing in the calendar{' for the rest of the day' if day == now.date() else ''}."
-    if spans[0][0] <= start and spans[-1][1] >= end and len(spans) == 1:
-        return f"{name}: busy all day by the calendar."
-    said = ", ".join(" to ".join(_span(a, b, day, now)) for a, b in spans)
-    return f"{name}: busy {said} by the calendar, nothing else in it."
-
-
-async def _note(user: User, busy: Mapping[datetime.date, Sequence[Span]], now: datetime.datetime) -> str:
-    """What the user sees next to the answer: what they have on the days asked about, by name. The writer never gets it."""
-    lines = []
-    for day, spans in busy.items():
-        name = {0: "Today", 1: "Tomorrow"}.get((day - now.date()).days, f"{day.strftime('%a')} {day.day} {day.strftime('%b')}")
-        if not spans:
-            lines.append(f"{name}: nothing in your calendar" + (" from now on" if day == now.date() else ""))
-            continue
-        hook = registry.provider("events_between", user)
-        try:
-            found = (await hook.func(user, *_bounds(day, now)) or []) if hook is not None else []
-        except Exception as e:  # the times are known without the names
-            logger.info(f"Prepared answers: events of user {user.id} not read: {type(e).__name__}")
-            found = []
-        parts = []
-        for a, b in spans[:NOTE_SPANS]:
-            named = [e["title"] for e in found if not e["all_day"] and not e.get("free")
-                     and (loops._parse(e["start"]) or b) < b and (loops._parse(e["end"]) or a) > a]
-            names, times = ", ".join(helpers.one_line(t) for t in dict.fromkeys(named)), "–".join(_span(a, b, day, now))
-            parts.append(f"{times} {names}" if names else f"busy {times}")
-        more = f" and {len(spans) - NOTE_SPANS} more" if len(spans) > NOTE_SPANS else ""
-        lines.append(f"{name}: {'; '.join(parts)}{more}")
-    return "\n".join(cards.clip(x, 200) for x in lines)
-
-
-def _place(user: User, now: datetime.datetime) -> str:
-    """Where ``user`` is by their phone's last sign of it today, as a fact; "" when it says nothing."""
-    seen = signal_history.transitions(user, ["location"], now - datetime.timedelta(hours=16), now)
-    if not seen or not seen[-1].zone:
-        return ""
-    last, at = seen[-1], seen[-1].at.astimezone(now.tzinfo).strftime("%H:%M")
-    return f"They are at {last.zone} (a place of theirs), since {at}." if last.action == "arrive" else f"They left {last.zone} (a place of theirs) at {at}."
-
-
-def facts(user: User, contact: parties.Contact, asked: Sequence[Mapping[str, Any]], busy: Mapping[datetime.date, Sequence[Span]],
-          now: datetime.datetime) -> List[str]:
-    """What the writer may use besides the chat: when the user is ``busy`` (never with what), where they are when that is
-    asked, and who the person is to them. Nothing of it for somebody the user does not know: they only say who they are."""
-    out: List[str] = []
+async def _look(user: User, row: Mapping[str, Any], found: Mapping[str, Any], seconds: float) -> Optional[List[find_out.Finding]]:
+    """What the answer depends on, looked for in everything the user has (core/find_out.py); None when that did not come to
+    an end. Never for somebody the user does not know: nothing of the user's is even read for them."""
+    contact, to = _contact(user, row, found), _to(user, row, found)
     if not contact.known:
-        return out
-    if contact.person_id:
-        with get_db_connection() as conn:
-            person = people_store.row(conn, user, contact.person_id)
-        if person is not None and person["relation"]:
-            out.append(f"Who {contact.who} is to them: {person['relation']}.")
-    times = [_busy_words(day, spans, now) for day, spans in busy.items()]
-    if any(_WHERE.search(str(m.get("text") or "")) for m in asked):
-        times.append(_place(user, now))
-    times = [t for t in times if t]
-    if times:
-        out += [f"It is {now.strftime('%A')} {now.day} {now.strftime('%B')}, {now.strftime('%H:%M')} now.", *times]
-    return out
+        return []
+    name, zone = user_profile.for_user(user).first_name or ME, clock.get_timezone()
+    lines = []
+    for m in found["messages"][-SHOWN:]:
+        at = loops._parse(m.get("at"))
+        lines.append(f"[{at.astimezone(zone).strftime('%a %Y-%m-%d %H:%M') if at else '?'}] {name if m['from_me'] else m['sender'] or to}: {m['text']}")
+    chat = f"A {draft_block.CHANNELS[row['channel']]} chat of {name}'s with {to} (chat id {row['chat_id']})."
+    asked = "\n".join([chat, *_known(user, contact), "The last messages, oldest first:", *lines])
+    return await find_out.find_out(user, untrusted("the chat and the name its other side goes by", asked), seconds=seconds, ref=f"loop:{row['id']}")
 
 
 # --- The chat ---------------------------------------------------------------------------------
@@ -315,6 +212,18 @@ def _set(user: User, loop_id: str, **values: Any) -> None:
         conn.commit()
 
 
+def _mark(user: User, row: Mapping[str, Any], **values: Any) -> bool:
+    """:func:`_set` while the loop ``row`` still waits for its first answer to that message; False when it closed, sleeps,
+    has a newer message or got its answer meanwhile (looking and writing take minutes)."""
+    with get_db_connection() as conn:
+        # scoped: the user's own loop
+        kept = conn.execute(f"UPDATE phone_loops SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ? AND user_id = ? "
+                            "AND state = 'open' AND message_id = ? AND sent_at IS NULL AND (draft_for IS NULL OR draft_for != message_id)",
+                            (*values.values(), row["id"], user.id, row["message_id"])).rowcount
+        conn.commit()
+    return bool(kept)
+
+
 def _loop(user: User, loop_id: str, now: datetime.datetime) -> Dict[str, Any]:
     """``user``'s shown loop with a chat to answer in. Raises ActError when there is none, or it is closed."""
     with get_db_connection() as conn:
@@ -332,26 +241,37 @@ def _loop(user: User, loop_id: str, now: datetime.datetime) -> Dict[str, Any]:
 
 # --- Writing ---------------------------------------------------------------------------------
 
+def _kept(row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime) -> Optional[List[find_out.Finding]]:
+    """What was found for the answer that is there, while it still holds: for the same message, and today ("tomorrow" and
+    "free" are another thing the day after). None: it has to be looked for."""
+    things = cards.loads(row["draft"], {}).get("found")
+    if things is None or draft_block.message_key(found["messages"][-1]["id"]) != row["draft_for"] or _day(row["draft_at"]) != routine.day_of(now):
+        return None
+    return [find_out.Finding(**f) for f in things]
+
+
 async def _write(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime,
-                 intent: str, by_itself: int = 0) -> Optional[Dict[str, Any]]:
+                 intent: str, by_itself: int = 0, things: Optional[List[find_out.Finding]] = None) -> Optional[Dict[str, Any]]:
     """An answer to what the chat says now, stored on the loop; None (what was there stays) when none came out.
-    ``by_itself``: 1 for one Dana writes unasked, which counts in the day's :data:`PER_DAY`."""
+    ``by_itself``: 1 for one Dana writes unasked, which counts in the day's :data:`PER_DAY`. ``things``: what
+    was found for it (:func:`_look`); None: what was found for the last one, when that still holds (:func:`_kept`)."""
     messages = found["messages"]
     asked = _asked(messages)
     to = _to(user, row, found)
     newest = draft_block.message_key(messages[-1]["id"])
-    contact, named = _contact(user, row, found), _days(asked, now)
-    # A question that names no day ("are you coming?", "when can we talk?") is mostly about today.
-    busy = await _busy(user, named or ([now.date()] if any("?" in str(m.get("text") or "") for m in asked) else []), now)
-    draft = await registry.provider(WRITER, user).func(user, DraftAsk(
+    contact = _contact(user, row, found)
+    if things is None:
+        things = _kept(row, found, now) or []
+    facts = [*_known(user, contact), *_written(asked, now), *(f.say for f in things if f.say)]
+    draft = await asyncio.wait_for(registry.provider(WRITER, user).func(user, DraftAsk(
         row["channel"], to, row["chat_id"], intent,
         thread=tuple((ME if m["from_me"] else m["sender"] or to, m["text"]) for m in messages[-SHOWN:]),
-        own=tuple(m["text"] for m in messages if m["from_me"])[-OWN:], facts=tuple(facts(user, contact, asked, busy, now))))
+        own=tuple(m["text"] for m in messages if m["from_me"])[-OWN:], facts=tuple(facts))), WRITE_SECONDS)
     if draft is None or not draft.options:
         return None
     text = json.dumps({"id": draft.id, "to": to, "address": found.get("address") or "", "options": [{"label": o.label, "text": o.text} for o in draft.options],
-                       "missing": list(draft.missing), "about": draft.about, "days": [d.isoformat() for d in named],
-                       "note": await _note(user, busy, now) if named or draft.about == "plan" else ""}, ensure_ascii=False)
+                       "missing": list(draft.missing), "about": draft.about, "by": draft.by, "found": [dataclasses.asdict(f) for f in things],
+                       "note": "\n".join(find_out.notes(things))}, ensure_ascii=False)
     # Only while the loop is as it was when this began: a newer question gets an answer of its own.
     with get_db_connection() as conn:
         kept = conn.execute("UPDATE phone_loops SET draft = ?, draft_at = ?, draft_count = ?, draft_for = ?, message_id = ?, "
@@ -385,19 +305,19 @@ async def prepare(user: User, now: Optional[datetime.datetime] = None) -> int:
     if not enabled(user):
         draft_block.forget_all(user)
         return 0
-    made = 0
+    made, began = 0, time.monotonic()
     for key in [k for k, at in _later.items() if at <= now]:
         del _later[key]
     for row in _waiting(user, now):
         if (user.id, row["id"]) in _later:
             continue
-        if budget.paused() or made_today(user, now) >= PER_DAY:
+        if budget.paused() or made_today(user, now) >= PER_DAY or time.monotonic() - began > PASS_SECONDS:
             break
         try:
             made += await _prepare_one(user, row, now)
         except Exception:
             logger.exception(f"Prepared answers: one of user {user.id} failed")
-            _set(user, row["id"], draft="", draft_for=row["message_id"])
+            _mark(user, row, draft="", draft_for=row["message_id"])
     return made
 
 
@@ -419,9 +339,17 @@ async def _prepare_one(user: User, row: Mapping[str, Any], now: datetime.datetim
     if newest is not None and newest + wait > now:  # they wrote again: the user may be answering right now
         _later[(user.id, row["id"])] = newest + wait
         return False
+    things = await _look(user, row, found, LOOK_SECONDS)
+    key = (user.id, row["id"], row["message_id"])
+    if things is None and key not in _unfound:  # the model was busy: an answer that knows nothing can wait two minutes
+        _unfound.add(key)
+        _later[(user.id, row["id"])] = now + LOOK_AGAIN
+        return False
+    _unfound.discard(key)
     # Counted before it is asked for: what never comes back is not asked for again and again.
-    _set(user, row["id"], draft="", draft_at=loops._utc(now), draft_count=_count(row, now) + 1)
-    if await asyncio.wait_for(_write(user, row, found, now, INTENT, by_itself=1), WRITE_SECONDS) is not None:
+    if not _mark(user, row, draft="", draft_at=loops._utc(now), draft_count=_count(row, now) + 1):
+        return False
+    if await _write(user, row, found, now, INTENT, by_itself=1, things=things or []) is not None:
         try:
             if any(loops.reacted(user, m["id"]) for m in _asked(found["messages"])):
                 return True  # they saw it: the answer waits on the day, a word about it would only repeat what they know
@@ -429,8 +357,8 @@ async def _prepare_one(user: User, row: Mapping[str, Any], now: datetime.datetim
         except Exception:
             logger.exception(f"Prepared answers: telling user {user.id} failed")
         return True
-    _set(user, row["id"], draft_for=row["message_id"])  # tried for this message; a newer one is tried again
-    if _told_with_answer(row):
+    tried = _mark(user, row, draft_for=row["message_id"])  # for this message; a newer one is tried again
+    if tried and _told_with_answer(row):
         await loops._say_due(user, row)
     return False
 
@@ -451,7 +379,7 @@ async def _tell(user: User, loop_id: str, now: datetime.datetime) -> None:
     if speak.told(user, READY, loop_id):  # told about their earlier message: that notification has an old answer
         await clear(user, loop_id)
         return
-    if d.get("about") not in TOLD and not _told_with_answer(row):
+    if d.get("about") not in TOLD and not d.get("found") and not _told_with_answer(row):
         return
     title = f"{helpers.one_line(block['to'])} is waiting for your answer"
     ready = [f"{o['label'] if o['label'] != 'Reply' else 'Answer'}: {o['text']}" for o in block["options"]]
@@ -460,12 +388,11 @@ async def _tell(user: User, loop_id: str, now: datetime.datetime) -> None:
     data = {"title": title, "text": text, "tag": tag(loop_id), "channel": "messages", "open": "/loops"}
     # With something missing there is nothing to send by a tap; the user can still write their own from it.
     data["answer"] = {"loop_id": loop_id, "to": block["to"], "made_at": block["made_at"], "options": [] if block["missing"] else block["options"]}
-    days = [x for x in d.get("days") or []]
     asked = loops._parse(row["opened_at"]) or now
     await speak.say(user, speak.Say(
         READY, key=f"{loop_id}:{row['message_id']}", title=title, text=row["detail"],
         why=f"Asked on {block['app']} at {asked.astimezone(clock.get_timezone()).strftime('%H:%M')}, not answered since",
-        by=loops.last_moment(min(days)) if days else None, link="/loops", data={"id": loop_id, "made_at": block["made_at"]},
+        by=loops.last_moment(d["by"]) if d.get("by") else None, link="/loops", data={"id": loop_id, "made_at": block["made_at"]},
         message=notify.Message(text=f"{title}\n{text}", kind="notify", data=data)))
 
 
@@ -500,11 +427,12 @@ async def clear(user: User, loop_id: str) -> None:
 
 
 async def _again(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime,
-                 intent: str) -> Optional[Dict[str, Any]]:
+                 intent: str, look: float = 0) -> Optional[Dict[str, Any]]:
     """An answer the user waits for (the monthly budget never holds it); None when none came in time."""
     try:
         with budget.user_started():
-            return await asyncio.wait_for(_write(user, row, found, now, intent), WRITE_SECONDS)
+            things = await _look(user, row, found, look) if look else None
+            return await _write(user, row, found, now, intent, things=things)
     except Exception as e:
         logger.warning(f"Prepared answers: another one for user {user.id} failed: {type(e).__name__}: {e}")
         return None
@@ -527,7 +455,7 @@ async def redraft(user: User, loop_id: str, now: Optional[datetime.datetime] = N
     if not enabled(user):
         raise cards.ActError("Prepared answers are off. Turn them on in Add-ons, under Phone.", 409)
     found = await _checked(user, row, now)
-    block = await _again(user, row, found, now, ANOTHER)
+    block = await _again(user, row, found, now, ANOTHER, 0 if _kept(row, found, now) is not None else LOOK_NOW_SECONDS)
     if block is None:
         raise cards.ActError("No other answer came out now. Try again in a minute.", 503)
     return cards.result("Here is another one", block=block)
@@ -545,11 +473,12 @@ async def _checked(user: User, row: Mapping[str, Any], now: datetime.datetime) -
     return found
 
 
-async def _moved_on(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime) -> cards.ActError:
+async def _moved_on(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime,
+                    look: float = LOOK_NOW_SECONDS) -> cards.ActError:
     """They wrote more than the answer answers: a new one, or the same one again when none comes out, now that the user
     is told to read what is new."""
     to = _to(user, row, found)
-    block = await _again(user, row, found, now, INTENT) if enabled(user) else None
+    block = await _again(user, row, found, now, INTENT, look) if enabled(user) else None
     if block is None:
         newest = draft_block.message_key(found["messages"][-1]["id"])
         _set(user, row["id"], message_id=newest, draft_for=newest, draft_at=loops._utc(now), draft_count=_count(row, now),
@@ -621,7 +550,7 @@ async def send(user: User, loop_id: str, text: Any, *, made_at: str = "", brief:
         _release(user, loop_id)
         if moved:
             if brief:
-                task = asyncio.create_task(_moved_on(user, row, found, now))
+                task = asyncio.create_task(_moved_on(user, row, found, now, LOOK_SECONDS))
                 _writing.add(task)
                 task.add_done_callback(_writing.discard)
                 raise cards.ActError(f"{_to(user, row, found)} wrote more. Read it before you send.", 409, "moved_on")

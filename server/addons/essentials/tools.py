@@ -31,7 +31,7 @@ def get_current_time(conn: Connection) -> str:
     return f"The current time is {now.strftime('%Y-%m-%d %H:%M (%A)')}, timezone {now.tzinfo}."
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(lookup=False, untrusted_result=True)
 async def whats_up(conn: Connection) -> str:
     """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
     screen = await now.build(conn.user)
@@ -77,7 +77,7 @@ def show(conn: Connection, **arguments: Any) -> str:
 
 
 addon.add_tool(answer_ui.TOOL_NAME, show, description=answer_ui.DESCRIPTION, parameters=answer_ui.PARAMETERS,
-               available=answer_ui.available, realtime=False)
+               available=answer_ui.available, realtime=False, lookup=False)
 
 
 @addon.tool(connector=Connector("get_weather", "Get the weather",
@@ -294,7 +294,7 @@ def _dashboard_device(user: User, device: str) -> Any:
     return found[0]
 
 
-@addon.tool()
+@addon.tool(lookup=False)
 async def get_dashboard(conn: Connection, device: str = "") -> str:
     """Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.
 
@@ -406,7 +406,7 @@ def where_was_i(conn: Connection, days: int = 7, place: str = "") -> str:
     return "\n".join(lines)
 
 
-@addon.tool(shortcut_prep=True)
+@addon.tool(lookup=False, shortcut_prep=True)
 def use_tools(conn: Connection, addons: List[str]) -> str:
     """Load the tools of one or more of the user's add-ons (the list "Add-ons you can load" in your instructions) so you can call them. Call it before any tool you were not given; the tools stay loaded while you use them.
 

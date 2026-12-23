@@ -190,7 +190,7 @@ async def browser_continue(conn: Connection, task_id: str, approve: Optional[boo
     return agent.describe(t.to_json(), t.page)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(lookup=False, untrusted_result=True)
 def browser_tasks(conn: Connection) -> str:
     """The user's open browsers and recent browser tasks: status, what each waits on, results."""
     user = conn.user
