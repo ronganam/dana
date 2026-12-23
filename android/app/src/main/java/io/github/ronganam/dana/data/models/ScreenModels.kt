@@ -3,6 +3,7 @@ package io.github.ronganam.dana.data.models
 import io.github.ronganam.dana.data.network.JsonText
 import io.github.ronganam.dana.data.network.LenientList
 import io.github.ronganam.dana.data.network.OptString
+import io.github.ronganam.dana.push.LiveActivities
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.nullable
@@ -21,7 +22,7 @@ import kotlinx.serialization.json.JsonDecoder
  */
 
 /** The wire schema the app knows; a newer screen still draws what this version has. */
-const val SCREEN_SCHEMA_VERSION = 3
+const val SCREEN_SCHEMA_VERSION = 4
 
 /** A screen in the user's navigation (`GET /api/screens`): Library lists one row each. */
 @Serializable
@@ -35,6 +36,14 @@ data class AddonScreenEntry(
 ) {
     val ref: ScreenRef get() = ScreenRef(addon, id)
 }
+
+/**
+ * A page of the web app with a place in its navigation (`GET /api/addons`: an
+ * add-on's `web` pages with a `nav`): where it stands in the Library ([order])
+ * and the few words under its name ([text], may be ""). The phone draws those
+ * it has a screen for (`LibraryPlaces`).
+ */
+data class NavPage(val id: String, val order: Int, val text: String)
 
 @Serializable
 data class AddonScreenList(val version: Int = SCREEN_SCHEMA_VERSION, val screens: LenientList<AddonScreenEntry> = emptyList())
@@ -62,8 +71,8 @@ object OpenOrNullSerializer : KSerializer<ScreenOpen?> {
 
 /**
  * A button: exactly one of [action] (the add-on's screen action), [tool] (one
- * of its tools) or [open]. [args] is its JSON object as text. [confirm]: ask
- * this before doing it.
+ * of its tools), [open] or [link] (version 4: a path in Dana, "/money"). [args]
+ * is its JSON object as text. [confirm]: ask this before doing it.
  */
 @Serializable
 data class ScreenAction(
@@ -71,12 +80,16 @@ data class ScreenAction(
     val action: OptString = null,
     val tool: OptString = null,
     @Serializable(with = OpenOrNullSerializer::class) val open: ScreenOpen? = null,
+    val link: OptString = null,
     val args: JsonText = null,
     val confirm: String = "",
     val destructive: Boolean = false,
 ) {
+    /** [link], when it names a place in the app (read as a push's `open` is); null for anything else. */
+    val path: String? get() = link?.takeIf { LiveActivities.inApp(it) != null }
+
     /** Something the app can do with it (an unknown kind from a newer server is not drawn). */
-    val usable: Boolean get() = label.isNotBlank() && (action != null || tool != null || open?.screen?.isNotBlank() == true)
+    val usable: Boolean get() = label.isNotBlank() && (action != null || tool != null || open?.screen?.isNotBlank() == true || path != null)
 }
 
 /** A row's one trailing thing: a [value], a [state] word in a [tone], or one button. */

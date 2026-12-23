@@ -120,9 +120,8 @@ private val CHAT_KIND_WORDS = mapOf(
 /** A field's name for people ("sender" → "From"). */
 internal fun fieldWord(field: String): String = FIELD_WORDS[field] ?: field.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-/** One condition in words (`In “Class 3B parents”`, `Amount over 500`). */
-internal fun conditionWords(c: WatchCondition): String {
-    val f = fieldWord(c.field)
+/** One condition in words (`In “Class 3B parents”`, `Amount over 500`); [f]: what the field is called there. */
+internal fun conditionWords(c: WatchCondition, f: String = fieldWord(c.field)): String {
     val v = c.value.orEmpty()
     val q = "“\u2068$v\u2069”"
     val yes = v.lowercase().takeIf { (c.op == "eq" || c.op == "ne") && (it == "true" || it == "false") }?.let { (it == "true") == (c.op == "eq") }

@@ -8,6 +8,7 @@ import io.github.ronganam.dana.data.watches.TraceRow
 import io.github.ronganam.dana.data.watches.Watch
 import io.github.ronganam.dana.data.watches.WatchFire
 import io.github.ronganam.dana.data.watches.WatchSection
+import io.github.ronganam.dana.data.watches.WatchStanding
 import io.github.ronganam.dana.data.watches.checkWords
 import io.github.ronganam.dana.data.watches.didRows
 import io.github.ronganam.dana.data.watches.humanize
@@ -87,6 +88,33 @@ class WatchWordsTest {
         assertNull(limitWords(spec, now))
         val limited = watch("b", """{"triggers":[],"window_end":"2026-12-26 15:04","cooldown_minutes":10}""").parsed
         assertEquals("Runs until Sat 26 Dec 15:04 · at most once every 10 min", limitWords(limited, now))
+    }
+
+    @Test fun theRuleSaysOnlyWhatWhenDoesNot() {
+        val where = """{"field":"direction","op":"eq","value":"in"},{"field":"counterparty","op":"contains","value":"Example Studio"}"""
+        val pay = watch("p", """{"triggers":[{"id":"t1","kind":"event","event_type":"money.transaction.added","where":[$where]}],"on_match":[{"type":"notify"}]}""")
+        assertEquals(
+            listOf(StepKind.When to listOf("Money comes in"), StepKind.Rule to listOf("Who has “\u2068Example Studio\u2069”")),
+            watchSteps(pay.parsed, now).take(2).map { it.kind to it.lines }
+        )
+    }
+
+    @Test fun callsReadAsWhatTheyDoAndSayWhetherTheyAsk() {
+        fun then(actions: String, vararg on: Boolean): List<String> {
+            val w = watch("t", """{"triggers":[{"id":"t1","kind":"time","at":"2026-11-27 20:30"}],"on_match":[$actions]}""")
+            return watchSteps(w.parsed, now, on.mapIndexed { i, o -> WatchStanding("s$i", "words", on = o) }).last { it.kind == StepKind.Then }.lines
+        }
+        val bins = """{"type":"tool","tool":"add_task","args_json":"{\"title\": \"Take the bins out\"}","autonomy":"ask_first"}"""
+        val bare = """{"type":"tool","tool":"turn_on_light","args_json":"{\"entity\": 3}","autonomy":"act_and_tell"}"""
+        assertEquals(listOf("Add task “\u2068Take the bins out\u2069” (asks you first)"), then(bins))
+        assertEquals(listOf("Add task “\u2068Take the bins out\u2069” (without asking)"), then(bins, true))
+        // One of two still asks: neither line says it doesn't.
+        assertEquals(listOf("Add task “\u2068Take the bins out\u2069” (asks you first)", "Turn on light (then tells you)"), then("$bins,$bare", true, false))
+        assertEquals(listOf("Tells you “\u2068… wrote: …\u2069”"), then("""{"type":"notify","text":"{sender} wrote: {text}"}"""))
+        assertEquals(listOf("Tells you what happened"), then("""{"type":"notify","text":"{what}: {url}"}"""))
+        val free = watch("f", """{"triggers":[{"id":"t1","kind":"time","at":"2026-11-27 20:30","every":"daily"}],"on_match":[$bins]}""")
+        assertEquals("Every day at 20:30 · asks you first", rowWords(free, now))
+        assertEquals("Every day at 20:30 · acts without asking", rowWords(free.copy(standing = listOf(WatchStanding("s", "words", on = true))), now))
     }
 
     @Test fun whatItDid() {

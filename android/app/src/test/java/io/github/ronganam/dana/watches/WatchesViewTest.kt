@@ -37,6 +37,7 @@ import io.github.ronganam.dana.data.watches.todays
 import io.github.ronganam.dana.data.watches.trackMarks
 import io.github.ronganam.dana.data.watches.trackStart
 import io.github.ronganam.dana.data.watches.watchRuns
+import io.github.ronganam.dana.data.watches.StepKind
 import io.github.ronganam.dana.data.watches.watchSteps
 import io.github.ronganam.dana.data.watches.whenWords
 import kotlinx.serialization.json.JsonObject
@@ -119,15 +120,17 @@ class WatchesViewTest {
         assertEquals("Web page · tells you · looked 20 min ago", rowWords(hall, later))
         assertEquals(SourceKind.Page, circuitOf(hall.parsed).sourceKind)
         val steps = watchSteps(hall.parsed, later)
-        assertEquals(listOf("A web page changes"), steps[0].lines)
-        assertEquals(listOf("On \u2068hall.example/winter\u2069"), steps[1].lines)
+        // The page's address once, in When; its message, only places the page fills in, as words.
+        assertEquals(listOf("The page \u2068hall.example/winter\u2069 changes"), steps[0].lines)
+        assertEquals(listOf(StepKind.When, StepKind.Then), steps.map { it.kind })
+        assertEquals(listOf("Tells you what happened"), steps[1].lines)
         assertNull(pausedWords(hall))
 
         // Paused by Dana: why, until it is on again.
         val lamp = list.single { it.title == "The desk lamp gets cheaper" }
         assertEquals("The page is gone, so Dana can't look at it any more.", pausedWords(lamp))
         assertEquals("Web page · tells you · Dana paused it", rowWords(lamp, later))
-        assertEquals(listOf("On \u2068shop.example/lamp\u2069, Price under 300"), watchSteps(lamp.parsed, later)[1].lines)
+        assertEquals(listOf("Price under 300"), watchSteps(lamp.parsed, later)[1].lines)
         assertNull(pausedWords(lamp.copy(status = "active")))
     }
 

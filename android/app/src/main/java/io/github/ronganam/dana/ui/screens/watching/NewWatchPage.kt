@@ -201,7 +201,7 @@ private fun Examples(onPick: (String) -> Unit) {
 private fun MadeCircuit(w: Watch, modifier: Modifier = Modifier) {
     val c = circuitColors
     val now = ZonedDateTime.now()
-    val parts = remember(w.spec) { io.github.ronganam.dana.data.watches.watchSteps(w.parsed, now) }
+    val parts = remember(w.spec, w.standing) { io.github.ronganam.dana.data.watches.watchSteps(w.parsed, now, w.standing) }
     val action = w.parsed.onMatch.firstOrNull()
     val note = when {
         action == null -> null

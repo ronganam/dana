@@ -68,6 +68,22 @@ object ScreenForms {
         return ScreenRef(addon, open.screen, open.params + given)
     }
 
+    /** The screen a route or a path names ("screens/garden/bed?id=1", `ShellController.openRoute`), with its params; null for any other. */
+    fun refOf(route: String): ScreenRef? {
+        val parts = route.substringBefore('#').substringBefore('?').trim('/').split('/')
+        if (parts.size != 3 || parts[0] != "screens" || parts.any { it.isBlank() }) return null
+        val params = route.substringBefore('#').substringAfter('?', "").split('&').filter { '=' in it }.associate { kv ->
+            decoded(kv.substringBefore('=')) to decoded(kv.substringAfter('='))
+        }
+        return ScreenRef(parts[1], parts[2], params.filterKeys { it.isNotBlank() })
+    }
+
+    private fun decoded(s: String): String = try {
+        java.net.URLDecoder.decode(s, "UTF-8")
+    } catch (e: IllegalArgumentException) {
+        s
+    }
+
     /** [ref] again with the filters' [values] merged over its params (a toggle as "1" / "0"). */
     fun filtered(ref: ScreenRef, inputs: List<ScreenInput>, values: Map<String, String>): ScreenRef {
         val given = inputs.associate { i ->

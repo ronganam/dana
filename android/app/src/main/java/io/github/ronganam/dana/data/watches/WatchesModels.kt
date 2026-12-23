@@ -42,6 +42,8 @@ data class WatchActionSpec(
     val text: OptString = null,
     val urgency: OptString = null,
     val tool: OptString = null,
+    /** The tool's arguments, a JSON object as text. */
+    val argsJson: JsonText = null,
     val instructions: OptString = null,
     val autonomy: OptString = null,
 )
