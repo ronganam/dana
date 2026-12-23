@@ -107,13 +107,23 @@ class DraftsControllerTest {
     }
 
     @Test
-    fun `no connection and a refusal keep every word`() {
+    fun `no connection at all says so, and nothing went`() {
+        server.shutdown()
+        drafts.type(block, "At 8")
+        drafts.send(CARD, block)
+        until("failed") { drafts.edit("l1")?.note != null }
+        assertEquals("Can't reach Dana. Your text is still here.", drafts.edit("l1")?.note?.text)
+        assertEquals("At 8", shown())
+    }
+
+    @Test
+    fun `a broken connection and a refusal keep every word`() {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         drafts.type(block, "At 8")
         drafts.send(CARD, block)
         until("failed") { drafts.edit("l1")?.note != null }
-        assertEquals("Can't reach Dana. Your text is still here.", drafts.edit("l1")?.note?.text)
+        assertEquals("Dana did not answer. It may have been sent. Look in the chat first.", drafts.edit("l1")?.note?.text)
         assertEquals("At 8", shown())
         assertTrue(DraftModel.canSend(block, drafts.edit("l1")))
     }
