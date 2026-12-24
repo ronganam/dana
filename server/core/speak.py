@@ -31,14 +31,12 @@ from core.addons import registry
 from core.addons.hooks import MOMENT, NEVER, NOW, QUIET as LEVEL_QUIET, SayKind, one_line
 from core.cards import clip
 from core.db import connection
-from core.speak_store import BRIEFING, DEADLINE, DROPPED, HELD, PER_DAY, QUIET, SAID, Row
+from core.speak_store import BRIEFING, DEADLINE, DROPPED, HELD, MESSAGES, PER_DAY, QUIET, SAID, URGENT, URGENT_PER_DAY, Row
 from core.users import User
 
 logger = logging.getLogger(__name__)
 
 TITLE_MAX, TEXT_MAX, WHY_MAX, KEY_MAX, DATA_MAX = 120, 300, 200, 200, 8000
-# How many messages a day may go out because they cannot wait once the user's number is used up.
-DEADLINES_PER_DAY = 3
 # While driving only what helps for less than this is said.
 DRIVING_URGENT = datetime.timedelta(minutes=20)
 # A car that was entered this long ago and never left is a lost signal, not a drive.
@@ -110,6 +108,7 @@ class Facts:
     hard_today: int = 0
     asleep: bool = False
     driving: bool = False
+    urgent: int = URGENT_PER_DAY
 
 
 def decide(say: Say, f: Facts) -> Decision:
@@ -136,7 +135,7 @@ def decide(say: Say, f: Facts) -> Decision:
     if before_next:
         if f.said_today < f.per_day:
             return Decision(SAID, "It could not wait", NOW)
-        if f.hard_today < DEADLINES_PER_DAY:
+        if f.hard_today < f.urgent:
             return Decision(SAID, "It could not wait", DEADLINE)
         return Decision(QUIET, "Too many things could not wait today")
     if f.level == NOW and f.said_today < f.per_day:
@@ -159,6 +158,33 @@ def levels(conn: Any, user: User) -> Dict[str, str]:
     """Each of :func:`kinds` with the level it has for ``user``: their own, else where it starts."""
     own = speak_store.chosen(conn, user)
     return {name: own.get(name, {}).get("level") or k.level for name, k in kinds(user).items()}
+
+
+def apart() -> Tuple[str, ...]:
+    """The kinds counted by themselves (``SayKind(per_day=)``)."""
+    return tuple(f"{a.name}.{k.name}" for a in registry.all_addons() for k in a.says if k.per_day)
+
+
+def number(conn: Any, user: User, name: str) -> int:
+    """The daily number ``name`` has for ``user``: ``messages``, ``urgent`` or a kind counted by itself."""
+    if name == MESSAGES:
+        return speak_store.per_day(conn, user)
+    own = speak_store.number(conn, user, name)
+    return own if own is not None else URGENT_PER_DAY if name == URGENT else _declared(name).per_day
+
+
+def per_day(user: User, kind: str) -> int:
+    """How many of ``kind``, one counted by itself, ``user`` wants a day."""
+    with connection() as conn:
+        return number(conn, user, kind)
+
+
+def _today(conn: Any, user: User, kind: str, now: datetime.datetime) -> Tuple[int, int, int, int]:
+    """What bounds ``kind`` today: ``(per_day, said_today, urgent, hard_today)``; of one counted by itself, only its own."""
+    if kind in apart():
+        return number(conn, user, kind), speak_store.counts(conn, user, _day_start(now), kind=kind)[0], 0, 0
+    said, hard = speak_store.counts(conn, user, _day_start(now), apart=apart())
+    return number(conn, user, MESSAGES), said, number(conn, user, URGENT), hard
 
 
 def _declared(kind: str) -> SayKind:
@@ -212,9 +238,9 @@ async def say(user: User, s: Say) -> Decision:
     upcoming = _next_moment(user, now)
     with speak_store.write() as conn:
         told, dropped = speak_store.known(conn, user, s.kind, s.key)
-        said, hard = speak_store.counts(conn, user, _day_start(now))
+        most, said, urgent, hard = _today(conn, user, s.kind, now)
         level = speak_store.chosen(conn, user).get(s.kind, {}).get("level") or default
-        d = decide(s, Facts(now, level, upcoming, told, speak_store.per_day(conn, user), said, hard, asleep, driving))
+        d = decide(s, Facts(now, level, upcoming, told, most, said, hard, asleep, driving, urgent=urgent))
         if d.state == DROPPED and (told or dropped):
             return d
         now = speak_store.stamp(conn, user, now)
@@ -421,7 +447,10 @@ async def tick(user: User, now: Optional[datetime.datetime] = None) -> int:
     hard = {r["id"] for r in rows if _hard(r, now, upcoming, driving)}
     if due:
         return await _release(user, rows, due[0], hard, now)
-    return await _release(user, [r for r in rows if r["id"] in hard], DEADLINE, hard, now) if hard else 0
+    # What is counted by itself waited only for the user to be up or parked: no moment gathers it.
+    free = {r["id"] for r in rows if not driving and r["kind"] in apart() and r["moment"] in (MORNING, DRIVE)} - hard
+    n = await _release(user, [r for r in rows if r["id"] in free], "wake", hard, now) if free else 0
+    return n + (await _release(user, [r for r in rows if r["id"] in hard], DEADLINE, hard, now) if hard else 0)
 
 
 async def woke(user: User) -> int:
@@ -438,10 +467,11 @@ async def _sift(user: User, rows: Sequence[Row], now: datetime.datetime) -> List
     off) or only shown (nobody could tell, a kind that became quiet)."""
     true = dict(zip((r["id"] for r in rows), await asyncio.gather(*(_still_true(user, r) for r in rows))))
     with speak_store.write() as conn:
-        now_levels, none = levels(conn, user), speak_store.per_day(conn, user) <= 0
+        now_levels, by_kind = levels(conn, user), {k: number(conn, user, k) <= 0 for k in (MESSAGES, *apart())}
         good: List[str] = []
         for r in rows:
             level = now_levels.get(r["kind"], NEVER)
+            none = by_kind.get(r["kind"], by_kind[MESSAGES])
             asked = r["moment"] == LATER  # the user asked to hear this one again
             if true[r["id"]] is False:
                 to = (DROPPED, "No longer true")
@@ -463,7 +493,18 @@ async def _sift(user: User, rows: Sequence[Row], now: datetime.datetime) -> List
 async def _release(user: User, rows: Sequence[Row], moment: str, hard: set, now: datetime.datetime) -> int:
     """Say ``rows`` together at ``moment``: all of them while the day's number allows one more message, else only
     what cannot wait (marked :data:`DEADLINE`, one of the day's few extra) and what the user asked for again. The rest gets one more moment, then is only shown; what helps only
-    until some time (``by``) goes on waiting instead: it is said when it cannot wait any more."""
+    until some time (``by``) goes on waiting instead: it is said when it cannot wait any more. What is counted by itself
+    goes out one by one, each with its buttons, while its own number allows."""
+    alone = [r for r in rows if r["kind"] in apart()]
+    said = 0
+    for r in alone:
+        said += await _release_some(user, [r], SAID_WHEN.get(r["moment"], moment), hard, now)
+    rest = [r for r in rows if r not in alone]
+    return said + (await _release_some(user, rest, moment, hard, now) if rest else 0)
+
+
+async def _release_some(user: User, rows: Sequence[Row], moment: str, hard: set, now: datetime.datetime) -> int:
+    """:func:`_release` for things told in one message, all bounded by the same number."""
     good = await _sift(user, rows, now) if rows else []
     if not good or briefing.composing(user):  # one began meanwhile: it says what waited
         return 0
@@ -471,9 +512,8 @@ async def _release(user: User, rows: Sequence[Row], moment: str, hard: set, now:
     with speak_store.write() as conn:
         waiting = {r["id"]: r for r in speak_store.held(conn, user)}  # as it is now: another event may have said it
         fresh = [waiting[i] for i in good if i in waiting]
-        said, hard_said = speak_store.counts(conn, user, _day_start(now))
-        may_hard = hard_said < DEADLINES_PER_DAY
-        room = said < speak_store.per_day(conn, user)
+        most, said, urgent, hard_said = _today(conn, user, rows[0]["kind"], now)
+        may_hard, room = hard_said < urgent, said < most
         go = [r for r in fresh if room or r["moment"] == LATER or (r["id"] in hard and may_hard)]
         stay = [r for r in fresh if r not in go]
         ends = [r for r in stay if r["id"] in hard or r["moment"] == LAST and not r["by_at"]]
@@ -491,6 +531,8 @@ async def _release(user: User, rows: Sequence[Row], moment: str, hard: set, now:
     return len(go) if await _deliver(user, go, now) else 0
 
 
+# A thing counted by itself that waited for the user to be up, or parked, says so whichever moment it goes out at.
+SAID_WHEN = {MORNING: "wake", DRIVE: "drive"}
 SAID_AT = {"wake": "Waited until you were up", "home": "Waited until you were home", "drive": "Waited until you parked",
            "midday": "Waited for a good moment", "evening": "Waited for a good moment", DEADLINE: "It could not wait"}
 
@@ -512,7 +554,7 @@ async def for_briefing(user: User, edition: str) -> Optional[Dict[str, Any]]:
     waited: List[Row] = []
     if edition == briefing.MORNING and wake.done_today(user, now.date().isoformat()):
         _expire(user, now)
-        rows = _held(user)
+        rows = [r for r in _held(user) if r["kind"] not in apart()]  # those come right after, each with its buttons
         good = await _sift(user, rows, now) if rows else []
         waited = [r for r in rows if r["id"] in good][:BRIEFING_ITEMS]
     unseen = speak_store.listed(user, states=(QUIET,), unseen=True, since=now - datetime.timedelta(days=UNSEEN_DAYS),

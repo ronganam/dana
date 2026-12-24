@@ -1,11 +1,12 @@
 """Prepared answers (docs/notifications.md, "Prepared answers"): a question the user did not answer in a quarter of an
 hour gets an answer in their own style, which they can change and send with one tap.
 
-- :func:`prepare` (a job of its own, so the loops' tick never waits for it) writes them, one at a time, at most
-  :data:`PER_DAY` a day: for an open loop of one person's chat that Dana can write in (``channel``, ``chat_id``), once
+- :func:`prepare` (a job of its own, so the loops' tick never waits for it) writes them, one at a time, at most as many
+  a day as the user chose ("Prepared answers" in How Dana tells you, core/speak.py ``per_day``): for an open loop of one person's chat that Dana can write in (``channel``, ``chat_id``), once
   for each newest message. It reads the chat first; the user answered there → the loop closes instead; they are still
   writing → later. An answer about a plan, a favour or a fact is told once (``phone.answer_ready``, :func:`_tell`), with
-  the texts in the message, so it can be sent from the notification; the notification goes when the question closes.
+  the texts in the message, so it can be sent from the notification; one to a newer message takes its place, and it goes when
+  the question closes. The word at a question's deadline carries its answer too (:func:`say_due`).
   What an answer depends on (when the user is free, what they bought, what was said before) is looked for first, in
   everything the user has connected (:func:`_look`, core/find_out.py); nothing here knows a kind of question.
 - :func:`send` is the only way one leaves: the recipient is the loop's own chat and nothing else, the text is the one
@@ -41,7 +42,6 @@ logger = logging.getLogger(__name__)
 
 WRITER, THREAD, SENDER, SENT = "write_as_user", "chat_thread", "send_text", "draft_sent"
 ACTIONS = ("send_draft", "redraft")
-PER_DAY = 10
 READ = 40                       # the latest messages read of a chat
 READ_SECONDS = 25.0
 WRITE_SECONDS = 60.0
@@ -58,6 +58,13 @@ READ_TRIES = 2
 INTENT = "Answer their last message."
 ANOTHER = "Answer their last message, in other words than the obvious ones."
 ME = "Me"
+# What the phone shows whole above a notification's buttons: more lines than this, and it leaves out the buttons that send
+# (ReadyAnswers.kt). The answers come first, the rest is cut to fit.
+SHOWN_LINES, LINE_CHARS = 8, 40
+VOICE = "[Voice message]"        # what a chat shows of a voice note whose transcript is not kept any more
+# Channels that do not tell Dana what the user writes there themselves, and how often their chats are looked at for it.
+SILENT = ("telegram",)
+LOOK_EVERY, LOOK_FOR = datetime.timedelta(minutes=5), datetime.timedelta(days=2)
 
 # (user id, loop id, message) → how often its chat could not be read
 _unread: Dict[Tuple[str, str, str], int] = {}
@@ -67,6 +74,8 @@ _unfound: Set[Tuple[str, str, str]] = set()
 _writing: Set[asyncio.Task] = set()
 # (user id, loop id) → when its chat is read again: they wrote a moment ago
 _later: Dict[Tuple[str, str], datetime.datetime] = {}
+# (user id, loop id) → when a chat of a SILENT channel is looked at next
+_look_next: Dict[Tuple[str, str], datetime.datetime] = {}
 
 
 # --- What the answer needs --------------------------------------------------------------------
@@ -121,7 +130,9 @@ async def _read(user: User, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     if not found or str(found.get("to_key")) != row["chat_id"] or not found.get("messages"):
         return None
-    return found
+    # A restart forgets the words of a voice note; the loop keeps them.
+    return {**found, "messages": [{**m, "text": row["detail"]} if m["text"] == VOICE and row["detail"] and draft_block.message_key(m["id"]) == row["message_id"]
+                                  else m for m in found["messages"]]}
 
 
 def _after(messages: Sequence[Mapping[str, Any]], message_id: str, at: Any) -> List[Mapping[str, Any]]:
@@ -253,7 +264,7 @@ def _kept(row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.dateti
 async def _write(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now: datetime.datetime,
                  intent: str, by_itself: int = 0, things: Optional[List[find_out.Finding]] = None) -> Optional[Dict[str, Any]]:
     """An answer to what the chat says now, stored on the loop; None (what was there stays) when none came out.
-    ``by_itself``: 1 for one Dana writes unasked, which counts in the day's :data:`PER_DAY`. ``things``: what
+    ``by_itself``: 1 for one Dana writes unasked, which counts in the day's number. ``things``: what
     was found for it (:func:`_look`); None: what was found for the last one, when that still holds (:func:`_kept`)."""
     messages = found["messages"]
     asked = _asked(messages)
@@ -305,13 +316,14 @@ async def prepare(user: User, now: Optional[datetime.datetime] = None) -> int:
     if not enabled(user):
         draft_block.forget_all(user)
         return 0
-    made, began = 0, time.monotonic()
+    await _answered_there(user, now)
+    made, began, most = 0, time.monotonic(), speak.per_day(user, READY)
     for key in [k for k, at in _later.items() if at <= now]:
         del _later[key]
     for row in _waiting(user, now):
         if (user.id, row["id"]) in _later:
             continue
-        if budget.paused() or made_today(user, now) >= PER_DAY or time.monotonic() - began > PASS_SECONDS:
+        if budget.paused() or made_today(user, now) >= most or time.monotonic() - began > PASS_SECONDS:
             break
         try:
             made += await _prepare_one(user, row, now)
@@ -319,6 +331,28 @@ async def prepare(user: User, now: Optional[datetime.datetime] = None) -> int:
             logger.exception(f"Prepared answers: one of user {user.id} failed")
             _mark(user, row, draft="", draft_for=row["message_id"])
     return made
+
+
+async def _answered_there(user: User, now: datetime.datetime) -> None:
+    """Close the questions ``user`` answered in an app that tells Dana nothing of it: their chats are looked at, the
+    longer they wait the less often."""
+    with get_db_connection() as conn:
+        rows = [dict(r) for r in conn.execute(
+            f"SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND channel IN ({','.join('?' * len(SILENT))}) "
+            "AND chat_id != '' AND draft_for = message_id AND sent_at IS NULL AND opened_at > ?",
+            (user.id, *SILENT, loops._utc(now - LOOK_FOR))).fetchall()]
+    keys = {(user.id, r["id"]) for r in rows}
+    for key in [k for k in _look_next if k[0] == user.id and k not in keys]:
+        del _look_next[key]
+    for row in rows:
+        key = (user.id, row["id"])
+        if _look_next.get(key, now) > now:
+            continue
+        opened = loops._parse(row["opened_at"]) or now
+        _look_next[key] = now + max(LOOK_EVERY, (now - opened) / 10)
+        found = await _read(user, row)
+        if found is not None and _answered(found["messages"], _after(found["messages"], row["message_id"], row["opened_at"])):
+            loops.close_one(user, row["id"], "reply", now)
 
 
 async def _prepare_one(user: User, row: Mapping[str, Any], now: datetime.datetime) -> bool:
@@ -369,30 +403,63 @@ def tag(loop_id: str) -> str:
 
 
 async def _tell(user: User, loop_id: str, now: datetime.datetime) -> None:
-    """Tell the user that somebody waits and what they could answer, once for each question (core/speak.py decides when)."""
+    """Tell the user that somebody waits and what they could answer, once for each message (core/speak.py decides when); a
+    newer one's takes the place of the notification there was."""
     with get_db_connection() as conn:
         row = loops._row(conn, user, loop_id)
     block = draft_block.block(row) if row else None
     if block is None:
         return
     d = cards.loads(row["draft"], {})
-    if speak.told(user, READY, loop_id):  # told about their earlier message: that notification has an old answer
-        await clear(user, loop_id)
-        return
     if d.get("about") not in TOLD and not d.get("found") and not _told_with_answer(row):
+        await clear(user, loop_id)  # one about their earlier message has an old answer
         return
+    said = await _say(user, row, block, f"{loop_id}:{row['message_id']}")
+    if said is not None and said.state != speak.SAID:
+        await clear(user, loop_id)
+
+
+def _lines(text: str) -> int:
+    """How many lines of the notification ``text`` takes, as the phone counts them (in UTF-16)."""
+    return sum(max(1, -(-len(line.encode("utf-16-le")) // 2 // LINE_CHARS)) for line in text.splitlines()) if text else 0
+
+
+def _cut(text: str, lines: int) -> str:
+    """``text`` on one line, cut to take at most ``lines`` lines."""
+    size = lines * LINE_CHARS
+    out = cards.clip(helpers.one_line(text), size) if lines > 0 else ""
+    while out and _lines(out) > lines:
+        size -= 5
+        out = cards.clip(helpers.one_line(text), size)
+    return out
+
+
+def _shown_text(asked: str, block: Mapping[str, Any]) -> str:
+    """The notification's text: what they wrote, what Dana found, the answers whole, and what these leave open; all but
+    the answers cut to what the phone shows."""
+    answers = "\n".join(f"{o['label'] if o['label'] != 'Reply' else 'Answer'}: {o['text']}" for o in block["options"])
+    left = SHOWN_LINES - _lines(answers)
+    question = _cut(asked, min(3, max(1, left)))
+    left -= _lines(question)
+    missing = _cut(f"Not known: {', '.join(block['missing'])}", min(2, left)) if block["missing"] else ""
+    note = _cut(" · ".join(block["note"].splitlines()), left - _lines(missing))
+    return "\n".join(x for x in (question, note, answers, missing) if x)
+
+
+async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key: str, due: str = "") -> Optional[speak.Decision]:
+    """Say that somebody waits, with the answer there is and its buttons. ``due``: said first, at the question's deadline."""
+    loop_id, d = row["id"], cards.loads(row["draft"], {})
     title = f"{helpers.one_line(block['to'])} is waiting for your answer"
-    ready = [f"{o['label'] if o['label'] != 'Reply' else 'Answer'}: {o['text']}" for o in block["options"]]
-    lines = [cards.clip(helpers.one_line(row["detail"]), 120), block["note"], *ready, *([f"You need to add: {', '.join(block['missing'])}"] if block["missing"] else [])]
-    text = "\n".join(x for x in lines if x)
+    text = _shown_text(f"{due}: {row['detail']}" if due else row["detail"], block)
     data = {"title": title, "text": text, "tag": tag(loop_id), "channel": "messages", "open": "/loops"}
-    # With something missing there is nothing to send by a tap; the user can still write their own from it.
-    data["answer"] = {"loop_id": loop_id, "to": block["to"], "made_at": block["made_at"], "options": [] if block["missing"] else block["options"]}
+    # Also with something missing: the text is then what one says for now (style/compose.py), never one with a gap.
+    data["answer"] = {"loop_id": loop_id, "to": block["to"], "made_at": block["made_at"], "options": block["options"]}
     asked = loops._parse(row["opened_at"]) or now
-    await speak.say(user, speak.Say(
-        READY, key=f"{loop_id}:{row['message_id']}", title=title, text=row["detail"],
+    by = loops.last_moment(row["deadline"]) if due else loops.last_moment(d["by"]) if d.get("by") else None
+    return await speak.say(user, speak.Say(
+        READY, key=key, title=title, text=row["detail"],
         why=f"Asked on {block['app']} at {asked.astimezone(clock.get_timezone()).strftime('%H:%M')}, not answered since",
-        by=loops.last_moment(d["by"]) if d.get("by") else None, link="/loops", data={"id": loop_id, "made_at": block["made_at"]},
+        by=by, link="/loops", data={"id": loop_id, "made_at": block["made_at"]},
         message=notify.Message(text=f"{title}\n{text}", kind="notify", data=data)))
 
 
@@ -409,10 +476,15 @@ async def still_waits(user: User, loop_id: str, made_at: str) -> bool:
 
 async def say_due(user: User, row: Mapping[str, Any]) -> None:
     """The word at a deadline; not for a question that shows with its deadline there already while its answer is being
-    prepared: that is told with the answer (:func:`_tell`), or by :func:`_prepare_one` when none comes out."""
+    prepared: that is told with the answer (:func:`_tell`), or by :func:`_prepare_one` when none comes out. With an answer
+    there, the word carries it."""
     if _told_with_answer(row) and row["draft_for"] != row["message_id"] and enabled(user):
         return
-    await loops._say_due(user, row)
+    block = draft_block.block(row) if enabled(user) else None
+    if block is None:
+        await loops._say_due(user, row)
+    else:
+        await _say(user, row, block, f"{row['id']}:due:{row['deadline']}", due="Due now" if len(row["deadline"]) > 10 else "Due today")
 
 
 def _told_with_answer(row: Mapping[str, Any]) -> bool:

@@ -86,7 +86,8 @@ there.
 
 `addons/telegram_account/style.py` gives How you write (docs/style.md) what the user wrote in their 40 most recent private
 chats and groups (at most 40 messages a chat, a year back; no channels, bots or forwards), read only once they turn it
-on; it stops when Telegram asks to wait. It also gives `chat_thread`: the latest messages of the one chat a name or
+on; it stops when Telegram asks to wait. It also gives `chat_of_message`: the private chat in which a message that the phone's
+notification showed was written (docs/style.md); and `chat_thread`: the latest messages of the one chat a name or
 an id means, `chat_contact`: the name of a contact of theirs and the number Telegram shows, and `send_text`: a text to the
 chat with that id, that the user sent with a tap (docs/style.md, "Sending"). Only Telegram's own refusal (a 4xx) is "not
 sent"; no answer in time, a broken connection or half of a long text is "It may have been sent" (`MaybeSent`), in the chat tool too.

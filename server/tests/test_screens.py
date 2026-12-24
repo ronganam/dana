@@ -242,9 +242,9 @@ async def test_list_and_render() -> None:
     check("list: garden's nav screens for Robin (not the nav=False ones), with order, icon and line",
           screens.listed(ROBIN)[0] == {"addon": "garden", "id": "beds", "title": "Garden", "icon": "sprout",
                                        "text": "Your beds", "order": 20, "web": True}
-          and [s["id"] for s in screens.listed(ROBIN)] == ["beds", "noticed", "tools"], screens.listed(ROBIN))
+          and [s["id"] for s in screens.listed(ROBIN)] == ["beds", "noticed", "noticed_how", "tools"], screens.listed(ROBIN))
     check("list: a screen whose addon has its own web page for it says so (web=False)",
-          {s["id"]: s["web"] for s in screens.listed(ROBIN)} == {"beds": True, "noticed": True, "tools": False})
+          {s["id"]: s["web"] for s in screens.listed(ROBIN)} == {"beds": True, "noticed": True, "noticed_how": True, "tools": False})
     declared = screens.get_addon("garden")
     declared.web = (Page("garden", panel="garden.js", nav=Nav("garden", icon="sprout")),)
     check("list: a screen with the name of its addon's own web page is left out of the web's Library, unasked",
@@ -253,9 +253,9 @@ async def test_list_and_render() -> None:
     check("list: a page of another name leaves the screen listed",
           {s["id"]: s["web"] for s in screens.listed(ROBIN)}["beds"] is True)
     declared.web = ()
-    check("list: Gal sees garden, Maya only what everybody has (What Dana noticed)",
-          [s["id"] for s in screens.listed(GAL)] == ["beds", "noticed"]
-          and [s["id"] for s in screens.listed(MAYA)] == ["noticed"])
+    check("list: Gal sees garden, Maya only what everybody has (What Dana noticed, How Dana tells you)",
+          [s["id"] for s in screens.listed(GAL)] == ["beds", "noticed", "noticed_how"]
+          and [s["id"] for s in screens.listed(MAYA)] == ["noticed", "noticed_how"])
     wire = await screens.render(ROBIN, "garden", "beds", {"season": "autumn", "junk key": "x", "n": 3})
     check("render: params reach the screen as text, junk keys dropped",
           garden.CALLS[-1] == ("beds", ROBIN.id, {"season": "autumn", "n": "3"}), garden.CALLS[-1])

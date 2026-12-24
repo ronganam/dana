@@ -367,6 +367,9 @@ line and in the next briefing). The user can change it, also to never. Every kin
 `@addon.still_true(name)`, asked right before something that waited is said.
 `own_entry`: the addon's `@addon.day_past` already has an entry for the same thing on the day's line
 (with its own button), so Dana adds none there.
+`per_day`: the kind is counted by itself, not among the day's messages, up to this many a day until the user
+chooses another number, and each is a message of its own (never "3 things", nor a line of the briefing): for what
+is acted on from its notification. `counted` names that number for the user ("Prepared answers").
 
 | Field | Type | Default |
 |---|---|---|
@@ -374,6 +377,8 @@ line and in the next briefing). The user can change it, also to never. Every kin
 | `label` | str | required |
 | `level` | str | `'quiet'` |
 | `own_entry` | bool | `False` |
+| `per_day` | int | `0` |
+| `counted` | str | `''` |
 
 ## Functions on the manifest
 
@@ -2564,6 +2569,12 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     },
     "own_entry": {
      "type": "boolean"
+    },
+    "per_day": {
+     "type": "integer"
+    },
+    "counted": {
+     "type": "string"
     }
    },
    "required": [

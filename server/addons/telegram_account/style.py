@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import action_log
 from core.addons import Connection, MaybeSent, StyleItem, StyleSource, helpers, isolate, store
+from core.text import norm_name
 from core.users import User
 from addons.telegram_account import client as tg, tools
 from addons.telegram_account.config import ADDON
@@ -27,6 +28,8 @@ CHAT_SECONDS = 15.0
 ALL_SECONDS = 100.0
 AT_ONCE = 2
 TELEGRAM_ITSELF = 777000        # service messages
+SAME_NAME, NOTIFIED = 5, 15     # chats of one name, and messages of each, looked through for one a notification showed
+NOTIFIED_WITHIN = datetime.timedelta(minutes=5)
 
 
 def _conn(user: User) -> Connection:
@@ -119,6 +122,31 @@ async def thread(user: User, to: str, limit: int) -> Dict[str, Any]:
         return {"to_key": str(found.id), "name": found.name, "messages": None}
     return {"to_key": str(found.id), "name": found.name,
             "messages": [{"id": str(m.id), "at": m.at, "from_me": m.mine, "sender": m.sender, "text": m.text} for m in rows]}
+
+
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
+async def chat_of_message(user: User, name: str, text: str, at: str) -> Optional[Dict[str, Any]]:
+    """Where a message a phone's notification showed was written (``{chat_id, message_id}``, ``{from_dana: True}``, or
+    None): never by the name alone, which two people can have; the chat has to hold those very words, written then."""
+    said, when, key = _words(text), helpers.parse_time(at), norm_name(name)
+    if not said or when is None or not key:
+        return None
+    conn = _conn(user)
+    named = [c for c in await tg.dialogs(conn) if norm_name(c.name) == key]
+    if any(c.id == tg.dana_bot_id() for c in named):
+        return {"from_dana": True}
+    found = []
+    for chat in [c for c in named if c.type == "private" and c.id != TELEGRAM_ITSELF][:SAME_NAME]:
+        for m in reversed(await tg.messages(conn, chat, limit=NOTIFIED)):
+            wrote = helpers.parse_time(m.at)
+            # A notification folds what they wrote lately into one: the last of it is the new message.
+            if not m.mine and wrote and abs(wrote - when) <= NOTIFIED_WITHIN and _words(m.text) and said.endswith(_words(m.text)):
+                found.append({"chat_id": str(chat.id), "message_id": str(m.id)})
+                break
+    return found[0] if len(found) == 1 else None
 
 
 async def send(user: User, chat_id: str, text: str, reply_to: str = "") -> str:

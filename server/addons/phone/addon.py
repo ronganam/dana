@@ -45,7 +45,7 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
            Need("account", "a TypeSafe key (a server setting)", "Sorts notifications in the Inbox; without it they stay unsorted", optional=True)),
     settings=(Field(PREPARE_ANSWERS, "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
                     required=False, default=True, label="Prepare answers",
-                    help="In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write."),),
+                    help="In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). You tap Send; how many a day is in How Dana tells you. Needs the add-on How you write."),),
     validate=check_values,
     on_change=_changed,
     server_settings=(Field("typesafe_api_key", "TypeSafe's key: notifications in the Inbox are sorted by TypeSafe (without it, by the LLM)",
@@ -64,7 +64,7 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
                               "Push notifications from Dana on your phone"),
                     reconnect_fix=Fix.screen("devices", "Open Devices"),
                     events=PHONE_EVENTS,
-                    says=(SayKind("answer_ready", "Someone waits for your answer", level="now"),
+                    says=(SayKind("answer_ready", "Someone waits for your answer", level="now", per_day=10, counted="Prepared answers"),
                           SayKind("loop_due", "An answer or promise is due", level="now"),
                           SayKind("call_suggestions", "Suggestions from a call that ended", level="now")),
                     prompt_parts=(

@@ -356,10 +356,10 @@ def _chat_party(user: User, n: Mapping[str, Any]) -> Party:
     return parties.party(user, (n.get("sender") or n.get("title") or "").strip(), person_id=n.get("person_id") or "")
 
 
-def is_question(n: Mapping[str, Any], decision: Mapping[str, Any], person: bool = False) -> bool:
+def is_question(n: Mapping[str, Any], decision: Mapping[str, Any], person: bool = False, in_chat: bool = False) -> bool:
     """A person asking the user for something in a one-to-one chat (from the triage's answers). In a chat Dana knows to
     be one person's, what is written is to the user, whoever it names. ``person``: it is the chat of one of the user's
-    people, who wrote it also when it carries a shop's message they passed on."""
+    people, who wrote it also when it carries a shop's message they passed on. ``in_chat``: take it to be such a chat."""
     s = decision.get("signals") or {}
 
     def v(name: str) -> float:
@@ -369,8 +369,13 @@ def is_question(n: Mapping[str, Any], decision: Mapping[str, Any], person: bool 
             return 0.5
     return (not n.get("is_group") and bool((n.get("sender") or "").strip()) and decision.get("bucket") != "dismiss"
             and v("needs_action") >= YES and (person or v("from_person") >= YES)
-            and (bool(draft_block.chat_of(n)["chat_id"]) or v("addressed_to_owner") >= YES)
+            and (in_chat or bool(draft_block.chat_of(n)["chat_id"]) or v("addressed_to_owner") >= YES)
             and v("owner_wrote_it") < YES and v("promotional") < YES and v("tracked_elsewhere") < YES)
+
+
+def has_other_source(user: User, n: Mapping[str, Any]) -> bool:
+    """The message of the phone's notification ``n`` reaches Dana another way, which opens its loop."""
+    return notif_whatsapp.suppresses(user, n)
 
 
 def _show_after(n: Mapping[str, Any]) -> Optional[datetime.timedelta]:
@@ -419,7 +424,9 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
         propose_matching(user, who, f"{who.who} wrote after this", after=when, now=now)
     if not is_question(n, decision, bool(who.chat_id and who.person_id)) or not _fresh(when, now):
         return None
-    if notif_whatsapp.suppresses(user, n):
+    if n.get("from_dana"):
+        return None  # Dana's own bot passing on somebody's message
+    if has_other_source(user, n):
         return None  # WAHA's burst of the same message opens the loop
     source = "chat" if (n.get("source") or "phone") != "phone" else "notification"
     return open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"], source_key=f"notification:{n['id']}",

@@ -237,4 +237,8 @@ async def find_out(user: User, asked: str, *, seconds: float, ref: str = "") -> 
 
 def notes(found: Sequence[Finding]) -> List[str]:
     """``found`` as the user reads it next to the answer: where each was found, and what."""
-    return [cards.clip(f"{f.source}: {f.see or f.say}", 200) for f in found]
+    out = []
+    for f in found:
+        what = f.see or f.say
+        out.append(cards.clip(what if what.casefold().startswith(f.source.casefold()) else f"{f.source}: {what}", 200))
+    return out
