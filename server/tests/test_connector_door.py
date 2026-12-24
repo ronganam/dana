@@ -632,7 +632,7 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
     patches = {}
     for name, change in (("allowed", {"allowed": ["gate_send"]}), ("no end", {"expires_at": None}),
                          ("empty end", {"expires_at": ""}), ("kind", {"kind": "local"}),
-                         ("far end", {"expires_at": (datetime.date.today() + datetime.timedelta(days=181)).isoformat()})):
+                         ("far end", {"expires_at": (datetime.date.today() + datetime.timedelta(days=200)).isoformat()})):
         r = await c.patch(f"/api/connector/apps/{out['act_id']}", headers=robin, json=change)
         got = await r.json()
         patches[name] = (r.status, got.get("field"), got.get("detail", ""))
