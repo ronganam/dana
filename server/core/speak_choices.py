@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from core import clock, speak, speak_store, undo
 from core.addons.hooks import MOMENT, NEVER, NOW, QUIET, SayKind
 from core.db import connection
-from core.speak_store import DROPPED, HELD, PER_DAY_MAX, SAID
+from core.speak_store import DROPPED, HELD, MESSAGES, PER_DAY_MAX, SAID, URGENT
 from core.users import User
 
 USEFUL, KNEW, LATER, LESS, OPEN = "useful", "knew", "later", "less", "open"
@@ -115,6 +115,14 @@ def answers_of(row: Mapping[str, Any]) -> List[Tuple[str, str]]:
 
 # --- Choosing ---------------------------------------------------------------------------
 
+def numbers(user: User) -> List[Dict[str, Any]]:
+    """The daily numbers ``user`` can choose, 0 to 50 each: ``{name, label, value}``, those of kinds counted by themselves first."""
+    own = [(name, k.counted) for name, k in speak.kinds(user).items() if k.per_day]
+    with connection() as conn:
+        return [{"name": name, "label": label, "value": speak.number(conn, user, name)}
+                for name, label in (*own, (MESSAGES, "Other messages" if own else "Messages"), (URGENT, "Extra for what can't wait"))]
+
+
 def choices(user: User) -> Tuple[int, List[Dict[str, Any]]]:
     """How many messages a day ``user`` wants, and every kind they have: ``{kind, label, level, why}`` (``why``: when
     the level is not the one it starts at)."""
@@ -126,41 +134,49 @@ def choices(user: User) -> Tuple[int, List[Dict[str, Any]]]:
                      for name, k in speak.kinds(user).items()]
 
 
-def choose(user: User, levels: Mapping[str, str], per_day: Optional[int] = None, why: str = CHOSE) -> Optional[str]:
-    """Set the levels of some kinds and the number of messages a day (None: as it is). Returns the undo id, None
-    when nothing changed.
+def choose(user: User, levels: Mapping[str, str], daily: Optional[Mapping[str, int]] = None, why: str = CHOSE) -> Optional[str]:
+    """Set the levels of some kinds and some of the daily numbers (by the name :func:`numbers` gives). Returns the undo
+    id, None when nothing changed.
 
     Raises:
-        Refused: a kind the user does not have, no such level, a number outside 0 to 6.
+        Refused: a kind the user does not have, no such level, a number outside 0 to 50.
     """
     known = speak.kinds(user)
     for kind, level in levels.items():
         if kind not in known or level not in LEVELS:
             raise Refused("That choice is not here any more")
-    if per_day is not None and not 0 <= per_day <= PER_DAY_MAX:
-        raise Refused(f"Choose 0 to {PER_DAY_MAX} messages a day")
+    before = {n["name"]: n["value"] for n in numbers(user)}
+    daily = dict(daily or {})
+    if set(daily) - set(before):
+        raise Refused("That choice is not here any more")
+    if any(not 0 <= n <= PER_DAY_MAX for n in daily.values()):
+        raise Refused(f"Choose 0 to {PER_DAY_MAX} a day")
+    new = {name: n for name, n in daily.items() if n != before[name]}
     now = clock.now()
     with speak_store.write() as conn:
         had, own = speak.levels(conn, user), speak_store.chosen(conn, user)
         changed = {k: v for k, v in levels.items() if had[k] != v}
-        number = speak_store.per_day(conn, user)
         for kind, level in changed.items():
             speak_store.set_level(conn, user, kind, level, why, now)
-        if per_day is not None and per_day != number:
-            speak_store.set_per_day(conn, user, per_day)
-        else:
-            per_day = None
-    if not changed and per_day is None:
+        _set_numbers(conn, user, new)
+    if not changed and not new:
         return None
 
     def back() -> None:
         with speak_store.write() as conn:
             for kind in changed:
                 speak_store.restore_level(conn, user, kind, own.get(kind), speak_store.utc(now))
-            if per_day is not None:
-                speak_store.set_per_day(conn, user, number)
+            _set_numbers(conn, user, {name: before[name] for name in new})
 
     return undo.record("What Dana may say", back, source="says.choose")
+
+
+def _set_numbers(conn: Any, user: User, daily: Mapping[str, int]) -> None:
+    for name, n in daily.items():
+        if name == MESSAGES:
+            speak_store.set_per_day(conn, user, n)
+        else:
+            speak_store.set_number(conn, user, name, n)
 
 
 def offers(user: User) -> List[Tuple[str, SayKind, int, int]]:

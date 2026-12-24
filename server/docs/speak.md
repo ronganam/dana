@@ -27,7 +27,7 @@ async def still_late(user, key: str, data: dict) -> bool:   # asked right before
     return not refunds.arrived(user, data["id"])
 ```
 
-- **`SayKind(name, label, level="quiet")`**: the full kind is `<addon>.<name>`; `label` (40 characters) names it on the user's page. `level` is where it starts: `now`, `moment` or `quiet`; the user may also choose `never`. `own_entry=True`: the add-on's `@addon.day_past` already has an entry for the same thing on the day's line, with its own button, so Dana adds none there (it still waits, is said, is in the briefing and on the page as any other). A kind no add-on declares raises `ValueError`; one of an add-on that is off for the user is left out, with nothing kept; what waited is deleted when the user turns the add-on off.
+- **`SayKind(name, label, level="quiet")`**: the full kind is `<addon>.<name>`; `label` (40 characters) names it on the user's page. `level` is where it starts: `now`, `moment` or `quiet`; the user may also choose `never`. `own_entry=True`: the add-on's `@addon.day_past` already has an entry for the same thing on the day's line, with its own button, so Dana adds none there (it still waits, is said, is in the briefing and on the page as any other). `per_day=10, counted="Prepared answers"`: the kind is counted by itself, for what is acted on from its notification: up to 10 a day until the user chooses another number, none of them among the day's messages, each a message of its own with its buttons (never in "3 things", nor a line of the briefing), said as soon as the user is up or parked. A kind no add-on declares raises `ValueError`; one of an add-on that is off for the user is left out, with nothing kept; what waited is deleted when the user turns the add-on off.
 - **`Say`**: `key` says what it is about: the same kind and key is said once (for the 60 days a row is kept), so put in it what makes it new (`f"{plant}:{last_watered}"`). `by`: the last moment it still helps. `until`: after it, it is worth nothing. Both aware. `link`: a path inside Dana; anything with a scheme or a host raises. `data`: plain JSON for `still_true` (at most 8 kB). `message`: a ready `notify.Message`, for a kind that has a push of its own.
 - **Words** may be other people's (a shop's name). They are cleaned (one line, no control, invisible or bidi characters), cut (title 120, text 300, why 200) and shown as plain text everywhere. They are in no prompt Dana writes, tomorrow's briefing included; a chat that asks "what's going on?" reads the briefing as others' words (`whats_up` is `untrusted_result`).
 - **`@addon.still_true(name)`** is needed for every kind (the add-on does not load without it: anything may have to wait for the morning). By name, so what waits survives a restart. `False`: never said. An error, no answer in 20 seconds, or `None`: no message, only shown.
@@ -46,7 +46,7 @@ The first that matches wins (`speak.decide`):
 | 5 | `by` passed | shown quietly |
 | 6 | Asleep | waits for the morning; shown quietly when `by` comes before it |
 | 7 | Driving | waits until the drive ends, unless `by` is within 20 minutes |
-| 8 | `by` comes before the next moment | said now: one of the day's number while there is room, then one of 3 more a day; after those, shown quietly |
+| 8 | `by` comes before the next moment | said now: one of the day's number while there is room, then one of the extra ones; after those, shown quietly |
 | 9 | The kind is `now`, and the day's number is not used up | said now |
 | 10 | The kind is `moment` | waits for the next moment |
 | 11 | The kind is `now`, the number is used up, and it has a `by` | waits for the next moment: a thing with a deadline is never lost to the number without its chance under rule 8 |
@@ -54,7 +54,7 @@ The first that matches wins (`speak.decide`):
 
 - **Asleep**: `wake.presence`; when nothing tells, 22:00 to 08:00 counts as asleep until a wake is confirmed.
 - **Driving**: the last car signal is "enter", under 3 hours ago.
-- **The day's number** is 3 unless the user changed it (0 to 6). The day turns at 04:00. Things told together count once; what a briefing says does not count. What cannot wait uses the number first, then the 3 more, whether it is said at once or at a moment that comes after the number is used up; so a day has at most the number plus 3 (and what the user asked to hear again).
+- **The day's numbers** are the user's to choose on **How Dana tells you**, each 0 to 50: the messages (3 until they do), the extra ones for what cannot wait (3), and one for each kind counted by itself (`phone.answer_ready`: 10), which has no extra ones. The day turns at 04:00. Things told together count once; what a briefing says does not count. What cannot wait uses the number first, then the extra ones, whether it is said at once or at a moment that comes after the number is used up; so a day has at most both together (and what the user asked to hear again).
 - One transaction reads the day so far, decides and writes the row; the message goes out after it. So two events at once never say a thing twice or pass the number, and a crash in between loses a message rather than repeating it. A message no channel delivered is shown quietly instead ("Dana could not reach you, so it is only shown").
 
 ## The moments
@@ -101,7 +101,7 @@ The kinds Dana's own add-ons declare, and where each starts:
 
 | Kind | Starts | Why | Until when it helps (`by`), and what makes it no longer true |
 |---|---|---|---|
-| `phone.answer_ready` | now | Someone asked and still waits after a quarter of an hour, and the answer is there to send | The end of the last day they ask about; the question was answered, the answer changed, or they wrote after it |
+| `phone.answer_ready` | now | Someone asked and still waits after a quarter of an hour, and the answer is there to send; counted by itself. Said again, in the same notification, at the question's deadline | The end of the last day they ask about; the question was answered, the answer changed, or they wrote after it |
 | `phone.loop_due` | now | It is about someone waiting for the user, on the day or at the hour they were promised | The end of the day for a date, 2 hours after a time; the loop was answered, done or put off |
 | `phone.call_suggestions` | now | The call just ended and is still in mind; the phone opens its review | Worth nothing 6 hours after the call (`until`); every suggestion was answered |
 | `money.low_balance` | now | Money can still be moved, and a payment that bounces costs | The start of that day; the forecast no longer goes below the line |
@@ -143,13 +143,13 @@ A new message nobody asked for gets a kind, never a line in the second table.
 ## Where it shows
 
 - **The day's line** (`docs/day.md`): an `earlier` entry of kind `noticed` for each thing said or shown, but those of a kind with `own_entry`.
-- **What Dana noticed** (`/screens/essentials/noticed`, `docs/screens.md`): what waits, was told, shown quietly or left out in the last two weeks, each with why; then the kinds whose level changed, each with **Put back** (the level it started at). A thing opens with its text, how Dana knows, what became of it, **Open** (its `link`) and one button per answer. **How Dana tells you** (`noticed_how`, the last row) holds how many messages a day and how each kind is told.
+- **What Dana noticed** (`/screens/essentials/noticed`, `docs/screens.md`): what waits, was told, shown quietly or left out in the last two weeks, each with why; then the kinds whose level changed, each with **Put back** (the level it started at). A thing opens with its text, how Dana knows, what became of it, **Open** (its `link`) and one button per answer. **How Dana tells you** (`noticed_how`, the last row, and an entry of its own in the Library) holds the day's numbers and how each kind is told.
 - **The weekly review**: one line of its summary, "Dana told you 9 things: 6 useful, 2 you knew".
 
 ## Tables
 
 - `says (id, user_id, kind, key, title, text, why, link, data, state, reason, moment, by_at, until_at, created_at, said_at, seen_at, answer, answered_at)`: `moment` is what a waiting thing waits for (`morning`, `drive`, `next`, `last`: one moment passed it over, `later`: the user asked) or when it was said (`now`, `deadline`, `wake`, `briefing`, `home`, `drive`, `midday`, `evening`); `said_at` is also when a quiet one was shown. Rows are kept 60 days.
 - `say_kinds (user_id, kind, level, why, updated_at)`: only kinds whose level was changed.
-- `say_settings (user_id, per_day)`: only a number the user chose.
+- `say_settings (user_id, per_day)` (the messages) and `say_numbers (user_id, name, per_day)` (core migration `m0026_say_numbers`; `name`: `urgent` or a kind counted by itself): only numbers the user chose.
 
 Nothing here is offered to connected apps.

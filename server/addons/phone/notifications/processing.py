@@ -36,7 +36,7 @@ from core import budget, clock, events, llm, user_profile, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.phone import draft_block, known, loops, suggestions, tracked
+from addons.phone import draft_block, found_chat, known, loops, suggestions, tracked
 from addons.phone.calls.analysis import analysis_schema, normalize_analysis, pointer_rule
 from addons.phone.calls.context import feedback_prompt, gather_context, known_block
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
@@ -287,12 +287,13 @@ async def _follow_up(user: User, nid: str, decision: Dict[str, Any]) -> None:
     # delivers old notifications: announcing them now, or suggesting work from
     # days ago, is noise.
     age = age_seconds(n.get("posted_at"))
+    if decision["escalate"] and n["status"] == "active" and age <= ESCALATE_MAX_AGE_SECONDS:
+        await escalation.escalate(user, n)
     try:
+        n = await found_chat.with_chat(user, n, decision)
         loops.on_notification(user, n, decision)
     except Exception as e:
         logger.warning(f"Open loops for notification {nid} failed: {e}", exc_info=True)
-    if decision["escalate"] and n["status"] == "active" and age <= ESCALATE_MAX_AGE_SECONDS:
-        await escalation.escalate(user, n)
     if decision["extract"]:
         if age <= EXTRACT_MAX_AGE_HOURS * 3600:
             await extract_suggestions(user, n)

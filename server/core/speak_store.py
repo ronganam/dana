@@ -1,5 +1,5 @@
 """The rows of what Dana says unasked (core/speak.py decides; docs/speak.md): ``says``, ``say_kinds`` and
-``say_settings`` (core migration ``m0024_speak``), every query scoped to its user.
+``say_settings`` (core migration ``m0024_speak``) and ``say_numbers`` (``m0026_say_numbers``), every query scoped to its user.
 
 Times are UTC with microseconds, so they compare as text and the messages of a day are counted by their
 ``said_at`` (everything told together shares one). Functions that take ``conn`` run inside the caller's
@@ -19,7 +19,10 @@ from core.users import User
 SAID, HELD, QUIET, DROPPED = "said", "held", "quiet", "dropped"
 STATES = (SAID, HELD, QUIET, DROPPED)
 KEEP_DAYS = 60
-PER_DAY, PER_DAY_MAX = 3, 6
+# Where the day's numbers start, and the highest a user may choose for any of them. MESSAGES: how many a day; URGENT: how
+# many more may go out because they cannot wait, once those are used up. A kind counted by itself has its own by its name.
+PER_DAY, URGENT_PER_DAY, PER_DAY_MAX = 3, 3, 50
+MESSAGES, URGENT = "messages", "urgent"
 # Where the ready message of something that waits is kept, beside the kind's own data.
 MESSAGE = "_message"
 # The moments that are not a message of their own: told inside a briefing.
@@ -70,6 +73,17 @@ def set_per_day(conn: sqlite3.Connection, user: User, n: Optional[int]) -> None:
                  "ON CONFLICT(user_id) DO UPDATE SET per_day = excluded.per_day", (user.id, n))
 
 
+def number(conn: sqlite3.Connection, user: User, name: str) -> Optional[int]:
+    """The daily number ``user`` chose for ``name`` (:data:`URGENT` or a kind counted by itself), None when they chose none."""
+    r = conn.execute("SELECT per_day FROM say_numbers WHERE user_id = ? AND name = ?", (user.id, name)).fetchone()
+    return int(r["per_day"]) if r else None
+
+
+def set_number(conn: sqlite3.Connection, user: User, name: str, n: int) -> None:
+    conn.execute("INSERT INTO say_numbers (user_id, name, per_day) VALUES (?, ?, ?) "
+                 "ON CONFLICT(user_id, name) DO UPDATE SET per_day = excluded.per_day", (user.id, name, n))
+
+
 def chosen(conn: sqlite3.Connection, user: User) -> Dict[str, Row]:
     """The kinds whose level was changed for ``user``: kind → ``{level, why, updated_at}``."""
     return {r["kind"]: dict(r) for r in conn.execute(
@@ -114,12 +128,14 @@ def said_about(conn: sqlite3.Connection, user: User, kind: str, start: str) -> b
                         (user.id, kind, len(start), start, SAID)).fetchone() is not None
 
 
-def counts(conn: sqlite3.Connection, user: User, since: datetime.datetime) -> Tuple[int, int]:
+def counts(conn: sqlite3.Connection, user: User, since: datetime.datetime, *, apart: Sequence[str] = (),
+           kind: str = "") -> Tuple[int, int]:
     """How many messages ``user`` got since ``since`` (what was told together is one; the briefing's do not
-    count), and how many of them could not wait."""
+    count), and how many of them could not wait. ``apart``: kinds left out, counted by themselves; ``kind``: only its."""
+    of = " AND kind = ?" if kind else f" AND kind NOT IN ({','.join('?' * len(apart))})"
     r = conn.execute("SELECT COUNT(DISTINCT said_at) AS n, COUNT(DISTINCT CASE WHEN moment = ? THEN said_at END) AS hard "
-                     "FROM says WHERE user_id = ? AND state = ? AND moment != ? AND said_at >= ?",
-                     (DEADLINE, user.id, SAID, BRIEFING, utc(since))).fetchone()
+                     "FROM says WHERE user_id = ? AND state = ? AND moment != ? AND said_at >= ?" + of,
+                     (DEADLINE, user.id, SAID, BRIEFING, utc(since), *([kind] if kind else apart))).fetchone()
     return int(r["n"]), int(r["hard"])
 
 

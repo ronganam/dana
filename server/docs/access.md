@@ -1232,7 +1232,8 @@ needing it is 403 `not_connected`; the polled `/api/briefing/today` and
 their profile (`core/user_profile.for_user`, see "User"); Dana's instructions
 hold only the parts of the addons they have (see "Addon").
 
-What Dana says unasked (`says`, `say_kinds`, `say_settings`: what was said, how
+What Dana says unasked (`says`, `say_kinds`, `say_settings`,
+`say_numbers`: what was said, how
 each kind is told, how many a day; docs/speak.md), the calls a watch may make
 without asking (`standing`), how they write (`style_*`), their matters
 (`matters`, `matter_*`), when to leave (`travel_*`), the pages they follow

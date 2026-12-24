@@ -18,6 +18,7 @@ import json
 import os
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 from typing import Any, Dict, List, Optional, Tuple
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
@@ -57,7 +58,7 @@ def check(name: str, cond: Any, detail: Any = "") -> None:
 TRUE: Dict[str, Any] = {}  # key → what still_true answers (True by default; an exception is raised)
 probe = Addon("probe", title="Probe", description="Says things", says=(
     SayKind("late", "A refund or delivery is late", level="moment"), SayKind("urgent", "A door is open", level="now"),
-    SayKind("news", "A page changed")))
+    SayKind("news", "A page changed"), SayKind("reply", "An answer is ready", level="now", per_day=4, counted="Prepared answers")))
 
 
 async def _true(user: Any, key: str, data: Dict[str, Any]) -> Any:
@@ -66,7 +67,7 @@ async def _true(user: Any, key: str, data: Dict[str, Any]) -> Any:
         raise answer
     return answer
 
-for _name in ("late", "urgent", "news"):
+for _name in ("late", "urgent", "news", "reply"):
     probe.still_true(_name)(_true)
 
 ROBIN = users.first_admin()
@@ -109,7 +110,7 @@ def t(hhmm: str, days: int = 0) -> datetime.datetime:
 def fresh(hhmm: str = "09:00") -> datetime.datetime:
     """An empty start at this time."""
     with db.get_db_connection() as conn:
-        for table in ("says", "say_kinds", "say_settings", "signal_history", "wake_log", "briefings", "now_hidden"):
+        for table in ("says", "say_kinds", "say_settings", "say_numbers", "signal_history", "wake_log", "briefings", "now_hidden"):
             conn.execute(f"DELETE FROM {table}")  # scoped: a clean start of the test's own database
         conn.execute("DELETE FROM system_marks WHERE key LIKE 'speak:%'")
         conn.commit()
@@ -332,6 +333,60 @@ async def test_moments() -> None:
     check("evening: the rest, for each their own", sent(ROBIN)[-1]["title"] == "Thing d" and [d["title"] for d in sent(GAL)] == ["Gal's own"])
 
 
+async def test_counted_apart() -> None:
+    def titles() -> List[str]:
+        return [d["title"] for d in sent(ROBIN)]
+    fresh("10:00")
+    for i in range(3):
+        await say(ROBIN, "urgent", key=f"u{i}")
+    got = [(await say(ROBIN, "reply", key=f"r{i}")).state for i in range(5)]
+    check("a kind counted by itself is told though the day's messages are used up, up to its own number", got == ["said"] * 4 + ["quiet"], got)
+    fresh("10:00")
+    for i in range(4):
+        await say(ROBIN, "reply", key=f"r{i}")
+    check("… and takes none of the messages", [(await say(ROBIN, "urgent", key=f"u{i}")).state for i in range(4)] == ["said"] * 3 + ["quiet"])
+    fresh("16:00")
+    signal(ROBIN, "car", "enter", t("15:50"))
+    for k in ("r1", "r2"):
+        await say(ROBIN, "reply", key=k)
+    for k in ("a", "b"):
+        await say(ROBIN, key=k)
+    signal(ROBIN, "car", "leave", at("16:10"))
+    await speak.tick(ROBIN)
+    check("parked: each of them by itself, the rest together", titles() == ["Thing r1", "Thing r2", "2 things"], titles())
+    fresh("02:00")
+    held = await say(ROBIN, "reply", key="night")
+    await say(ROBIN, key="other")
+    at("07:30")
+    with patch.object(speak.briefing, "composing", lambda user: True):
+        await wake._fire_wake(ROBIN, _now[0].date().isoformat(), "test")
+    SENT.clear()
+    first = (await speak.for_briefing(ROBIN, briefing.MORNING) or {}).get("first")
+    await speak.tick(ROBIN)
+    check("it came at night: not a line of the briefing, a message of its own once they are up", held.moment == "morning" and first == ["Thing other"]
+          and titles() == ["Thing night"], (held, first, titles()))
+    fresh("10:00")
+    undone = speak_choices.choose(ROBIN, {}, {"probe.reply": 1, "urgent": 0})
+    check("both numbers are the user's to choose", [(await say(ROBIN, "reply", key=k)).state for k in "ab"] == ["said", "quiet"]
+          and {n["name"]: n["value"] for n in speak_choices.numbers(ROBIN)} == {"probe.reply": 1, "messages": 3, "urgent": 0, "phone.answer_ready": 10}
+          and {n["name"]: n["value"] for n in speak_choices.numbers(GAL)}["probe.reply"] == 4, speak_choices.numbers(ROBIN))
+    await undo.run(undone)
+    check("… with an Undo", {n["name"]: n["value"] for n in speak_choices.numbers(ROBIN)}["probe.reply"] == 4)
+    how = await screens.render(ROBIN, "essentials", "noticed_how", {})
+    form = how["sections"][0]["form"]
+    boxes = {i["label"]: i["name"] for i in form["inputs"]}
+    with users.acting_as(ROBIN):
+        await screens.act(ROBIN, addon="essentials", action="say_number", args={boxes["Prepared answers"]: "7", boxes["Other messages"]: 12})
+        refused = []
+        for args in ({boxes["Other messages"]: 51}, {boxes["Other messages"]: "many"}, {}):
+            try:
+                await screens.act(ROBIN, addon="essentials", action="say_number", args=args)
+            except screens.Refused as e:
+                refused.append(e.status)
+    check("the screen sets them, and refuses what is no number of 0 to 50", refused == [400] * 3
+          and {n["name"]: n["value"] for n in speak_choices.numbers(ROBIN)}["messages"] == 12, (refused, speak_choices.numbers(ROBIN)))
+
+
 async def test_still_true() -> None:
     fresh("11:00")
     for k, answer in (("gone", False), ("broken", RuntimeError("no source")), ("silent", None), ("true", True)):
@@ -436,7 +491,7 @@ async def test_number() -> None:
     check("until 04:00 it is the same day", speak_store.counts(db.get_db_connection(), ROBIN, speak._day_start(_now[0]))[0] == 3)
     at("08:00", 1)
     check("a new day", (await say(ROBIN, "urgent", key="new")).state == "said")
-    speak_choices.choose(ROBIN, {}, 0)
+    speak_choices.choose(ROBIN, {}, {"messages": 0})
     check("0 a day: everything only shown, for Robin alone", (await say(ROBIN, "urgent", key="none")).state == "quiet"
           and (await say(GAL, "urgent", key="none")).state == "said")
 
@@ -522,7 +577,7 @@ def level(user: Any, kind: str) -> str:
 
 async def test_answers() -> None:
     fresh("10:00")
-    speak_choices.choose(ROBIN, {}, 6)
+    speak_choices.choose(ROBIN, {}, {"messages": 6})
     ids = [(await say(ROBIN, "urgent", key=str(i))).id for i in range(4)]
     with users.acting_as(ROBIN):
         speak_choices.answer(ROBIN, ids[0], "knew")
@@ -611,7 +666,7 @@ async def test_surfaces() -> None:
     inputs = [i for s in how["sections"] if s.get("form") for i in s["form"]["inputs"] if i["label"] in probes]
     check("the page: waiting, told, quiet, each with why; on its own page a choice for each kind",
           [s.get("title") for s in page["sections"]][:3] == ["Waiting", "Told you", "Shown quietly"]
-          and "Waits for a good moment" in text and [i["value"] for i in inputs] == ["moment", "now", "quiet"], page)
+          and "Waits for a good moment" in text and [i["value"] for i in inputs] == ["moment", "now", "quiet", "now"], page)
     with users.acting_as(ROBIN):
         await screens.act(ROBIN, addon="essentials", action="say_levels", args={i["name"]: "never" for i in inputs[:1]})
     check("chosen on the page: never", level(ROBIN, "probe.late") == "never" and (await say(ROBIN, key="z")).state == "dropped")
@@ -650,7 +705,7 @@ async def test_surfaces() -> None:
 async def main() -> None:
     test_decide()
     test_removed_user()
-    for test in (test_declared, test_push, test_night_briefing, test_night_without_briefing, test_moments, test_still_true,
+    for test in (test_declared, test_push, test_night_briefing, test_night_without_briefing, test_moments, test_counted_apart, test_still_true,
                  test_drive_and_deadline, test_number, test_briefing_begins, test_restart, test_unreached, test_answers, test_offer, test_surfaces):
         await test()
 

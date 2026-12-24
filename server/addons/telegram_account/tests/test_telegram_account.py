@@ -51,7 +51,7 @@ from core.agent import for_model  # noqa: E402
 from core import text_guard  # noqa: E402
 from core.text import carries_untrusted  # noqa: E402
 from core.addons import addon as addon_mod, registry, store  # noqa: E402
-from addons.telegram_account import api as tg_api, client as tg, login, tools  # noqa: E402
+from addons.telegram_account import api as tg_api, client as tg, login, style, tools  # noqa: E402
 from addons.telegram_account.config import ADDON  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
@@ -462,6 +462,32 @@ async def test_login() -> None:
         check("login: cancel", (await r.json()) == {"status": "none"} and BOB.id not in login._logins)
 
 
+async def test_chat_of_message() -> None:
+    """The chat of a message the phone's notification showed: by the very words and the time, never by the name alone."""
+    robin = users.first_admin()
+    noa = ACCOUNTS["S-ADMIN"][4]
+    twin = chat(43, "Noa", "private", 0, 0, [msg(9, "Coming tonight?", "Noa")])
+    kept = list(noa.entity.msgs)
+    at = lambda i, off=0: (NOW - datetime.timedelta(minutes=100 - i + off)).isoformat()  # noqa: E731
+    find = lambda *a: style.chat_of_message(robin, *a)  # noqa: E731
+    try:
+        tg.forget(robin)
+        ACCOUNTS["S-ADMIN"].append(twin)
+        noa.entity.msgs[:] = [msg(9, "see you", "Noa"), msg(10, "take food", "Noa"), msg(11, "when do we  pick them up?", "Noa")]
+        check("found by its words, also folded with the ones before", await find("Noa \U0001f680", "take food\nwhen do we pick them up?", at(11)) == {"chat_id": "42", "message_id": "11"})
+        check("two people of one name: the one who wrote it", await find("Noa", "Coming tonight?", at(9)) == {"chat_id": "43", "message_id": "9"})
+        check("other words, another time, another name, a group: none", [await find("Noa", "call me", at(11)), await find("Noa", "see you", at(9, 60)),
+              await find("Gal", "see you", at(9)), await find("Family Group", "dinner at 8?", at(4))] == [None] * 4)
+        twin.entity.msgs[:] = [msg(9, "see you", "Noa")]
+        check("both wrote the same just then: none is guessed", await find("Noa", "see you", at(9)) is None)
+        with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": f"{DANA_BOT_ID}:x"}):
+            check("Dana's own bot is known as that", await find("Dana", "anything", at(9)) == {"from_dana": True})
+    finally:
+        noa.entity.msgs[:] = kept
+        ACCOUNTS["S-ADMIN"].remove(twin)
+        tg.forget(robin)
+
+
 async def test_dana_bot() -> None:
     """A connected app may not send to Dana's own bot, nor to a group the bot is in: the bot runs the user's
     messages there as the user's own words (second review, finding 6)."""
@@ -505,6 +531,7 @@ async def main() -> None:
     test_kind()
     await test_tools()
     await test_send()
+    await test_chat_of_message()
     await test_dana_bot()
     await test_login()
 

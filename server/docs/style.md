@@ -95,7 +95,8 @@ It answers only from the thread, the facts and the request. What it does not kno
 invented. When the very thing they asked for is missing, the text is a holding line ("I'll check and let you know"), without
 saying when. A yes or no question or a request ("can you send me…?") gets two options, "Yes" and "No" (the one the facts point to first: `likely`), the no without a
 reason nobody gave; a choice between times or things does not. `Draft.about` says what their message is about (plan, favour, fact, opinion, talk), `Draft.by` the last day an answer is of use. Asked for a code, an account's password or a card number, it says no. It answers the moment first (sorrow, a complaint) and
-fits the other side's grammatical gender, as far as it shows. Code then checks each text: the language, at most 2.5
+fits the other side's grammatical gender, as far as it shows. A word of address (bro, dear) is used only with somebody the
+user calls that in that very chat, never because the card has it. Code then checks each text: the language, at most 2.5
 times the usual length (with a floor), no blank to fill in, no link and no number that was not given, and a mail longer
 than 60 characters not all on one line. What fails is
 asked for once more with the reasons; then the answer is None, as it is when the model fails or the budget is spent.
@@ -112,6 +113,10 @@ to connected apps.
 sentence when no chat or several match. Mail also gives `address`, where an answer goes. `to` is a name or a `to_key`. For mail the `to_key` of a name is its address;
 with a mail's id (a message's `id`) as `to`, it is that id, the conversation is the one it is in, and `name` is whom an
 answer goes to, with its address.
+
+`chat_of_message` (`source=`: `telegram`): `async def f(user, name, text, at) -> {chat_id, message_id} | {from_dana: True} | None`: where
+a message that only a phone's notification showed was written. By those very words, written within 5 minutes of it by somebody of
+that name; never by the name alone, and None when two chats fit. `from_dana`: it is Dana's own bot.
 
 **Sending.** `send_text` (`source=` the channel: `whatsapp`, `telegram`, `gmail`): `async def f(user, to_key, text, *,
 reply_to="") -> str`, the sent message's id ("" when the app names none); `ValueError` in plain words when it was not

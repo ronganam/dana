@@ -18,6 +18,7 @@ from core.db import connection
 from core.screens import Action, Done, Input, MAX_INPUTS, MAX_PARAGRAPH, Open, Option, Refused, Row, Screen, ScreenContext
 from core.screens import Section as Part
 from core.speak_choices import ANSWERED, LEVELS
+from core.speak_store import PER_DAY_MAX
 from core.users import User
 from addons.essentials.addon import addon
 
@@ -144,7 +145,7 @@ def _input(kind: str) -> str:
               description="What Dana told you by herself")
 def noticed_screen(user: User, ctx: ScreenContext) -> Screen:
     rows = speak_store.listed(user, since=ctx.now - datetime.timedelta(days=PAGE_DAYS))
-    per_day, kinds = speak_choices.choices(user)
+    kinds = speak_choices.choices(user)[1]
     parts = []
     for title, state in (("Waiting", speak_store.HELD), ("Told you", speak_store.SAID),
                          ("Shown quietly", speak_store.QUIET), ("Left out", speak_store.DROPPED)):
@@ -157,17 +158,18 @@ def noticed_screen(user: User, ctx: ScreenContext) -> Screen:
                    action=Action("Put back", action="say_put_back", args={"kind": k["kind"]})) for k in kinds if k["why"]]
     if changed:
         parts.append(Part("Changed", rows=changed))
-    parts.append(Part(rows=[Row("How Dana tells you", f"What at once, what quietly, and up to {per_day} messages a day",
+    parts.append(Part(rows=[Row("How Dana tells you", " · ".join(f"{n['label']}: {n['value']}" for n in speak_choices.numbers(user)) + " a day",
                                 icon="bell", open=Open("noticed_how"))]))
     return Screen("What Dana noticed", "What Dana told you by herself, and why", sections=parts)
 
 
-@addon.screen("noticed_how", title="How Dana tells you", icon="bell", nav=False)
+@addon.screen("noticed_how", title="How Dana tells you", icon="bell", order=30,
+              description="How many messages a day, and what comes at once")
 def noticed_how(user: User, ctx: ScreenContext) -> Screen:
-    per_day, kinds = speak_choices.choices(user)
+    kinds = speak_choices.choices(user)[1]
     options = [Option(level, label) for level, label in LEVELS.items()]
-    parts = [Part("How often", text=f"After that, what can't wait may still come, up to {speak.DEADLINES_PER_DAY} more a day.",
-                  inputs=[Input("per_day", "Messages a day, 0 to 6", type="number", value=per_day)],
+    parts = [Part("How many a day", text=f"0 to {PER_DAY_MAX}. What is over the number is only shown on your day.",
+                  inputs=[Input(_input(n["name"]), n["label"], type="number", value=n["value"]) for n in speak_choices.numbers(user)],
                   submit=Action("Save", action="say_number"))]
     for i in range(0, len(kinds), MAX_INPUTS):
         parts.append(Part("What and when" if i == 0 else "", inputs=[
@@ -205,9 +207,9 @@ async def screen_answer(user: User, args: Dict[str, Any]) -> Done:
     return Done(done["message"], undo=done.get("undo_id"))
 
 
-def _choose(user: User, levels: Dict[str, str], per_day: Optional[int] = None) -> Done:
+def _choose(user: User, levels: Dict[str, str], daily: Optional[Dict[str, int]] = None) -> Done:
     try:
-        undo_id = speak_choices.choose(user, levels, per_day)
+        undo_id = speak_choices.choose(user, levels, daily)
     except speak_choices.Refused as e:
         raise Refused(str(e), e.status) from None
     return Done("Saved" if undo_id else "Nothing changed", undo=undo_id)
@@ -230,8 +232,11 @@ async def screen_put_back(user: User, args: Dict[str, Any]) -> Done:
 
 @addon.screen_action("say_number")
 async def screen_number(user: User, args: Dict[str, Any]) -> Done:
+    names = {_input(n["name"]): n["name"] for n in speak_choices.numbers(user)}
     try:
-        number = int(args.get("per_day"))
+        daily = {names[k]: int(v) for k, v in args.items() if k in names}
     except (TypeError, ValueError):
-        raise Refused("Say how many messages a day, 0 to 6") from None
-    return _choose(user, {}, number)
+        daily = {}
+    if not daily:
+        raise Refused(f"Say how many a day, 0 to {PER_DAY_MAX}")
+    return _choose(user, {}, daily)

@@ -648,11 +648,16 @@ class SayKind:
     line and in the next briefing). The user can change it, also to never. Every kind needs its
     ``@addon.still_true(name)``, asked right before something that waited is said.
     ``own_entry``: the addon's ``@addon.day_past`` already has an entry for the same thing on the day's line
-    (with its own button), so Dana adds none there."""
+    (with its own button), so Dana adds none there.
+    ``per_day``: the kind is counted by itself, not among the day's messages, up to this many a day until the user
+    chooses another number, and each is a message of its own (never "3 things", nor a line of the briefing): for what
+    is acted on from its notification. ``counted`` names that number for the user ("Prepared answers")."""
     name: str
     label: str
     level: str = QUIET
     own_entry: bool = False
+    per_day: int = 0
+    counted: str = ""
 
     def __post_init__(self) -> None:
         owner = f"SayKind({self.name!r})"
@@ -661,6 +666,10 @@ class SayKind:
         _line(owner, "label", self.label, MAX_SAY_LABEL)
         if self.level not in SAY_LEVELS:
             raise ValueError(f"{owner}: level {self.level!r} is not one of {', '.join(SAY_LEVELS)}")
+        if not isinstance(self.per_day, int) or self.per_day < 0 or bool(self.per_day) != bool(self.counted):
+            raise ValueError(f"{owner}: per_day= is a number of its own and counted= its name; give both or neither")
+        if self.counted:
+            _line(owner, "counted", self.counted, MAX_SAY_LABEL)
 
 
 # --- Search ---------------------------------------------------------------------------
