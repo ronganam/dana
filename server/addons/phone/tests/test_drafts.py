@@ -19,6 +19,8 @@ import testenv  # first: clean env, temp DB removed at exit, no .env (see testen
 testenv.isolate("drafts_test")
 from cryptography.fernet import Fernet  # noqa: E402
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
+# Two in the afternoon wherever it runs: a question of three hours ago is today's, not yesterday's just after midnight.
+os.environ["TIMEZONE"] = "Etc/GMT%+d" % (datetime.datetime.now(datetime.timezone.utc).hour - 14)
 
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402

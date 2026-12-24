@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.car
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -506,6 +507,7 @@ class CarTalk(private val carContext: CarContext) {
     /** What the car's microphone took: [audio] null when nobody spoke; [line] the socket it was streamed over. */
     private class Heard(val audio: ByteArray?, val line: VoiceLine?)
 
+    @SuppressLint("MissingPermission") // its only caller checks RECORD_AUDIO first
     private suspend fun recordFromCar(ask: Ask): Heard {
         val rec = try { CarAudioRecord.create(carContext) } catch (e: Exception) { throw CarMicException(e) }
         record = rec

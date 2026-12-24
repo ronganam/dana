@@ -109,7 +109,7 @@ def test_discovery():
           str([k.name for k in all_addons()]))
     check("discovery: the loader's order is the order", list(loader.loaded()) == EXPECTED_ORDER)
     tools = all_tools()
-    check("discovery: 137 tools", len(tools) == 137, str(len(tools)))
+    check("discovery: 139 tools", len(tools) == 139, str(len(tools)))
     check("discovery: tool names unique", len({t.name for t in tools}) == len(tools))
     without = ("cameras", "mcp", "matters", "travel", "pages", "bitwarden")
     check("discovery: cameras, matters, travel, pages and bitwarden (no tools) and mcp (its tools come from each user's servers at run time) have none, "
@@ -123,7 +123,7 @@ def test_discovery():
           == ["get_current_time", "whats_up", "request_user_selection", "show", "get_weather", "web_search", "share_item",
               "run_code",
               "get_dashboard", "set_dashboard", "where_was_i",
-              registry.LOAD_TOOL])
+              registry.LOAD_TOOL, "start_navigation", "start_call"])
     check("discovery: ops is admin only, core is everyone's",
           get_addon("ops").requires == "ops" and get_addon("essentials").everyone)
     for t in tools[:3] + tools[-3:]:
