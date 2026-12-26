@@ -27,7 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from core import action_log, briefing, cards, routine, shade, zones
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import parse_time
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -225,7 +225,7 @@ class _Places:
 
 
 def _woke(user: User, now: datetime.datetime) -> bool:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT 1 FROM wake_log WHERE user_id = ? AND date = ?",
                            (user.id, routine.day_of(now).isoformat())).fetchone()
     return row is not None or not routine.DAY_START <= now.hour < WOKE_BY_HOUR

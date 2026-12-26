@@ -33,7 +33,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 from core import budget, clock, llm, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.people import briefs as people_briefs
 from addons.phone import event_types, loops
@@ -70,7 +70,7 @@ def recent_call(call: Dict[str, Any], hours: float) -> Optional[datetime.datetim
 def apply_analysis(user: User, call_id: str, analysis: Dict[str, Any], *, replace_text: bool = True,
                    create_suggestions: bool = True, only_future: bool = False) -> int:
     """Store an analysis on ``user``'s call; returns the number of suggestions made (0: not their call)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM phone_calls WHERE id = ? AND user_id = ?", (call_id, user.id)).fetchone()
         if not row:
             return 0
@@ -155,7 +155,7 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
         except Exception as e:
             logger.error(f"Transcription failed for call {call_id}: {err_text(e)}")
             transcript = f"{FAILED_TRANSCRIPT_PREFIX}: {err_text(e)}]"
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: calls_store.get_row(owner, call_id) checked above
             conn.execute("UPDATE phone_calls SET transcript = ? WHERE id = ?", (transcript, call_id))
             conn.commit()
@@ -219,7 +219,7 @@ def request_reanalysis(user: User, call_id: str, custom_instructions: str) -> No
 
 def resume_unfinished(user: User) -> int:
     """Re-queue ``user``'s calls left in 'processing' by a restart."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         ids = [r["id"] for r in conn.execute("SELECT id FROM phone_calls WHERE status = 'processing' AND user_id = ?",
                                              (user.id,)).fetchall()]
     for cid in ids:

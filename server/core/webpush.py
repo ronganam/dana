@@ -59,7 +59,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from core import approval_text, public_url, same_origin, server_settings
 from core.addons import crypto
-from core.db import get_db_connection
+from core.db import connection
 from core.users import INSECURE_DEV_ENV, User
 
 logger = logging.getLogger(__name__)
@@ -284,7 +284,7 @@ def subscribe(user: User, subscription: Any, origin: str = "", browser: str = ""
     endpoint = check_endpoint(subscription.get("endpoint"))
     p256dh, auth = _check_keys(subscription["keys"].get("p256dh"), subscription["keys"].get("auth"))
     sub_id = uuid.uuid4().hex[:16]
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: one row per endpoint, whoever's: only the browser holding it can subscribe it
         conn.execute("DELETE FROM webpush_subscriptions WHERE endpoint = ?", (endpoint,))
         conn.execute("INSERT INTO webpush_subscriptions (id, user_id, endpoint, p256dh, auth, origin, browser, "
@@ -297,7 +297,7 @@ def subscribe(user: User, subscription: Any, origin: str = "", browser: str = ""
 
 def unsubscribe(user: User, endpoint: str = "", sub_id: str = "") -> bool:
     """Remove ``user``'s subscription by its endpoint or id. False: none of theirs."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("DELETE FROM webpush_subscriptions WHERE user_id = ? AND (endpoint = ? OR id = ?)",
                            (user.id, endpoint or "\x00", sub_id or "\x00"))
         conn.commit()
@@ -306,7 +306,7 @@ def unsubscribe(user: User, endpoint: str = "", sub_id: str = "") -> bool:
 
 def subscriptions(user: User) -> List[Dict[str, Any]]:
     """``user``'s browsers (never an endpoint or a key): id, browser, created_at, last_ok_at, last_error."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, browser, created_at, last_ok_at, last_error FROM webpush_subscriptions "
                             "WHERE user_id = ? ORDER BY created_at DESC", (user.id,)).fetchall()
     return [dict(r) for r in rows]
@@ -314,14 +314,14 @@ def subscriptions(user: User) -> List[Dict[str, Any]]:
 
 def has_subscription(user: User) -> bool:
     """Whether ``user`` has a browser to push to."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT 1 FROM webpush_subscriptions WHERE user_id = ? LIMIT 1",
                             (user.id,)).fetchone() is not None
 
 
 def subscribed(user: User, endpoint: str) -> bool:
     """Whether this ``endpoint`` (the browser asking) is one of ``user``'s subscriptions."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT 1 FROM webpush_subscriptions WHERE user_id = ? AND endpoint = ?",
                             (user.id, endpoint)).fetchone() is not None
 
@@ -406,7 +406,7 @@ def _topic(tag: str) -> str:
 
 
 def _mark(sub_id: str, error: Optional[str]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         if error is None:
             # scoped: the subscription row the push just went to (its id is unique)
             conn.execute("UPDATE webpush_subscriptions SET last_ok_at = ?, last_error = NULL WHERE id = ?",
@@ -418,7 +418,7 @@ def _mark(sub_id: str, error: Optional[str]) -> None:
 
 
 def _drop(sub_id: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the push service said this subscription is gone
         conn.execute("DELETE FROM webpush_subscriptions WHERE id = ?", (sub_id,))
         conn.commit()
@@ -473,7 +473,7 @@ async def send(user: User, kind: str, data: Dict[str, Any]) -> bool:
     shown = render(kind, data)
     if shown is None:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         subs = [dict(r) for r in conn.execute("SELECT id, endpoint, p256dh, auth, origin FROM webpush_subscriptions "
                                               "WHERE user_id = ?", (user.id,)).fetchall()]
     if not subs:

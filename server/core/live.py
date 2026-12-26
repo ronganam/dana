@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Union
 from core import action_log, clock, dashboard_events, notify, same_origin, shade, users
 from core.addons import registry
 from core.addons.addon import Addon, get_addon
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -502,7 +502,7 @@ def _current(row: sqlite3.Row) -> Current:
 
 
 def _row(user: User, addon: str, key: str, *, running: bool = True) -> Optional[sqlite3.Row]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT * FROM live_activities WHERE user_id = ? AND addon = ? AND key = ?"
                             + (" AND ended_at IS NULL" if running else ""), (user.id, addon, key)).fetchone()
 
@@ -537,7 +537,7 @@ def get(user: User, addon: Addon, key: str) -> Optional[Current]:
 
 def active(user: User) -> List[Current]:
     """``user``'s running activities, newest-updated first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM live_activities WHERE user_id = ? AND ended_at IS NULL "
                             "ORDER BY updated_at DESC", (user.id,)).fetchall()
     return [_current(r) for r in rows]
@@ -546,7 +546,7 @@ def active(user: User) -> List[Current]:
 def listed(user: User) -> List[Current]:
     """What ``user``'s clients get: the running activities and the ended ones
     kept for their final, newest-updated first (never the gone rows)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM live_activities WHERE user_id = ? "
                             "AND (ended_at IS NULL OR final IS NOT NULL) ORDER BY updated_at DESC",
                             (user.id,)).fetchall()
@@ -572,7 +572,7 @@ async def start(user: User, addon: Addon, key: str, activity: Activity) -> Curre
     old = _row(user, addon.name, key, running=False)
     rev = int(old["rev"]) + 1 if old else 1
     selected = _resolve("", activity)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "INSERT INTO live_activities (user_id, addon, key, state, selected, rev, alert_seen, started_at, "
             "updated_at, refreshed_at, refresh_at, ends_at, ended_at, final) "
@@ -600,7 +600,7 @@ async def _update(user: User, addon: str, key: str, activity: Activity) -> Optio
     state = json.dumps(_store_dict(activity), ensure_ascii=False)
     refresh_at = _next_refresh(addon, activity, _parse_time(row["refreshed_at"]))  # type: ignore[arg-type]
     if _view(old.activity, old.selected) == _view(activity, selected):
-        with get_db_connection() as conn:  # nothing a client sees changed: no rev, no push
+        with connection() as conn:  # nothing a client sees changed: no rev, no push
             conn.execute("UPDATE live_activities SET state = ?, refresh_at = ? WHERE user_id = ? AND addon = ? "
                          "AND key = ? AND ended_at IS NULL", (state, refresh_at, user.id, addon, key))
             conn.commit()
@@ -608,7 +608,7 @@ async def _update(user: User, addon: str, key: str, activity: Activity) -> Optio
     now = clock.now()
     new_alert = bool(activity.alert) and activity.alert != row["alert_seen"]
     alert_seen = activity.alert if new_alert else row["alert_seen"]
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE live_activities SET state = ?, selected = ?, rev = rev + 1, alert_seen = ?, "
                      "updated_at = ?, refresh_at = ?, ends_at = ? WHERE user_id = ? AND addon = ? AND key = ? "
                      "AND ended_at IS NULL",
@@ -634,7 +634,7 @@ async def _end(user: User, addon: str, key: str, final: Optional[Final]) -> bool
     if final is not None:
         _check_final(final)
     now = _db_time(clock.now())
-    with get_db_connection() as conn:  # without a final the row stays hidden (gone), keeping its rev
+    with connection() as conn:  # without a final the row stays hidden (gone), keeping its rev
         cur = conn.execute("UPDATE live_activities SET ended_at = ?, final = ?, rev = rev + 1, updated_at = ?, "
                            "refresh_at = NULL WHERE user_id = ? AND addon = ? AND key = ? AND ended_at IS NULL",
                            (now, json.dumps(_final_dict(final), ensure_ascii=False) if final is not None else None,
@@ -738,7 +738,7 @@ async def select(user: User, live_id: str, choice: str) -> Optional[Current]:
     if choice == c.selected:
         return c
     now = clock.now()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE live_activities SET selected = ?, rev = rev + 1, updated_at = ? WHERE user_id = ? "
                      "AND addon = ? AND key = ? AND ended_at IS NULL", (choice, _db_time(now), user.id, c.addon, c.key))
         conn.commit()
@@ -789,7 +789,7 @@ async def stop(user: User, live_id: str) -> bool:
         return False
     c = _current(row)
     if c.ended_at is not None:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE live_activities SET final = NULL, rev = rev + 1, updated_at = ? WHERE user_id = ? "
                          "AND addon = ? AND key = ? AND final IS NOT NULL",
                          (_db_time(clock.now()), user.id, addon, key))
@@ -853,7 +853,7 @@ def _flush() -> int:
 # --- The loop ----------------------------------------------------------------------------
 
 async def _expire(now: datetime.datetime) -> int:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the server-wide expiry pass; each row is ended for its own user below
         rows = conn.execute("SELECT user_id, addon, key FROM live_activities WHERE ended_at IS NULL "
                             "AND ends_at IS NOT NULL AND ends_at <= ?", (_db_time(now),)).fetchall()
@@ -868,7 +868,7 @@ async def _expire(now: datetime.datetime) -> int:
 def _purge(now: datetime.datetime) -> int:
     """Finals older than FINAL_KEEP leave the list (their rows stay, gone); gone
     rows older than GONE_KEEP are deleted. How many finals left."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide retention of ended activities (FINAL_KEEP listed, GONE_KEEP for their rev)
         cur = conn.execute("UPDATE live_activities SET final = NULL WHERE ended_at IS NOT NULL "
                            "AND final IS NOT NULL AND ended_at <= ?", (_db_time(now - FINAL_KEEP),))
@@ -899,7 +899,7 @@ def _refresh_due(now: datetime.datetime) -> int:
     """Start the due ``live_refresh`` calls as background tasks, each marked
     first (a slow or failing one is not called again at once) and skipped
     while the last one for that activity is still running. How many started."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the server-wide refresh pass; each row's hook runs as its own user below
         rows = conn.execute("SELECT * FROM live_activities WHERE ended_at IS NULL AND refresh_at IS NOT NULL "
                             "AND refresh_at <= ? ORDER BY refresh_at", (_db_time(now),)).fetchall()
@@ -911,7 +911,7 @@ def _refresh_due(now: datetime.datetime) -> int:
         if k in _inflight or user is None:
             continue
         c = _current(r)
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE live_activities SET refreshed_at = ?, refresh_at = ? WHERE user_id = ? "
                          "AND addon = ? AND key = ? AND ended_at IS NULL",
                          (_db_time(now), _next_refresh(c.addon, c.activity, now), user.id, c.addon, c.key))

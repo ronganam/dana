@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import authorship, outbound
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import sharing
 from addons.knowledge import media, projects
@@ -94,7 +94,7 @@ def _section_of(project_id: Optional[str], section_id: Any) -> Optional[str]:
     section_id = clean_str(section_id)
     if not section_id:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT project_id FROM project_sections WHERE id = ?", (section_id,)).fetchone()
     if row is None or row["project_id"] != project_id:
         raise WrongSection()
@@ -106,7 +106,7 @@ def entry_row(user: Optional[User], entry_id: Optional[str]) -> Optional[Dict[st
     if not entry_id:
         return None
     where, args = visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(f"SELECT * FROM entries WHERE id = ? AND {where}", (entry_id, *args)).fetchone()
     return dict(row) if row else None
 
@@ -148,7 +148,7 @@ def list_entries(user: User, project_id: str) -> List[Dict[str, Any]]:
     if projects.access(user, project_id) is None:
         return []
     from addons.knowledge.files import files_of  # files imports this module
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: project access checked above (projects.access)
         rows = conn.execute("SELECT * FROM entries WHERE project_id = ? ORDER BY created_at DESC",
                             (project_id,)).fetchall()
@@ -171,7 +171,7 @@ def entry_previews(user: User, project_id: str, kind: Optional[str] = None, stat
         where += " AND status = ?"
         args.append(status)
     args.append(max(1, min(int(limit or 50), 200)))
-    with get_db_connection() as db:
+    with connection() as db:
         rows = db.execute(
             # scoped: project access checked above (projects.access)
             f"""
@@ -239,7 +239,7 @@ def search_entries(user: User, query: str, project_id: Optional[str] = None, lim
     sql += " ORDER BY rank LIMIT ?"
     args.append(limit)
 
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql, [fts_match_query(query), *args]).fetchall()
         if not rows and words > 1:
             rows = conn.execute(sql, [fts_match_query(query, any_word=True), *args]).fetchall()
@@ -266,7 +266,7 @@ def matching_ids(user: Optional[User], fts: str, like: str, limit: int = 30) -> 
     ``like`` (``\\`` escapes) — for the search box (``core/search.py``)."""
     where, args = visible_sql(user)
     found: Dict[str, None] = {}
-    with get_db_connection() as conn:
+    with connection() as conn:
         if fts:
             try:
                 for r in conn.execute(f"SELECT e.id FROM entries_fts JOIN entries e ON e.id = entries_fts.id "
@@ -287,7 +287,7 @@ def search_rows(user: Optional[User], ids: List[str]) -> List[Dict[str, Any]]:
         return []
     where, args = visible_sql(user)
     marks = ",".join("?" * len(ids))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT e.id, e.title, e.kind, e.project_id, p.title AS project FROM entries e "
                             f"LEFT JOIN projects p ON p.id = e.project_id WHERE e.id IN ({marks}) AND {where}",
                             (*ids, *args)).fetchall()
@@ -339,7 +339,7 @@ async def create_entry(user: User, project_id: str, *, kind: str = "note", title
     texts = {c: v for c, v in (("title", clean_str(title)), ("body", body or ""), ("fields", clean_fields(fields)),
                                ("tags", clean_tags(tags)), ("url", clean_str(url))) if v not in ("", "[]", None)}
     marks = authorship.writes(None, list(texts), values=texts)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             """
             INSERT INTO entries (id, project_id, kind, title, body, fields, status, priority, due_at, tags, url,
@@ -430,7 +430,7 @@ def update_entry(user: User, entry_id: str, *, kind: Optional[str] = None, title
         marks = authorship.writes(current, list(written), TEXT_COLUMNS, written)
         sets.append("written_by_app = ?"); args.append(marks[authorship.SUMMARY])
         sets.append("app_text = ?"); args.append(marks[authorship.MARKS])
-    with get_db_connection() as conn:
+    with connection() as conn:
         if sets:
             sets.append("updated_at = CURRENT_TIMESTAMP")
             # scoped: writable_entry(user, entry_id) checked above
@@ -452,7 +452,7 @@ def delete_entry(user: User, entry_id: str) -> bool:
         writable_entry(user, entry_id)
     except LookupError:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         files.forget_entries(conn, [entry_id])
         # scoped: writable_entry(user, entry_id) checked above
         rows = conn.execute("DELETE FROM entries WHERE id = ?", (entry_id,)).rowcount

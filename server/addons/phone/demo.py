@@ -10,7 +10,7 @@ import uuid
 from typing import Any, Tuple
 
 from core.addons import DemoContext
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import loops, parties
 from addons.phone.addon import addon
@@ -69,7 +69,7 @@ def _questions(user: User, ctx: DemoContext) -> int:
             now=ctx.now)
         draft = {"to": who, "options": [{"label": label, "text": answer} for label, answer in options], "missing": list(missing)}
         made = ctx.ago(hours=hours - loops.SHOW_AFTER_HOURS).astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE phone_loops SET shown_at = ?, draft = ?, draft_at = ?, draft_for = ? WHERE id = ? AND user_id = ?",
                          (made, json.dumps(draft, ensure_ascii=False), made, message, loop_id, user.id))
             conn.commit()
@@ -82,7 +82,7 @@ def demo_phone(user: User, ctx: DemoContext) -> int:
     sorted notifications and two questions with an answer ready for the first demo
     user; one notification for the others."""
     rows = _questions(user, ctx) if ctx.index == 0 else 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         if ctx.index == 0:
             for ago, caller, number, direction, seconds, title, summary, transcript, importance, s in CALLS:
                 call_id = str(uuid.uuid4())

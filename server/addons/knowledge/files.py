@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from core import llm, paths, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.knowledge import entries
 from addons.knowledge.values import clean_str, serialize_file
@@ -56,7 +56,7 @@ def files_of(entry_ids: Iterable[str]) -> Dict[str, List[Dict[str, Any]]]:
     if not ids:
         return {}
     out: Dict[str, List[Dict[str, Any]]] = {}
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT * FROM entry_files WHERE entry_id IN ({','.join('?' * len(ids))}) "
                             "ORDER BY created_at, rowid", ids).fetchall()
     for row in rows:
@@ -86,7 +86,7 @@ def add_file(user: User, entry_id: str, name: str, mime: str, data: bytes, *, so
     suffix = Path(name).suffix.lower()[:10] or (mimetypes.guess_extension(mime) or "")
     stored = f"{file_id}{suffix}"
     (_dir() / stored).write_bytes(data)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "INSERT INTO entry_files (id, entry_id, name, mime, size, stored, note, transcript, source, created_by) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -125,7 +125,7 @@ async def _read(file_id: str, data: bytes, mime: str, owner_id: str) -> str:
         logger.warning(f"Reading knowledge file {file_id} failed: {e}")
         return ""
     if text:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE entry_files SET transcript = ? WHERE id = ?", (text, file_id))
             conn.commit()
     return text
@@ -159,7 +159,7 @@ async def fill_texts(owner_id: str, entry_files: List[Dict[str, Any]], timeout: 
 
 
 def _stored_path(file_id: str) -> Optional[Path]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT stored FROM entry_files WHERE id = ?", (file_id,)).fetchone()
     path = (_dir() / row["stored"]).resolve() if row else None
     return path if path is not None and path.parent == _dir().resolve() and path.is_file() else None
@@ -167,7 +167,7 @@ def _stored_path(file_id: str) -> Optional[Path]:
 
 def entry_of(file_id: str) -> Optional[str]:
     """The entry a file is on (None: no such file); who may see it is :func:`file_row`'s check."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: only the entry id; file_row(user, entry_id, file_id) checks the user can see it
         row = conn.execute("SELECT entry_id FROM entry_files WHERE id = ?", (file_id,)).fetchone()
     return row["entry_id"] if row else None
@@ -177,7 +177,7 @@ def file_row(user: Optional[User], entry_id: str, file_id: str) -> Optional[Dict
     """The file row when ``user`` can see the entry it is on."""
     if entries.entry_row(user, entry_id) is None:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM entry_files WHERE id = ? AND entry_id = ?", (file_id, entry_id)).fetchone()
     return dict(row) if row else None
 
@@ -207,7 +207,7 @@ def update_file(user: User, entry_id: str, file_id: str, *, name: Optional[str] 
     row = file_row(user, entry_id, file_id)
     if row is None:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         if name is not None and clean_str(name):
             conn.execute("UPDATE entry_files SET name = ? WHERE id = ?", (_clean_name(name, row["mime"]), file_id))
         if note is not None:
@@ -230,7 +230,7 @@ def delete_file(user: User, entry_id: str, file_id: str) -> bool:
     row = file_row(user, entry_id, file_id)
     if row is None:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM entry_files WHERE id = ?", (file_id,))
         conn.commit()
     _unlink([row["stored"]])

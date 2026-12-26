@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.addons import marks as text_marks
 from core import authorship
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.shopping import aisles, events, history, values
 from addons.shopping.journal import Journal
@@ -52,7 +52,7 @@ def clear_old(tx: events.Change, list_id: str) -> int:
 def expire(list_id: str) -> None:
     """Before a read: clear the list's old bought items when there are any."""
     cutoff = iso(values.utc_now() - CLEAR_AFTER)
-    with get_db_connection() as conn:
+    with connection() as conn:
         old = conn.execute("SELECT 1 FROM shopping_items WHERE list_id = ? AND checked = 1 AND checked_at < ? LIMIT 1",
                            (list_id, cutoff)).fetchone()
     if old:
@@ -97,13 +97,13 @@ def rows(conn: sqlite3.Connection, list_id: str) -> List[sqlite3.Row]:
 def list_items(lst: ShoppingList) -> List[Dict[str, Any]]:
     """The items of ``lst`` in display order (old bought items cleared first)."""
     expire(lst.id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [payload(r) for r in rows(conn, lst.id)]
 
 
 def get(lst: ShoppingList, item_id: str) -> Optional[Dict[str, Any]]:
     """Item ``item_id`` when it is on ``lst`` (None otherwise)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM shopping_items WHERE id = ? AND list_id = ?", (item_id, lst.id)).fetchone()
     return payload(row) if row else None
 
@@ -122,7 +122,7 @@ def find(lst: ShoppingList, ref: str, prefer_checked: Optional[bool] = None) -> 
     no item, the candidates."""
     expire(lst.id)
     ref = (ref or "").strip()
-    with get_db_connection() as conn:
+    with connection() as conn:
         all_rows = rows(conn, lst.id)
     by_id = [r for r in all_rows if r["id"] == ref]
     if by_id:
@@ -452,6 +452,6 @@ def forget_suggestion(user: User, lst: ShoppingList, name: str, source: str = ""
 def search(lst: ShoppingList, like: str, limit: int = 30) -> List[sqlite3.Row]:
     """``id, name, checked`` of the items of ``lst`` whose name matches the SQL
     LIKE pattern ``like`` (``\\`` escapes), to buy first (the search box)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT id, name, checked FROM shopping_items WHERE list_id = ? AND name LIKE ? "
                             "ESCAPE '\\' ORDER BY checked, seq LIMIT ?", (lst.id, like, limit)).fetchall()

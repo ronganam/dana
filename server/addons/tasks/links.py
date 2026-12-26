@@ -11,7 +11,7 @@ import sqlite3
 import uuid
 from typing import Any, Dict, List, Optional, Sequence
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 
@@ -24,20 +24,20 @@ def link_task(task_id: str, ref_type: str, ref_id: str, role: str = "origin",
     if conn is not None:
         conn.execute(sql, args)
         return
-    with get_db_connection() as c:
+    with connection() as c:
         c.execute(sql, args)
         c.commit()
 
 
 def unlink_task(task_id: str, ref_type: str, ref_id: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM task_links WHERE task_id = ? AND ref_type = ? AND ref_id = ?",
                      (task_id, ref_type, ref_id))
         conn.commit()
 
 
 def is_linked(task_id: str, ref_type: str, ref_id: str) -> bool:
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT 1 FROM task_links WHERE task_id = ? AND ref_type = ? AND ref_id = ?",
                             (task_id, ref_type, ref_id)).fetchone() is not None
 
@@ -49,7 +49,7 @@ def forget_ref(ref_type: str, ref_id: str, conn: Optional[sqlite3.Connection] = 
     if conn is not None:
         conn.execute(sql, args)
         return
-    with get_db_connection() as c:
+    with connection() as c:
         c.execute(sql, args)
         c.commit()
 
@@ -86,7 +86,7 @@ def links_for_tasks(user: Optional[User], task_ids: Sequence[str]) -> Dict[str, 
         return {}
     out: Dict[str, List[Dict[str, Any]]] = {}
     uid = user.id if user is not None else ""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             """
             SELECT l.task_id, l.ref_type, l.ref_id, l.role, l.created_at,

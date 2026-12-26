@@ -8,7 +8,7 @@ import datetime
 import logging
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.config import for_each_user
 from addons.phone.notifications.store import delete_ids
@@ -22,7 +22,7 @@ def purge_old(user: User, days: int = RETENTION_DAYS) -> int:
     if days <= 0:
         return 0
     cutoff = (clock.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         ids = [r["id"] for r in conn.execute(
             "SELECT id FROM notifications WHERE user_id = ? AND posted_at < ? AND id NOT IN "
             "(SELECT ref_id FROM task_links WHERE ref_type = 'notification' AND role = 'origin')",

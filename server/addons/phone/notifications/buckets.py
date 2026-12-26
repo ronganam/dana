@@ -11,7 +11,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 from core import undo
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.notifications import processing, rules, triage
 from addons.phone.notifications.values import BUCKETS, s, triage_of
@@ -58,7 +58,7 @@ def reapply_rule(user: User, package: str, sender: str, action: str, *,
         " AND (sender = ? OR (is_group = 1 AND conversation = ?))" if sender else "")
     params: List[Any] = [user.id, package] + ([sender, sender] if sender else [])
     untriaged: List[str] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             # scoped: where starts with user_id = ? (above)
             f"SELECT id, sender, conversation, is_group, bucket, priority, priority_score, category, triage, triage_status "
@@ -114,7 +114,7 @@ def move(user: User, ids: List[str], bucket: str) -> Dict[str, Any]:
     if bucket not in BUCKETS:
         raise ValueError(f"bucket must be one of: {', '.join(BUCKETS)}")
     before: List[Dict[str, Any]] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         for nid in dict.fromkeys(i for i in ids if isinstance(i, str) and i):
             r = conn.execute("SELECT id, bucket, priority, triage FROM notifications "
                              "WHERE id = ? AND user_id = ? AND status = 'active'", (nid, user.id)).fetchone()
@@ -145,7 +145,7 @@ def move(user: User, ids: List[str], bucket: str) -> Dict[str, Any]:
     message = f"Moved {n} notification{'s' if n != 1 else ''} to {label}"
 
     def _undo():
-        with get_db_connection() as conn:
+        with connection() as conn:
             for b in before:
                 conn.execute("UPDATE notifications SET bucket = ?, priority = ?, triage = ?, "
                              "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
@@ -158,7 +158,7 @@ def move(user: User, ids: List[str], bucket: str) -> Dict[str, Any]:
 def restore_buckets(user: User, before: List[Dict[str, Any]]) -> int:
     """Undo of :func:`reapply_rule`: put bucket and priority back."""
     n = 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         for b in before:
             n += conn.execute("UPDATE notifications SET bucket = ?, priority = ?, updated_at = CURRENT_TIMESTAMP "
                               "WHERE id = ? AND user_id = ?", (b["bucket"], b["priority"], b["id"], user.id)).rowcount
@@ -173,7 +173,7 @@ def change_rule(user: User, package: str, action: str, sender: str = "", *, appl
 
     Returns ``{package, sender, action, reapplied?, moved, message, undo_id}``."""
     package, sender = s(package, 200), s(sender, 200)
-    with get_db_connection() as conn:
+    with connection() as conn:
         prev = conn.execute("SELECT action FROM notification_rules WHERE user_id = ? AND package = ? AND sender = ?",
                             (user.id, package, sender)).fetchone()
         app = rules.app_name(conn, user, package)

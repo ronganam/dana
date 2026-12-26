@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import authorship, cards, user_profile
 from core.text import untrusted
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import loops, suggestions as phone_suggestions
 from addons.phone.calls import store as calls_store
@@ -75,7 +75,7 @@ def call_block(user: Optional[User], call_id: str, transcript_chars: int = 6000)
 
 def _notification_block(user: Optional[User], notification_id: str) -> str:
     """``user``'s notification as prompt text."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?",
                          (notification_id, user.id if user is not None else "")).fetchone()
     if not n:

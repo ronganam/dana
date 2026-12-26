@@ -45,7 +45,7 @@ from core import clock, events
 from core.signal_history import place_facts, remember
 from core.addons import registry
 from core.addons.helpers import parse_time
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ def sources(user: User, signal: str) -> List[SourceState]:
     hooks = registry.providers(source_key(signal), user)
     if not hooks:
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = {r["source"]: r for r in conn.execute(
             "SELECT source, last_at, detail FROM signal_sources WHERE user_id = ? AND signal = ?",
             (user.id, signal)).fetchall()}
@@ -147,7 +147,7 @@ def record(user: User, signal: str, source: str, detail: str = "",
     """Remember that ``source`` delivered ``signal`` for ``user`` (``at``:
     when it happened, default now; an older time never replaces a newer one)."""
     when = _utc_iso(at or datetime.datetime.now(datetime.timezone.utc))
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO signal_sources (user_id, signal, source, last_at, detail) VALUES (?, ?, ?, ?, ?) "
                      "ON CONFLICT(user_id, signal, source) DO UPDATE SET "
                      "detail = CASE WHEN excluded.last_at >= signal_sources.last_at THEN excluded.detail "

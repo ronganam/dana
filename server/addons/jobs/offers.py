@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from core import budget, clock, llm, now as now_screen
 from core.addons import registry, store as addon_store
 from core.addons.addon import get_addon
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.jobs import service, store
@@ -53,7 +53,7 @@ SCHEMA: Dict[str, Any] = {
 # --- The rows -------------------------------------------------------------------------------------------
 
 def _rows(user: User, where: str = "", *args: Any) -> List[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT {_COLUMNS} FROM job_offers WHERE user_id = ?{where} ORDER BY id DESC",
                             (user.id, *args)).fetchall()
     return [dict(r) for r in rows]
@@ -66,20 +66,20 @@ def get(user: User, offer_id: Any) -> Optional[Dict[str, Any]]:
 
 
 def _set(user: User, offer_id: int, state: str, job_id: Optional[int] = None) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE job_offers SET state = ?, job_id = ?, answered_at = ? WHERE id = ? AND user_id = ?",
                      (state, job_id, None if state == OPEN else store.utc(), offer_id, user.id))
         conn.commit()
 
 
 def _pause(user: User) -> Dict[str, Any]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT noes, until FROM job_offer_pause WHERE user_id = ?", (user.id,)).fetchone()
     return dict(r) if r else {"noes": 0, "until": None}
 
 
 def _set_pause(user: User, noes: int, until: Optional[str]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO job_offer_pause (user_id, noes, until) VALUES (?, ?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET noes = excluded.noes, until = excluded.until",
                      (user.id, noes, until))
@@ -219,7 +219,7 @@ async def look(user: User) -> Optional[Dict[str, Any]]:
 
 def add(user: User, task: Mapping[str, Any], first_step: str, needs: str, confidence: float) -> Dict[str, Any]:
     """Keep the offer to take ``task``; returns it."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM job_offers WHERE user_id = ? AND task_id = ? AND state = ?", (user.id, task["id"], LAPSED))
         conn.execute("INSERT INTO job_offers (user_id, task_id, title, first_step, needs, confidence, created_at, task_text) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -283,7 +283,7 @@ def resume(user: User) -> None:
 
 def allow_again(user: User, offer_id: Any) -> bool:
     """The user takes back a no: the task may be offered again. False: no such no of theirs."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         done = conn.execute("DELETE FROM job_offers WHERE id = ? AND user_id = ? AND state = ?",
                             (str(offer_id), user.id, DECLINED)).rowcount
         conn.commit()

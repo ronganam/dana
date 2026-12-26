@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from core import cards, clock, now_hidden, routine, undo
 from core.addons import Card, helpers
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.tasks import moments, service
 
@@ -30,7 +30,7 @@ WORN_SNOOZES, WORN_DAYS = 5, 60
 
 def _open(user: User) -> List[Dict[str, Any]]:
     where, args = service.visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [dict(r) for r in conn.execute(
             "SELECT t.*, g.name AS list_name FROM tasks t LEFT JOIN task_groups g ON g.id = t.group_id "
             f"WHERE t.status = 'needs_action' AND {where}", args).fetchall()]

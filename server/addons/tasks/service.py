@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.addons import marks as text_marks
 from core import authorship, clock, events, undoable, users, zones
-from core.db import get_db_connection
+from core.db import connection, get_db_connection
 from core.undoable import UndoConflict
 from core.users import User
 from core.addons import sharing, store
@@ -103,7 +103,7 @@ def get_task(user: Optional[User], task_id: Optional[str]) -> Optional[Dict[str,
     if not task_id:
         return None
     where, args = visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(f"SELECT * FROM tasks WHERE id = ? AND {where}", (task_id, *args)).fetchone()
     return dict(row) if row else None
 
@@ -136,7 +136,7 @@ def check_still_writable(user: Optional[User], task_id: str) -> None:
     except ReadOnly:
         raise UndoConflict(NO_LONGER) from None
     except LookupError:
-        with get_db_connection() as db:
+        with connection() as db:
             # scoped: only whether the task exists, after the user's own lookup failed (nothing returned)
             if db.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone():
                 raise UndoConflict(NO_LONGER) from None
@@ -149,7 +149,7 @@ def find_task(user: Optional[User], ref: str) -> Tuple[Optional[Dict[str, Any]],
     when it contains several titles and none equals it; ``(None, [])`` when nothing matches."""
     where, args = visible_sql(user, "")
     found = TASK_ID.search(ref or "")
-    with get_db_connection() as db:
+    with connection() as db:
         if found:
             row = db.execute(f"SELECT * FROM tasks WHERE id = ? AND {where}", (found.group(0), *args)).fetchone()
             return (dict(row) if row else None), []
@@ -241,7 +241,7 @@ def list_tasks(user: User) -> List[Dict[str, Any]]:
     its links (the ``GET /api/tasks`` payload), open first, newest first; an
     open one carries its ``moment`` (:func:`moment_of`), a finished one ``null``."""
     where, args = visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             f"""
             SELECT t.*, tg.name AS group_name, tg.emoji AS group_emoji, tg.color AS group_color
@@ -264,7 +264,7 @@ def list_tasks(user: User) -> List[Dict[str, Any]]:
 def tasks_for_call(user: Optional[User], call_id: str) -> List[Dict[str, Any]]:
     """Tasks linked to a call that ``user`` can see."""
     where, args = visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             f"""
             SELECT t.id, t.title, t.status, t.priority, t.due_date, t.triggers, l.role, t.written_by_app, t.app_text
@@ -361,7 +361,7 @@ def save_task(user: User, task_id: str, fields: Dict[str, Any]) -> Dict[str, Any
         return before
     if sets.get("status", "completed") != "completed":
         sets.update({c: "" for c in DONE_COLUMNS})
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: writable_task(user, task_id) checked above
         conn.execute(f"UPDATE tasks SET {', '.join(c + ' = ?' for c in sets)}, updated_at = CURRENT_TIMESTAMP "
                      "WHERE id = ?", (*sets.values(), task_id))
@@ -389,7 +389,7 @@ def restore_task(user: User, task_id: str, before: Dict[str, Any], after: Dict[s
     except ReadOnly:
         raise UndoConflict(NO_LONGER) from None
     except LookupError:
-        with get_db_connection() as db:
+        with connection() as db:
             # scoped: only whether the task exists, after the user's own lookup failed (nothing returned)
             if db.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone():
                 raise UndoConflict(NO_LONGER) from None
@@ -431,7 +431,7 @@ def record_delete_undo(user: User, label: str, task_id: str, source: str) -> Opt
     and its links come back as they are now, on the list it was in when they may still write there."""
     before = writable_task(user, task_id)
     task = undoable.row("tasks", "id", task_id) or {}
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: writable_task(user, task_id) checked above
         links = [dict(r) for r in conn.execute("SELECT * FROM task_links WHERE task_id = ?", (task_id,))]
 
@@ -442,7 +442,7 @@ def record_delete_undo(user: User, label: str, task_id: str, source: str) -> Opt
                 sets["group_id"], sets["user_id"] = _target_group(user, before["group_id"])
         except (LookupError, ReadOnly):
             raise UndoConflict(NO_LONGER) from None
-        with get_db_connection() as conn:
+        with connection() as conn:
             for table, row in [("tasks", sets), *(("task_links", link) for link in links)]:
                 conn.execute(f"INSERT OR IGNORE INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
                              tuple(row.values()))
@@ -454,7 +454,7 @@ def record_delete_undo(user: User, label: str, task_id: str, source: str) -> Opt
 def remove_task_rows(task_id: str) -> None:
     """Delete a task and its links, no questions asked: for undoing a task the
     caller itself just created (access was checked when it was created)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: undo of a task the caller itself just created (docstring)
         conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         conn.execute("DELETE FROM task_links WHERE task_id = ?", (task_id,))
@@ -468,7 +468,7 @@ def project_task_counts(user: User, project_ids: Sequence[str]) -> Dict[str, int
     if not project_ids:
         return {}
     where, args = visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT project_id, COUNT(*) AS n FROM tasks WHERE project_id IN "
                             f"({','.join('?' * len(project_ids))}) AND {where} GROUP BY project_id",
                             (*project_ids, *args)).fetchall()
@@ -479,7 +479,7 @@ def project_tasks(user: User, project_id: str) -> List[Dict[str, Any]]:
     """The tasks ``user`` can see that carry ``project_id``, open first, newest
     first, as API payloads show them (:func:`public_task`)."""
     where, args = visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT * FROM tasks WHERE project_id = ? AND {where} "
                             "ORDER BY status ASC, created_at DESC", (project_id, *args)).fetchall()
     return [public_task(user, dict(r)) for r in rows]
@@ -488,7 +488,7 @@ def project_tasks(user: User, project_id: str) -> List[Dict[str, Any]]:
 def project_in_use(project_id: str) -> bool:
     """Any task (anyone's) carries ``project_id``: the knowledge addon keeps a
     project whose creation is undone once something was saved into it."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: only whether the project is in use, nothing of the task is returned
         return conn.execute("SELECT 1 FROM tasks WHERE project_id = ? LIMIT 1", (project_id,)).fetchone() is not None
 
@@ -496,7 +496,7 @@ def project_in_use(project_id: str) -> bool:
 def forget_project(owner: User, project_id: str) -> None:
     """A project was deleted by its ``owner``: their tasks that carry it are
     deleted (with their links), everyone else's only lose the link."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         ids = [r["id"] for r in conn.execute("SELECT id FROM tasks WHERE project_id = ? AND user_id = ?",
                                              (project_id, owner.id))]
         for tid in ids:
@@ -526,7 +526,7 @@ def snooze_task(user: User, task_id: str, triggers: str) -> Dict[str, Any]:
         LookupError / ReadOnly: as :func:`writable_task`.
     """
     before = writable_task(user, task_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: writable_task(user, task_id) checked above
         conn.execute("UPDATE tasks SET triggers = ?, status = 'needs_action', done_by = '', done_why = '', "
                      "snooze_count = COALESCE(snooze_count, 0) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",

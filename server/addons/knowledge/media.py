@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
 
 from core import authorship, budget, llm, outbound, paths, users
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.knowledge.values import TEXT_COLUMNS, clean_str, loads_json
@@ -243,7 +243,7 @@ async def download_and_process_media(url: str, restricted: bool) -> dict:
 
 def apply_media_result(entry_id: str, result: Dict[str, Any]) -> None:
     """Store the output of the media/download pipeline on an entry."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the media pipeline's own entry, processed as its owner (process_knowledge_media)
         row = conn.execute("SELECT title, tags, url, app_text, written_by_app FROM entries WHERE id = ?",
                            (entry_id,)).fetchone()
@@ -291,7 +291,7 @@ def apply_media_result(entry_id: str, result: Dict[str, Any]) -> None:
 
 
 def owner_of_entry(entry_id: str) -> Optional[User]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT user_id FROM entries WHERE id = ?", (entry_id,)).fetchone()
     return users.get(row["user_id"]) if row else None
 
@@ -299,7 +299,7 @@ def owner_of_entry(entry_id: str) -> Optional[User]:
 def _link_of_entry(entry_id: str) -> Optional[Tuple[Optional[str], Optional[User]]]:
     """``(url, who last set it)`` of an entry (None: no such entry; the user
     None: unknown, e.g. removed since)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the pipeline reads its entry's link before acting as the entry's owner
         row = conn.execute("SELECT url, url_set_by FROM entries WHERE id = ?", (entry_id,)).fetchone()
     if row is None:
@@ -309,7 +309,7 @@ def _link_of_entry(entry_id: str) -> Optional[Tuple[Optional[str], Optional[User
 
 def _url_app(entry_id: str) -> str:
     """The connected app that set the entry's link ('' when the user did)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the pipeline reads its entry's link before acting as the entry's owner
         row = conn.execute("SELECT app_text, written_by_app FROM entries WHERE id = ?", (entry_id,)).fetchone()
     return authorship.marks(row, TEXT_COLUMNS).get("url", "") if row is not None else ""
@@ -363,7 +363,7 @@ def file_for(visible_where: str, args: list, name: str) -> Optional[Path]:
     None for anything else (a path, a file no visible entry has)."""
     if not name or name != os.path.basename(name) or name.startswith("."):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: visible_where is the caller's entries.visible_sql clause
         row = conn.execute(f"SELECT 1 FROM entries WHERE media_path = ? AND {visible_where} LIMIT 1",
                            (URL_PREFIX + name, *args)).fetchone()

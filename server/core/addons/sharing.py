@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, FrozenSet, List, Optional
 
 from core import user_rows, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import store
 
@@ -145,7 +145,7 @@ def tool_available(user: User) -> bool:
 # --- Questions services ask ---------------------------------------------------------
 
 def _rows(sql: str, args: tuple) -> List[Share]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql, args).fetchall()
     return [Share(item_type=r["item_type"], item_id=r["item_id"], user_id=r["user_id"], level=r["level"],
                   granted_by=r["granted_by"], granted_at=r["granted_at"]) for r in rows]
@@ -178,7 +178,7 @@ def access(user: Optional[User], type_name: str, item_id: Optional[str]) -> Opti
         return None
     if owner == user.id:
         return OWNER
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT level FROM item_access WHERE item_type = ? AND item_id = ? AND user_id = ?",
                            (type_name, item_id, user.id)).fetchone()
     return row["level"] if row else None
@@ -228,7 +228,7 @@ def set_level(owner: User, type_name: str, item_id: str, user_id: str, level: st
         raise ValueError(f"No user {user_id!r}.")
     if target.id == owner.id:
         raise ValueError(f"You own the {t.label}; it is not shared with yourself.")
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT level FROM item_access WHERE item_type = ? AND item_id = ? AND user_id = ?",
                            (type_name, item_id, target.id)).fetchone()
         before = row["level"] if row else None
@@ -258,7 +258,7 @@ def set_level(owner: User, type_name: str, item_id: str, user_id: str, level: st
 def forget(type_name: str, item_id: str) -> None:
     """Drop every grant of an item (its service calls this when it deletes the item)."""
     item_type(type_name)
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the item's owner deletes it (its service calls this)
         conn.execute("DELETE FROM item_access WHERE item_type = ? AND item_id = ?", (type_name, item_id))
         conn.commit()

@@ -6,7 +6,7 @@ import datetime
 from typing import Any, Dict, Mapping, Optional
 
 from core import cards, clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 CHANNELS = {"whatsapp": "WhatsApp", "telegram": "Telegram", "gmail": "Gmail"}  # those an answer can be sent on
@@ -38,7 +38,7 @@ def is_group(channel: str, chat_id: str) -> bool:
 
 def forget_all(user: User) -> None:
     """Delete ``user``'s prepared answers that were not sent (Phone or "Prepare answers" is off)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE phone_loops SET draft = '', draft_for = NULL WHERE user_id = ? AND draft_for IS NOT NULL "
                      "AND state IN ('open', 'snoozed')", (user.id,))
         conn.commit()

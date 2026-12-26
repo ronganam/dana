@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from core.addons import addresses, crypto, store
 from core.addons.data import UserTable
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 HTTP, STDIO = "http", "stdio"
@@ -102,7 +102,7 @@ def get(user: User, server_id: str) -> Optional[Server]:
 
 def every_server() -> List[Server]:
     """Every user's servers (the start registers their tools)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM mcp_servers ORDER BY created_at, id").fetchall()  # scoped: every user's servers, registered once at start
     return [_row(r) for r in rows]
 
@@ -116,7 +116,7 @@ def _slug(text: str) -> str:
 
 def _free_key(name: str) -> str:
     base = _slug(name)
-    with get_db_connection() as conn:
+    with connection() as conn:
         taken = {r["key"] for r in conn.execute("SELECT key FROM mcp_servers WHERE key LIKE ?",  # scoped: keys are unique across users (the tool namespace)
                                                 (base + "%",)).fetchall()}
     if base not in taken:

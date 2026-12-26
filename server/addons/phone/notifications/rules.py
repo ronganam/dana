@@ -18,13 +18,13 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.notifications.values import RULE_ACTIONS, s
 
 
 def list_rules(user: User) -> List[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [dict(r) for r in conn.execute(
             "SELECT id, package, sender, action, created_at FROM notification_rules WHERE user_id = ? "
             "ORDER BY created_at DESC", (user.id,))]
@@ -36,7 +36,7 @@ def set_rule(user: User, package: str, action: str, sender: str = "") -> Dict[st
         raise ValueError("package is required")
     if action not in RULE_ACTIONS:
         raise ValueError("action must be mute, important, alert or none")
-    with get_db_connection() as conn:
+    with connection() as conn:
         if action == "none":
             conn.execute("DELETE FROM notification_rules WHERE user_id = ? AND package = ? AND sender = ?",
                          (user.id, package, sender))
@@ -123,7 +123,7 @@ def is_quiet_conversation(c: Dict[str, Any]) -> bool:
 def apps_summary(user: User, days: int = 30) -> List[Dict[str, Any]]:
     """Per-app counts of ``user``'s notifications for the Settings / rules screen."""
     since = (clock.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rules = app_rules(conn, user)
         rows = conn.execute(
             """SELECT package, MAX(app_name) AS app_name, COUNT(*) AS total,

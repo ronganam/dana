@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.calls.labels import label_details
 
@@ -118,14 +118,14 @@ def list_suggestions(user: Optional[User], status: Optional[str] = "pending", ca
     # Alerts first, then newest sources first.
     sql += " ORDER BY (s.kind = 'alert') DESC, source_time DESC, s.created_at DESC LIMIT ?"
     params.append(limit)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [suggestion_to_api(user, r) for r in conn.execute(sql, params).fetchall()]
 
 
 def get_suggestion(user: Optional[User], suggestion_id: str) -> Optional[Dict[str, Any]]:
     """One suggestion ``user`` may see (None: no such suggestion, or not theirs)."""
     vis, vis_args = visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(_SUGGESTION_SELECT + f" WHERE s.id = ? AND {vis}", (suggestion_id, *vis_args)).fetchone()
     return suggestion_to_api(user, row) if row else None
 
@@ -134,7 +134,7 @@ def pending_titles(user: Optional[User]) -> List[str]:
     """Titles of the pending suggestions ``user`` may see (to avoid suggesting one twice)."""
     vis, vis_args = visible_sql(user)
     out = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         for r in conn.execute(f"SELECT s.payload FROM call_suggestions s WHERE s.status = 'pending' AND {vis}",
                               vis_args):
             try:
@@ -148,6 +148,6 @@ def pending_count(user: Optional[User], source: Optional[str] = None) -> int:
     """How many pending suggestions ``user`` may see (``source``: only that kind)."""
     vis, vis_args = visible_sql(user)
     extra, args = ("AND s.source_type = ?", [source]) if source else ("", [])
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute(f"SELECT COUNT(*) FROM call_suggestions s WHERE s.status = 'pending' AND {vis} {extra}",
                             (*vis_args, *args)).fetchone()[0]

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 from core import clock, wake, zones
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.tasks import service as tasks_service
 
@@ -58,7 +58,7 @@ def habits(user: Optional[User], now: Optional[datetime.datetime] = None) -> Hab
     now = now or clock.now()
     since = (now - datetime.timedelta(days=HABIT_DAYS)).strftime("%Y-%m-%d")
     raw = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         raw += [r["payload"] for r in conn.execute(
             "SELECT payload FROM call_suggestions WHERE user_id = ? AND status = 'accepted' AND kind = 'task' "
             "AND COALESCE(resolved_at, created_at) >= ?", (user.id, since)).fetchall()]

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from core import cards, clock, now as now_screen, undo
 from core.addons import BriefingContext, Card, NowContext, Section, helpers, isolate, minutes
-from core.db import get_db_connection
+from core.db import connection
 from core.text import norm_name
 from core.users import User
 from addons.phone import drafts, loops
@@ -86,7 +86,7 @@ def shown(user: User, ctx: NowContext, direction: str) -> List[Dict[str, Any]]:
 def with_own_card(user: User, now: datetime.datetime) -> Set[str]:
     """The questions whose message is a card of its own on the day (addons/phone/now_cards.py), or put off as one: one
     message is one thing there, and that card has its reply."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT l.id FROM phone_loops l JOIN notifications n ON n.id = l.source_id AND n.user_id = l.user_id "
                             "WHERE l.user_id = ? AND l.state = 'open' AND l.source = 'notification' AND l.direction = 'waiting_on_me' "
                             "AND l.show_at <= ? AND n.status = 'active' AND n.bucket = 'needs_you'", (user.id, loops._utc(now))).fetchall()
@@ -113,7 +113,7 @@ def asks(loop: Dict[str, Any], now: datetime.datetime) -> bool:
 
 def _on_phone(user: User) -> List[Dict[str, Any]]:
     """The apps' own notifications that are on the user's phone now."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, sender, title, text FROM notifications WHERE user_id = ? AND status = 'active' "
                             "AND removed_at IS NULL AND device_key IS NOT NULL AND posted_at >= ?",
                             (user.id, (clock.now() - datetime.timedelta(days=2)).isoformat(timespec="seconds"))).fetchall()
@@ -261,7 +261,7 @@ async def loop_closed(user: User, data: Dict[str, Any]) -> None:
     """Answered, done or put aside, anywhere: the notification that offered an answer goes; answered, their message too."""
     await drafts.clear(user, str(data["loop_id"]))
     if data.get("closed_by") == "reply":
-        with get_db_connection() as conn:
+        with connection() as conn:
             row = loops._row(conn, user, str(data["loop_id"]))
         if row is not None:
             drafts.settle_notification(user, row)

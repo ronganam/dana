@@ -11,7 +11,7 @@ import logging
 from typing import Any, Awaitable, Callable, Dict, List
 
 from core import users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import store
 
@@ -58,7 +58,7 @@ def mark(name: str, user_id: str, ok: bool = True, detail: str = "") -> None:
     failed (read by core/checks.py). Never raises."""
     try:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute(
                 "INSERT INTO system_marks (key, last_at, ok, last_ok_at, last_fail_at, detail) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET last_at = excluded.last_at, ok = excluded.ok, detail = excluded.detail, "

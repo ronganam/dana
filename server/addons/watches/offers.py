@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from core import clock, session
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.watches import service, store
 from addons.watches import spec as S
@@ -152,7 +152,7 @@ def recent_asks(user: User, now: dt.datetime) -> List[Ask]:
     since = now - dt.timedelta(days=WINDOW_DAYS)
     tz = clock.get_timezone()
     out: List[Ask] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT ts, message FROM thread_messages WHERE user_id = ? AND ts >= ?",
                             (user.id, since.timestamp())).fetchall()
     for ts, raw in rows:
@@ -193,13 +193,13 @@ def list_for(user: User, statuses: Optional[Sequence[str]] = None) -> List[Dict[
     if statuses:
         sql += f" AND status IN ({','.join('?' * len(statuses))})"
         args += list(statuses)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [_row(r) for r in conn.execute(sql + " ORDER BY created_at DESC", args).fetchall()]
 
 
 def get(user: User, offer_id: str) -> Optional[Dict[str, Any]]:
     """``user``'s offer ``offer_id`` (None: not theirs)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM watch_offers WHERE id = ? AND user_id = ?", (offer_id, user.id)).fetchone()
     return _row(r) if r else None
 
@@ -208,7 +208,7 @@ def set_status(user: User, offer_id: str, status: str, watch_id: Optional[str] =
     """Record the user's answer to an offer (``watch_id``: the watch made from it); None when not theirs."""
     if status not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE watch_offers SET status = ?, watch_id = COALESCE(?, watch_id), decided_at = ? "
                      "WHERE id = ? AND user_id = ?",
                      (status, watch_id, None if status == OFFERED else clock.now().isoformat(timespec="seconds"),
@@ -246,7 +246,7 @@ def scan(user: User, now: Optional[dt.datetime] = None) -> Optional[Dict[str, An
         if _covered(r.intent, known):
             continue
         oid = uuid.uuid4().hex[:12]
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("INSERT OR IGNORE INTO watch_offers (id, user_id, intent, title, request, hour, times, "
                          "examples, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'offered', ?)",
                          (oid, user.id, r.intent, _title(r.asks[-1].text), request_of(r), r.hour, len(r.asks),

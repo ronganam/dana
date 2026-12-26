@@ -7,7 +7,7 @@ bought items are cleared. Every write answers with the same fields.
 
 from typing import Any, Dict
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.shopping import aisles, history, items, lists
 from addons.shopping.lists import ShoppingList
@@ -23,7 +23,7 @@ def list_info(lst: ShoppingList, version: int) -> Dict[str, Any]:
 def screen(user: User, lst: ShoppingList) -> Dict[str, Any]:
     """Everything the Shopping screen shows for ``user`` looking at ``lst``."""
     items.expire(lst.id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: lst is a list the user can see (passed in)
         row = conn.execute("SELECT version FROM shopping_lists WHERE id = ?", (lst.id,)).fetchone()
         found = items.rows(conn, lst.id)

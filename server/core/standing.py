@@ -16,7 +16,7 @@ import json
 import uuid
 from typing import Any, Dict, List, Mapping, Optional
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 COUNTING, OFFERED, ON, OFF = "counting", "offered", "on", "off"
@@ -51,7 +51,7 @@ def _row(r: Any) -> Dict[str, Any]:
 
 def get(user: User, standing_id: str) -> Optional[Dict[str, Any]]:
     """``user``'s row, or None (also for someone else's id)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT {_COLUMNS} FROM standing WHERE id = ? AND user_id = ?",
                          (standing_id, user.id)).fetchone()
     return _row(r) if r else None
@@ -59,7 +59,7 @@ def get(user: User, standing_id: str) -> Optional[Dict[str, Any]]:
 
 def find(user: User, source: str, source_id: str, tool: str, args: Any) -> Optional[Dict[str, Any]]:
     """The row of exactly this call of this source, or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT {_COLUMNS} FROM standing WHERE user_id = ? AND source = ? AND source_id = ? "
                          "AND tool = ? AND args = ?", (user.id, source, source_id, tool, same(args))).fetchone()
     return _row(r) if r else None
@@ -67,7 +67,7 @@ def find(user: User, source: str, source_id: str, tool: str, args: Any) -> Optio
 
 def listing(user: User, source: str, source_id: str = "", status: str = "") -> List[Dict[str, Any]]:
     """``user``'s rows of ``source`` (of one source id, of one status), oldest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT {_COLUMNS} FROM standing WHERE user_id = ? AND source = ? "
                             "AND (? = '' OR source_id = ?) AND (? = '' OR status = ?) ORDER BY rowid",
                             (user.id, source, source_id, source_id, status, status)).fetchall()
@@ -78,7 +78,7 @@ def answered(user: User, source: str, source_id: str, tool: str, args: Any, appr
     """The user answered this call's card; returns the status after. An approval counts one more in a row (the
     third makes it ``offered``); anything else starts over and ends an offer or a standing yes. ``off`` stays."""
     key = (user.id, source, source_id, tool, same(args))
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO standing (id, user_id, source, source_id, tool, args, updated_at) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", (uuid.uuid4().hex[:12], *key, _now()))
         if approved:
@@ -99,7 +99,7 @@ def answered(user: User, source: str, source_id: str, tool: str, args: Any, appr
 def choose(user: User, standing_id: str, on: bool) -> bool:
     """The user's own choice for a call they were offered: without asking (``on``), or ask (remembered: not
     offered again). False when it is not theirs or was never offered."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         done = conn.execute("UPDATE standing SET status = ?, streak = 0, updated_at = ? WHERE id = ? AND user_id = ? "
                             "AND status != 'counting'", (ON if on else OFF, _now(), standing_id, user.id)).rowcount
         conn.commit()
@@ -108,7 +108,7 @@ def choose(user: User, standing_id: str, on: bool) -> bool:
 
 def edited(user: User, source: str, source_id: str) -> None:
     """The source changed: every count, offer and yes of it ends; the user's noes stay."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM standing WHERE user_id = ? AND source = ? AND source_id = ? AND status != 'off'",
                      (user.id, source, source_id))
         conn.commit()
@@ -116,7 +116,7 @@ def edited(user: User, source: str, source_id: str) -> None:
 
 def gone(user: User, source: str, source_id: str) -> None:
     """The source was deleted: nothing of it is kept."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM standing WHERE user_id = ? AND source = ? AND source_id = ?",
                      (user.id, source, source_id))
         conn.commit()

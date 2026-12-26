@@ -8,7 +8,7 @@ from core import answer_ui, authorship
 from core.addons import Approval, Connection, Connector
 from core.addons.hooks import quoted
 from core.addons import registry
-from core.db import get_db_connection
+from core.db import connection
 from core.runs import current_run
 from addons.people.addon import addon
 from core.undoable import UndoConflict, safe_record
@@ -24,7 +24,7 @@ _PERSON_FIELDS = ("name", "aliases", "phones", "relation", "notes", "birthday", 
 
 def _person_state(user: User, pid: str) -> Optional[dict]:
     """The fields update_person changes, as they are now (None when not ``user``'s person)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = store.row(conn, user, pid)
         p = store.to_api(r, conn) if r else None
     if not p:
@@ -180,7 +180,7 @@ _CARD_FIELDS = (("rename_to", "New name"), ("add_phone", "Add phone"), ("add_ali
 def _person_card(user: Optional[User], args: Dict[str, Any]) -> Approval:
     """The Approve card of ``update_person``: the person by the name the user saved, then each change."""
     raw = str(args.get("person") or "")
-    with get_db_connection() as c:
+    with connection() as c:
         p = store.row(c, user, raw) if user is not None and raw else None
     name = quoted(p["name"] if p else raw, 80)
     title = f"Update {name}" if p else f"Add {name} to people"

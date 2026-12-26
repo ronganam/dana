@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from core import users
 from core.addons import registry
 from core.addons.addon import find_tool
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -203,7 +203,7 @@ def learn(user: User, user_text: str, entries: Sequence[Dict[str, Any]], final_t
     if outcome is not None and not registry.has_tool(user, outcome["tool"]):
         outcome = None
     now = time.time()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM shortcuts WHERE user_id = ? AND phrase_norm = ?", (user_id, norm)).fetchone()
         if outcome is None:
             if row is None or (row["streak"] == 0 and not row["active"]):
@@ -262,7 +262,7 @@ def match(user: User, user_text: str) -> Optional[Dict[str, Any]]:
     """The user's active shortcut for this message, if any."""
     if not enabled() or not is_short(user_text):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM shortcuts WHERE user_id = ? AND phrase_norm = ? AND active = 1",
                            (user.id, normalize(user_text))).fetchone()
     if row is None:
@@ -274,14 +274,14 @@ def match(user: User, user_text: str) -> Optional[Dict[str, Any]]:
 
 
 def mark_used(shortcut_id: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the shortcut matched for this user (session_runner)
         conn.execute("UPDATE shortcuts SET uses = uses + 1, last_used = ? WHERE id = ?", (time.time(), shortcut_id))
         conn.commit()
 
 
 def deactivate(shortcut_id: str, reason: str = "") -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the shortcut matched for this user (session_runner)
         conn.execute("UPDATE shortcuts SET active = 0, streak = 0, updated_at = ? WHERE id = ?",
                      (time.time(), shortcut_id))
@@ -312,7 +312,7 @@ async def run(user: User, shortcut_id: str) -> Dict[str, Any]:
     from core import action_log, undo  # late: both import tool code that imports this module
     if not enabled():
         raise NotRunnable("Learned phrases are turned off.")
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM shortcuts WHERE id = ? AND user_id = ?", (shortcut_id, user.id)).fetchone()
     sc = _runnable(user, row) if row is not None else None
     if sc is None:
@@ -342,7 +342,7 @@ def car_home(user: User) -> Dict[str, Any]:
     ``CAR_PHRASES`` most used active phrases that can run now (empty when learning is off)."""
     if not enabled():
         return {"phrases": []}
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM shortcuts WHERE user_id = ? AND active = 1 "
                             "ORDER BY uses DESC, last_used DESC, updated_at DESC", (user.id,)).fetchall()
     phrases = []
@@ -373,12 +373,12 @@ def describe(tool: str, args: Dict[str, Any], user: Optional[User]) -> str:
 def list_all(user_id: str) -> List[Dict[str, Any]]:
     """The user's learned phrases (active first); ``seen`` counts the turns that
     reached the phrase's outcome under any wording."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM shortcuts WHERE user_id = ? ORDER BY active DESC, uses DESC, updated_at DESC",
                             (user_id,)).fetchall()
     out = []
     user = users.get(user_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         totals = {r["id"]: _outcome_total(conn, user_id, r["tool"], _loads(r["args"])) if r["streak"] else 0
                   for r in rows}
     for r in rows:
@@ -395,7 +395,7 @@ def list_all(user_id: str) -> List[Dict[str, Any]]:
 
 def delete(user_id: str, shortcut_id: str) -> bool:
     """Forget one of the user's phrases (False when they have no such phrase)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("DELETE FROM shortcuts WHERE id = ? AND user_id = ?", (shortcut_id, user_id)).rowcount
         conn.commit()
     return n > 0

@@ -18,7 +18,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import shapes, sharing, store
 
@@ -48,7 +48,7 @@ def _id_prefix(conn: sqlite3.Connection, user: User) -> str:
 
 def group_id_for(user: User, key: str) -> str:
     """The id ``user``'s list with slug ``key`` has (or gets)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return _id_prefix(conn, user) + key
 
 
@@ -63,7 +63,7 @@ def ensure_default_groups(user: User) -> None:
     start, so a deleted default list comes back on restart. Who owns the bare
     ids is read and the lists written in one write transaction, so two of
     these at once (two users connecting) never both take the bare ids."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         prefix = _id_prefix(conn, user)
         for g in DEFAULT_GROUPS:
@@ -87,13 +87,13 @@ def ensure_default_groups_for_everyone() -> None:
 
 def owner_of(group_id: str) -> Optional[str]:
     """The owner's user id of list ``group_id`` (None: no such list)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT user_id FROM task_groups WHERE id = ?", (group_id,)).fetchone()
     return row["user_id"] if row else None
 
 
 def title_of(group_id: str) -> Optional[str]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: title of a list the caller resolved for the user (sharing ItemType.title_of)
         row = conn.execute("SELECT name FROM task_groups WHERE id = ?", (group_id,)).fetchone()
     return row["name"] if row else None
@@ -102,7 +102,7 @@ def title_of(group_id: str) -> Optional[str]:
 def find_owned(user: User, ref: str) -> Optional[str]:
     """The id of the list ``user`` owns with id or name ``ref`` (name case-insensitive)."""
     ref = (ref or "").strip()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT id FROM task_groups WHERE user_id = ? AND (id = ? OR LOWER(name) = LOWER(?)) "
                            "ORDER BY id = ? DESC LIMIT 1", (user.id, ref, ref, ref)).fetchone()
     return row["id"] if row else None
@@ -154,7 +154,7 @@ def list_groups(user: User) -> List[Dict[str, Any]]:
     levels = shared_lists(user)
     general = default_group_id(user)
     where, args = _visible_where(user, levels)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             f"""
             SELECT {_SELECT}, COUNT(t.id) AS task_count, tg.user_id AS _owner
@@ -179,7 +179,7 @@ def get_group(user: User, group_id: Optional[str]) -> Optional[Dict[str, Any]]:
     level = access(user, group_id)
     if level is None:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT {_SELECT}, tg.user_id AS _owner FROM task_groups tg WHERE tg.id = ?",
                          (group_id,)).fetchone()
     if r is None:
@@ -191,7 +191,7 @@ def get_group(user: User, group_id: Optional[str]) -> Optional[Dict[str, Any]]:
 def find_group(user: User, name: str) -> Optional[Dict[str, Any]]:
     """The list called ``name`` (case-insensitive) that ``user`` can see: their own first."""
     where, args = _visible_where(user, shared_lists(user))
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT tg.id FROM task_groups tg WHERE {where} AND LOWER(tg.name) = LOWER(?) "
                          "ORDER BY tg.user_id = ? DESC, tg.sort_order LIMIT 1",
                          (*args, (name or "").strip(), user.id)).fetchone()
@@ -205,7 +205,7 @@ def group_names(user: Optional[User]) -> List[str]:
         return []
     shared = {gid: lvl for gid, lvl in shared_lists(user).items() if lvl == sharing.EDIT}
     where, args = _visible_where(user, shared)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [r["name"] for r in conn.execute(
             f"SELECT tg.name FROM task_groups tg WHERE {where} ORDER BY tg.sort_order", args).fetchall()]
 
@@ -225,7 +225,7 @@ def create_group(user: User, name: str, emoji: str = "📁", color: str = "#6366
     if not slug:
         raise ValueError("Group name cannot be empty.")
     emoji, color = shapes.emoji(emoji, "📁"), shapes.color(color, "#6366f1")
-    with get_db_connection() as conn:
+    with connection() as conn:
         group_id = _id_prefix(conn, user) + slug
         conn.execute("INSERT INTO task_groups (id, user_id, name, emoji, color, description, sort_order) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -248,7 +248,7 @@ def update_group(user: User, group_id: str, changes: Dict[str, Any]) -> bool:
     if level != sharing.OWNER:
         raise sharing.NotOwner("Only the owner of the list can change it.")
     changes = dict(changes)
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the user owns the list (access == OWNER, above)
         now = conn.execute("SELECT emoji, color FROM task_groups WHERE id = ?", (group_id,)).fetchone()
     # A value kept as it is passes (a list made before values were checked); a new one must have the shape.
@@ -258,7 +258,7 @@ def update_group(user: User, group_id: str, changes: Dict[str, Any]) -> bool:
         changes["color"] = shapes.color(changes["color"], "#6366f1")
     cols = [c for c in ("name", "emoji", "color", "description") if c in changes]
     if cols:
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: the user owns the list (access == OWNER, above)
             conn.execute(f"UPDATE task_groups SET {', '.join(c + ' = ?' for c in cols)}, "
                          "updated_at = CURRENT_TIMESTAMP WHERE id = ?", (*[changes[c] for c in cols], group_id))
@@ -282,7 +282,7 @@ def delete_group(user: User, group_id: str) -> bool:
     general = default_group_id(user)
     if group_id == general:
         raise ValueError("Cannot delete the default General group")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE tasks SET group_id = ?, user_id = ? WHERE group_id = ?", (general, user.id, group_id))
         # scoped: the user owns the list (access == OWNER, above)
         conn.execute("DELETE FROM task_groups WHERE id = ?", (group_id,))

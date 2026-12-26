@@ -8,7 +8,7 @@ import logging
 from typing import Any, Callable, Dict, Optional
 
 from core import authorship, outbound, undoable
-from core.db import get_db_connection
+from core.db import connection
 from core.text import escape_markdown
 from core.users import User
 from core.addons import Approval, Color, Connection, Connector, Emoji, quoted, sharing
@@ -37,7 +37,7 @@ def _record_project_created(user: User, project_id: str, title: str) -> None:
         return
 
     def _undo():
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: undo of the project this user just created: anything saved into it since keeps it
             busy = conn.execute("SELECT 1 FROM entries WHERE project_id = ?", (project_id,)).fetchone() \
                 or tasks_service.project_in_use(project_id)
@@ -781,7 +781,7 @@ async def create_section(conn: Connection, project_id: str, title: str, kind: st
         created = undoable.row("project_sections", "id", section_id, SECTION_COLUMNS)
 
         def _undo():
-            with get_db_connection() as db:
+            with connection() as db:
                 # scoped: undo of the section this user just created: anything saved into it since keeps it
                 busy = db.execute("SELECT 1 FROM entries WHERE section_id = ?", (section_id,)).fetchone()
             if busy:

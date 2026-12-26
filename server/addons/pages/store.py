@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.pages.compare import Noise
 
@@ -58,21 +58,21 @@ def _page(row: Any) -> Page:
 
 
 def all_of(user: User) -> List[Page]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM pages WHERE user_id = ? ORDER BY created_at, url", (user.id,)).fetchall()
     return [_page(r) for r in rows]
 
 
 def looked_at(user: User, url: str) -> Optional[str]:
     """When Dana last saw the page for ``user`` (ISO 8601), or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT looked_at FROM pages WHERE user_id = ? AND url = ?", (user.id, url)).fetchone()
     return row["looked_at"] if row else None
 
 
 def add(user: User, url: str) -> None:
     now = _utc(clock.now())
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT OR IGNORE INTO pages (user_id, url, next_at, every, created_at) VALUES (?, ?, ?, ?, ?)",
                      (user.id, url, now, EVERY_MIN, now))
         conn.commit()
@@ -84,13 +84,13 @@ def save(user: User, page: Page) -> None:
               "noise": json.dumps(page.noise.to_json()), "price": page.price, "currency": page.currency,
               "looks": page.looks, "etag": page.etag, "modified": page.modified, "every": page.every,
               "fails": page.fails, "gone": page.gone, **{name: _utc(getattr(page, name)) for name in _TIMES}}
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(f"UPDATE pages SET {', '.join(f'{k} = ?' for k in values)} WHERE user_id = ? AND url = ?",
                      (*values.values(), user.id, page.url))
         conn.commit()
 
 
 def drop(user: User, urls: Iterable[str]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.executemany("DELETE FROM pages WHERE user_id = ? AND url = ?", [(user.id, u) for u in urls])
         conn.commit()

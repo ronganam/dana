@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from core import budget, cards, clock, find_out, notify, routine, speak, user_profile
 from core.addons import DraftAsk, MaybeSent, helpers, registry, store
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.people import store as people_store
@@ -85,7 +85,7 @@ def _known(user: User, contact: parties.Contact) -> List[str]:
     """Who the person is to ``user``, as a fact; nothing for somebody the user does not know."""
     if not contact.known or not contact.person_id:
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         person = people_store.row(conn, user, contact.person_id)
     return [f"Who {contact.who} is to them: {person['relation']}."] if person is not None and person["relation"] else []
 
@@ -191,7 +191,7 @@ def _day(at: Any) -> Optional[datetime.date]:
 def made_today(user: User, now: datetime.datetime) -> int:
     """How many answers Dana wrote by herself for ``user`` today (the day turns at 04:00)."""
     since = loops._utc(now - datetime.timedelta(days=2))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT draft_at, draft_count FROM phone_loops WHERE user_id = ? AND draft_at > ?",
                             (user.id, since)).fetchall()
     return sum(r["draft_count"] for r in rows if _day(r["draft_at"]) == routine.day_of(now))
@@ -199,7 +199,7 @@ def made_today(user: User, now: datetime.datetime) -> int:
 
 def _waiting(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
     """``user``'s shown, open loops with a chat to answer in and no answer tried for their newest message."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND direction = 'waiting_on_me' "
                             "AND shown_at IS NOT NULL AND show_at <= ? AND channel != '' AND chat_id != '' AND sent_at IS NULL "
                             "AND (draft_for IS NULL OR draft_for != message_id) ORDER BY opened_at DESC",
@@ -209,7 +209,7 @@ def _waiting(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
 
 def ready(user: User) -> int:
     """How many of ``user``'s open questions have an answer ready to send."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' "
                             "AND COALESCE(draft, '') != ''",
                             (user.id,)).fetchall()
@@ -217,7 +217,7 @@ def ready(user: User) -> int:
 
 
 def _set(user: User, loop_id: str, **values: Any) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the user's own loop
         conn.execute(f"UPDATE phone_loops SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ? AND user_id = ?",
                      (*values.values(), loop_id, user.id))
@@ -227,7 +227,7 @@ def _set(user: User, loop_id: str, **values: Any) -> None:
 def _mark(user: User, row: Mapping[str, Any], **values: Any) -> bool:
     """:func:`_set` while the loop ``row`` still waits for its first answer to that message; False when it closed, sleeps,
     has a newer message or got its answer meanwhile (looking and writing take minutes)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the user's own loop
         kept = conn.execute(f"UPDATE phone_loops SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ? AND user_id = ? "
                             "AND state = 'open' AND message_id = ? AND sent_at IS NULL AND (draft_for IS NULL OR draft_for != message_id)",
@@ -238,7 +238,7 @@ def _mark(user: User, row: Mapping[str, Any], **values: Any) -> bool:
 
 def _loop(user: User, loop_id: str, now: datetime.datetime) -> Dict[str, Any]:
     """``user``'s shown loop with a chat to answer in. Raises ActError when there is none, or it is closed."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = loops._row(conn, user, loop_id)
     if row is None or row["show_at"] > loops._utc(now) and not row["draft"]:  # with one, the user asked for it already
         raise cards.ActError("This question is gone.", 404)
@@ -285,7 +285,7 @@ async def _write(user: User, row: Mapping[str, Any], found: Mapping[str, Any], n
                        "missing": list(draft.missing), "about": draft.about, "by": draft.by, "found": [dataclasses.asdict(f) for f in things],
                        "note": "\n".join(find_out.notes(things))}, ensure_ascii=False)
     # Only while the loop is as it was when this began: a newer question gets an answer of its own.
-    with get_db_connection() as conn:
+    with connection() as conn:
         kept = conn.execute("UPDATE phone_loops SET draft = ?, draft_at = ?, draft_count = ?, draft_for = ?, message_id = ?, "
                             "detail = ? "
                             "WHERE id = ? AND user_id = ? AND message_id = ? AND chat_id = ? AND sent_at IS NULL "
@@ -309,7 +309,7 @@ def _detail(row: Mapping[str, Any], newest: str, asked: Sequence[Mapping[str, An
 async def prepare(user: User, now: Optional[datetime.datetime] = None) -> int:
     """Write the answers that are due for ``user`` (module docstring); how many were written."""
     now = now or clock.now()
-    with get_db_connection() as conn:
+    with connection() as conn:
         # Interrupted between marking and sending: whether it left is told by the chat, read before every send.
         conn.execute("UPDATE phone_loops SET sent_at = NULL WHERE user_id = ? AND state IN ('open', 'snoozed') AND sent_at < ? "
                      "AND closed_at IS NULL", (user.id, loops._utc(now - STUCK)))
@@ -337,7 +337,7 @@ async def prepare(user: User, now: Optional[datetime.datetime] = None) -> int:
 async def _answered_there(user: User, now: datetime.datetime) -> None:
     """Close the questions ``user`` answered in an app that tells Dana nothing of it: their chats are looked at, the
     longer they wait the less often."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             f"SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND channel IN ({','.join('?' * len(SILENT))}) "
             "AND chat_id != '' AND draft_for = message_id AND sent_at IS NULL AND opened_at > ?",
@@ -406,7 +406,7 @@ def tag(loop_id: str) -> str:
 async def _tell(user: User, loop_id: str, now: datetime.datetime) -> None:
     """Tell the user that somebody waits and what they could answer, once for each message (core/speak.py decides when); a
     newer one's takes the place of the notification there was."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = loops._row(conn, user, loop_id)
     block = draft_block.block(row) if row else None
     if block is None:
@@ -466,7 +466,7 @@ async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key
 
 async def still_waits(user: User, loop_id: str, made_at: str) -> bool:
     """Whether the answer about to be told is still the one there, not sent, and the chat ends as it did ("never mind")."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = loops._row(conn, user, loop_id)
     block = draft_block.block(row) if row and row["state"] == "open" else None
     if block is None or block["made_at"] != made_at:
@@ -567,7 +567,7 @@ async def _moved_on(user: User, row: Mapping[str, Any], found: Mapping[str, Any]
         newest = draft_block.message_key(found["messages"][-1]["id"])
         _set(user, row["id"], message_id=newest, draft_for=newest, draft_at=loops._utc(now), draft_count=_count(row, now),
              detail=_detail(row, newest, _asked(found["messages"])))
-        with get_db_connection() as conn:
+        with connection() as conn:
             block = draft_block.block(loops._row(conn, user, row["id"]))
     return cards.ActError(f"{to} wrote more. Read it before you send.", 409, "moved_on", block=block)
 
@@ -576,7 +576,7 @@ def _elsewhere(user: User, row: Mapping[str, Any], found: Mapping[str, Any], now
     """The answer would go to another address than the one shown with it: the same answer again, with the one it goes to."""
     draft = {**cards.loads(row["draft"], {}), "to": _to(user, row, found), "address": found.get("address") or ""}
     _set(user, row["id"], draft=json.dumps(draft, ensure_ascii=False), draft_at=loops._utc(now), draft_count=_count(row, now))
-    with get_db_connection() as conn:
+    with connection() as conn:
         block = draft_block.block(loops._row(conn, user, row["id"]))
     return cards.ActError(f"Nothing was sent: the answer goes to {draft['to']} now. Look, then send.", 409, "moved_on", block=block)
 
@@ -669,7 +669,7 @@ def settle_notification(user: User, row: Mapping[str, Any]) -> None:
 
 def _claim(user: User, loop_id: str, now: datetime.datetime) -> bool:
     """Mark the answer as being sent; False when it is (or was) already."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         mine = conn.execute("UPDATE phone_loops SET sent_at = ? WHERE id = ? AND user_id = ? AND sent_at IS NULL "
                             "AND state IN ('open', 'snoozed')", (loops._utc(now), loop_id, user.id)).rowcount
         conn.commit()

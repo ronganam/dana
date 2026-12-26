@@ -22,7 +22,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Sequence
 
 from core.addons.helpers import search_terms
-from core.db import get_db_connection
+from core.db import connection
 
 GAP_HOURS = float(os.getenv("THREAD_ARCHIVE_GAP_HOURS", "3") or 3)
 SUMMARY_MAX_TRIES = 3
@@ -116,7 +116,7 @@ def conversations(user_id: str, before: Optional[int] = None, limit: int = 30) -
         args.append(int(before))
     sql += " ORDER BY id DESC LIMIT ?"
     args.append(limit + 1)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql, args).fetchall()
     page = [_conv(r) for r in rows[:limit]]
     return {"conversations": page, "before": page[-1]["id"] if len(rows) > limit else None}
@@ -125,7 +125,7 @@ def conversations(user_id: str, before: Optional[int] = None, limit: int = 30) -
 def conversation(user_id: str, conversation_id: int) -> Optional[Dict[str, Any]]:
     """One of ``user_id``'s conversations with its messages (only those with
     words: ``{seq, ts, device, role, text}``), or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM thread_conversations WHERE id = ? AND user_id = ?",
                            (int(conversation_id), user_id)).fetchone()
         if row is None:
@@ -151,7 +151,7 @@ def _queries(q: str) -> List[str]:
 def search_summaries(user_id: str, q: str, limit: int = 5) -> List[Dict[str, Any]]:
     """``user_id``'s conversations whose summary matches ``q``, best first."""
     for fts in _queries(q):
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 "SELECT c.* FROM thread_conversations_fts f JOIN thread_conversations c ON c.id = f.rowid "
                 "WHERE thread_conversations_fts MATCH ? AND c.user_id = ? ORDER BY rank LIMIT ?",
@@ -165,7 +165,7 @@ def search_messages(user_id: str, q: str, limit: int = 8) -> List[Dict[str, Any]
     """``user_id``'s archived messages whose words match ``q``, best first:
     ``{seq, ts, device, role, conversation_id, snippet}``."""
     for fts in _queries(q):
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 "SELECT a.seq, a.ts, a.device, a.conversation_id, a.message, "
                 "snippet(thread_archive_fts, 0, '', '', '…', 24) AS snip "
@@ -191,7 +191,7 @@ def search_conversations(user_id: str, q: str, limit: int = 20) -> List[Dict[str
         ids = [h["conversation_id"] for h in hits if h["conversation_id"] not in found]
         if ids:
             marks = ",".join("?" * len(set(ids)))
-            with get_db_connection() as conn:
+            with connection() as conn:
                 rows = {r["id"]: r for r in conn.execute(
                     f"SELECT * FROM thread_conversations WHERE user_id = ? AND id IN ({marks})",
                     [user_id, *set(ids)]).fetchall()}
@@ -214,7 +214,7 @@ def carried(user_id: str, conversation_ids: Sequence[int] = (), thread_id: str =
     people's: a tool's result or a context that held a frame) or ``""``. Dana's words there may repeat them."""
     out: Dict[Any, str] = {}
     ids = sorted({int(i) for i in conversation_ids})
-    with get_db_connection() as conn:
+    with connection() as conn:
         if ids:
             marks = ",".join("?" * len(ids))
             for r in conn.execute(
@@ -244,7 +244,7 @@ def search_live(user_id: str, thread_id: str, q: str, limit: int = 6) -> List[Di
     terms = [t.casefold() for t in search_terms(q)]
     if not terms:
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT seq, ts, device, message FROM thread_messages WHERE user_id = ? AND thread_id = ?",
                             (user_id, thread_id)).fetchall()
     scored = []
@@ -268,7 +268,7 @@ def pending_summaries(user_id: str, limit: int = 3) -> List[Dict[str, Any]]:
     """``user_id``'s closed conversations whose summary is missing or behind
     their messages, oldest first. Closed: a newer conversation exists, or the
     thread's oldest message still kept is a gap later (or the thread is empty)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT c.* FROM thread_conversations c WHERE c.user_id = ? AND c.summary_seq < c.last_seq "
             "AND c.summary_tries < ? AND (EXISTS (SELECT 1 FROM thread_conversations n WHERE n.user_id = c.user_id "
@@ -281,7 +281,7 @@ def pending_summaries(user_id: str, limit: int = 3) -> List[Dict[str, Any]]:
 def transcript(user_id: str, conversation_id: int) -> List[Dict[str, Any]]:
     """The words of one of ``user_id``'s conversations, in order:
     ``[{role, text, ts}]`` (empty for another user's id)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT ts, message, text FROM thread_archive WHERE conversation_id = ? AND user_id = ? AND text != '' "
             "ORDER BY seq", (int(conversation_id), user_id)).fetchall()
@@ -290,7 +290,7 @@ def transcript(user_id: str, conversation_id: int) -> List[Dict[str, Any]]:
 
 def set_summary(user_id: str, conversation_id: int, summary: str, upto_seq: int) -> None:
     """Store the summary of ``user_id``'s conversation (it covers messages up to ``upto_seq``)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE thread_conversations SET summary = ?, summary_seq = ?, summary_tries = 0 "
                      "WHERE id = ? AND user_id = ?", (summary.strip(), int(upto_seq), int(conversation_id), user_id))
         conn.commit()
@@ -299,7 +299,7 @@ def set_summary(user_id: str, conversation_id: int, summary: str, upto_seq: int)
 def summary_failed(user_id: str, conversation_id: int) -> None:
     """Count a failed summary of ``user_id``'s conversation (after
     ``SUMMARY_MAX_TRIES`` it is left without one)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE thread_conversations SET summary_tries = summary_tries + 1 WHERE id = ? AND user_id = ?",
                      (int(conversation_id), user_id))
         conn.commit()
@@ -318,7 +318,7 @@ def _delete(conn: sqlite3.Connection, user_id: str, where: str, args: Sequence[A
 
 def delete_conversation(user_id: str, conversation_id: int) -> bool:
     """Delete one of ``user_id``'s conversations with its messages."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = _delete(conn, user_id, "id = ?", (int(conversation_id),))
         conn.commit()
     return n > 0
@@ -333,7 +333,7 @@ def delete_all(conn: sqlite3.Connection, user_id: str) -> int:
 def expire(user_id: str, before_ts: float) -> int:
     """Delete ``user_id``'s conversations that ended before ``before_ts`` (the
     retention setting). Returns how many."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = _delete(conn, user_id, "ended_at < ?", (float(before_ts),))
         conn.commit()
     return n

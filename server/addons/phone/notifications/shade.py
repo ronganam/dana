@@ -14,7 +14,7 @@ import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from core import clock, wake
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.notifications.values import STATUSES, clean_ids, local_iso, to_utc_iso, utc_now_iso
 
@@ -27,7 +27,7 @@ def set_status(user: User, ids: List[str], status: str, reason: str = "dana") ->
     if not ids:
         return {"updated": 0, "device_keys": []}
     marks = ",".join("?" * len(ids))
-    with get_db_connection() as conn:
+    with connection() as conn:
         keys = [r["device_key"] for r in conn.execute(
             f"SELECT device_key FROM notifications WHERE id IN ({marks}) AND user_id = ? AND device_key IS NOT NULL "
             f"AND status = 'active'", [*ids, user.id]).fetchall()]
@@ -55,7 +55,7 @@ def snapshot(user: User, ids: List[str]) -> List[Dict[str, Any]]:
     if not ids:
         return []
     marks = ",".join("?" * len(ids))
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [dict(r) for r in conn.execute(
             f"SELECT id, {', '.join(_SNAPSHOT_COLS)} FROM notifications WHERE id IN ({marks}) AND user_id = ?",
             [*ids, user.id]).fetchall()]
@@ -65,7 +65,7 @@ def restore(user: User, snap: List[Dict[str, Any]]) -> int:
     """Put ``user``'s notifications back as :func:`snapshot` saw them (in Dana
     only: what the phone already cancelled in its shade stays gone there)."""
     n = 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         for sn in snap:
             cur = conn.execute(
                 f"UPDATE notifications SET {', '.join(c + ' = ?' for c in _SNAPSHOT_COLS)}, "
@@ -88,7 +88,7 @@ def snooze(user: User, ids: List[str], until: Optional[datetime.datetime]) -> Di
         raise ValueError("until must be in the future")
     value = to_utc_iso(until) if until is not None else None
     marks = ",".join("?" * len(ids))
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute(
             f"UPDATE notifications SET snoozed_until = ?, updated_at = CURRENT_TIMESTAMP "
             f"WHERE id IN ({marks}) AND user_id = ? AND status = 'active'", [value, *ids, user.id])
@@ -109,7 +109,7 @@ def keys_to_snooze(user: User, active_keys: Iterable[str]) -> List[Dict[str, Any
         return []
     marks = ",".join("?" * len(keys))
     soon = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=60)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             f"SELECT device_key, MAX(snoozed_until) AS until FROM notifications WHERE device_key IN ({marks}) "
             f"AND user_id = ? AND status = 'active' AND snoozed_until > ? GROUP BY device_key",
@@ -130,7 +130,7 @@ def keys_to_cancel(user: User, active_keys: Iterable[str]) -> List[str]:
     if not keys:
         return []
     marks = ",".join("?" * len(keys))
-    with get_db_connection() as conn:
+    with connection() as conn:
         dismissed = {r["device_key"] for r in conn.execute(
             f"SELECT device_key FROM notifications WHERE device_key IN ({marks}) AND user_id = ? "
             f"AND status != 'active' AND removed_reason = 'dana'", [*keys, user.id]).fetchall()}
@@ -148,7 +148,7 @@ def mark_seen(user: User, ids: List[str]) -> int:
         return 0
     wake.note_active(user)
     marks = ",".join("?" * len(ids))
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute(f"UPDATE notifications SET seen_at = COALESCE(seen_at, ?), updated_at = CURRENT_TIMESTAMP "
                            f"WHERE id IN ({marks}) AND user_id = ?",
                            [clock.now().isoformat(timespec="seconds"), *ids, user.id])

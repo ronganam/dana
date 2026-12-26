@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from core import clock
 from core.addons import may_see
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.people import activity, linking, person_tasks, store
 from core.addons.helpers import ago
@@ -86,7 +86,7 @@ def list_people(user: User, *, q: str = "", sort: str = "recent", include_hidden
     ``sort``: ``recent`` (last contact first), ``name``, ``pinned`` (pinned
     first, then recent) or ``drifting`` (only drifting people). Empty without ``people``."""
     linking.link_pending(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         everyone = store.rows(conn, user, include_hidden=include_hidden)
         phone_rows = store.phones_by_person(conn, user)
         acts = activity.last_activity(conn, user)

@@ -55,7 +55,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 from core import authorship, budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
 from core.addons import BriefingContext, Section, Unread, marks, registry, store
 from core.addons.addon import get_addon
-from core.db import get_db_connection
+from core.db import connection
 from core.notify import notify
 from core.users import User
 
@@ -156,7 +156,7 @@ def _row_to_api(r) -> Dict[str, Any]:
 
 def get_day(user: User, date: str, edition: str = MORNING) -> Optional[Dict[str, Any]]:
     """``user``'s briefing of ``date`` (YYYY-MM-DD) and ``edition`` (None when there is none)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM briefings WHERE user_id = ? AND date = ? AND edition = ?",
                          (user.id, date, edition)).fetchone()
     return _row_to_api(r) if r else None
@@ -169,7 +169,7 @@ def get_today(user: User, edition: str = MORNING) -> Optional[Dict[str, Any]]:
 
 def evening_time(user: User) -> str:
     """When ``user``'s evening edition is made ("HH:MM"; "" = off, the default)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT evening FROM briefing_settings WHERE user_id = ?", (user.id,)).fetchone()
     return str(r["evening"]) if r else ""
 
@@ -183,7 +183,7 @@ def set_evening_time(user: User, value: str) -> str:
     value = (value or "").strip()
     if value and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
         raise ValueError("evening must be HH:MM or empty")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO briefing_settings (user_id, evening) VALUES (?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET evening = excluded.evening", (user.id, value))
         conn.commit()
@@ -330,7 +330,7 @@ def _ready_line(n: int) -> str:
 
 def _before(user: User, d: Dict[str, Any]) -> Dict[str, Any]:
     """The data of ``user``'s last briefing before ``d``'s, of either edition ({} without one)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT data FROM briefings WHERE user_id = ? AND (date < ? OR (date = ? AND edition = ? "
                          "AND edition != ?)) ORDER BY date DESC, edition = ? DESC LIMIT 1",
                          (user.id, d["date"], d["date"], MORNING, d["edition"], EVENING)).fetchone()
@@ -626,7 +626,7 @@ async def build_and_store(user: User, trigger: str, edition: str = MORNING) -> D
         d.pop(UNCHANGED, None)
         d["model"] = text.pop("model", False)
         d[ABOUT] = text.pop("about", [])
-        with get_db_connection() as conn:
+        with connection() as conn:
             prev = conn.execute("SELECT delivered_at FROM briefings WHERE user_id = ? AND date = ? AND edition = ?",
                                 (user.id, d["date"], edition)).fetchone()
             conn.execute(
@@ -671,7 +671,7 @@ def counts(user: User) -> Dict[str, int]:
 
 
 def _mark_delivered(b: Dict[str, Any], user: User, at: Optional[str]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE briefings SET delivered_at = ? WHERE user_id = ? AND date = ? AND edition = ?",
                      (at, user.id, b["date"], b.get("edition", MORNING)))
         conn.commit()

@@ -2,7 +2,7 @@
 people with fictional (555-01xx) numbers the demo calls and notifications use."""
 
 from core.addons import DemoContext
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.people import store as people_store
 from addons.people.addon import addon
@@ -21,7 +21,7 @@ PEOPLE = (
 def demo_people(user: User, ctx: DemoContext) -> int:
     """Made-up people (the first demo user gets five, the others two)."""
     wanted = PEOPLE if ctx.index == 0 else PEOPLE[:2]
-    with get_db_connection() as conn:
+    with connection() as conn:
         for name, relation, notes, phone, pinned in wanted:
             people_store.create_person(user, name, phones=[phone], relation=relation, notes=notes, pinned=pinned,
                                        conn=conn, recheck=False)

@@ -29,7 +29,7 @@ from core import clock, users, wizard
 from core.addons import registry, state, store
 from core.addons.addon import all_addons
 from core.addons.hooks import DemoContext
-from core.db import get_db_connection
+from core.db import connection
 from core.user_rows import Profile
 from core.users import User
 
@@ -120,7 +120,7 @@ async def load() -> Status:
 
 def _remove() -> List[str]:
     ids = [u.id for u in users.demo_users()]
-    with get_db_connection() as conn:
+    with connection() as conn:
         for user_id in ids:
             # scoped: only the demo users' own rows (their ids come from the demo mark)
             conn.execute("DELETE FROM usage_events WHERE user_id = ?", (user_id,))

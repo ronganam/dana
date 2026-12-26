@@ -17,7 +17,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from core.addons import shapes
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.knowledge import projects
 from addons.knowledge.values import (clean_columns, clean_str, loads_json, norm_section_kind,
@@ -31,7 +31,7 @@ def section_row(user: Optional[User], section_id: Optional[str]) -> Optional[Dic
     """The section row if ``user`` can see its project."""
     if not section_id:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM project_sections WHERE id = ?", (section_id,)).fetchone()
     if row is None or projects.access(user, row["project_id"]) is None:
         return None
@@ -56,7 +56,7 @@ def list_sections(user: User, project_id: str) -> List[Dict[str, Any]]:
     """The sections of a project ``user`` can see, in order (empty when they cannot see it)."""
     if projects.access(user, project_id) is None:
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM project_sections WHERE project_id = ? ORDER BY position, created_at",
                             (project_id,)).fetchall()
     return [serialize_section(r) for r in rows]
@@ -97,7 +97,7 @@ def create_section(user: User, project_id: str, title: str, *, kind: str = "note
         return None
     section_id = str(uuid.uuid4())
     kind = norm_section_kind(kind)
-    with get_db_connection() as conn:
+    with connection() as conn:
         if position is None:
             row = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM project_sections "
                                "WHERE project_id = ?", (project_id,)).fetchone()
@@ -166,7 +166,7 @@ def update_section(user: User, section_id: str, *, title: Optional[str] = None, 
         sets.append("summary = ?"); args.append(summary)
     if position is not None:
         sets.append("position = ?"); args.append(int(position))
-    with get_db_connection() as conn:
+    with connection() as conn:
         if sets:
             sets.append("updated_at = CURRENT_TIMESTAMP")
             conn.execute(f"UPDATE project_sections SET {', '.join(sets)} WHERE id = ?", (*args, section_id))
@@ -189,7 +189,7 @@ def delete_section(user: User, section_id: str, *, with_entries: bool = False) -
         writable_section(user, section_id)
     except LookupError:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         if with_entries:
             # scoped: writable_section(user, section_id) checked above
             ids = [r["id"] for r in conn.execute("SELECT id FROM entries WHERE section_id = ?", (section_id,))]

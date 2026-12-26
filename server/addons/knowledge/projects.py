@@ -26,7 +26,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import events, user_locale, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import may_see, shapes, sharing, store
 from addons.knowledge.values import as_number, clean_str, clean_tags, loads_json, serialize_project, with_share
@@ -55,13 +55,13 @@ def _payload(row: Any) -> Dict[str, Any]:
 
 def owner_of(project_id: str) -> Optional[str]:
     """The owner's user id of project ``project_id`` (None: no such project)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT user_id FROM projects WHERE id = ?", (project_id,)).fetchone()
     return row["user_id"] if row else None
 
 
 def title_of(project_id: str) -> Optional[str]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: title of an item the caller resolved for the user (sharing ItemType.title_of)
         row = conn.execute("SELECT title FROM projects WHERE id = ?", (project_id,)).fetchone()
     return row["title"] if row else None
@@ -71,7 +71,7 @@ def find_owned(user: User, ref: str) -> Optional[str]:
     """The id of the project ``user`` owns with id or title ``ref`` (title
     case-insensitive; an active project wins over an archived one)."""
     ref = (ref or "").strip()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT id FROM projects WHERE user_id = ? AND (id = ? OR LOWER(title) = LOWER(?)) "
                            "ORDER BY id = ? DESC, status = 'active' DESC, created_at DESC LIMIT 1",
                            (user.id, ref, ref, ref)).fetchone()
@@ -163,7 +163,7 @@ def list_projects(user: User, status: Optional[str] = None) -> List[Dict[str, An
         where += " AND p.status = ?"
         args = [*args, status]
     levels = shared_projects(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         found = conn.execute(
             f"""
             SELECT p.*,
@@ -226,7 +226,7 @@ def get_project(user: Optional[User], project_id: Optional[str]) -> Optional[Dic
     level = access(user, project_id)
     if level is None or user is None:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: access(user, project_id) checked above
         row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
     if row is None:
@@ -237,7 +237,7 @@ def get_project(user: Optional[User], project_id: Optional[str]) -> Optional[Dic
 def active_projects(user: Optional[User]) -> List[Dict[str, str]]:
     """``[{id, title}]`` of the active projects ``user`` can see (for prompts)."""
     where, args = visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT p.id, p.title FROM projects p WHERE p.status = 'active' AND {where}",
                             args).fetchall()
     return [{"id": r["id"], "title": r["title"]} for r in rows]
@@ -254,7 +254,7 @@ def search_titles(user: Optional[User], like: str, limit: int = 10) -> List[Dict
     """``[{id, title}]`` of the non-archived projects ``user`` can see whose
     title matches the LIKE pattern ``like`` (``\\`` escapes)."""
     where, args = visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT p.id, p.title FROM projects p WHERE p.status != 'archived' "
                             f"AND p.title LIKE ? ESCAPE '\\' AND {where} LIMIT ?", (like, *args, limit)).fetchall()
     return [{"id": r["id"], "title": r["title"]} for r in rows]
@@ -271,7 +271,7 @@ def create_project(user: User, title: str, description: str = "", icon: str = "�
     """
     icon, color = shapes.emoji(clean_str(icon), "📁"), shapes.color(clean_str(color), "#6366f1")
     project_id = str(uuid.uuid4())
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             """
             INSERT INTO projects (id, title, description, icon, color, tags, user_id, target_date, budget)
@@ -306,7 +306,7 @@ def update_project(user: User, project_id: str, *, title: Optional[str] = None, 
     """
     if not _owned(user, project_id, "change"):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the user owns it (_owned, above)
         row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
         if row is None:
@@ -353,7 +353,7 @@ def delete_project(user: User, project_id: str) -> bool:
     from addons.knowledge import files  # files → entries → projects
     if not _owned(user, project_id, "delete"):
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the user owns the project (_owned, above): its entries go with it
         files.forget_entries(conn, [r["id"] for r in conn.execute("SELECT id FROM entries WHERE project_id = ?",
                                                                    (project_id,))])

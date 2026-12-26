@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from core import clock, events
 from core.addons import Connection, EventType, store
 from core.addons.hooks import PastEvent
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.gmail import client, content
 from addons.gmail.config import ADDON
@@ -59,14 +59,14 @@ _failing: Dict[str, str] = {}
 
 def _state(user: User) -> Tuple[str, str]:
     """(historyId, address) of ``user``'s inbox as last read ("" before the first poll)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT history_id, address FROM gmail_inbox WHERE user_id = ?", (user.id,)).fetchone()
     return (row["history_id"], row["address"]) if row else ("", "")
 
 
 def _save_state(user: User, history_id: str, address: str) -> None:
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO gmail_inbox (user_id, history_id, address, updated_at) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET history_id = excluded.history_id, "
                      "address = excluded.address, updated_at = excluded.updated_at",
@@ -178,7 +178,7 @@ def _fetch(conn: Connection, history_id: str, address: str) -> Tuple[str, str, L
 def _claim(user: User, data: Dict[str, Any]) -> bool:
     """Record that this message is announced; False when it already was."""
     at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("INSERT OR IGNORE INTO gmail_received (user_id, message_id, emitted_at, data) "
                            "VALUES (?, ?, ?, ?)", (user.id, data["message_id"], at,
                                                    json.dumps(data, ensure_ascii=False)))
@@ -222,7 +222,7 @@ async def poll(user: User) -> int:
 def prune(user: User, now: Optional[datetime.datetime] = None) -> int:
     """Forget ``user``'s announced messages older than :data:`KEEP_DAYS` days; returns how many."""
     cutoff = ((now or clock.now()) - datetime.timedelta(days=KEEP_DAYS)).astimezone(datetime.timezone.utc)
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("DELETE FROM gmail_received WHERE user_id = ? AND emitted_at < ?",
                            (user.id, cutoff.isoformat(timespec="seconds")))
         conn.commit()
@@ -232,7 +232,7 @@ def prune(user: User, now: Optional[datetime.datetime] = None) -> int:
 def received_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     """``user``'s announced emails since ``since`` (as emitted), oldest first."""
     utc = since.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT emitted_at, data FROM gmail_received WHERE user_id = ? AND emitted_at >= ? "
                             "ORDER BY emitted_at", (user.id, utc)).fetchall()
     out: List[PastEvent] = []
@@ -246,7 +246,7 @@ def received_history(user: User, since: datetime.datetime) -> List[PastEvent]:
 
 def received_lookup(user: User, message_id: str) -> Optional[Dict[str, Any]]:
     """The data ``user``'s announced email ``message_id`` was emitted with (None: not theirs, or pruned)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT data FROM gmail_received WHERE user_id = ? AND message_id = ?",
                            (user.id, message_id)).fetchone()
     try:

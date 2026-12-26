@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from core import clock
 from core.addons import registry
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.notifications import shade
 from addons.phone.notifications.triage import YES
@@ -133,7 +133,7 @@ async def after_triage(user: User, ids: Sequence[str]) -> int:
     checked in one call. Returns how many are now tracked on one."""
     if registry.provider(PROVIDER, user) is None:
         return 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [n for n in (row(conn, user, nid) for nid in dict.fromkeys(ids)) if n and eligible(n)]
     return await _ask(user, [n for n in rows if not triage_of(n).get("task")])
 
@@ -145,7 +145,7 @@ async def on_task_created(user: User, task_id: str) -> int:
     if not task_id or registry.provider(PROVIDER, user) is None:
         return 0
     since = (clock.now() - datetime.timedelta(hours=CREATED_LOOKBACK_HOURS)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT * FROM notifications WHERE user_id = ? AND status = 'active' AND bucket = 'needs_you' "
             "AND source IN ('phone', 'whatsapp') AND posted_at >= ? AND id NOT IN "
@@ -159,7 +159,7 @@ def track(user: User, nid: str, outcome: Mapping[str, Any]) -> None:
     """Keep the task ``outcome`` names on ``user``'s notification ``nid``; move it out of Needs
     you unless a person waits for an answer or the user sorted it by hand; dismiss it when it
     showed the task done."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = row(conn, user, nid)
         if not n:
             return
@@ -186,7 +186,7 @@ def on_task_completed(user: User, task_id: str) -> Dict[str, List[str]]:
     Returns the ids of both (``notifications``, ``suggestions``)."""
     if not task_id:
         return {"notifications": [], "suggestions": []}
-    with get_db_connection() as conn:
+    with connection() as conn:
         notes = [r["id"] for r in conn.execute(
             "SELECT id FROM notifications WHERE user_id = ? AND status = 'active' AND "
             "(CASE WHEN json_valid(triage) THEN json_extract(triage, '$.task.id') END = ? OR id IN "

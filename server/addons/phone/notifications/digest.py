@@ -17,7 +17,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.notify import notify
 from core.users import User
 from addons.phone import push, suggestions
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 def build_digest(user: User, since_iso: str) -> Optional[Dict[str, Any]]:
     """What arrived on ``user``'s phone since ``since_iso`` (None when nothing did)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT id, app_name, title, text, category, priority, bucket, status, snoozed_until FROM notifications "
             "WHERE user_id = ? AND posted_at >= ? ORDER BY priority_score DESC, posted_at DESC",
@@ -104,7 +104,7 @@ async def digest_due(user: User, now: Optional[datetime.datetime] = None) -> int
         if not (slot_time <= now < slot_time + datetime.timedelta(minutes=10)):
             continue
         today = now.strftime("%Y-%m-%d")
-        with get_db_connection() as conn:
+        with connection() as conn:
             if _state(conn, user, slot) == today:
                 continue
             since = _state(conn, user, "last") or (now - datetime.timedelta(hours=12)).isoformat(timespec="seconds")

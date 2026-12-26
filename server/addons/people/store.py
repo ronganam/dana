@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core.addons import marks as text_marks
 from core import authorship
-from core.db import get_db_connection
+from core.db import connection, get_db_connection
 from core.users import User
 from core.addons import store as connections
 from addons.people import activity
@@ -66,7 +66,7 @@ def rows(conn: sqlite3.Connection, user: Optional[User], *, include_hidden: bool
 
 def owns(user: Optional[User], person_id: str) -> bool:
     """Whether ``person_id`` is one of ``user``'s people (what a task link to a person needs)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return row(conn, user, person_id) is not None
 
 
@@ -89,7 +89,7 @@ def to_api(r: sqlite3.Row, conn: Optional[sqlite3.Connection] = None, *,
            phones: Optional[List[str]] = None) -> Dict[str, Any]:
     if phones is None:
         if conn is None:
-            with get_db_connection() as c:
+            with connection() as c:
                 phones = phones_of(c, r["id"])
         else:
             phones = phones_of(conn, r["id"])
@@ -214,7 +214,7 @@ def update_person(user: User, person_id: str, changes: Dict[str, Any]) -> Dict[s
     """Fields: name, aliases (list, replaces), add_alias, phones (list, replaces), add_phone,
     relation, notes, birthday, emails (list, replaces), pinned, hidden. LookupError when it is
     not ``user``'s person."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = row(conn, user, person_id)
         if not r:
             raise LookupError("Person not found")
@@ -284,7 +284,7 @@ def update_person(user: User, person_id: str, changes: Dict[str, Any]) -> Dict[s
 def delete_person(user: User, person_id: str) -> bool:
     """Delete ``user``'s person (False when it is not theirs). Their activity is
     left unmatched and task links to them go."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         if not row(conn, user, person_id):
             return False
         # scoped: row(conn, user, person_id) checked above
@@ -348,7 +348,7 @@ def unlink_contact(conn: sqlite3.Connection, user: User, person_id: str) -> None
 
 def unlink_contacts(user: User) -> None:
     """Forget the Google contact of every one of ``user``'s people (what was filled in stays)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE people SET contact_resource = '' WHERE user_id = ?", (user.id,))
         conn.commit()
 
@@ -361,7 +361,7 @@ def find_by_phone(user: Optional[User], phone: str) -> Optional[str]:
     if not p:
         return None
     where, args = owned_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT person_id FROM person_phones WHERE phone = ? AND {where}", (p, *args)).fetchone()
         if r:
             return r["person_id"]
@@ -377,7 +377,7 @@ def resolve(user: Optional[User], query: str) -> Optional[str]:
     q = (query or "").strip()
     if not q:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         if row(conn, user, q) is not None:
             return q
         everyone = rows(conn, user)
@@ -407,7 +407,7 @@ def mentioned_in(user: Optional[User], text: str, *, limit: int = 3) -> List[str
     t = f" {norm_name(text)} "
     if not t.strip():
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         visible = rows(conn, user, include_hidden=False)
     hits = [(max(len(k) for k in names_of(r) if f" {k} " in t), r["id"])
             for r in visible if any(len(k) >= 3 and f" {k} " in t for k in names_of(r))]
@@ -416,6 +416,6 @@ def mentioned_in(user: Optional[User], text: str, *, limit: int = 3) -> List[str
 
 def name_of(user: Optional[User], person_id: str) -> Optional[str]:
     """The display name of ``user``'s person (None for anyone else's)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = row(conn, user, person_id)
     return r["name"] if r else None

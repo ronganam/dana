@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core import cards, clock, now as now_screen, user_locale
 from core.addons import (BriefingContext, Card, Check, ContextRequest, Fix, Hit, NowContext, Section, WidgetContext,
                          helpers, minutes, store)
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.money import (alerts, classify, config, dashboard as money_dashboard, evidence, insights, marks, otp, periods,
                           providers, queries, savings, schedule, signals, store as money_store, sync)
@@ -415,7 +415,7 @@ def saving_context(user: User, ref_id: str, req: ContextRequest) -> Optional[str
 
 @addon.selfcheck("money", "Bank and card syncs", after="briefing")
 def check_money(user: User, now: datetime.datetime) -> Check:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT company, label, state, state_reason, error_type, last_ok_at, created_at FROM money_sources "
             "WHERE user_id = ? "

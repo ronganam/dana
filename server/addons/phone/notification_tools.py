@@ -5,7 +5,7 @@ import datetime
 from typing import Literal, Optional
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.undoable import safe_record
 from core.users import User
 from core.addons import Connection, Connector, shown_to_app
@@ -122,7 +122,7 @@ def _snapshot(user: User, ids: list) -> dict:
     if not ids:
         return {}
     marks = ",".join("?" * len(ids))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT id, status, snoozed_until FROM notifications WHERE user_id = ? AND id IN ({marks})",
                             [user.id, *ids]).fetchall()
     return {r["id"]: {"status": r["status"], "snoozed_until": r["snoozed_until"]} for r in rows}

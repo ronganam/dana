@@ -15,7 +15,7 @@ import datetime
 import json
 from typing import Any, Dict, List, Optional
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 STEPS = ("you", "home", "model", "phone", "addons", "sample")
@@ -23,7 +23,7 @@ STATUSES = ("done", "skipped")
 
 
 def _row(user: User) -> Optional[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT steps, finished_at FROM user_wizard WHERE user_id = ?", (user.id,)).fetchone()
     if r is None:
         return None
@@ -72,7 +72,7 @@ def mark(user: User, step: str, status: str) -> None:
         raise ValueError(f"Unknown step {step!r} or status {status!r}")
     row = _row(user) or {"steps": {}, "finished_at": None}
     row["steps"][step] = status
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO user_wizard (user_id, steps) VALUES (?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET steps = excluded.steps",
                      (user.id, json.dumps(row["steps"], sort_keys=True)))
@@ -81,7 +81,7 @@ def mark(user: User, step: str, status: str) -> None:
 
 def finish(user: User) -> None:
     """Record that ``user`` finished the wizard (the steps they did not reach stay pending)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO user_wizard (user_id, finished_at) VALUES (?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET finished_at = excluded.finished_at", (user.id, _now()))
         conn.commit()

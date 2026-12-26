@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from core import authorship, clock
 from core.text import untrusted
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.contacts import store as contacts
 from addons.people import activity, briefs, cadence, linking, person_tasks, proposals, store
@@ -27,7 +27,7 @@ def get_person(user: User, person_id: str, *, schedule_brief: bool = True) -> Op
     suggestions and whether the brief is stale (which schedules a rewrite); only the parts of the
     add-ons the current work may see (``cadence.in_scope``)."""
     linking.link_pending(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = store.row(conn, user, person_id)
         if not r:
             return None
@@ -49,7 +49,7 @@ def get_person(user: User, person_id: str, *, schedule_brief: bool = True) -> Op
 
 def card(user: User, person_id: str) -> Optional[Dict[str, Any]]:
     """What to show while the phone rings: pure DB reads + the cached brief, no model calls."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = store.row(conn, user, person_id)
         if not r:
             return None
@@ -91,7 +91,7 @@ def lookup(user: User, phone: str) -> Dict[str, Any]:
     pid = store.find_by_phone(user, phone)
     if pid:
         c = card(user, pid)
-        with get_db_connection() as conn:
+        with connection() as conn:
             r = store.row(conn, user, pid)
         hidden = bool(r and r["hidden"])
         # Numbers-only entries (no saved name) still get a card when there's history worth showing.
@@ -112,7 +112,7 @@ def contact_card(name: str) -> Dict[str, Any]:
 
 def chat_context(user: User, person_id: str) -> Dict[str, Any]:
     """The context of a chat opened from ``user``'s person (LookupError when not theirs)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = store.row(conn, user, person_id)
     if not r:
         raise LookupError("Person not found")

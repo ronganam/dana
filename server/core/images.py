@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from core import user_rows
-from core.db import get_db_connection
+from core.db import connection
 from core.paths import IMAGES_DIR
 from core.users import User
 
@@ -39,7 +39,7 @@ def save_image(image_bytes: bytes, mime_type: str, user: User) -> str:
     ext = MIME_TO_EXT.get(mime_type, ".jpg")
     filename = f"{uuid.uuid4().hex}{ext}"
     (IMAGES_DIR / filename).write_bytes(image_bytes)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO uploaded_images (name, user_id, created_at) VALUES (?, ?, ?)",
                      (filename, user.id, user_rows.now_iso()))
         conn.commit()
@@ -56,7 +56,7 @@ def get_image_path(filename: str, user: Optional[User]) -> Optional[Path]:
     name = name.rsplit("/", 1)[-1]
     if not name or name.startswith("."):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         owned = conn.execute("SELECT 1 FROM uploaded_images WHERE name = ? AND user_id = ?",
                              (name, user.id)).fetchone()
     if owned is None:

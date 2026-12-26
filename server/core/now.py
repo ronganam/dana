@@ -33,7 +33,7 @@ from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import ago, fmt_date, parse_time, when_phrase
 from core.connector import (apps as connector_apps, asks as connector_asks, held as held_calls,
                             record as connector_record, scope as connector_scope)
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -188,7 +188,7 @@ def _approval_items(now: datetime.datetime, user: User, failed: Optional[List[st
     ``asked`` the user's own request that led to it (raw, for clients that show it apart)."""
     user_id = user.id
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 "SELECT session_id, pending_approval, title, updated_at FROM sessions "
                 "WHERE user_id = ? AND pending_approval IS NOT NULL "

@@ -20,7 +20,7 @@ import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 FEWER = "fewer"
@@ -57,7 +57,7 @@ def hide(user: User, item_id: str, until: datetime.datetime, reason: str = "snoo
     """Hide ``user``'s card ``item_id`` until ``until``, with what it was (given, else what Now last showed)."""
     known = _shown.get(user.id, {}).get(item_id, ("", "", ""))
     kind, title, source = kind or known[0], title or known[1], source or known[2]
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT OR REPLACE INTO now_hidden (user_id, item_id, until, reason, created_at, kind, title, "
                      "source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                      (user.id, item_id, utc_iso(until), reason, utc_iso(), kind or None, title or None, source or None))
@@ -65,14 +65,14 @@ def hide(user: User, item_id: str, until: datetime.datetime, reason: str = "snoo
 
 
 def unhide(user: User, item_id: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM now_hidden WHERE user_id = ? AND item_id = ?", (user.id, item_id))
         conn.commit()
 
 
 def row(user: User, item_id: str) -> Optional[Dict[str, Any]]:
     """The stored row of ``user``'s hidden card (without ``user_id``), or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT {_COLUMNS} FROM now_hidden WHERE user_id = ? AND item_id = ?",
                          (user.id, item_id)).fetchone()
     return dict(r) if r else None
@@ -80,7 +80,7 @@ def row(user: User, item_id: str) -> Optional[Dict[str, Any]]:
 
 def restore(user: User, item_id: str, before: Optional[Dict[str, Any]]) -> None:
     """Undo of hide / unhide: put ``user``'s row back as it was (or remove it)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM now_hidden WHERE user_id = ? AND item_id = ?", (user.id, item_id))
         if before:
             conn.execute("INSERT INTO now_hidden (user_id, item_id, until, reason, created_at, kind, title, source) "
@@ -93,7 +93,7 @@ def restore(user: User, item_id: str, before: Optional[Dict[str, Any]]) -> None:
 def active(user: User) -> Dict[str, Dict[str, Any]]:
     """item id → row of the cards ``user`` has hidden right now (expired rows dropped)."""
     now = utc_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide expiry of hidden-card rows
         conn.execute("DELETE FROM now_hidden WHERE until <= ?", (now,))
         conn.commit()

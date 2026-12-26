@@ -447,12 +447,12 @@ def connect_first_admin_defaults() -> List[str]:
     admin = users.first_admin()
     if admin is None:
         return []
-    with get_db_connection() as db:
+    with connection() as db:
         if db.execute("SELECT 1 FROM system_marks WHERE key = ?", (FIRST_ADMIN_DEFAULTS_MARK,)).fetchone():
             return []
     turned_on = connect_defaults(admin)
     now = user_rows.now_iso()
-    with get_db_connection() as db:
+    with connection() as db:
         db.execute("INSERT OR IGNORE INTO system_marks (key, last_at, ok, last_ok_at, detail) VALUES (?, ?, 1, ?, ?)",
                    (FIRST_ADMIN_DEFAULTS_MARK, now, now, (", ".join(turned_on) or "none")[:300]))
         db.commit()
@@ -641,7 +641,7 @@ def claim_account(user: User, name: str, account: str, key: Callable[[str], str]
 def clear_account(user: User, name: str) -> None:
     """Forget ``user``'s connection of ``name``'s account and any account
     conflict (its credentials changed: the account is learned again)."""
-    with get_db_connection() as db:
+    with connection() as db:
         db.execute("UPDATE connections SET account = NULL, account_conflict = NULL WHERE user_id = ? AND addon = ?",
                    (user.id, name))
         db.commit()
@@ -678,7 +678,7 @@ def needs_reconnect(user: User, name: str, reason: str, *, part: str = "", label
     reason = " ".join(str(reason or "").split())[:MAX_REASON] or "The service refused the connection."
     part, label = str(part or "")[:MAX_PART], " ".join(str(label or "").split())[:MAX_PART]
     try:
-        with get_db_connection() as db:
+        with connection() as db:
             row = db.execute("SELECT reason, label FROM connection_reconnects WHERE user_id = ? AND addon = ? "
                              "AND part = ?", (user.id, name, part)).fetchone()
             if row is not None:
@@ -705,7 +705,7 @@ def reconnected(user: User, name: str, part: Optional[str] = "") -> bool:
     (its ``part``; None: every part). Commits only when something was there, so
     the common case (nothing recorded) changes nothing. Returns whether
     something was cleared."""
-    with get_db_connection() as db:
+    with connection() as db:
         if part is None:
             gone = db.execute("DELETE FROM connection_reconnects WHERE user_id = ? AND addon = ?",
                               (user.id, name)).rowcount
@@ -724,7 +724,7 @@ def reconnects(user: User, name: Optional[str] = None) -> List[Reconnect]:
     """What needs ``user`` to connect again (of ``name`` only, when given), in
     the fixed addon order, the whole connection before its parts; addons
     disabled on the server left out."""
-    with get_db_connection() as db:
+    with connection() as db:
         rows = db.execute("SELECT addon, part, label, reason, since FROM connection_reconnects WHERE user_id = ? "
                           "ORDER BY since, part", (user.id,)).fetchall()
     active = connected_addons(user)
@@ -748,7 +748,7 @@ def disconnect(user: User, name: str, *, by: Optional[User] = None) -> bool:
     if addon.everyone:
         raise ValueError(f"Every user has the {name} addon; it is not connected or disconnected.")
     _changeable(addon, by)
-    with get_db_connection() as db:
+    with connection() as db:
         cur = db.execute("DELETE FROM connections WHERE user_id = ? AND addon = ?", (user.id, name))
         db.commit()
     invalidate()
@@ -764,7 +764,7 @@ def disconnect(user: User, name: str, *, by: Optional[User] = None) -> bool:
 
 def stored_credentials() -> int:
     """How many connections hold encrypted credentials."""
-    with get_db_connection() as db:
+    with connection() as db:
         # scoped: server-wide startup check of the credentials key over every connection
         return db.execute("SELECT COUNT(*) FROM connections WHERE credentials IS NOT NULL").fetchone()[0]
 
@@ -778,7 +778,7 @@ def verify_key() -> None:
     Raises:
         CredentialsKeyError: what is wrong and what to do.
     """
-    with get_db_connection() as db:
+    with connection() as db:
         # scoped: server-wide startup check of the credentials key over every connection
         tokens = [r[0] for r in db.execute("SELECT credentials FROM connections WHERE credentials IS NOT NULL")]
     if not tokens:

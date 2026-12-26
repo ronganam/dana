@@ -8,14 +8,14 @@ from typing import List
 
 from core.addons import EventType
 from core.addons.hooks import PastEvent
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 
 def created_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     """``user``'s own tasks created since ``since``, oldest first."""
     utc = since.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, title, group_id, created_at FROM tasks WHERE user_id = ? AND created_at >= ? "
                             "ORDER BY created_at", (user.id, utc)).fetchall()
     out: List[PastEvent] = []

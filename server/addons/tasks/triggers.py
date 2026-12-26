@@ -33,7 +33,7 @@ import os
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import authorship, clock, notify
-from core.db import get_db_connection
+from core.db import connection
 from core.text import escape_markdown
 from core.users import User
 from addons.tasks import service
@@ -103,7 +103,7 @@ def _parse_mark(value: str) -> Optional[datetime.datetime]:
 
 def _mark_get(user: User, key: str) -> Optional[datetime.datetime]:
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             row = conn.execute("SELECT at FROM task_trigger_marks WHERE user_id = ? AND key = ?",
                                (user.id, key)).fetchone()
         return _parse_mark(row["at"]) if row else None
@@ -115,7 +115,7 @@ def _mark_get(user: User, key: str) -> Optional[datetime.datetime]:
 def _mark_set_now(user: User, key: str) -> None:
     try:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("INSERT OR REPLACE INTO task_trigger_marks (user_id, key, at) VALUES (?, ?, ?)",
                          (user.id, key, now))
             conn.commit()
@@ -164,7 +164,7 @@ def last_fired(user: Optional[User]) -> Dict[str, Tuple[datetime.datetime, str]]
     out: Dict[str, Tuple[datetime.datetime, str]] = {}
     if user is None:
         return out
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT key, at FROM task_trigger_marks WHERE user_id = ? AND key LIKE 'last_trigger_v2_%'",
                             (user.id,)).fetchall()
     for r in rows:
@@ -188,7 +188,7 @@ def last_transition(prefix: str, user: Optional[User] = None) -> Optional[dateti
     if user is not None:
         sql += " AND user_id = ?"
         args.append(user.id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(sql, args).fetchone()
     return _parse_mark(row["at"]) if row and row["at"] else None
 
@@ -306,7 +306,7 @@ def _strip_time_trigger(uid: str, summary: str) -> None:
     """Remove a task's time trigger once it fired (or was skipped as a refire), so the 30 s check stops seeing it."""
     logger.info(f"Removing time trigger from task '{summary}' (UID: {uid}) in local DB...")
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: the trigger engine's task, firing for its creator
             row = conn.execute("SELECT triggers FROM tasks WHERE id = ?", (uid,)).fetchone()
             if row:
@@ -323,7 +323,7 @@ def _strip_time_trigger(uid: str, summary: str) -> None:
 def _open_tasks_of(user: User) -> List[Dict[str, Any]]:
     """Open tasks ``user`` created and can still see (theirs to be reminded of)."""
     where, args = service.visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [dict(r) for r in conn.execute(
             f"SELECT * FROM tasks WHERE status = 'needs_action' AND created_by = ? AND {where}",
             (user.id, *args)).fetchall()]

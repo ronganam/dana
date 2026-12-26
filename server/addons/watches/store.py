@@ -9,7 +9,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from core import clock, standing
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 ACTIVE, PAUSED, DONE, EXPIRED = "active", "paused", "done", "expired"
@@ -52,7 +52,7 @@ def create(user: User, *, title: str, kind: str, request: str, spec: Dict[str, A
     ``say_kind``: the kind it tells the user as (docs/speak.md), for one an add-on made."""
     wid = uuid.uuid4().hex[:12]
     now = _now()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO watches (id, user_id, title, kind, status, request, spec, task_id, created_at, "
                      "updated_at, next_time, app_id, say_kind) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)",
                      (wid, user.id, title, kind, request, json.dumps(spec, ensure_ascii=False), task_id, now, now,
@@ -64,7 +64,7 @@ def create(user: User, *, title: str, kind: str, request: str, spec: Dict[str, A
 
 def get(user: User, watch_id: str) -> Optional[Dict[str, Any]]:
     """``user``'s watch, or None (also for someone else's id)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT {COLUMNS} FROM watches WHERE id = ? AND user_id = ?", (watch_id, user.id)).fetchone()
     return _row(r) if r else None
 
@@ -76,7 +76,7 @@ def list_for(user: User, statuses: Optional[List[str]] = None) -> List[Dict[str,
     if statuses:
         sql += f" AND status IN ({','.join('?' * len(statuses))})"
         args += statuses
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql + " ORDER BY created_at DESC, rowid DESC", args).fetchall()
     return [_row(r) for r in rows]
 
@@ -94,7 +94,7 @@ def update(user: User, watch_id: str, **fields: Any) -> Optional[Dict[str, Any]]
         if before is not None and before["spec"] != fields["spec"]:
             standing.edited(user, "watch", watch_id)
     sets["updated_at"] = _now()
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute(f"UPDATE watches SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ? AND user_id = ?",
                            (*sets.values(), watch_id, user.id))
         conn.commit()
@@ -114,7 +114,7 @@ def delete(user: User, watch_id: str) -> Optional[Dict[str, Any]]:
     row = get(user, watch_id)
     if row is None:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         fires = [dict(r) for r in conn.execute("SELECT id, watch_id, user_id, at, trigger_id, event_type, event, "
                                                 "actions FROM watch_fires WHERE watch_id = ? AND user_id = ?",
                                                 (watch_id, user.id)).fetchall()]
@@ -129,7 +129,7 @@ def delete(user: User, watch_id: str) -> Optional[Dict[str, Any]]:
 
 def restore(user: User, row: Dict[str, Any]) -> None:
     """Put back a watch :func:`delete` returned (undo), with its fires."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the row is the user's own deleted watch, written back with their user id
         conn.execute(f"INSERT OR REPLACE INTO watches ({COLUMNS}) VALUES ({','.join('?' * 20)})",
                      (row["id"], user.id, row["title"], row["kind"], row["status"], row["request"],
@@ -148,7 +148,7 @@ def restore(user: User, row: Dict[str, Any]) -> None:
 
 def by_task(user: User, task_id: str) -> List[Dict[str, Any]]:
     """``user``'s open watches about task ``task_id`` (reminders)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT {COLUMNS} FROM watches WHERE user_id = ? AND task_id = ? "
                             "AND status IN ('active', 'paused')", (user.id, task_id)).fetchall()
     return [_row(r) for r in rows]
@@ -169,7 +169,7 @@ def add_fire(user: User, watch_id: str, *, trigger_id: str, event_type: str, eve
     """Record that ``user``'s watch fired; returns the fire id."""
     fid = uuid.uuid4().hex[:12]
     when = (at or clock.now()).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO watch_fires (id, watch_id, user_id, at, trigger_id, event_type, event, actions) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                      (fid, watch_id, user.id, when, trigger_id, event_type,
@@ -183,7 +183,7 @@ def add_fire(user: User, watch_id: str, *, trigger_id: str, event_type: str, eve
 
 def set_fire_actions(user: User, fire_id: str, actions: List[Dict[str, Any]]) -> None:
     """Store what the actions of ``user``'s fire did."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE watch_fires SET actions = ? WHERE id = ? AND user_id = ?",
                      (json.dumps(actions, ensure_ascii=False), fire_id, user.id))
         conn.commit()
@@ -191,7 +191,7 @@ def set_fire_actions(user: User, fire_id: str, actions: List[Dict[str, Any]]) ->
 
 def fires(user: User, watch_id: str, limit: int = 50) -> List[Dict[str, Any]]:
     """The fires of ``user``'s watch, newest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, at, trigger_id, event_type, event, actions FROM watch_fires "
                             "WHERE watch_id = ? AND user_id = ? ORDER BY at DESC, rowid DESC LIMIT ?",
                             (watch_id, user.id, limit)).fetchall()
@@ -201,7 +201,7 @@ def fires(user: User, watch_id: str, limit: int = 50) -> List[Dict[str, Any]]:
 def fires_since(user: User, since: dt.datetime) -> List[Dict[str, Any]]:
     """The last fire of each of ``user``'s watches since ``since``, with the watch's ``title`` and how many
     ``times`` it fired, newest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT f.id, f.watch_id, f.at, f.trigger_id, f.event_type, f.event, f.actions, w.title "
                             "FROM watch_fires f JOIN watches w ON w.id = f.watch_id "
                             "WHERE f.user_id = ? AND f.at >= ? ORDER BY f.at DESC, f.rowid DESC LIMIT 200",
@@ -217,7 +217,7 @@ def fires_since(user: User, since: dt.datetime) -> List[Dict[str, Any]]:
 
 def get_fire(user: User, fire_id: str) -> Optional[Dict[str, Any]]:
     """One fire of ``user``'s, with its watch id, or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT id, watch_id, at, trigger_id, event_type, event, actions FROM watch_fires "
                          "WHERE id = ? AND user_id = ?", (fire_id, user.id)).fetchone()
     return _fire(r) if r else None
@@ -226,7 +226,7 @@ def get_fire(user: User, fire_id: str) -> Optional[Dict[str, Any]]:
 def prune(user: User, now: dt.datetime) -> int:
     """Delete ``user``'s fires older than :data:`FIRE_DAYS`; returns how many."""
     cutoff = (now - dt.timedelta(days=FIRE_DAYS)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("DELETE FROM watch_fires WHERE user_id = ? AND at < ?", (user.id, cutoff))
         conn.commit()
     return cur.rowcount
@@ -256,7 +256,7 @@ def add_trace(user: User, rows: List[Dict[str, Any]]) -> None:
     if not rows:
         return
     when = _now()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.executemany(
             "INSERT INTO watch_trace (user_id, watch_id, at, trigger_id, event_type, event_id, summary, data, "
             "outcome, reason, near) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -276,7 +276,7 @@ def trace(user: User, watch_id: str, limit: int = 100, outcome: str = "") -> Lis
     elif outcome and outcome != "all":
         sql += " AND outcome = ?"
         args.append(outcome)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()
     out = []
     for r in rows:
@@ -291,7 +291,7 @@ def prune_trace(user: User, now: dt.datetime) -> int:
     """Delete ``user``'s trace rows older than :data:`TRACE_DAYS` and all but the newest
     :data:`TRACE_PER_WATCH` of each watch; returns how many."""
     cutoff = (now - dt.timedelta(days=TRACE_DAYS)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("DELETE FROM watch_trace WHERE user_id = ? AND at < ?", (user.id, cutoff)).rowcount
         over = conn.execute("SELECT watch_id FROM watch_trace WHERE user_id = ? GROUP BY watch_id HAVING COUNT(*) > ?",
                             (user.id, TRACE_PER_WATCH)).fetchall()
@@ -307,7 +307,7 @@ def prune_trace(user: User, now: dt.datetime) -> int:
 def seen_events(user: User, event_type: str, since: dt.datetime) -> List[Dict[str, Any]]:
     """The distinct events of ``event_type`` the trace kept for ``user`` since ``since`` (any watch's), oldest
     first: ``{at, event_id, data}``; what dry runs see of a type that has no history of its own."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT at, event_id, data FROM watch_trace WHERE user_id = ? AND event_type = ? "
                             "AND at >= ? AND outcome != 'unstored' ORDER BY id",
                             (user.id, event_type, since.isoformat(timespec="seconds"))).fetchall()

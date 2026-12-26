@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import Connection, store
 from addons.calendar import client, events
@@ -48,7 +48,7 @@ def _mark(user_id: str, ok: bool, detail: str = "") -> None:
     """Record a read of ``user_id``'s calendar (never raises)."""
     try:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute(
                 "INSERT INTO system_marks (key, last_at, ok, last_ok_at, last_fail_at, detail) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET last_at = excluded.last_at, ok = excluded.ok, detail = excluded.detail, "

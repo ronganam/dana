@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from core import authorship
 from core.addons import Hit, helpers
-from core.db import get_db_connection
+from core.db import connection
 from core.text import mentions_amount
 from core.users import User
 from addons.knowledge import entries, files, keeper, projects, values
@@ -60,7 +60,7 @@ def money_evidence(user: User, amount: float, start: datetime.datetime, end: dat
     or a field names ``amount`` (a decision's option with that price)."""
     where, args = entries.visible_sql(user)
     since = (start - datetime.timedelta(days=EVIDENCE_LEAD_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT e.id, e.title, e.fields, e.updated_at, e.written_by_app, e.app_text, "
                             f"p.title AS project FROM entries e "
                             f"LEFT JOIN projects p ON p.id = e.project_id WHERE {where} AND e.updated_at >= ? "

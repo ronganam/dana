@@ -17,7 +17,7 @@ import json
 import re
 from typing import Any, Dict, Optional, Tuple
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.calendar import config as calendar_config, tools as calendar_tools
 from core.addons import registry, store
@@ -34,7 +34,7 @@ def resolve_suggestion_id(user: Optional[User], ref: str) -> Optional[str]:
     if not ref or user is None:
         return None
     prefix = ref.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id FROM call_suggestions WHERE user_id = ? AND (id = ? OR id LIKE ? ESCAPE '\\') "
                             "LIMIT 2", (user.id, ref, prefix)).fetchall()
     return rows[0]["id"] if len(rows) == 1 or (rows and rows[0]["id"] == ref) else None
@@ -164,7 +164,7 @@ async def accept_suggestion(user: User, suggestion_id: str,
 
 def _resolve(suggestion_id: str, status: str, result_ref: Optional[str], payload: Optional[Dict[str, Any]] = None):
     """Close a suggestion the caller already found among the user's own."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         if payload is not None:
             # scoped: the caller found the suggestion among the user's own
             conn.execute("UPDATE call_suggestions SET payload = ? WHERE id = ?",
@@ -204,7 +204,7 @@ def expire_pending(user: User, days: float, now: Optional[datetime.datetime] = N
     (``result_ref='expired'``: listed and restorable like any dismissed one). Returns how many."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     before = (now.astimezone(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("UPDATE call_suggestions SET status = 'dismissed', result_ref = 'expired', "
                          "resolved_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'pending' AND created_at < ?",
                          (user.id, before)).rowcount
@@ -220,7 +220,7 @@ def update_suggestion_payload(user: Optional[User], suggestion_id: str,
         return None
     payload = dict(s["payload"])
     payload.update({k: v for k, v in changes.items() if v is not None})
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: get_suggestion(user, suggestion_id) checked above
         conn.execute("UPDATE call_suggestions SET payload = ? WHERE id = ?",
                      (json.dumps(payload, ensure_ascii=False), suggestion_id))
@@ -230,7 +230,7 @@ def update_suggestion_payload(user: Optional[User], suggestion_id: str,
 
 def reopen_suggestion(user: User, suggestion_id: str, payload: Dict[str, Any]) -> None:
     """Put ``user``'s suggestion back to pending with ``payload`` (an undo)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "UPDATE call_suggestions SET status = 'pending', result_ref = NULL, resolved_at = NULL, payload = ? "
             "WHERE id = ? AND user_id = ?", (json.dumps(payload, ensure_ascii=False), suggestion_id, user.id))

@@ -44,7 +44,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, TypedDict
 
 from core import cards, clock, notify, speak, undoable, users
 from core.addons import helpers, sharing
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.tasks import links, matching, service
 
@@ -122,14 +122,14 @@ def _outcome(row: Mapping[str, Any], title: str) -> Outcome:
 
 
 def _set_state(user: User, evidence_id: str, state: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE task_evidence SET state = ? WHERE id = ? AND user_id = ?", (state, evidence_id, user.id))
         conn.commit()
 
 
 def latest(user: User, task_id: str, state: str) -> Optional[Dict[str, Any]]:
     """``user``'s newest evidence row of ``task_id`` in ``state`` (None: none)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM task_evidence WHERE user_id = ? AND task_id = ? AND state = ? "
                            "ORDER BY at DESC, rowid DESC LIMIT 1", (user.id, task_id, state)).fetchone()
     return dict(row) if row else None
@@ -138,7 +138,7 @@ def latest(user: User, task_id: str, state: str) -> Optional[Dict[str, Any]]:
 def proposals(user: User) -> List[Dict[str, Any]]:
     """``user``'s open "done?" proposals, newest first, each with its task (``task``): only
     tasks still open that they may change."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM task_evidence WHERE user_id = ? AND state = ? "
                                               "ORDER BY at DESC, rowid DESC", (user.id, PROPOSED))]
     return _with_task(user, rows, "needs_action")
@@ -148,7 +148,7 @@ def auto_completed(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
     """The tasks Dana marked done for ``user`` in the last :data:`AUTO_CARD_HOURS`, newest first
     (the evidence row with its ``task``): only those still done by Dana."""
     since = (now - datetime.timedelta(hours=AUTO_CARD_HOURS)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM task_evidence WHERE user_id = ? AND state = ? AND at >= ? "
                                               "ORDER BY at DESC, rowid DESC", (user.id, COMPLETED, since))]
     return [r for r in _with_task(user, rows, "completed") if r["task"].get("done_by") == "dana"]
@@ -211,7 +211,7 @@ def reopen(user: User, task_id: str) -> Dict[str, Any]:
         before = json.loads(row["before"] or "{}")
     except ValueError:
         before = {}
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: service.writable_task(user, task_id) above
         conn.execute("UPDATE tasks SET status = 'needs_action', done_by = '', done_why = '', triggers = ?, "
                      "snooze_count = ?, updated_at = COALESCE(?, updated_at) WHERE id = ?",
@@ -281,7 +281,7 @@ async def _apply(user: User, item: Mapping[str, Any], m: matching.Match) -> Opti
     has_ref = bool(ref_type and ref_id)
     earlier: List[Dict[str, Any]] = []
     if has_ref:
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: the task was read for this user above (service.get_task)
             if conn.execute("SELECT 1 FROM task_links WHERE task_id = ? AND ref_type = ? AND ref_id = ? "
                             "AND role = 'origin'", (task["id"], ref_type, ref_id)).fetchone():
@@ -317,7 +317,7 @@ async def _apply(user: User, item: Mapping[str, Any], m: matching.Match) -> Opti
 
 def _keep(user: User, row: Mapping[str, Any], earlier: Sequence[Mapping[str, Any]] = ()) -> None:
     """Store evidence ``row`` in place of ``earlier`` ones about the same thing."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         for r in earlier:
             conn.execute("DELETE FROM task_evidence WHERE id = ? AND user_id = ?", (r["id"], user.id))
         if row["state"] == PROPOSED:
@@ -336,7 +336,7 @@ def propose(user: User, task_id: str, ref_type: str, ref_id: str, why: str, sour
     task = service.get_task(user, task_id)
     if task is None or task.get("status") != "needs_action" or service.level_of(user, task) == sharing.READ:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         earlier = [dict(r) for r in conn.execute(
             "SELECT * FROM task_evidence WHERE user_id = ? AND task_id = ? AND ref_type = ? AND ref_id = ?",
             (user.id, task_id, ref_type, ref_id))]
@@ -350,7 +350,7 @@ def propose(user: User, task_id: str, ref_type: str, ref_id: str, why: str, sour
 
 def withdraw(user: User, task_id: str, ref_type: str, ref_id: str) -> None:
     """What :func:`propose` asked because of this thing is not asked any more (the job is open again)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM task_evidence WHERE user_id = ? AND task_id = ? AND ref_type = ? AND ref_id = ? "
                      "AND state = ?", (user.id, task_id, ref_type, ref_id, PROPOSED))
         conn.commit()

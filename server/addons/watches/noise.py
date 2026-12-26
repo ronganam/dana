@@ -23,7 +23,7 @@ import logging
 from typing import Any, Dict, List, Mapping, Optional
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.watches import offers, store
 from addons.watches import spec as S
@@ -60,7 +60,7 @@ def _state(raw: Any) -> Dict[str, Any]:
 
 def counters(user: User, watch_id: str) -> Dict[str, Any]:
     """``{checks, today, fires, state}`` of ``user``'s watch (zeros for an unknown one)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT checks, checks_day, checks_today, fires_count, noise FROM watches "
                          "WHERE id = ? AND user_id = ?", (watch_id, user.id)).fetchone()
     if r is None:
@@ -119,7 +119,7 @@ def count(user: User, asked: Dict[str, int]) -> None:
     if not asked:
         return
     today = clock.now().date().isoformat()
-    with get_db_connection() as conn:
+    with connection() as conn:
         for wid, n in asked.items():
             # scoped: user_id in the WHERE
             conn.execute("UPDATE watches SET checks = COALESCE(checks, 0) + ?, "
@@ -149,7 +149,7 @@ def narrow(user: User, watch_id: str, c: Optional[Dict[str, Any]] = None) -> Opt
 
 
 def _save(user: User, watch_id: str, state: Dict[str, Any]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE watches SET noise = ? WHERE id = ? AND user_id = ?",
                      (json.dumps(state, ensure_ascii=False), watch_id, user.id))
         conn.commit()
@@ -170,7 +170,7 @@ def reset(user: User, watch_id: str) -> None:
     """A changed watch starts counting again (its narrowing goes; the user's ``auto`` choice stays)."""
     c = counters(user, watch_id)
     state = {k: v for k, v in c["state"].items() if k == "auto"}
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE watches SET checks = 0, checks_today = 0, checks_day = NULL, noise = ? "
                      "WHERE id = ? AND user_id = ?", (json.dumps(state), watch_id, user.id))
         conn.commit()

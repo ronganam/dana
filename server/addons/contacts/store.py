@@ -22,7 +22,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import clock
 from core.cards import loads
-from core.db import get_db_connection
+from core.db import connection, get_db_connection
 from core.text import (HEBREW, clean_list, looks_like_number, norm_name, norm_phone,
                        transliterate_he_to_en as translit, valid_birthday)
 from core.users import User
@@ -131,7 +131,7 @@ def _delete(conn: sqlite3.Connection, user: User, resource_name: str) -> int:
 
 def get(user: User, contact: Any) -> Optional[Contact]:
     """``user``'s contact with this id (None for anyone else's or an unknown id)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM google_contacts WHERE user_id = ? AND resource_name = ?",
                          (user.id, contact_id(contact))).fetchone()
     return _contact(r) if r else None
@@ -145,14 +145,14 @@ def all_contacts(user: User, conn: Optional[sqlite3.Connection] = None) -> List[
 
 
 def count(user: User) -> int:
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT COUNT(*) FROM google_contacts WHERE user_id = ?", (user.id,)).fetchone()[0]
 
 
 def save(user: User, person: Dict[str, Any]) -> Contact:
     """Store one contact as Google returned it (after Dana added or changed it)."""
     contact = parse(person)
-    with get_db_connection() as conn:
+    with connection() as conn:
         _upsert(conn, user, contact)
         conn.commit()
     stored = get(user, contact["id"])
@@ -162,7 +162,7 @@ def save(user: User, person: Dict[str, Any]) -> Contact:
 
 def remove(user: User, contact: Any) -> bool:
     """Drop one contact from ``user``'s copy (Google no longer has it)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         removed = _delete(conn, user, contact_id(contact))
         conn.commit()
     return bool(removed)
@@ -172,21 +172,21 @@ def remove(user: User, contact: Any) -> bool:
 
 def sync_token(user: User) -> str:
     """The People API sync token of ``user``'s copy ('' before the first sync)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT sync_token FROM google_contacts_sync WHERE user_id = ?", (user.id,)).fetchone()
     return r["sync_token"] if r else ""
 
 
 def synced_at(user: User) -> Optional[str]:
     """When ``user``'s copy was last brought up to date (None: never)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT synced_at FROM google_contacts_sync WHERE user_id = ?", (user.id,)).fetchone()
     return r["synced_at"] if r else None
 
 
 def forget_sync_token(user: User) -> None:
     """Make ``user``'s next sync a full one (their Google account may be another one now)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE google_contacts_sync SET sync_token = '' WHERE user_id = ?", (user.id,))
         conn.commit()
 
@@ -201,7 +201,7 @@ def apply_sync(user: User, people: Iterable[Dict[str, Any]], token: str, *, full
     """
     changed = removed = 0
     seen: List[str] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         for person in people:
             resource = str(person.get("resourceName") or "")
             if not resource:
@@ -229,7 +229,7 @@ def apply_sync(user: User, people: Iterable[Dict[str, Any]], token: str, *, full
 
 def clear(user: User) -> None:
     """Delete ``user``'s copy and sync token (the addon was disconnected)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         for table in ("google_contact_phones", "google_contacts", "google_contacts_sync"):
             conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user.id,))
         conn.commit()
@@ -255,7 +255,7 @@ def caller_name(user: Optional[User], phone: str) -> Optional[str]:
         return None
     sql = ("SELECT c.name FROM google_contact_phones p JOIN google_contacts c "
            "ON c.user_id = p.user_id AND c.resource_name = p.resource_name WHERE p.user_id = ? AND ")
-    with get_db_connection() as conn:
+    with connection() as conn:
         found = conn.execute(sql + "p.phone = ?", (user.id, number)).fetchall()
         if not found:
             # Stored without the country code (or with another prefix): the last 9 digits.

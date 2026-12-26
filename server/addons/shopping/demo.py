@@ -5,7 +5,7 @@ the shared aisle table)."""
 import uuid
 
 from core.addons import DemoContext
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.shopping import lists
 from addons.shopping.addon import addon
@@ -31,7 +31,7 @@ def demo_shopping(user: User, ctx: DemoContext) -> int:
     list_id = lists.ensure_list(user)
     wanted = ITEMS if ctx.index == 0 else ITEMS[:3]
     now = iso(utc_now())
-    with get_db_connection() as conn:
+    with connection() as conn:
         for seq, (name, quantity, aisle, bought) in enumerate(wanted, start=1):
             conn.execute("INSERT INTO shopping_items (id, list_id, name, name_key, quantity, category, checked, "
                          "checked_at, checked_by, added_by, created_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

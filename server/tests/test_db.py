@@ -15,6 +15,7 @@ import re
 import sqlite3
 import sys
 import textwrap
+import threading
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("db_test")
@@ -176,6 +177,50 @@ def test_connection():
     check("migrations: the official addons with tables have a baseline",
           {"tasks", "phone", "people", "knowledge", "about", "shopping", "whatsapp", "contacts", "money"} == set(OFFICIAL),
           str(OFFICIAL))
+
+
+def test_kept_connection():
+    """``db.connection()``: a thread's blocks share one connection; never two at once, never after trouble, never on
+    a file that replaced the one it was opened on."""
+    path = new_path("kept.sqlite3")
+    open(path, "w").close()
+    with db.connection(path) as first:
+        first.execute("CREATE TABLE t (x)")
+        first.execute("INSERT INTO t VALUES (1)")
+    with db.connection(path) as again:
+        with db.connection(path) as inner:
+            check("kept connection: the next block has the same one, a block inside it another",
+                  again is first and inner is not again)
+    check("kept connection: committed when the block ends", sql(path, "SELECT x FROM t") == [(1,)])
+    try:
+        with db.connection(path) as conn:
+            conn.execute("INSERT INTO t VALUES (2)")
+            raise RuntimeError("in the block")
+    except RuntimeError:
+        pass
+    with db.connection(path) as after:
+        check("kept connection: a block that failed is rolled back and its connection not used again",
+              after is not conn and [r[0] for r in after.execute("SELECT x FROM t")] == [1])
+        after.isolation_level = None
+    with db.connection(path) as usual:
+        check("kept connection: one whose settings a block changed is not used again",
+              usual is not after and usual.isolation_level is not None)
+    seen = []
+    def other() -> None:
+        with db.connection(path) as conn:
+            seen.append(conn)
+    thread = threading.Thread(target=other)
+    thread.start()
+    thread.join()
+    check("kept connection: never another thread's", seen and seen[0] is not usual)
+    new = new_path("kept-new.sqlite3")
+    made = sqlite3.connect(new)
+    made.executescript("CREATE TABLE t (x); INSERT INTO t VALUES (9);")
+    made.close()
+    os.replace(new, path)
+    with db.connection(path) as conn:
+        check("kept connection: a file put in its place is read, not the old one",
+              [r[0] for r in conn.execute("SELECT x FROM t")] == [9])
 
 
 # --- Fresh database -----------------------------------------------------------------
@@ -642,6 +687,7 @@ def test_convert_refuses_gaps():
 
 
 test_connection()
+test_kept_connection()
 test_fresh()
 test_convert_9_0()
 test_core_connections_renamed()

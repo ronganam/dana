@@ -15,7 +15,7 @@ import datetime
 import uuid
 from typing import Any, Dict, Optional
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import push, replies
 from addons.phone.notifications.store import to_api
@@ -31,7 +31,7 @@ async def request_action(user: User, nid: str, action: str, text: str = "") -> D
     Raises LookupError (not found / not theirs) or ValueError for a bad request."""
     action = (action or "").strip()
     text = (text or "").strip()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone()
     if not row:
         raise LookupError("notification not found")
@@ -48,7 +48,7 @@ async def request_action(user: User, nid: str, action: str, text: str = "") -> D
         if not match.get("reply"):
             text = ""
     rid = str(uuid.uuid4())
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO notification_action_requests (id, user_id, notification_id, device_key, action, "
                      "text, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
                      (rid, user.id, nid, row["device_key"], action, text[:2000] or None, utc_now_iso()))
@@ -60,7 +60,7 @@ async def request_action(user: User, nid: str, action: str, text: str = "") -> D
 
 def get_request(user: User, rid: str) -> Optional[Dict[str, Any]]:
     """``user``'s request ``rid`` (None: not found or not theirs); a pending one past its TTL expires."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM notification_action_requests WHERE id = ? AND user_id = ?",
                            (rid, user.id)).fetchone()
         if not row:
@@ -85,7 +85,7 @@ def get_request(user: User, rid: str) -> Optional[Dict[str, Any]]:
 def finish_request(user: User, rid: str, ok: bool, error: str = "") -> Optional[Dict[str, Any]]:
     """The phone's answer. A done request also counts as seen (no more re-nudges); a sent reply settles the
     notification (addons/phone/replies.py)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT notification_id, text, status FROM notification_action_requests WHERE id = ? "
                            "AND user_id = ?", (rid, user.id)).fetchone()
         if not row:

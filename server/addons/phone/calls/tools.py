@@ -7,7 +7,7 @@ import re
 import json
 from typing import Any, Dict, List, Literal, Optional
 from core import authorship, undo as undo_registry, undoable
-from core.db import get_db_connection
+from core.db import connection
 from core.undoable import safe_record
 from core.addons import Approval, Connection, Connector, may_see, quoted
 from core.addons.hooks import one_line
@@ -91,7 +91,7 @@ async def list_recent_calls(conn: Connection, limit: int = 5, label: Optional[st
         return f"Error: unknown label '{label}'. Use one of: {', '.join(LABEL_IDS)}."
     limit = max(1, min(int(limit or 5), MAX_CALLS))
     try:
-        with get_db_connection() as db:
+        with connection() as db:
             rows = db.execute(
                 f"SELECT {_COLUMNS} FROM phone_calls WHERE user_id = ? AND status != 'duplicate'"
                 + (" AND labels LIKE ?" if label else "") + " ORDER BY call_timestamp DESC LIMIT ?",
@@ -117,7 +117,7 @@ async def search_calls(conn: Connection, query: str) -> str:
         return "Error: Search query cannot be empty."
     terms = [t for t in query_raw.split() if len(t) > 1 and t not in _HE_STOPWORDS] or [query_raw]
     try:
-        with get_db_connection() as db:
+        with connection() as db:
             rows: List[sqlite3.Row] = []
             try:  # full-text search first
                 rows = db.execute(
@@ -157,7 +157,7 @@ async def get_call_transcript(conn: Connection, call_id: str, offset: int = 0) -
     if not call_id.strip():
         return "Error: Call ID cannot be empty."
     try:
-        with get_db_connection() as db:
+        with connection() as db:
             row = db.execute(
                 f"SELECT {_COLUMNS}, transcript, analysis, direction FROM phone_calls WHERE id = ? AND user_id = ?",
                 (call_id.strip(), conn.user.id)).fetchone()

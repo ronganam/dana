@@ -23,7 +23,7 @@ import uuid
 from typing import Any, Dict, Iterable, List, Optional
 
 from core import clock, wake
-from core.db import get_db_connection
+from core.db import connection
 from core.text import redact_otp as redact
 from core.users import User
 from addons.phone import event_types
@@ -95,7 +95,7 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
     duplicates = dropped = 0
     items = list(posted or [])[:MAX_BATCH]
     named: set = set()
-    with get_db_connection() as conn:
+    with connection() as conn:
         for raw in items:
             n = normalize_item(raw)
             if not n:

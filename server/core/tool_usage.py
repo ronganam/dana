@@ -25,7 +25,7 @@ from datetime import timedelta
 from typing import Dict, Optional, Tuple
 
 from core import clock, server_settings
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ def record(user: Optional[User], name: str) -> None:
     if user is None or not name:
         return
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("INSERT INTO tool_calls_daily (user_id, day, tool, calls) VALUES (?, ?, ?, 1) "
                          "ON CONFLICT(user_id, day, tool) DO UPDATE SET calls = calls + 1",
                          (user.id, _today(), name))
@@ -72,7 +72,7 @@ def favourites(user: User) -> Tuple[str, ...]:
         return hit[1]
     since = (clock.now() - timedelta(days=FAVOURITES_DAYS)).strftime("%Y-%m-%d")
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 "SELECT tool, SUM(calls) AS n FROM tool_calls_daily WHERE user_id = ? AND day >= ? AND day < ? "
                 "GROUP BY tool HAVING n >= ? ORDER BY n DESC, tool LIMIT ?",

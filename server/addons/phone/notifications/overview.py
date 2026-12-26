@@ -29,7 +29,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import cards, clock, undo
-from core.db import get_db_connection
+from core.db import connection, get_db_connection
 from core.users import User
 from addons.phone.notifications import buckets, escalation, rules as notification_rules, store, summary
 from addons.phone.notifications.values import BUCKETS
@@ -77,7 +77,7 @@ def _is_noise(n: Dict[str, Any], quiet_apps: Set[str], quiet_senders: Set[Tuple[
 
 
 def counts(user: User) -> Dict[str, int]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = _active_rows(conn, user)
         qa, qs = _quiet_rules(conn, user)
         snoozed = _snoozed(conn, user)
@@ -92,7 +92,7 @@ def counts(user: User) -> Dict[str, int]:
 
 
 def noise_ids(user: User) -> List[str]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = _active_rows(conn, user)
         qa, qs = _quiet_rules(conn, user)
     return [n["id"] for n in rows if _is_noise(n, qa, qs)]
@@ -180,7 +180,7 @@ def overview(user: User, summaries: Optional[Dict[str, Any]] = None) -> Dict[str
     if summaries is None:
         summaries = summary.get_summaries(user)
     cached = summaries.get("apps") or {}
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = _active_rows(conn, user)
         qa, qs = _quiet_rules(conn, user)
         rules = {r["package"]: r["action"] for r in conn.execute(
@@ -251,7 +251,7 @@ def choices(user: User) -> Dict[str, Any]:
     (apps and conversations kept quiet), ``alerts`` (kinds Dana stopped alerting
     for, or the user turned back on: ``escalation.kinds``) and ``offers`` (apps
     and conversations Dana suggests keeping quiet)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         apps = [{"package": r["package"], "app": notification_rules.app_name(conn, user, r["package"]), "sender": "",
                  "since": r["created_at"]} for r in conn.execute(
             "SELECT package, created_at FROM notification_rules WHERE user_id = ? AND action = 'mute' AND sender = '' "
@@ -268,7 +268,7 @@ def answer_rule_suggestion(user: User, package: str, accept: bool, sender: str =
     package, sender = (package or "").strip(), (sender or "").strip()[:200]
     if not package:
         raise ValueError("package is required")
-    with get_db_connection() as conn:
+    with connection() as conn:
         app = notification_rules.app_name(conn, user, package)
         before_decline = conn.execute("SELECT declined_at FROM notification_rule_declines WHERE user_id = ? "
                                       "AND package = ? AND sender = ?", (user.id, package, sender)).fetchone()
@@ -276,14 +276,14 @@ def answer_rule_suggestion(user: User, package: str, accept: bool, sender: str =
         # Undo restores the previous rule and the buckets the mute moved.
         res = buckets.change_rule(user, package, "mute", sender, source="rule_suggestion")
         return {"ok": True, "message": res["message"], "rule": "quiet", "undo_id": res["undo_id"]}
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT OR REPLACE INTO notification_rule_declines (user_id, package, sender, declined_at) "
                      "VALUES (?, ?, ?, ?)", (user.id, package, sender, _utc_now()))
         conn.commit()
     label = f"Won't suggest that for {f'{sender} on {app}' if sender else app} again"
 
     def _undo_decline():
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("DELETE FROM notification_rule_declines WHERE user_id = ? AND package = ? AND sender = ?",
                          (user.id, package, sender))
             if before_decline:

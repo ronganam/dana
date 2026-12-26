@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import notify, users
-from core.db import get_db_connection
+from core.db import connection
 from core.undoable import UndoConflict, safe_record
 from core.users import User
 from core.addons import sharing, store
@@ -85,7 +85,7 @@ def person(user_id: Optional[str]) -> Optional[Dict[str, str]]:
 
 def own_list_id(user: User) -> Optional[str]:
     """The id of the list ``user`` owns (None: none yet)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT id FROM shopping_lists WHERE user_id = ? ORDER BY created_at, rowid LIMIT 1",
                            (user.id,)).fetchone()
     return row["id"] if row else None
@@ -98,7 +98,7 @@ def ensure_list(user: User) -> str:
     if existing is not None:
         return existing
     list_id = uuid.uuid4().hex[:12]
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO shopping_lists (id, user_id, name) VALUES (?, ?, ?)",
                      (list_id, user.id, DEFAULT_NAME))
         conn.commit()
@@ -118,13 +118,13 @@ def ensure_lists_for_everyone() -> None:
 
 def owner_of(list_id: str) -> Optional[str]:
     """The owner's user id of list ``list_id`` (None: no such list)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT user_id FROM shopping_lists WHERE id = ?", (list_id,)).fetchone()
     return row["user_id"] if row else None
 
 
 def title_of(list_id: str) -> Optional[str]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: title of a list the caller resolved for the user (sharing ItemType.title_of)
         row = conn.execute("SELECT name FROM shopping_lists WHERE id = ?", (list_id,)).fetchone()
     return row["name"] if row else None
@@ -134,7 +134,7 @@ def find_owned(user: User, ref: str) -> Optional[str]:
     """The list ``user`` owns: by id or name (case-insensitive), else their one
     own list whatever ``ref`` says (a user has a single shopping list)."""
     ref = (ref or "").strip()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT id FROM shopping_lists WHERE user_id = ? AND (id = ? OR LOWER(name) = LOWER(?)) "
                            "LIMIT 1", (user.id, ref, ref)).fetchone()
     return row["id"] if row else own_list_id(user)
@@ -182,7 +182,7 @@ sharing.register(sharing.ItemType(name=ITEM_TYPE, addon=ADDON, label="shopping l
 # --- Lookups -------------------------------------------------------------------------
 
 def _view(user: User, list_id: str, level: str) -> Optional[ShoppingList]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT id, user_id, name FROM shopping_lists WHERE id = ?", (list_id,)).fetchone()
     if row is None:
         return None
@@ -310,7 +310,7 @@ def pending_invites(user: User) -> List[Dict[str, Any]]:
     are not their active list, ``[{list_id, name, owner: {id, name}, access}]``,
     newest share first."""
     active = active_list(user).id
-    with get_db_connection() as conn:
+    with connection() as conn:
         answered = {r["list_id"] for r in conn.execute("SELECT list_id FROM shopping_invite_answers WHERE user_id = ?",
                                                        (user.id,))}
     out = []

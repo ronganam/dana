@@ -101,7 +101,7 @@ import uuid
 from typing import Any, Awaitable, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from core import action_log, undo, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -351,7 +351,7 @@ def _session_status(user_id: str, session_id: str) -> str:
     # Read directly (not through core.session, which sits above runs: it
     # imports the addons framework, whose addons use core.llm → usage → runs).
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             row = conn.execute("SELECT status FROM sessions WHERE user_id = ? AND session_id = ?",
                                (user_id, session_id)).fetchone()
         return (row["status"] if row else None) or "idle"

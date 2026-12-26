@@ -10,7 +10,7 @@ import json
 from typing import Any, Dict, List
 
 from core import authorship
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.people import activity, store
 from addons.people.values import HEBREW, clean_emails, clean_list, loads, norm_name, now_iso, translit
@@ -21,7 +21,7 @@ def merge_people(user: User, keep_id: str, other_id: str) -> Dict[str, Any]:
     """Fold ``other`` into ``keep`` (both ``user``'s): names, numbers, emails, activity, task links, notes."""
     if keep_id == other_id:
         raise ValueError("can't merge a person into themselves")
-    with get_db_connection() as conn:
+    with connection() as conn:
         keep, other = store.row(conn, user, keep_id), store.row(conn, user, other_id)
         if not keep or not other:
             raise LookupError("Person not found")
@@ -72,7 +72,7 @@ def merge_people(user: User, keep_id: str, other_id: str) -> Dict[str, Any]:
 def merge_candidates(user: User, limit: int = 20) -> List[Dict[str, Any]]:
     """Pairs of ``user``'s people that look like the same person (same or
     near-same name, or one's name inside the other's)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         visible = store.rows(conn, user, include_hidden=False)
     keys = [(r, store.names_of(r) + [norm_name(translit(n)) for n in store.names_of(r) if HEBREW.search(n)])
             for r in visible]

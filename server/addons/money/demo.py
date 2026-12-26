@@ -8,7 +8,7 @@ import uuid
 from typing import List, Tuple
 
 from core.addons import DemoContext
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.money import ingest
 from addons.money.addon import addon
@@ -81,7 +81,7 @@ def demo_money(user: User, ctx: DemoContext) -> int:
     rows = _rows(ctx)
     balance = 1_250_000 + sum(c for _, _, c, _, _, a in rows if a == "bank")
     accounts = {"bank": uuid.uuid4().hex, "card": uuid.uuid4().hex}
-    with get_db_connection() as conn:
+    with connection() as conn:
         for kind, label in (("bank", "Everyday account"), ("card", "Example Card")):
             account_id = accounts[kind]
             conn.execute("INSERT INTO money_accounts (id, user_id, source_id, company, kind, number, label, balance, "

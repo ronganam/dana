@@ -22,7 +22,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from core import thread
-from core.db import get_db_connection
+from core.db import connection
 from core.runs import runs
 from core.users import User
 
@@ -148,7 +148,7 @@ def _item(user: User, session_id: str, *, title: str, snippet: str, last_from: s
 
 def _thread_item(user: User) -> Dict[str, Any]:
     """The shared thread: always there, its latest words and its row's state."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT status, pending_approval, updated_at FROM sessions "
                            "WHERE user_id = ? AND session_id = ?", (user.id, thread.THREAD_ID)).fetchone()
         rows = conn.execute("SELECT ts, message FROM thread_messages WHERE user_id = ? AND thread_id = ? "
@@ -199,7 +199,7 @@ def list_conversations(user: User, limit: int = LIMIT_DEFAULT, offset: int = 0) 
     live = runs.active_sessions(user.id)
     marks = ",".join("?" for _ in live)
     running = f" OR session_id IN ({marks})" if live else ""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT session_id, status, title, history, pending_approval, context, updated_at FROM sessions "
             "WHERE user_id = ? AND session_id != ? AND ((history IS NOT NULL AND history NOT IN ('', '[]')) "

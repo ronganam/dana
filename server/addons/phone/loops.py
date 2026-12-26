@@ -61,7 +61,7 @@ import uuid
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from core import clock, events, speak, undo
-from core.db import get_db_connection
+from core.db import connection
 from core.text import norm_name, norm_phone, shown_phone
 from core.users import User
 from addons.people import store as people_store
@@ -185,7 +185,7 @@ def _row(conn, user: User, loop_id: str) -> Optional[Dict[str, Any]]:
 
 def get_loop(user: User, loop_id: str, now: Optional[datetime.datetime] = None) -> Optional[Dict[str, Any]]:
     """``user``'s loop (None: unknown, another user's, or not shown yet)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = _row(conn, user, loop_id)
     return to_api(r) if r and r["show_at"] <= _utc(_now(now)) else None
 
@@ -202,7 +202,7 @@ def list_loops(user: User, state: Optional[str] = "open", direction: Optional[st
             args.append(val)
     order = ("(proposal != '') DESC, opened_at" if state in ("open", "snoozed")
              else "COALESCE(closed_at, opened_at) DESC")
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: ``where`` starts with user_id = ?
         rows = conn.execute(f"SELECT * FROM phone_loops WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ?",
                             (*args, max(1, min(int(limit), 500)))).fetchall()
@@ -213,7 +213,7 @@ def list_loops(user: User, state: Optional[str] = "open", direction: Optional[st
 def counts(user: User, now: Optional[datetime.datetime] = None) -> Dict[str, int]:
     """How many of ``user``'s shown loops are open per direction, look done (a proposal), snoozed, done, dismissed."""
     out = {"waiting_on_me": 0, "waiting_on_them": 0, "proposals": 0, "snoozed": 0, "done": 0, "dismissed": 0}
-    with get_db_connection() as conn:
+    with connection() as conn:
         for r in conn.execute("SELECT state, direction, proposal != '' AS p, COUNT(*) AS n FROM phone_loops "
                               "WHERE user_id = ? AND show_at <= ? GROUP BY 1, 2, 3", (user.id, _utc(_now(now)))):
             if r["state"] == "open":
@@ -312,7 +312,7 @@ def open_loop(user: User, *, direction: str, source: str, source_id: str, source
     if chat["chat_id"] and (_wrote.get((user.id, chat["chat_id"]), opened_at) > opened_at or (user.id, chat["message_id"]) in _wrote):
         return None
     stamp = _utc(_now(now))
-    with get_db_connection() as conn:
+    with connection() as conn:
         same = _open_like(conn, user, direction, merge, who, chat["chat_id"]) if merge and who else None
         if same:
             if generic and not same["generic"]:
@@ -471,7 +471,7 @@ def from_call(user: User, call: Mapping[str, Any], analysis: Mapping[str, Any], 
     if when.tzinfo is None:
         when = when.replace(tzinfo=clock.get_timezone())
     who = parties.party(user, call.get("contact") or "", call.get("phone_number") or "", call.get("person_id") or "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM phone_loops WHERE user_id = ? AND source = 'call' AND source_id = ? "
                      "AND state IN ('open', 'snoozed')", (user.id, call["id"]))
         conn.commit()
@@ -531,7 +531,7 @@ def close_matching(user: User, who: Party, *, direction: str, closed_by: str, af
         return 0
     stamp = _utc(_now(now))
     closed: List[Dict[str, Any]] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         for r in _candidates(conn, user, direction, after, exclude_source_id):
             if r["source"] not in sources or not parties.same(r, who) and not _under_name(user, r, who, name):
                 continue
@@ -553,7 +553,7 @@ def close_matching(user: User, who: Party, *, direction: str, closed_by: str, af
 def close_one(user: User, loop_id: str, closed_by: str, now: Optional[datetime.datetime] = None) -> bool:
     """Close ``user``'s loop ``loop_id`` as answered; False when it was closed already (nothing is announced twice)."""
     stamp = _utc(_now(now))
-    with get_db_connection() as conn:
+    with connection() as conn:
         done = conn.execute("UPDATE phone_loops SET state = 'done', closed_by = ?, closed_at = ?, proposal = '', "
                             "snoozed_until = NULL, updated_at = ? WHERE id = ? AND user_id = ? "
                             "AND state IN ('open', 'snoozed')", (closed_by, stamp, stamp, loop_id, user.id)).rowcount
@@ -577,7 +577,7 @@ def _of_notifications(user: User, ids: Sequence[str]) -> List[Dict[str, Any]]:
     """``user``'s open (or snoozed) questions that came with these notifications."""
     if not ids:
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT * FROM phone_loops WHERE user_id = ? AND direction = 'waiting_on_me' AND state IN ('open', 'snoozed') "
                             f"AND source IN ({','.join('?' * len(CHAT_SOURCES))}) AND source_id IN (SELECT value FROM json_each(?))",
                             (user.id, *CHAT_SOURCES, json.dumps(list(ids)))).fetchall()
@@ -587,7 +587,7 @@ def _of_notifications(user: User, ids: Sequence[str]) -> List[Dict[str, Any]]:
 def dismiss_with(user: User, ids: Sequence[str], now: Optional[datetime.datetime] = None) -> Callable[[], None]:
     """``user`` dismissed these notifications: the questions they opened go with them. Returns what brings those back."""
     stamp, rows = _utc(_now(now)), _of_notifications(user, ids)
-    with get_db_connection() as conn:
+    with connection() as conn:
         for r in rows:
             conn.execute("UPDATE phone_loops SET state = 'dismissed', closed_by = 'you', closed_at = ?, snoozed_until = NULL, "
                          "proposal = '', updated_at = ? WHERE id = ? AND user_id = ?", (stamp, stamp, r["id"], user.id))
@@ -609,7 +609,7 @@ def propose_matching(user: User, who: Party, reason: str, *, after: datetime.dat
         return 0
     stamp = _utc(_now(now))
     n = 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         for r in _candidates(conn, user, direction, after, exclude_source_id):
             if parties.same(r, who) and not r["proposal"]:
                 # scoped: r came from _candidates (user_id = ?)
@@ -656,7 +656,7 @@ def on_own_reaction(user: User, message_id: str, now: Optional[datetime.datetime
     if not key:
         return 0
     _remember((user.id, key), now)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute("SELECT id, show_at FROM phone_loops WHERE user_id = ? AND channel = 'whatsapp' AND message_id = ? "
                                               "AND direction = 'waiting_on_me' AND state IN ('open', 'snoozed')", (user.id, key)).fetchall()]
         for r in rows:
@@ -690,7 +690,7 @@ _SAVED = ("state", "closed_by", "closed_at", "snoozed_until", "proposal", "updat
 
 
 def _restore_fields(user: User, loop_id: str, before: Dict[str, Any]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(f"UPDATE phone_loops SET {', '.join(f'{c} = ?' for c in _SAVED)} WHERE id = ? AND user_id = ?",
                      (*(before[c] for c in _SAVED), loop_id, user.id))
         conn.commit()
@@ -728,7 +728,7 @@ def act(user: User, loop_id: str, action: str, args: Optional[Mapping[str, Any]]
     if action not in ACTIONS:
         raise ValueError(f"action must be one of {', '.join(ACTIONS)}")
     stamp = _utc(now)
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = _row(conn, user, loop_id)
         if not r or r["show_at"] > stamp:
             raise LookupError("Loop not found")
@@ -771,7 +771,7 @@ async def tick(user: User, now: Optional[datetime.datetime] = None,
     now = _now(now)
     stamp = _utc(now)
     out = {"woke": 0, "shown": 0, "nudged": 0, "expired": 0}
-    with get_db_connection() as conn:
+    with connection() as conn:
         out["woke"] = conn.execute(
             "UPDATE phone_loops SET state = 'open', snoozed_until = NULL, updated_at = ? WHERE user_id = ? "
             "AND state = 'snoozed' AND snoozed_until <= ?", (stamp, user.id, stamp)).rowcount
@@ -801,7 +801,7 @@ async def tick(user: User, now: Optional[datetime.datetime] = None,
             expired.append(r)
         elif dl is not None and dl <= now and not r["nudged_at"]:
             due.append(r)
-    with get_db_connection() as conn:
+    with connection() as conn:
         for r in expired:
             # scoped: r is the user's (user_id = ? above)
             conn.execute("UPDATE phone_loops SET state = 'dismissed', closed_by = 'expired', closed_at = ?, "
@@ -836,6 +836,6 @@ async def _say_due(user: User, row: Mapping[str, Any]) -> None:
 
 def still_open(user: User, loop_id: str) -> bool:
     """Whether ``user``'s loop is open now (not answered, done, put off or gone)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = _row(conn, user, loop_id)
     return row is not None and row["state"] == "open"

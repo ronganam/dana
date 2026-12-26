@@ -35,7 +35,7 @@ from core.addons import registry, state
 from core.addons.addon import Field, all_addons
 from core.addons.hooks import Hook, WidgetContext
 from core.addons.store import NotConnected
-from core.db import get_db_connection
+from core.db import connection
 from core.devices import Device
 from core.users import User
 
@@ -231,7 +231,7 @@ def preset_widgets(key: str) -> Tuple[Dict[str, Any], ...]:
 
 def layout(device: Device) -> Layout:
     """``device``'s dashboard: its stored row, else its default preset."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT preset, widgets FROM dashboards WHERE device_id = ? AND user_id = ?",
                            (device.id, device.user_id)).fetchone()
     if row is None or row["preset"] not in PRESETS:
@@ -307,7 +307,7 @@ def save(device: Device, by: User, preset: Any, widgets: Any) -> Layout:
     if not isinstance(preset, str) or preset not in PRESETS:
         raise Invalid(f"preset must be one of {', '.join(PRESETS)}")
     stored = None if widgets is None else json.dumps(clean_widgets(widgets), ensure_ascii=False)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO dashboards (device_id, user_id, preset, widgets, updated_by, updated_at) "
                      "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET preset = excluded.preset, "
                      "widgets = excluded.widgets, updated_by = excluded.updated_by, updated_at = excluded.updated_at "

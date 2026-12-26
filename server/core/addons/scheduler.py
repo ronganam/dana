@@ -39,7 +39,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import action_log, budget, clock, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import marks, registry, state, store
 from core.addons.hooks import Job, Service
@@ -72,7 +72,7 @@ async def _sleep(seconds: float) -> None:
 def _heartbeat(job: Job, ok: bool, detail: str = "") -> None:
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute(
                 "INSERT INTO system_marks (key, last_at, ok, last_ok_at, last_fail_at, detail) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET last_at = excluded.last_at, ok = excluded.ok, detail = excluded.detail, "
@@ -85,13 +85,13 @@ def _heartbeat(job: Job, ok: bool, detail: str = "") -> None:
 
 
 def _read_mark(key: str) -> Optional[str]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT last_at FROM system_marks WHERE key = ?", (key,)).fetchone()
     return row["last_at"] if row and row["last_at"] else None
 
 
 def _write_mark(key: str, value: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO system_marks (key, last_at, ok) VALUES (?, ?, 1) "
                      "ON CONFLICT(key) DO UPDATE SET last_at = excluded.last_at", (key, value))
         conn.commit()

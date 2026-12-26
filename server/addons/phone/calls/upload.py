@@ -11,7 +11,7 @@ import uuid
 from typing import Any, Dict, Optional, Tuple
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.calls import store as calls_store
 from addons.phone.calls.processing import schedule_processing
@@ -71,7 +71,7 @@ async def receive(user: User, audio: bytes, filename: str, mime_type: str,
     await asyncio.to_thread(_write_bytes, file_path, audio)
 
     contact = receiver if caller == "Me" else caller
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             """
             INSERT INTO phone_calls (id, user_id, filename, caller, receiver, call_timestamp, transcript, summary,

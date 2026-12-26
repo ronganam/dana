@@ -630,7 +630,7 @@ class AgentOrchestrator:
                     raise
                 logger.warning(f"LLM stream attempt {attempt} failed, retrying: {e}")
                 emit({"type": "retry", "iteration": iteration, "attempt": attempt, "message": str(e)[:300]})
-                await asyncio.sleep(attempt)
+                await asyncio.sleep(attempt * min(1.0, llm.RETRY_SECONDS))
 
     # --- Tools --------------------------------------------------------------
 

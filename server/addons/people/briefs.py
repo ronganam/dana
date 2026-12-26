@@ -20,7 +20,7 @@ import sqlite3
 from typing import Dict, List, Optional
 
 from core import authorship, budget, clock, llm, user_locale, user_profile, users
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from core.addons import store as connections
@@ -128,7 +128,7 @@ async def refresh_brief(user: User, person_id: str, *, force: bool = False) -> b
     """Rewrite the brief of ``user``'s person when its activity changed (or ``force``),
     as ``user``. False when nothing was written (not theirs, not enough activity, unchanged)."""
     with users.acting_as(user):
-        with get_db_connection() as conn:
+        with connection() as conn:
             r = store.row(conn, user, person_id)
             if not r:
                 return False
@@ -139,7 +139,7 @@ async def refresh_brief(user: User, person_id: str, *, force: bool = False) -> b
         raw = await llm.complete_json(prompt, _BRIEF_SCHEMA, job="briefs", purpose="people_brief",
                                       ref=f"person:{person_id}")
     brief = {"points": llm.clean_points(raw.get("points"), 3), "open": llm.clean_points(raw.get("open"), 3)}
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE people SET brief = ?, brief_signature = ?, brief_updated_at = ? WHERE id = ? AND user_id = ?",
                      (json.dumps(brief, ensure_ascii=False), sig, now_iso(), person_id, user.id))
         conn.commit()
@@ -148,7 +148,7 @@ async def refresh_brief(user: User, person_id: str, *, force: bool = False) -> b
 
 def stale_briefs(user: User, limit: int = BRIEF_BATCH) -> List[str]:
     """``user``'s people whose brief is out of date, newest contact first (at most ``limit``)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         acts = activity.last_activity(conn, user)
         everyone = {r["id"]: r for r in store.rows(conn, user, include_hidden=False)}
         order = sorted(everyone, key=lambda pid: max([str(t) for t, _ in acts.get(pid, {}).values() if t] or [""]),
@@ -208,7 +208,7 @@ def after_call(user: User, call_id: str) -> None:
     """``user``'s call finished processing: link it and rewrite that person's brief."""
     try:
         linking.link_pending(user)
-        with get_db_connection() as conn:
+        with connection() as conn:
             pid = activity.person_of_call(conn, user, call_id)
             if pid and not store.row(conn, user, pid):
                 pid = None

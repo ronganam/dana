@@ -67,7 +67,7 @@ import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core import budget, clock, llm, usage, user_profile
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.phone.notifications import judges
@@ -182,7 +182,7 @@ def known_items(user: User, *, skip: Sequence[str] = ()) -> List[Dict[str, Any]]
     items: List[Dict[str, Any]] = []
     try:
         where, args = tasks_service.visible_sql(user, "")
-        with get_db_connection() as conn:
+        with connection() as conn:
             for r in conn.execute(f"SELECT id, title, description, due_date, triggers, created_at FROM tasks "
                                   f"WHERE status != 'completed' AND {where} ORDER BY updated_at DESC LIMIT 200", args):
                 trig = _loads(r["triggers"])
@@ -193,7 +193,7 @@ def known_items(user: User, *, skip: Sequence[str] = ()) -> List[Dict[str, Any]]
         logger.debug(f"No tasks to check suggestions against: {e}")
     since = (datetime.datetime.now(datetime.timezone.utc)
              - datetime.timedelta(days=HOLD_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT id, kind, status, payload, resolved_at, created_at FROM call_suggestions WHERE user_id = ? "
             "AND kind IN ('task', 'event', 'task_update') AND (status = 'pending' OR (status = 'dismissed' "
@@ -475,7 +475,7 @@ def apply(user: User, row: Dict[str, Any], action: str, item: Optional[Dict[str,
         return True
     p = dict(row["payload"])
     p["known"] = _known(item, a, action)
-    with get_db_connection() as conn:
+    with connection() as conn:
         if action in ("fold", "hold"):
             ref = f"known:task:{item['id']}" if action == "fold" else f"known:dismissed:{item['id']}"
             _set(conn, row["id"], status="dismissed", result_ref=ref, payload=json.dumps(p, ensure_ascii=False),
@@ -515,7 +515,7 @@ def apply(user: User, row: Dict[str, Any], action: str, item: Optional[Dict[str,
 
 
 def _pending_of(user: User, source_type: str, source_id: str) -> List[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, kind, payload FROM call_suggestions WHERE user_id = ? AND source_type = ? "
                             "AND call_id = ? AND status = 'pending' AND kind IN ('task', 'event') ORDER BY rowid",
                             (user.id, source_type, source_id)).fetchall()
@@ -547,7 +547,7 @@ async def screen(user: User, source_type: str, source_id: str) -> int:
             apply(user, row, action, item, a)
         except Exception as e:
             logger.warning(f"Checking suggestion {row['id']} against what is known failed: {e}")
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT COUNT(*) FROM call_suggestions WHERE user_id = ? AND source_type = ? "
                             "AND call_id = ? AND status = 'pending'", (user.id, source_type, source_id)).fetchone()[0]
 
@@ -560,7 +560,7 @@ def retire_passed(user: User, now: Optional[datetime.datetime] = None) -> int:
     a reminder time more than a day ago without a due date. Returns how many."""
     now = now or clock.now()
     today = now.strftime("%Y-%m-%d")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, kind, payload FROM call_suggestions WHERE user_id = ? AND status = 'pending' "
                             "AND kind IN ('task', 'event', 'task_update')", (user.id,)).fetchall()
         gone = []
@@ -595,7 +595,7 @@ async def on_task_created(user: User, task_id: str) -> int:
     task = tasks_service.get_task(user, task_id)
     if not task:
         return 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         origins = {(r["ref_type"], r["ref_id"]) for r in conn.execute(
             "SELECT ref_type, ref_id FROM task_links WHERE task_id = ?", (task_id,))}
         rows = conn.execute("SELECT id, kind, payload, source_type, call_id, created_at FROM call_suggestions "

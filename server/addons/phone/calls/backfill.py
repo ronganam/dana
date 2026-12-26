@@ -29,7 +29,7 @@ from collections import Counter
 from typing import List, Optional
 
 from core import db, paths, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import config as phone_config
 from addons.phone.calls import store as calls_store
@@ -64,7 +64,7 @@ async def run(user: User, apply: bool, redo: bool, limit: int | None) -> dict:
 
 
 async def _run(user: User, apply: bool, redo: bool, limit: int | None) -> dict:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM phone_calls WHERE user_id = ? ORDER BY call_timestamp",
                                               (user.id,)).fetchall()]
 
@@ -92,7 +92,7 @@ async def _run(user: User, apply: bool, redo: bool, limit: int | None) -> dict:
             entry["result"] = "duplicate"
             report["duplicates"] += 1
             if apply:
-                with get_db_connection() as conn:
+                with connection() as conn:
                     # scoped: ids from this user's calls (query above)
                     conn.execute("UPDATE phone_calls SET status = 'duplicate' WHERE id = ?", (r["id"],))
                     conn.commit()
@@ -102,7 +102,7 @@ async def _run(user: User, apply: bool, redo: bool, limit: int | None) -> dict:
             entry["result"] = "failed (no usable transcript)"
             report["failed"] += 1
             if apply:
-                with get_db_connection() as conn:
+                with connection() as conn:
                     # scoped: ids from this user's calls (query above)
                     conn.execute("UPDATE phone_calls SET status = 'failed', error = 'No usable transcript' WHERE id = ?",
                                  (r["id"],))
@@ -147,7 +147,7 @@ async def _run(user: User, apply: bool, redo: bool, limit: int | None) -> dict:
         })
         if apply:
             apply_analysis(user, r["id"], analysis, replace_text=regenerate, create_suggestions=False)
-            with get_db_connection() as conn:
+            with connection() as conn:
                 replace_pending_suggestions(conn, user, r["id"], suggestions)
                 conn.commit()
         report["calls"].append(entry)

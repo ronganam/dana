@@ -68,7 +68,7 @@ from core import approval_text, events, notify, thread
 from core.addons import registry
 from core.connector import (apps as connector_apps, held as held_calls, record as connector_record,
                             scope as connector_scope)
-from core.db import get_db_connection
+from core.db import connection
 from core.runs import Run, runs
 from core.session import format_session_history, get_pending, get_session_state, thread_state_fields
 from core.session_runner import start_agent_task, start_resume_selection_task, start_resume_task
@@ -217,7 +217,7 @@ def issue_token(user: User, session_id: str, run_id: str, kind: str, call_id: st
     token = secrets.token_urlsafe(24)
     now = datetime.datetime.now(datetime.timezone.utc)
     expires = _utc(now + datetime.timedelta(hours=TOKEN_HOURS))
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide expiry of push action tokens
         conn.execute("DELETE FROM push_actions WHERE expires_at <= ?", (_utc(now),))
         conn.execute("INSERT INTO push_actions (token_hash, user_id, session_id, run_id, call_id, kind, created_at, "
@@ -231,7 +231,7 @@ def redeem(token: str) -> Optional[Dict[str, Any]]:
     """The unexpired token's row (user_id, session_id, run_id, call_id, kind, used_at), or None."""
     if not token or len(token) > 200:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the token itself names its user (it is the credential)
         r = conn.execute("SELECT user_id, session_id, run_id, call_id, kind, used_at FROM push_actions "
                          "WHERE token_hash = ? AND expires_at > ?", (_hash(token), _utc())).fetchone()
@@ -240,7 +240,7 @@ def redeem(token: str) -> Optional[Dict[str, Any]]:
 
 def use_up(token: str) -> None:
     """Mark the token used by an approve / deny (it answers nothing more)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the token itself names its user (it is the credential)
         conn.execute("UPDATE push_actions SET used_at = ? WHERE token_hash = ?", (_utc(), _hash(token)))
         conn.commit()
@@ -249,7 +249,7 @@ def use_up(token: str) -> None:
 def consume(token: str) -> bool:
     """Atomically claim an unexpired, unused push action token. False when already used or expired."""
     now = _utc()
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the token itself names its user (it is the credential)
         cur = conn.execute("UPDATE push_actions SET used_at = ? "
                            "WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
@@ -260,7 +260,7 @@ def consume(token: str) -> bool:
 
 def unconsume(token: str) -> None:
     """Release a just-claimed token when the session was busy so the user may retry."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the token itself names its user (it is the credential)
         conn.execute("UPDATE push_actions SET used_at = NULL WHERE token_hash = ?", (_hash(token),))
         conn.commit()

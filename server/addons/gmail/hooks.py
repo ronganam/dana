@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from core import clock
 from core.addons import StyleSource, store
-from core.db import get_db_connection
+from core.db import connection
 from core.text import mentions_amount
 from core.users import User
 from addons.gmail import client, content, event_types, style
@@ -37,7 +37,7 @@ async def prune_received(user: User) -> int:
 def money_evidence(user: User, amount: float, start: datetime.datetime, end: datetime.datetime) -> List[Dict[str, Any]]:
     """The emails announced between ``start`` and ``end`` whose subject or snippet names ``amount``."""
     utc = datetime.timezone.utc
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT emitted_at, data FROM gmail_received WHERE user_id = ? AND emitted_at >= ? "
                             "AND emitted_at < ?", (user.id, start.astimezone(utc).isoformat(timespec="seconds"),
                                                    end.astimezone(utc).isoformat(timespec="seconds"))).fetchall()

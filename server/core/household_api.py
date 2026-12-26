@@ -29,7 +29,7 @@ from aiohttp import web
 from core import access, user_locale, user_rows, users
 from core.addons import store
 from core.auth import request_user, requires
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.same_origin import json_body
 
@@ -41,7 +41,7 @@ def _invalid(field: str, detail: str) -> web.Response:
 def _activity() -> Dict[str, Tuple[int, Optional[str]]]:
     """user id → (devices, newest use of a device or token)."""
     out: Dict[str, Tuple[int, Optional[str]]] = {}
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: every user's device count, only for the household list (manage_users, or filtered to the caller)
         for r in conn.execute("SELECT user_id, COUNT(*) AS n, MAX(last_seen_at) AS seen FROM devices "
                               "GROUP BY user_id"):

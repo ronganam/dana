@@ -11,7 +11,7 @@ import os
 from typing import Any, Dict, List
 
 from core import notify, speak
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.addon import addon
 from addons.phone.suggestions import visible_sql
@@ -25,7 +25,7 @@ SUGGESTION_POPUP_MAX_AGE_HOURS = float(os.getenv("SUGGESTION_POPUP_MAX_AGE_HOURS
 def _pending(user: User, call_id: str) -> List[str]:
     """The ids of the suggestions of ``user``'s call that still wait for an answer."""
     vis, vis_args = visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [r["id"] for r in conn.execute(
             "SELECT s.id FROM call_suggestions s "
             f"WHERE s.call_id = ? AND COALESCE(s.source_type, 'call') = 'call' AND s.status = 'pending' AND {vis} "

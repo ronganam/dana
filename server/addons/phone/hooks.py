@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import cards, clock, devices, live, users
 from core.addons import BriefingContext, Check, ContextRequest, Fix, Hit, LearnItem, Section, helpers, hours, minutes
-from core.db import get_db_connection
+from core.db import connection
 from core.notify import Message
 from core.text import mentions_amount
 from core.users import User
@@ -267,7 +267,7 @@ def briefing_inbox(user: User, ctx: BriefingContext) -> Section:
 
 @addon.briefing("suggestions", default={"count": 0, "top": []}, rank=45)
 def briefing_suggestions(user: User, ctx: BriefingContext) -> Section:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT payload FROM call_suggestions WHERE status = 'pending' AND user_id = ? "
                             "ORDER BY created_at DESC", (user.id,)).fetchall()
     titles = []
@@ -284,7 +284,7 @@ def briefing_suggestions(user: User, ctx: BriefingContext) -> Section:
 @addon.briefing("calls", rank=42)
 def briefing_calls(user: User, ctx: BriefingContext) -> Optional[Section]:
     """Dates heard in calls that fall today: their suggested tasks due and events starting today."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT kind, payload, status FROM call_suggestions WHERE user_id = ? AND source_type = 'call' "
                             "AND status IN ('pending', 'accepted') AND kind IN ('task', 'event')",
                             (user.id,)).fetchall()
@@ -302,7 +302,7 @@ def briefing_calls(user: User, ctx: BriefingContext) -> Optional[Section]:
 @addon.review("phone", title="Old suggestions")
 def review_suggestions(user: User, ctx: BriefingContext) -> Section:
     vis, vis_args = phone_suggestions.visible_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             f"SELECT s.id, s.kind, s.payload, s.created_at FROM call_suggestions s WHERE s.status = 'pending' AND {vis} "
             "ORDER BY s.created_at", vis_args).fetchall()
@@ -388,7 +388,7 @@ def _search_calls(user: User, q: str, limit: int) -> List[Hit]:
     uid = user.id
     found: Dict[str, float] = {}
     fts = helpers.fts_query(q)
-    with get_db_connection() as conn:
+    with connection() as conn:
         if fts:
             try:
                 for r in conn.execute("SELECT f.id FROM phone_calls_fts f JOIN phone_calls c ON c.id = f.id "
@@ -454,7 +454,7 @@ def calls_to_learn(user: User, after: str) -> List[LearnItem]:
     """The user's calls since ``after`` for the About-you learner: a ready
     call's title and summary (a low-importance, failed or summary-less one
     has nothing to read); one still processing holds the learner back."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT id, title, caller, receiver, direction, summary, importance, call_timestamp, created_at, status "
             "FROM phone_calls WHERE user_id = ? AND created_at > ? AND status IN ('ready', 'processing', 'failed') "
@@ -487,7 +487,7 @@ def money_evidence(user: User, amount: float, start: datetime.datetime, end: dat
     lo, hi = start.astimezone(tz), end.astimezone(tz)
     tail = f"%{str(int(amount))[-3:]}%"  # every way of writing the amount ends with its last digits
     out: List[Dict[str, Any]] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         calls = conn.execute("SELECT id, caller, receiver, call_timestamp, analysis FROM phone_calls WHERE user_id = ? "
                              "AND call_timestamp >= ? AND call_timestamp < ? AND analysis LIKE ?",
                              (user.id, lo.strftime("%Y-%m-%dT%H:%M:%S"), hi.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -549,7 +549,7 @@ def _old_token_fetch(conn, user: User):
 
 @addon.selfcheck("push", "Push to the phone")
 def check_push(user: User, now: datetime.datetime) -> Check:
-    with get_db_connection() as conn:
+    with connection() as conn:
         devs = [dict(r) for r in conn.execute(
             "SELECT p.device_id, d.name, p.transport, p.address, p.app_version, p.updated_at, p.last_fetch_at "
             "FROM phone_push p "
@@ -614,7 +614,7 @@ async def fix_push(user: User, action: str) -> str:
 
 @addon.selfcheck("notification_sync", "Notification sync")
 def check_notification_sync(user: User, now: datetime.datetime) -> Check:
-    with get_db_connection() as conn:
+    with connection() as conn:
         m = dict(conn.execute("SELECT * FROM system_marks WHERE key = ?",
                               (mark_key("notification_sync", user.id),)).fetchone() or {})
         row = conn.execute("SELECT MAX(created_at) AS t FROM notifications WHERE user_id = ?", (user.id,)).fetchone()
@@ -633,7 +633,7 @@ def check_notification_sync(user: User, now: datetime.datetime) -> Check:
 @addon.selfcheck("triage", "Notification sorting")
 def check_triage(user: User, now: datetime.datetime) -> Check:
     since = (now - datetime.timedelta(hours=24)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = {r["triage_status"]: r["n"] for r in conn.execute(
             "SELECT triage_status, COUNT(*) AS n FROM notifications WHERE user_id = ? AND posted_at >= ? "
             "GROUP BY triage_status", (user.id, since)).fetchall()}
@@ -651,7 +651,7 @@ def check_triage(user: User, now: datetime.datetime) -> Check:
 @addon.selfcheck("calls", "Call recordings")
 def check_calls(user: User, now: datetime.datetime) -> Check:
     since = (now - datetime.timedelta(days=3)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    with get_db_connection() as conn:
+    with connection() as conn:
         last = helpers.parse_time((conn.execute("SELECT MAX(created_at) AS t FROM phone_calls WHERE user_id = ?",
                                                 (user.id,)).fetchone() or {"t": None})["t"])
         failed = [dict(r) for r in conn.execute(

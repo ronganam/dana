@@ -14,7 +14,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock, paths, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone.calls.labels import label_details
 from addons.phone.calls.values import loads
@@ -78,13 +78,13 @@ def call_dict(row) -> Dict[str, Any]:
 def get_row(user: Optional[User], call_id: Optional[str]) -> Optional[sqlite3.Row]:
     """``user``'s call ``call_id`` (None: no such call, or not theirs)."""
     where, args = owned_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute(f"SELECT * FROM phone_calls WHERE id = ? AND {where}", (call_id, *args)).fetchone()
 
 
 def owner_of(call_id: str) -> Optional[User]:
     """The user a call belongs to (None: no such call, or its user is gone)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT user_id FROM phone_calls WHERE id = ?", (call_id,)).fetchone()
     return users.get(row["user_id"]) if row else None
 
@@ -92,13 +92,13 @@ def owner_of(call_id: str) -> Optional[User]:
 def list_rows(user: Optional[User]) -> List[sqlite3.Row]:
     """``user``'s calls, newest first."""
     where, args = owned_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute(f"SELECT * FROM phone_calls WHERE {where} ORDER BY call_timestamp DESC", args).fetchall()
 
 
 def find_duplicate(user: User, sha: str, source_filename: str) -> Optional[Dict[str, Any]]:
     """``user``'s call with the same audio bytes or the same original file name."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(
             "SELECT * FROM phone_calls WHERE user_id = ? AND (audio_sha256 = ? OR (source_filename = ? AND ? != '')) "
             "ORDER BY created_at LIMIT 1",
@@ -110,7 +110,7 @@ def find_duplicate(user: User, sha: str, source_filename: str) -> Optional[Dict[
 def pending_suggestion_counts(user: Optional[User]) -> Dict[str, int]:
     """call id → how many pending suggestions ``user``'s call has."""
     where, args = owned_sql(user)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return {r["call_id"]: r["n"] for r in conn.execute(
             "SELECT call_id, COUNT(*) AS n FROM call_suggestions WHERE status = 'pending' AND source_type = 'call' "
             f"AND {where} GROUP BY call_id", args)}
@@ -121,7 +121,7 @@ def pending_suggestion_counts(user: Optional[User]) -> Dict[str, int]:
 def update_fields(user: User, call_id: str, fields: Dict[str, Any]) -> bool:
     """Set ``fields`` (column → value) on ``user``'s call. False: not their call."""
     sets = ", ".join(f"{k} = ?" for k in fields)
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute(f"UPDATE phone_calls SET {sets} WHERE id = ? AND user_id = ?",
                            [*fields.values(), call_id, user.id])
         conn.commit()
@@ -131,7 +131,7 @@ def update_fields(user: User, call_id: str, fields: Dict[str, Any]) -> bool:
 def set_status(call_id: str, status: str, error: Optional[str] = None, **fields: Any) -> None:
     """The pipeline's progress on a call it is processing (for its owner)."""
     sets = ["status = ?", "error = ?"] + [f"{k} = ?" for k in fields]
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the pipeline's own call, read for its owner (processing._process)
         conn.execute(f"UPDATE phone_calls SET {', '.join(sets)} WHERE id = ?",
                      [status, error, *fields.values(), call_id])
@@ -141,7 +141,7 @@ def set_status(call_id: str, status: str, error: Optional[str] = None, **fields:
 def delete_call(user: User, call_id: str) -> bool:
     """Delete ``user``'s call: the row (and its FTS entry), its suggestions,
     its task links and the recording. False: not their call."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT filename FROM phone_calls WHERE id = ? AND user_id = ?",
                            (call_id, user.id)).fetchone()
         if not row:

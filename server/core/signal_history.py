@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import clock
-from core.db import connection, get_db_connection
+from core.db import connection
 from core.users import User
 
 HISTORY_DAYS = float(os.getenv("SIGNAL_HISTORY_DAYS", "90"))
@@ -53,7 +53,7 @@ def remember(user: User, signal: str, action: str, at: datetime.datetime, *, zon
     if signal not in HISTORY_SIGNALS:
         raise ValueError(f"{signal!r} keeps no history")
     now = datetime.datetime.now(datetime.timezone.utc)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO signal_history (user_id, signal, action, zone, at, source, late) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?)",
                      (user.id, signal, action, zone or "", _utc_iso(at), source or "", 1 if late else 0))
@@ -81,7 +81,7 @@ def transitions(user: User, signals: Iterable[str], since: datetime.datetime,
     if until is not None:
         sql += " AND at <= ?"
         args.append(_utc_iso(until))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql + " ORDER BY at, id", args).fetchall()
     # Imported here: core.addons loads the registry, which loads core.events, which needs this module whole.
     from core.addons import helpers

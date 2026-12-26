@@ -11,7 +11,7 @@ import logging
 from typing import Any, Callable, Dict, Iterable, Optional, Sequence
 
 from core import undo
-from core.db import get_db_connection
+from core.db import connection
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ def norm(value: Any) -> Any:
 
 def row(table: str, key_col: str, key: Any, columns: Optional[Sequence[str]] = None) -> Optional[Dict[str, Any]]:
     cols = ", ".join(columns) if columns else "*"
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute(f"SELECT {cols} FROM {table} WHERE {key_col} = ?", (key,)).fetchone()
     return dict(r) if r else None
 
@@ -67,7 +67,7 @@ def restore_row(label: str, table: str, key_col: str, key: Any, before: Dict[str
         sets = ", ".join(f"{c} = ?" for c in columns)
         if touch_updated_at:
             sets += ", updated_at = CURRENT_TIMESTAMP"
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute(f"UPDATE {table} SET {sets} WHERE {key_col} = ?",
                          (*[before.get(c) for c in columns], key))
             conn.commit()
@@ -90,7 +90,7 @@ def delete_created_row(label: str, table: str, key_col: str, key: Any, after: Di
             return
         if not same(current, after, columns):
             raise UndoConflict("It was changed since it was created, so it was kept.")
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute(f"DELETE FROM {table} WHERE {key_col} = ?", (key,))
             for other_table, other_col in cascade:
                 conn.execute(f"DELETE FROM {other_table} WHERE {other_col} = ?", (key,))

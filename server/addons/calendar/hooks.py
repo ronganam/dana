@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from core import clock
 from core.addons import BriefingContext, Check, Field, Section, Unread, WidgetContext, helpers, store
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.calendar import changes, config, event_types, events as calendar_events, today as calendar_today
 from addons.calendar.addon import addon
@@ -49,7 +49,7 @@ async def prune_starting(user: User) -> int:
 
 @addon.selfcheck("calendar", "Calendar")
 def check_calendar(user: User, now: datetime.datetime) -> Check:
-    with get_db_connection() as conn:
+    with connection() as conn:
         m = dict(conn.execute("SELECT * FROM system_marks WHERE key = ?",
                               (calendar_today.mark_key(user.id),)).fetchone() or {})
     ok_at, fail_at = helpers.parse_time(m.get("last_ok_at")), helpers.parse_time(m.get("last_fail_at"))

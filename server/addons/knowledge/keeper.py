@@ -28,7 +28,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import undoable, user_profile
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import store
 from addons.knowledge import entries, links, projects, sections
@@ -130,7 +130,7 @@ def overview(user: User, project_id: str) -> Optional[Dict[str, Any]]:
         return None
     secs, opts = _options(user, project_id)
     by_section = {s["id"]: s for s in secs}
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = _calls(conn, user, project_id)
         names: Dict[str, str] = {}
         if people_store.has_people(user):
@@ -187,7 +187,7 @@ def overview(user: User, project_id: str) -> Optional[Dict[str, Any]]:
 
 def pending_proposals(user: User, project_id: str) -> List[Dict[str, Any]]:
     """``user``'s pending ``entry_update`` suggestions for project ``project_id``, newest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, call_id, payload, created_at FROM call_suggestions WHERE user_id = ? "
                             "AND kind = ? AND status = 'pending' ORDER BY created_at DESC", (user.id, KIND)).fetchall()
     out = []
@@ -322,7 +322,7 @@ def compile_from_calls(user: User, project_id: str) -> Dict[str, Any]:
         projects.ReadOnly: it is shared with them read-only.
     """
     projects.writable_project(user, project_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = _calls(conn, user, project_id)
         seen = {_key(loads_json(r["payload"], {})) for r in conn.execute(
             "SELECT payload FROM call_suggestions WHERE user_id = ? AND kind = ?", (user.id, KIND))}
@@ -341,7 +341,7 @@ def compile_from_calls(user: User, project_id: str) -> Dict[str, Any]:
             if name_key:
                 seen.add(name_key)
             made.append((r["id"], s))
-    with get_db_connection() as conn:
+    with connection() as conn:
         for call_id, s in made:
             call_suggest.add_suggestions(conn, user, call_id, [s])
         conn.commit()

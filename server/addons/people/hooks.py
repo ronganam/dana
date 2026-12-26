@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from core import authorship, cards
 from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, may_see, store
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.people import briefs, cadence, detail, proposals, store as people_store
 from addons.people.addon import addon
@@ -90,7 +90,7 @@ def search_people(user: User, q: str, limit: int) -> List[Hit]:
     qn = norm_name(q)
     qp = norm_phone(q) if re.search(r"\d{3}", q or "") else ""
     out: List[Hit] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         phones: Dict[str, List[str]] = people_store.phones_by_person(conn, user) if qp else {}
         for r in people_store.rows(conn, user, include_hidden=False):
             names = people_store.names_of(r)
@@ -202,7 +202,7 @@ def fill_from_contacts(user: User) -> int:
         return 0
     linked = 0
     recheck = False
-    with get_db_connection() as conn:
+    with connection() as conn:
         contacts = {c["id"]: c for c in contacts_store.all_contacts(user, conn)}
         by_number = contacts_store.by_number(user, conn)
         numbers = people_store.phones_by_person(conn, user)
@@ -237,7 +237,7 @@ def forget_contacts(user: User) -> None:
 @addon.provide("known_names")
 def known_names(user: User) -> List[str]:
     """Every name the user's people go by (How you write takes them out of what it keeps)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [n for r in people_store.rows(conn, user) for n in people_store.names_of(r)]
 
 

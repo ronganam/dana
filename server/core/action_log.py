@@ -46,7 +46,7 @@ from typing import Any, Awaitable, Callable, Dict, Iterable, Iterator, List, Map
 
 from core import approval_text, clock, server_settings, undo
 from core.addons.hooks import MaybeSent
-from core.db import connection, get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -258,7 +258,7 @@ def approval_answered(user: User, entry_id: Optional[str], outcome: str, *, resu
         raise ValueError(f"outcome must be one of {', '.join(ANSWERS)}")
     if not entry_id:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         changed = conn.execute(
             "UPDATE action_log SET outcome = ?, result = ?, undo = ?, surface = ?, answered_at = ? "
             "WHERE id = ? AND user_id = ? AND kind = 'approval' AND outcome = 'asked'",
@@ -361,7 +361,7 @@ def entries(user: User, *, kind: Optional[str] = None, why: Optional[str] = None
         where.append("(at < ? OR (at = ? AND id < ?))")
         params += [at, at, entry_id]
     limit = max(1, min(PAGE_MAX, int(limit)))
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: where starts with user_id = ?
         rows = conn.execute(f"SELECT * FROM action_log WHERE {' AND '.join(where)} ORDER BY at DESC, id DESC "
                             f"LIMIT ?", (*params, limit + 1)).fetchall()
@@ -373,7 +373,7 @@ def entries(user: User, *, kind: Optional[str] = None, why: Optional[str] = None
 
 def get(user: User, entry_id: str) -> Optional[Dict[str, Any]]:
     """One of ``user``'s rows in wire form (None: unknown or another user's)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM action_log WHERE id = ? AND user_id = ?", (entry_id, user.id)).fetchone()
     return to_wire(row) if row else None
 

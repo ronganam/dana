@@ -11,7 +11,7 @@ first; the usuals: the most bought names that are not on the list to buy now.
 import sqlite3
 from typing import Dict, List
 
-from core.db import get_db_connection
+from core.db import connection
 from addons.shopping.journal import Journal
 from addons.shopping.names import name_key
 from addons.shopping.values import SUGGESTIONS, USUALS
@@ -51,7 +51,7 @@ def usuals(list_id: str, limit: int = USUALS) -> List[Dict[str, object]]:
     """The most bought names that are not on the list now, to buy or bought
     (a name just bought is offered again once it has left the list):
     ``[{name, category, times}]``."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         skip = _on_list(conn, list_id)
         rows = conn.execute("SELECT * FROM shopping_history WHERE list_id = ? ORDER BY times DESC, last_at DESC, rowid DESC",
                             (list_id,)).fetchall()
@@ -64,7 +64,7 @@ def matching(list_id: str, q: str, limit: int = SUGGESTIONS) -> List[Dict[str, o
     key = name_key(q)
     if not key:
         return usuals(list_id, limit)
-    with get_db_connection() as conn:
+    with connection() as conn:
         skip = _to_buy(conn, list_id)
         rows = conn.execute("SELECT * FROM shopping_history WHERE list_id = ? AND instr(name_key, ?) > 0 "
                             "ORDER BY times DESC, last_at DESC, rowid DESC", (list_id, key)).fetchall()

@@ -49,7 +49,7 @@ import threading
 from typing import Any, Awaitable, Callable, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from core import action_log, clock, signal_history, users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import registry
 from core.addons.hooks import EventType, PastEvent
@@ -224,7 +224,7 @@ async def stop(app: Any = None) -> None:
 def _woke_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     """``user``'s confirmed wakes since ``since`` (wake_log), oldest first."""
     first_day = (since.astimezone(clock.get_timezone()).date() - datetime.timedelta(days=1)).isoformat()
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT at, why FROM wake_log WHERE user_id = ? AND date >= ?",
                             (user.id, first_day)).fetchall()
     out: List[PastEvent] = []

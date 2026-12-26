@@ -38,7 +38,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Set
 
 from core import budget, clock, llm, user_locale, user_profile, users
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 
@@ -153,7 +153,7 @@ def _state(user: User, *, opened: bool = False, force: bool = False) -> Dict[str
     not covered yet)."""
     me = _me(user)
     sig = signature(language(user))
-    with get_db_connection() as conn:
+    with connection() as conn:
         apps = active_by_app(conn, user)
         cache = _cached(conn, user)
     due: List[str] = []
@@ -350,7 +350,7 @@ async def _summarize(prompt: str, field: str, me: str, ref: str = "") -> str:
 
 
 def _save(user: User, scope: str, sig: str, text: str, count: int, covered: Set[str]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT OR REPLACE INTO notification_summaries (user_id, scope, signature, summary, count, "
                      "updated_at, covered) VALUES (?, ?, ?, ?, ?, ?, ?)",
                      (user.id, scope, sig, text, count, _now_utc(), json.dumps(sorted(covered))))
@@ -417,7 +417,7 @@ async def _refresh(user: User, opened: bool, force: bool) -> Dict[str, Any]:
                 updated += 1
             except Exception as e:
                 errors.append(f"briefing: {e}")
-        with get_db_connection() as conn:  # apps that left the Inbox
+        with connection() as conn:  # apps that left the Inbox
             live = set(st["apps"]) | ({OVERALL} if st["overall"] else set())
             for (scope,) in conn.execute("SELECT scope FROM notification_summaries WHERE user_id = ?",
                                          (user.id,)).fetchall():

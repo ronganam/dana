@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from core import answer_ui, authorship, clock, undoable, users, zones
 from core.addons import Color, Connection, Connector, Emoji, sharing
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.tasks import approvals, groups, matching, moments as task_moments, service
@@ -276,7 +276,7 @@ async def add_task(
             moment = task_moments.next_moment(user, clock.now())
             triggers = dict(moment.triggers)
         call_note = ""
-        with get_db_connection() as db:
+        with connection() as db:
             task_links = []
             if call_id and call_id.strip():
                 call_row = db.execute("SELECT id FROM phone_calls WHERE id = ? AND user_id = ?",
@@ -512,7 +512,7 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
     state = "completed" if completed else "open"
     status = "completed" if completed else "needs_action"
     try:
-        with get_db_connection() as db:
+        with connection() as db:
             rows = db.execute(
                 f"""
                 SELECT t.id, t.title, t.description, t.priority, t.due_date, t.triggers, t.group_id, t.user_id,
@@ -571,7 +571,7 @@ async def list_task_groups(conn: Connection) -> str:
         if not found:
             return "No task groups defined."
         where, args = service.visible_sql(conn.user)
-        with get_db_connection() as db:
+        with connection() as db:
             open_by_group = {r[0]: r[1] for r in db.execute(
                 f"SELECT t.group_id, COUNT(*) FROM tasks t WHERE t.status = 'needs_action' AND {where} "
                 "GROUP BY t.group_id", args).fetchall()}
@@ -614,7 +614,7 @@ async def add_task_group(conn: Connection, name: str, emoji: Emoji = "📁", col
     created = undoable.row("task_groups", "id", group_id, cols)
     if created:
         def _undo_group():
-            with get_db_connection() as c:
+            with connection() as c:
                 # scoped: undo of the list this user just created: tasks added since keep it
                 if c.execute("SELECT 1 FROM tasks WHERE group_id = ?", (group_id,)).fetchone():
                     raise undoable.UndoConflict("Tasks were added to the group since, so it was kept.")
@@ -623,7 +623,7 @@ async def add_task_group(conn: Connection, name: str, emoji: Emoji = "📁", col
                 return
             if not undoable.same(current, created, cols):
                 raise undoable.UndoConflict("The group was changed since, so it was kept.")
-            with get_db_connection() as c:
+            with connection() as c:
                 # scoped: the list this user just created, unchanged since (checked above)
                 c.execute("DELETE FROM task_groups WHERE id = ?", (group_id,))
                 c.commit()

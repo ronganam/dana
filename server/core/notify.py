@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Dict, Iterable, List, Optional, Protocol, Sequence
 
 from core import dashboard_events, devices, shade, webpush
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import registry
 
@@ -212,7 +212,7 @@ def _kinds(raw: Any, default: Iterable[str]) -> List[str]:
 def prefs(user: User) -> Dict[str, List[str]]:
     """``user``'s delivery choices: ``webpush_kinds`` (also to their browsers when a phone gets them) and
     ``glance_kinds`` (shown on their tablets' and TVs' dashboards)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT webpush_kinds, glance_kinds FROM notify_prefs WHERE user_id = ?",
                          (user.id,)).fetchone()
     return {"webpush_kinds": _kinds(r["webpush_kinds"] if r else None, ()),
@@ -225,7 +225,7 @@ def set_prefs(user: User, webpush_kinds: Optional[Iterable[str]] = None,
     now = prefs(user)
     web = _kinds(list(webpush_kinds), ()) if webpush_kinds is not None else now["webpush_kinds"]
     glance = _kinds(list(glance_kinds), ()) if glance_kinds is not None else now["glance_kinds"]
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO notify_prefs (user_id, webpush_kinds, glance_kinds, updated_at) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET webpush_kinds = excluded.webpush_kinds, "
                      "glance_kinds = excluded.glance_kinds, updated_at = excluded.updated_at",

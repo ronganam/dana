@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from core import clock, events
 from core.addons import Connection, EventType, store
 from core.addons.hooks import PastEvent
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.calendar import client, events as calendar_events
 from addons.calendar.config import ADDON
@@ -120,7 +120,7 @@ async def _upcoming(conn: Connection, now: datetime.datetime) -> List[Dict[str, 
 def _claim(user: User, event_id: str, start: str, now: datetime.datetime, data: Dict[str, Any]) -> bool:
     """Record that this event start is announced; False when it already was."""
     at = now.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("INSERT OR IGNORE INTO calendar_starting (user_id, event_id, start, emitted_at, data) "
                            "VALUES (?, ?, ?, ?, ?)", (user.id, event_id, start, at,
                                                       json.dumps(data, ensure_ascii=False)))
@@ -156,7 +156,7 @@ async def announce_starting(user: User, now: Optional[datetime.datetime] = None)
 def prune(user: User, now: Optional[datetime.datetime] = None) -> int:
     """Forget ``user``'s announced starts older than :data:`KEEP_DAYS` days; returns how many."""
     cutoff = ((now or clock.now()) - datetime.timedelta(days=KEEP_DAYS)).astimezone(datetime.timezone.utc)
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("DELETE FROM calendar_starting WHERE user_id = ? AND emitted_at < ?",
                            (user.id, cutoff.isoformat(timespec="seconds")))
         conn.commit()
@@ -166,7 +166,7 @@ def prune(user: User, now: Optional[datetime.datetime] = None) -> int:
 def starting_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     """``user``'s announced event starts since ``since`` (as emitted), oldest first."""
     utc = since.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT emitted_at, data FROM calendar_starting WHERE user_id = ? AND emitted_at >= ? "
                             "ORDER BY emitted_at", (user.id, utc)).fetchall()
     out: List[PastEvent] = []

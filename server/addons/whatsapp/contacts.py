@@ -8,7 +8,7 @@ user's own rows only."""
 import logging
 from typing import List, Optional
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import store
 from addons.whatsapp.config import ADDON
@@ -24,7 +24,7 @@ _CHAT_ID_VALUE = ("(value LIKE '%@c.us' OR value LIKE '%@g.us' OR value LIKE '%@
 def resolve_rows(user: User, query_lower: str, query_normalized: str) -> List[dict]:
     """Rows whose key or value matches the query and whose value is a chat id
     (the name resolver's first step), in saved order."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT key, value FROM whatsapp_contacts WHERE user_id = ? "
             f"AND (key LIKE ? OR key LIKE ? OR value LIKE ?) AND {_CHAT_ID_VALUE} ORDER BY id",
@@ -35,7 +35,7 @@ def resolve_rows(user: User, query_lower: str, query_normalized: str) -> List[di
 def search_rows(user: User, query_lower: str, query_normalized: str) -> List[dict]:
     """Rows whose key or value matches the query (either spelling) and whose
     value is a chat id (the contact search), in saved order."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT key, value FROM whatsapp_contacts WHERE user_id = ? "
             f"AND (key LIKE ? OR key LIKE ? OR value LIKE ? OR value LIKE ?) AND {_CHAT_ID_VALUE} ORDER BY id",
@@ -54,7 +54,7 @@ def saved_name(user: User, chat_id: str) -> Optional[str]:
     """The name the user saved for chat ``chat_id`` (a nickname or a preferred contact), or None."""
     if not chat_id:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT key FROM whatsapp_contacts WHERE user_id = ? AND value = ? "
                            "ORDER BY category = ? DESC, id LIMIT 1", (user.id, chat_id, PREFERRED)).fetchone()
     return str(row["key"]).replace("_", " ") if row and row["key"] else None
@@ -62,7 +62,7 @@ def saved_name(user: User, chat_id: str) -> Optional[str]:
 
 def preferred(user: User, name: str) -> Optional[str]:
     """The chat id of the user's preferred contact named exactly ``name`` (lower case), if any."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT value FROM whatsapp_contacts WHERE user_id = ? AND category = ? AND key = ?",
                            (user.id, PREFERRED, name)).fetchone()
     return row["value"] if row else None
@@ -74,7 +74,7 @@ def known_people(user: User, limit: int = 15) -> List[str]:
     if not store.is_connected(user, ADDON):
         return []
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 "SELECT key, value FROM whatsapp_contacts WHERE user_id = ? AND "
                 "(category IN ('contact', 'people', 'person', 'family') OR key LIKE '%contact%') "

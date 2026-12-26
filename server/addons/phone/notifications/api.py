@@ -14,7 +14,7 @@ import logging
 from aiohttp import web
 
 from core import cards, clock, undo
-from core.db import get_db_connection
+from core.db import connection
 from core.same_origin import json_body
 from addons.phone import config as phone_config, loops, replies, suggestions as phone_suggestions
 from addons.phone.access import phone_user
@@ -88,7 +88,7 @@ async def notification_detail_api(request: web.Request) -> web.Response:
 
 
 def _around(user, nid: str) -> dict:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = dict(conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone())
         rule, subject = notification_format.rule_subject(conn, row)
         chat = notification_format.chat_block(conn, row)
@@ -163,7 +163,7 @@ async def notifications_status_api(request: web.Request) -> web.Response:
             if back:
                 back()
             if dismissed_sugg:
-                with get_db_connection() as conn:
+                with connection() as conn:
                     for sid in dismissed_sugg:
                         conn.execute("UPDATE call_suggestions SET status = 'pending', resolved_at = NULL "
                                      "WHERE id = ? AND status = 'dismissed' AND user_id = ?", (sid, user.id))

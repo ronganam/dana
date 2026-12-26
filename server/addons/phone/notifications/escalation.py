@@ -36,7 +36,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from core import clock, undo, wake
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import push
 from addons.phone.config import for_each_user
@@ -117,7 +117,7 @@ def takes_over(user: User, n: Dict[str, Any]) -> bool:
             return True
     except (TypeError, ValueError):
         pass
-    with get_db_connection() as conn:
+    with connection() as conn:
         chosen = _kind_row(conn, user, *_kind(n))
     return bool(chosen and chosen["state"] == "alerting")
 
@@ -157,7 +157,7 @@ def kind_allowed(user: User, n: Dict[str, Any]) -> bool:
     if _tri(n).get("rule") == "alert":
         return True
     package, category = _kind(n)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = _kind_row(conn, user, package, category)
         if row:
             return row["state"] == "alerting"
@@ -180,7 +180,7 @@ def _label(app: str, category: str) -> str:
 def kinds(user: User) -> List[Dict[str, Any]]:
     """``user``'s alert choices, newest first: ``{package, app, category, state,
     ignored, changed_at, message}`` (stopped by Dana, or alerting again by them)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT package, category, state, ignored, changed_at FROM notification_alert_kinds WHERE user_id = ? "
             "ORDER BY changed_at DESC", (user.id,)).fetchall()]
@@ -206,7 +206,7 @@ def set_kind(user: User, package: str, category: str, state: str) -> Dict[str, A
         raise ValueError("package is required")
     if state not in KIND_STATES:
         raise ValueError("state must be stopped or alerting")
-    with get_db_connection() as conn:
+    with connection() as conn:
         before = _kind_row(conn, user, package, category)
         rec = track_record(conn, user, package, category)
         conn.execute("INSERT INTO notification_alert_kinds (user_id, package, category, state, ignored, changed_at) "
@@ -218,7 +218,7 @@ def set_kind(user: User, package: str, category: str, state: str) -> Dict[str, A
     message = f"{what} alerts you again" if state == "alerting" else f"Dana won't alert you for {what}"
 
     def _undo() -> None:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("DELETE FROM notification_alert_kinds WHERE user_id = ? AND package = ? AND category = ?",
                          (user.id, package, category))
             if before:
@@ -256,7 +256,7 @@ async def escalate(user: User, n: Dict[str, Any]) -> bool:
         ok = await push.notify(user, title, body, tag=f"dana_notif_{n['id']}", channel="important")
     if ok:
         sent.append(now)
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE notifications SET escalated_at = ? WHERE id = ? AND user_id = ?",
                          (clock.now().isoformat(timespec="seconds"), n["id"], user.id))
             conn.commit()
@@ -295,7 +295,7 @@ async def renudge_due(user: User, now: Optional[datetime.datetime] = None) -> in
     horizon = (now - datetime.timedelta(minutes=max(RENUDGE_MINUTES) + 30)).isoformat(timespec="seconds")
     sent = 0
     asleep: Optional[bool] = None
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT * FROM notifications WHERE user_id = ? AND escalated_at IS NOT NULL AND escalated_at >= ? "
             "AND COALESCE(nudges, 0) < ?", (user.id, horizon, len(RENUDGE_MINUTES))).fetchall()]
@@ -314,7 +314,7 @@ async def renudge_due(user: User, now: Optional[datetime.datetime] = None) -> in
                 asleep = (await wake.presence(user)).asleep
             if asleep:
                 continue  # waits while they sleep (until the horizon passes)
-        with get_db_connection() as conn:
+        with connection() as conn:
             target = _unseen_latest(conn, user, n)
             if target is None:
                 # scoped: ids from the user's notifications (query above)

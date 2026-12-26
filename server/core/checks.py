@@ -52,7 +52,7 @@ from core.addons import helpers, registry, store
 from core.addons.addon import get_addon
 from core.addons.helpers import parse_time
 from core.addons.hooks import SERVER, Check, Fix, Hook
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ def mark(key: str, ok: bool = True, detail: str = "") -> None:
     """Record that a signal arrived (``ok``) or an attempt failed. Never raises."""
     try:
         now = _utc_iso()
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute(
                 "INSERT INTO system_marks (key, last_at, ok, last_ok_at, last_fail_at, detail) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET last_at = excluded.last_at, ok = excluded.ok, detail = excluded.detail, "
@@ -111,7 +111,7 @@ def mark(key: str, ok: bool = True, detail: str = "") -> None:
 
 
 def get_mark(key: str) -> Dict[str, Any]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM system_marks WHERE key = ?", (key,)).fetchone()
     return dict(r) if r else {}
 
@@ -426,7 +426,7 @@ def compute(now: Optional[datetime.datetime] = None, user: Optional[User] = None
     hooks = {h.key: h for h in _hooks()}
     pending = _reconnects(user)
     out = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         for key in (*pending, *all_keys()):
             if keys is not None and key not in keys:
                 continue

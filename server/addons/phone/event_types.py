@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from core import clock, events
 from core.addons import EventType
 from core.addons.hooks import PastEvent
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import loops, parties
 
@@ -123,7 +123,7 @@ def _from(since: datetime.datetime) -> str:
 def _notification_rows(user: User, since: datetime.datetime, email: bool) -> List[sqlite3.Row]:
     marks = ", ".join("?" * len(EMAIL_APPS))
     where = f"package IN ({marks})" if email else f"package NOT IN ({marks})"
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute(
             f"SELECT id, package, app_name, title, text, sender, conversation, is_group, category, priority, posted_at "
             f"FROM notifications WHERE user_id = ? AND posted_at >= ? AND {where} ORDER BY posted_at",
@@ -143,7 +143,7 @@ def _history(user: User, since: datetime.datetime, email: bool) -> List[PastEven
 def _notification_row(user: User, notification_id: str, email: bool) -> Optional[sqlite3.Row]:
     marks = ", ".join("?" * len(EMAIL_APPS))
     where = f"package IN ({marks})" if email else f"package NOT IN ({marks})"
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute(
             f"SELECT id, package, app_name, title, text, sender, conversation, is_group, category, priority, posted_at "
             f"FROM notifications WHERE user_id = ? AND id = ? AND {where}",
@@ -205,7 +205,7 @@ def call_data(user: Optional[User], row: Mapping[str, Any]) -> Dict[str, Any]:
 
 def announce_call(user: User, call_id: str) -> bool:
     """Emit ``phone.call.ended`` for ``user``'s call ``call_id``; False when it is not theirs."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM phone_calls WHERE id = ? AND user_id = ?", (call_id, user.id)).fetchone()
     if not row:
         return False
@@ -215,14 +215,14 @@ def announce_call(user: User, call_id: str) -> bool:
 
 def call_lookup(user: User, call_id: str) -> Optional[Dict[str, Any]]:
     """The data of ``user``'s call ``call_id`` (None: not theirs)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM phone_calls WHERE id = ? AND user_id = ?", (call_id, user.id)).fetchone()
     return call_data(dict(row)) if row else None
 
 
 def call_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     """``user``'s analysed calls since ``since``, oldest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM phone_calls WHERE user_id = ? AND status = 'ready' AND analysis IS NOT NULL "
                             "AND call_timestamp >= ?", (user.id, _from(since)[:10])).fetchall()
     out: List[PastEvent] = []
@@ -236,7 +236,7 @@ def call_history(user: User, since: datetime.datetime) -> List[PastEvent]:
 
 def missed_call_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     """``user``'s missed calls (their missed-call notifications) since ``since``, oldest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM notifications WHERE user_id = ? AND android_category = ? AND posted_at >= ? "
                             "ORDER BY posted_at", (user.id, parties.MISSED_CALL, _from(since))).fetchall()
     out: List[PastEvent] = []
@@ -248,7 +248,7 @@ def missed_call_history(user: User, since: datetime.datetime) -> List[PastEvent]
 
 
 def _loop_history(user: User, since: datetime.datetime, column: str) -> List[PastEvent]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT * FROM phone_loops WHERE user_id = ? AND {column} IS NOT NULL AND {column} >= ? "
                             f"AND shown_at IS NOT NULL ORDER BY {column}",
                             (user.id, since.astimezone(datetime.timezone.utc).isoformat(timespec="seconds"))).fetchall()

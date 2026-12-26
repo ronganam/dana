@@ -41,7 +41,7 @@ import time
 from typing import Any, Dict, List, Optional, Sequence
 
 from core import thread_archive
-from core.db import get_db_connection
+from core.db import connection
 from core.history import for_model, prune_history
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ def append(user_id: str, entries: Sequence[Dict[str, Any]], device: str = "", ts
     dev = normalize_device(device)
     said = {k: v for k, v in (("input", normalize_input(input)), ("surface", normalize_surface(surface))) if v}
     seqs: List[int] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         for entry in entries:
             stored = clean(entry)
             if stored.get("role") == "user":
@@ -127,7 +127,7 @@ def append(user_id: str, entries: Sequence[Dict[str, Any]], device: str = "", ts
 def user_message(user_id: str, seq: int, thread_id: str = THREAD_ID) -> Optional[Dict[str, Any]]:
     """The user's stored user message ``seq`` (its JSON plus ``seq``, ``ts``, ``device``); None
     when there is none (another user's answers the same)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT seq, ts, device, message FROM thread_messages "
                          "WHERE user_id = ? AND thread_id = ? AND seq = ?", (user_id, thread_id, int(seq))).fetchone()
     try:
@@ -146,7 +146,7 @@ def mark_ignored(user_id: str, seq: int, thread_id: str = THREAD_ID) -> bool:
     if msg is None:
         return False
     stored = {**clean(msg), "ignored": True}
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE thread_messages SET message = ? WHERE user_id = ? AND thread_id = ? AND seq = ?",
                      (json.dumps(stored, ensure_ascii=False, default=str), user_id, thread_id, int(seq)))
         conn.commit()
@@ -155,7 +155,7 @@ def mark_ignored(user_id: str, seq: int, thread_id: str = THREAD_ID) -> bool:
 
 def delete_message(user_id: str, seq: int, thread_id: str = THREAD_ID) -> bool:
     """Remove the user's message ``seq`` (an ignored one that is sent again); False when none."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("DELETE FROM thread_messages WHERE user_id = ? AND thread_id = ? AND seq = ?",
                          (user_id, thread_id, int(seq))).rowcount
         conn.commit()
@@ -172,7 +172,7 @@ def _rows(user_id: str, thread_id: str, before: Optional[int] = None,
         args.append(int(before))
     sql += " ORDER BY seq DESC LIMIT ?"
     args.append(int(limit))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql, args).fetchall()
     out = []
     for r in reversed(rows):
@@ -185,7 +185,7 @@ def _rows(user_id: str, thread_id: str, before: Optional[int] = None,
 
 
 def _cleared_seq(user_id: str, thread_id: str) -> int:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT cleared_seq FROM sessions WHERE user_id = ? AND session_id = ?",
                            (user_id, thread_id)).fetchone()
     return int(row["cleared_seq"] or 0) if row else 0
@@ -256,7 +256,7 @@ def topic_started(user_id: str, thread_id: str = THREAD_ID) -> Optional[float]:
 def clear(user_id: str, thread_id: str = THREAD_ID) -> int:
     """Start a new topic: the model forgets every message stored so far
     (they stay stored and shown). Returns the new mark."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT MAX(seq) AS m FROM thread_messages WHERE user_id = ? AND thread_id = ?",
                            (user_id, thread_id)).fetchone()
         mark = int(row["m"] or 0)
@@ -270,7 +270,7 @@ def delete_history(user_id: str, thread_id: str = THREAD_ID) -> int:
     """Delete every message of the user's thread and every archived
     conversation (the user asked to delete their conversation history).
     Returns how many messages were deleted from the thread."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("DELETE FROM thread_messages WHERE user_id = ? AND thread_id = ?",
                          (user_id, thread_id)).rowcount
         thread_archive.delete_all(conn, user_id)

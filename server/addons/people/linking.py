@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from typing import Dict
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.contacts import store as contacts
 from addons.people import activity, store
@@ -29,7 +29,7 @@ def link_pending(user: User) -> Dict[str, int]:
     if not store.has_people(user):
         return {"created": 0, "linked": 0}
     made = linked = 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         calls = activity.unchecked_calls(conn, user)
         notes = activity.unchecked_notifications(conn, user)
         if not calls and not notes:

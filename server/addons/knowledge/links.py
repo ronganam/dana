@@ -15,7 +15,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from core import clock, undo
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import store
 from addons.knowledge import entries, projects
@@ -64,7 +64,7 @@ def link(user: User, ref_type: str, ref_id: str, *, project_id: Optional[str] = 
         projects.writable_project(user, project_id)
     if entry_id:
         entries.writable_entry(user, entry_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         found = conn.execute(
             "SELECT * FROM knowledge_links WHERE user_id = ? AND ref_type = ? AND ref_id = ? "
             "AND COALESCE(project_id, '') = ? AND COALESCE(entry_id, '') = ?",
@@ -85,7 +85,7 @@ def link(user: User, ref_type: str, ref_id: str, *, project_id: Optional[str] = 
 
 def unlink(user: User, link_id: str) -> bool:
     """Remove ``user``'s link (False: not theirs, or gone)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("DELETE FROM knowledge_links WHERE id = ? AND user_id = ?", (link_id, user.id)).rowcount
         conn.commit()
     return n > 0
@@ -94,7 +94,7 @@ def unlink(user: User, link_id: str) -> bool:
 def links_of(user: User, ref_type: str, ref_id: str) -> List[Dict[str, Any]]:
     """``user``'s links of one item, each with the project's / entry's title (only the projects
     and entries they can still see)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM knowledge_links WHERE user_id = ? AND ref_type = ? AND ref_id = ? "
                             "ORDER BY created_at", (user.id, ref_type, ref_id)).fetchall()
     out = []
@@ -113,7 +113,7 @@ def project_links(user: User, project_id: str, ref_type: str = "transaction") ->
     entries), oldest first; empty when they cannot see it."""
     if projects.access(user, project_id) is None:
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT l.* FROM knowledge_links l LEFT JOIN entries e ON e.id = l.entry_id "
             "WHERE l.user_id = ? AND l.ref_type = ? AND (l.project_id = ? OR e.project_id = ?) "

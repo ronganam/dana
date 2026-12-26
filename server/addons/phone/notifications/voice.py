@@ -24,7 +24,7 @@ import time
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from core import clock, shade
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import push
 from addons.phone.notifications import processing
@@ -52,7 +52,7 @@ def attach(user: User, chat: str, transcript: str, only: Optional[Iterable[str]]
     ``only`` when given); its id, or None when no row matches. A row already
     triaged is triaged again with the transcript."""
     since = (clock.now() - datetime.timedelta(minutes=MATCH_MINUTES)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = _candidates(conn, user, since)
         if only is not None:
             keep = set(only)

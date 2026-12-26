@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import users
-from core.db import ChangeWatch, get_db_connection
+from core.db import ChangeWatch, connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -210,7 +210,7 @@ def by_token_id(token_id: Optional[str]) -> Optional[Device]:
     if not token_id:
         return None
     if _watch.changed() or _by_token is None:
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: every paired device, for token lookups (the token decides the user)
             rows = conn.execute("SELECT * FROM devices WHERE token_id IS NOT NULL").fetchall()
         _by_token = {r["token_id"]: _device(r) for r in rows}
@@ -225,7 +225,7 @@ def touch(device: Device) -> None:
         return
     _touched[device.id] = now
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE devices SET last_seen_at = ? WHERE id = ? AND user_id = ?",
                          (_iso(_now()), device.id, device.user_id))
             conn.commit()
@@ -237,7 +237,7 @@ def touch(device: Device) -> None:
 
 def get(device_id: str) -> Optional[Device]:
     """A device by id, whoever's (callers check whose it is)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: by id; every caller checks the owner (may_manage)
         row = conn.execute("SELECT * FROM devices WHERE id = ?", (device_id,)).fetchone()
     return _device(row) if row else None
@@ -245,7 +245,7 @@ def get(device_id: str) -> Optional[Device]:
 
 def list_for(user_id: str) -> List[Device]:
     """``user_id``'s devices, most recently seen first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM devices WHERE user_id = ? "
                             "ORDER BY COALESCE(last_seen_at, created_at) DESC, created_at DESC",
                             (user_id,)).fetchall()
@@ -254,7 +254,7 @@ def list_for(user_id: str) -> List[Device]:
 
 def list_all() -> List[Device]:
     """Every user's devices (for a user with ``manage_users``)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: everyone's devices, only for manage_users (core/devices_api.py)
         rows = conn.execute("SELECT * FROM devices ORDER BY user_id, COALESCE(last_seen_at, created_at) DESC").fetchall()
     return [_device(r) for r in rows]
@@ -273,7 +273,7 @@ def create(user: User, kind: str, name: str = "", room: str = "", role: str = ""
         ValueError: a field is not valid (:func:`check_fields`).
     """
     kind, room, role = check_fields(kind, room, role)
-    with get_db_connection() as conn:
+    with connection() as conn:
         token, device = _insert(conn, user.id, kind, clean_name(name, kind), room, role)
         conn.commit()
     _changed()
@@ -301,7 +301,7 @@ def update(device: Device, *, name: Optional[str] = None, room: Optional[str] = 
     _, new_room, new_role = check_fields(device.kind, device.room if room is None else room,
                                          device.role if role is None else role)
     new_name = device.name if name is None else clean_name(name, device.kind)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE devices SET name = ?, room = ?, role = ? WHERE id = ? AND user_id = ?",
                      (new_name, new_room, new_role, device.id, device.user_id))
         if device.token_id:
@@ -316,7 +316,7 @@ def update(device: Device, *, name: Optional[str] = None, room: Optional[str] = 
 
 def remove(device: Device) -> None:
     """Delete a device and its token: the next request made with it is refused."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM devices WHERE id = ? AND user_id = ?", (device.id, device.user_id))
         if device.token_id:
             conn.execute("DELETE FROM user_tokens WHERE id = ? AND user_id = ?", (device.token_id, device.user_id))
@@ -343,7 +343,7 @@ def unpaired_tokens(user_id: Optional[str]) -> List[users.Token]:
     pairing), most recently used first: ``user_id``'s, or everyone's for
     None (only for ``manage_users``). Never the token or its hash."""
     order = " ORDER BY COALESCE(t.last_used_at, t.created_at) DESC, t.created_at DESC"
-    with get_db_connection() as conn:
+    with connection() as conn:
         if user_id is None:
             # scoped: everyone's tokens of no device, only for manage_users (core/devices_api.py)
             rows = conn.execute(_UNPAIRED + order).fetchall()
@@ -355,7 +355,7 @@ def unpaired_tokens(user_id: Optional[str]) -> List[users.Token]:
 def unpaired_token(token_id: str) -> Optional[users.Token]:
     """A stored token of no device by id, whoever's (callers check whose it
     is); None for an unknown id or a device's token (revoked with its device)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: by id; every caller checks the owner (devices_api.py)
         row = conn.execute(_UNPAIRED + " AND t.id = ?", (token_id,)).fetchone()
     return _token(row) if row else None
@@ -386,7 +386,7 @@ def start_pairing(user: User, kind: str, *, by: User, name: str = "", room: str 
         name = clean_name(name, kind)  # a connected app's label is refused here, before a code is given
     now = _now()
     expires = now + datetime.timedelta(seconds=PAIRING_TTL_SECONDS)
-    with get_db_connection() as conn:
+    with connection() as conn:
         # Spent and expired pairings are kept only while a device may still be polling for them.
         # scoped: created_by, the user who started them
         conn.execute("DELETE FROM device_pairings WHERE created_by = ? AND expires_at < ?",
@@ -417,7 +417,7 @@ def pairing_status(pairing_id: str, by: User) -> Optional[Dict[str, Any]]:
     """``{id, status, expires_at, device?}`` of a pairing ``by`` started:
     ``pending``, ``paired`` (with the new device) or ``expired`` (also when
     cancelled). None: no such pairing of theirs."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: created_by, the user who started it
         row = conn.execute("SELECT p.id, p.expires_at, p.used_at, p.device_id FROM device_pairings p "
                            "WHERE p.id = ? AND p.created_by = ?", (pairing_id, by.id)).fetchone()
@@ -438,7 +438,7 @@ def pairing_status(pairing_id: str, by: User) -> Optional[Dict[str, Any]]:
 
 def cancel_pairing(pairing_id: str, by: User) -> bool:
     """End a waiting pairing ``by`` started (its code stops working). False: none waiting."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: created_by, the user who started it
         cur = conn.execute("UPDATE device_pairings SET used_at = ? WHERE id = ? AND created_by = ? AND used_at IS NULL",
                            (_iso(_now()), pairing_id, by.id))
@@ -461,7 +461,7 @@ def redeem(code: str, *, kind: str, name: str = "") -> Tuple[str, Device, User]:
         raise invalid
     digest = _hash(wanted)
     now = _iso(_now())
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         try:
             # scoped: the code is the credential; it names the user

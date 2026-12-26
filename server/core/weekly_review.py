@@ -49,7 +49,7 @@ from typing import Any, Dict, List, Optional
 from core import authorship, briefing, budget, clock, composers, llm, notify as notify_mod, undo, user_locale, user_profile, users
 from core.addons import BriefingContext, registry, store
 from core.addons.helpers import next_weekday, valid_future_date
-from core.db import get_db_connection
+from core.db import connection
 from core.notify import notify
 from core.users import User
 
@@ -159,7 +159,7 @@ def money_lines(week: Optional[Dict[str, Any]]) -> List[str]:
 
 def snoozed(user: User, today: datetime.date) -> set:
     """The (item type, ref) pairs ``user`` snoozed until after ``today`` (forgetting the ones that are due)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM review_snoozes WHERE user_id = ? AND until <= ?", (user.id, today.isoformat()))
         conn.commit()
         rows = conn.execute("SELECT item_type, ref FROM review_snoozes WHERE user_id = ?", (user.id,)).fetchall()
@@ -168,7 +168,7 @@ def snoozed(user: User, today: datetime.date) -> set:
 
 def snooze(user: User, item: Dict[str, Any], until: datetime.date) -> str:
     """Keep ``user``'s review item out of their reviews until ``until``."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO review_snoozes (user_id, item_type, ref, until, title) VALUES (?, ?, ?, ?, ?) "
                      "ON CONFLICT(user_id, item_type, ref) DO UPDATE SET until = excluded.until, title = excluded.title",
                      (user.id, item["type"], str(item["ref"]), until.isoformat(), str(item.get("title") or "")[:200]))
@@ -232,7 +232,7 @@ def passed_over(user: User, items: List[Dict[str, Any]]) -> set:
     and that are as they were in the latest of them."""
     # A pending review of these last days is still waiting for an answer (made again by hand): not passed over.
     fresh = (clock.now() - datetime.timedelta(days=3)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT status, data, result FROM weekly_reviews WHERE user_id = ? "
                             "AND NOT (status = 'pending' AND created_at >= ?) "
                             "ORDER BY created_at DESC LIMIT ?", (user.id, fresh, IGNORED_REVIEWS)).fetchall()
@@ -432,7 +432,7 @@ async def generate(user: User, now: Optional[datetime.datetime] = None,
                 "money": c.get("money"),
                 "left_out": [{k: i.get(k) for k in ("ref", "type", "title", "why", "section", "due_date", "group",
                                                      "priority", "state")} for i in c.get("left_out") or []]}
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE weekly_reviews SET status = 'superseded', resolved_at = ? "
                          "WHERE user_id = ? AND status = 'pending'", (_now_iso(), user.id))
             conn.execute("INSERT INTO weekly_reviews (id, user_id, week, status, headline, data, created_at) "
@@ -477,7 +477,7 @@ def _to_api(user: User, r) -> Dict[str, Any]:
 
 def get_review(user: User, rid: str) -> Optional[Dict[str, Any]]:
     """``user``'s review ``rid`` (None: no such review, or someone else's)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM weekly_reviews WHERE id = ? AND user_id = ?", (rid, user.id)).fetchone()
     return _to_api(user, r) if r else None
 
@@ -486,14 +486,14 @@ def latest(user: User) -> Optional[Dict[str, Any]]:
     """``user``'s newest review that was not superseded (None without ``tasks``)."""
     if not available(user):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM weekly_reviews WHERE user_id = ? AND status != 'superseded' "
                          "ORDER BY created_at DESC LIMIT 1", (user.id,)).fetchone()
     return _to_api(user, r) if r else None
 
 
 def dismiss(user: User, rid: str) -> bool:
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("UPDATE weekly_reviews SET status = 'dismissed', resolved_at = ? "
                            "WHERE id = ? AND user_id = ? AND status = 'pending'", (_now_iso(), rid, user.id))
         conn.commit()
@@ -502,7 +502,7 @@ def dismiss(user: User, rid: str) -> bool:
 
 def restore_pending(user: User, rid: str) -> bool:
     """Undo of :func:`dismiss`: ``user``'s dismissed review back to pending (False when it changed since)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("UPDATE weekly_reviews SET status = 'pending', resolved_at = NULL "
                            "WHERE id = ? AND user_id = ? AND status = 'dismissed'", (rid, user.id))
         conn.commit()
@@ -566,7 +566,7 @@ async def apply(user: User, rid: str, decisions: Optional[List[Dict[str, Any]]] 
             results.append({"ref": item["ref"], "action": action, "ok": False, "error": str(e)})
     summary = {"applied": sum(1 for x in results if x["ok"]), "failed": sum(1 for x in results if not x["ok"]),
                "items": results}
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE weekly_reviews SET status = 'applied', result = ?, resolved_at = ? WHERE id = ? AND user_id = ?",
                      (json.dumps(summary, ensure_ascii=False), _now_iso(), rid, user.id))
         conn.commit()
@@ -623,13 +623,13 @@ def review_day(now: datetime.datetime) -> datetime.date:
 
 
 async def _scheduled_for(user: User, now: datetime.datetime, week: str) -> bool:
-    with get_db_connection() as conn:
+    with connection() as conn:
         has = conn.execute("SELECT 1 FROM weekly_reviews WHERE user_id = ? AND week = ? AND status != 'superseded'",
                            (user.id, week)).fetchone()
     if has or not worth_making(await asyncio.to_thread(candidates, user, now)):
         if not has:
             # Nothing to make this week: last week's unanswered review does not linger either.
-            with get_db_connection() as conn:
+            with connection() as conn:
                 conn.execute("UPDATE weekly_reviews SET status = 'superseded', resolved_at = ? "
                              "WHERE user_id = ? AND status = 'pending' AND week != ?", (_now_iso(), user.id, week))
                 conn.commit()

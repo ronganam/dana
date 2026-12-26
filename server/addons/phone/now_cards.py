@@ -12,7 +12,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core import cards, clock, now as now_screen, now_hidden, undo
 from core.addons import Card, DayItem, NowContext, helpers, store
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.calendar import config as calendar_config, tools as calendar_tools
 from addons.phone import drafts, loops, loops_hooks, parties, replies, suggestions as phone_suggestions
@@ -104,7 +104,7 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
     now = ctx.now
     out: List[Card] = []
     answered = _answer_is_ready(user, ctx)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT * FROM notifications WHERE user_id = ? AND status = 'active' AND bucket = 'needs_you' "
             "AND (snoozed_until IS NULL OR snoozed_until <= ?) ORDER BY posted_at DESC LIMIT ?",
@@ -296,7 +296,7 @@ def suggestion_cards(user: User, ctx: NowContext) -> List[Card]:
     transcripts: Dict[str, str] = {}
     ids = [s["source_id"] for s in loud if s["source_type"] == "call"]
     if ids:
-        with get_db_connection() as conn:
+        with connection() as conn:
             marks = ",".join("?" * len(ids))
             transcripts = {r["id"]: r["transcript"] or "" for r in conn.execute(
                 f"SELECT id, transcript FROM phone_calls WHERE id IN ({marks}) AND user_id = ?",
@@ -324,7 +324,7 @@ def calls_today(user: User, ctx: NowContext) -> List[DayItem]:
     where, args = calls_store.owned_sql(user)
     since = ctx.since or ctx.now
     out: List[DayItem] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT * FROM phone_calls WHERE {where} AND status != 'duplicate' "
                             "AND datetime(created_at) >= datetime(?) ORDER BY created_at DESC LIMIT 40",
                             (*args, since.isoformat())).fetchall()
@@ -341,7 +341,7 @@ def calls_today(user: User, ctx: NowContext) -> List[DayItem]:
 # --- Acting on suggestions & notifications --------------------------------------------------
 
 def _restore_suggestion(sid: str, payload: Dict[str, Any], expect: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: undo of the user's own accept / dismiss; sid came from get_suggestion(user)
         row = conn.execute("SELECT status FROM call_suggestions WHERE id = ?", (sid,)).fetchone()
         if not row:
@@ -478,7 +478,7 @@ async def act_notification(user: User, nid: str, action: str, args: Dict[str, An
                            now: datetime.datetime) -> Dict[str, Any]:
     if action in drafts.ACTIONS:  # the prepared answer of its question, shown on this card
         return await drafts.act(user, action, args, now)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone()
     if not row:
         raise cards.ActError("Notification not found", 404)

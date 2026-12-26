@@ -52,7 +52,7 @@ from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock, undo, user_locale, user_profile
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import store as connections
 from addons.contacts import store as contacts
@@ -346,7 +346,7 @@ def tidy(user: User, now: Optional[datetime.datetime] = None) -> int:
     """Set aside ``user``'s pending proposals that repeat another, went stale or were filled in
     (:func:`plan_tidy`): dismissed with the reason in ``set_aside``, restorable. Returns how many."""
     now = now or clock.now()
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT id, person_id, field, value, created_at, set_aside FROM person_proposals "
             "WHERE user_id = ? AND status = 'pending'", (user.id,))]
@@ -370,7 +370,7 @@ def refresh(user: User, person_ids: Optional[List[str]] = None) -> int:
     if not store.has_people(user) or setting(user) == "off":
         return 0
     added = 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         people = {r["id"]: r for r in store.rows(conn, user)}
         ids = [p for p in (person_ids or list(people)) if p in people]
         for pid in ids:
@@ -440,7 +440,7 @@ def list_proposals(user: User, *, person_id: Optional[str] = None,
     if status:
         sql += " AND status = ?"
         args.append(status)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql + " ORDER BY created_at DESC", args).fetchall()
         people = {r["id"]: r for r in store.rows(conn, user)}
         calls = {pid: v.get("call", (None, 0))[1] for pid, v in activity.last_activity(conn, user).items()}
@@ -456,7 +456,7 @@ def list_proposals(user: User, *, person_id: Optional[str] = None,
 
 def get(user: User, proposal_id: str) -> Optional[Dict[str, Any]]:
     """``user``'s proposal (None for anyone else's or an unknown id)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM person_proposals WHERE id = ? AND user_id = ?",
                          (proposal_id, user.id)).fetchone()
         person = store.row(conn, user, r["person_id"]) if r else None
@@ -465,7 +465,7 @@ def get(user: User, proposal_id: str) -> Optional[Dict[str, Any]]:
 
 def _set_status(user: User, proposal_id: str, status: str, *, accepted_value: Optional[str] = None,
                 previous: Optional[Dict[str, Any]] = None, set_aside: Optional[str] = None) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE person_proposals SET status = ?, accepted_value = ?, previous = ?, resolved_at = ?, "
                      "set_aside = ? WHERE id = ? AND user_id = ?",
                      (status, accepted_value, json.dumps(previous, ensure_ascii=False) if previous else None,
@@ -508,7 +508,7 @@ def accept(user: User, proposal_id: str, value: Optional[str] = None) -> Dict[st
         value = valid_birthday(value)
     if p["field"] == "email" and not clean_emails([value]):
         raise ValueError("That is not an email address")
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = store.row(conn, user, p["person_id"])
         before = store.to_api(r, conn) if r else None
     if before is None:
@@ -519,7 +519,7 @@ def accept(user: User, proposal_id: str, value: Optional[str] = None) -> Dict[st
     after = {k: person[k] for k in _RESTORE}
 
     def _undo() -> None:
-        with get_db_connection() as conn:
+        with connection() as conn:
             r = store.row(conn, user, p["person_id"])
             current = store.to_api(r, conn) if r else None
         if current is None:
@@ -580,7 +580,7 @@ def card_proposal(user: User, today: datetime.date) -> Optional[Dict[str, Any]]:
     screen, already decided one today, or has none pending."""
     if setting(user) != "now":
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         decided = conn.execute("SELECT 1 FROM person_proposals WHERE user_id = ? AND status != 'pending' "
                                "AND substr(resolved_at, 1, 10) = ? LIMIT 1", (user.id, today.isoformat())).fetchone()
     if decided:

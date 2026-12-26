@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from core import notify, users
-from core.db import get_db_connection
+from core.db import connection, get_db_connection
 from core.addons import registry, sharing
 from addons.shopping.values import ITEM_TYPE
 
@@ -84,7 +84,7 @@ def change() -> Iterator[Change]:
 
 def version_of(list_id: str) -> int:
     """The list's current version (0: no such list)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: a version number only; callers checked access to the list
         row = conn.execute("SELECT version FROM shopping_lists WHERE id = ?", (list_id,)).fetchone()
     return int(row["version"]) if row else 0
@@ -156,7 +156,7 @@ def signal_user(user_id: str) -> None:
 
 def people_on(list_id: str) -> List[str]:
     """The ids of everyone on the list: its owner and the users it is shared with."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT user_id FROM shopping_lists WHERE id = ?", (list_id,)).fetchone()
     if row is None:
         return []

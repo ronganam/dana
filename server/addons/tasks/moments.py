@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
 from core import signals, zones
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 RECENT_HOURS = 14            # a location transition older than this says nothing about now
@@ -55,7 +55,7 @@ def _local(at: str, tz: Any) -> Optional[datetime.datetime]:
 
 def _transitions(user: User, now: datetime.datetime) -> Dict[Tuple[str, str], datetime.datetime]:
     """(event, place) → when ``user`` last did it (arrive / leave, lower-case place names)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT key, at FROM task_trigger_marks WHERE user_id = ? AND key LIKE ?",
                             (user.id, MARK + "%")).fetchall()
     out: Dict[Tuple[str, str], datetime.datetime] = {}
@@ -70,7 +70,7 @@ def _transitions(user: User, now: datetime.datetime) -> Dict[Tuple[str, str], da
 
 def _uses(user: User) -> Counter:
     """How many of ``user``'s own reminders use each trigger kind (time, location, car, wake)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: created_by is the user: the reminders they made, on any list
         rows = conn.execute("SELECT triggers FROM tasks WHERE created_by = ? AND triggers IS NOT NULL AND "
                             "triggers != '{}'", (user.id,)).fetchall()
@@ -100,7 +100,7 @@ def _evening(home: str, seen: Dict[Tuple[str, str], datetime.datetime]) -> datet
 def _morning(user: User, now: datetime.datetime) -> datetime.time:
     """Half an hour after the user's usual wake-up (the median of their last 14 confirmed
     wakes, ``wake_log``), else :data:`MORNING`."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT at FROM wake_log WHERE user_id = ? ORDER BY date DESC LIMIT 14",
                             (user.id,)).fetchall()
     minutes = sorted(t.hour * 60 + t.minute for t in (_local(r["at"], now.tzinfo) for r in rows) if t is not None)

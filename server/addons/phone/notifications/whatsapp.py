@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from core import clock, user_profile
 from core.addons import store
 from core.addons.addon import get_addon
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -150,7 +150,7 @@ async def missed(user: User) -> List[Dict[str, Any]]:
     conn = store.get(user, ADDON) if covered(user) else None
     if conn is None:
         return []
-    with get_db_connection() as db:
+    with connection() as db:
         rows = db.execute("SELECT message_id, strftime('%s', created_at) AS at FROM notifications WHERE user_id = ? AND "
                           "source = ? ORDER BY created_at DESC LIMIT 1000", (user.id, SOURCE)).fetchall()
     if not rows:
@@ -233,7 +233,7 @@ async def flush(user: User, chat_id: str, burst: List[Mapping[str, Any]]) -> Opt
                             .encode("utf-8")).hexdigest()
     nid = str(uuid.uuid4())
     now = clock.now().isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         if conn.execute("SELECT 1 FROM notifications WHERE user_id = ? AND content_hash = ?",
                         (user.id, digest)).fetchone():
             return None

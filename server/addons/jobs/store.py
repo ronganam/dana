@@ -8,7 +8,7 @@ import json
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 ACTIVE, DONE, STOPPED = "active", "done", "stopped"
@@ -35,14 +35,14 @@ def local(when: dt.datetime) -> str:
 
 def task_of(user: User, job_id: int) -> Optional[str]:
     """The task ``user``'s job was made from (Dana's offer they said yes to, ``offers.py``), or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT task_id FROM job_offers WHERE user_id = ? AND job_id = ?", (user.id, job_id)).fetchone()
     return str(r["task_id"]) if r else None
 
 
 def drop_offer(user: User) -> None:
     """Forget the offer that waits for an answer (``offers.py``); what the user said no to stays."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM job_offers WHERE user_id = ? AND state = 'open'", (user.id,))
         conn.commit()
 
@@ -64,7 +64,7 @@ def _row(r: Any) -> Dict[str, Any]:
 def create(user: User, *, title: str, goal: str, due: Optional[str]) -> Dict[str, Any]:
     """A new active job of ``user`` (its session id set); returns the row."""
     now = utc()
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("INSERT INTO jobs (user_id, title, goal, due, created_at, updated_at) "
                            "VALUES (?, ?, ?, ?, ?, ?)", (user.id, title, goal, due, now, now))
         job_id = int(cur.lastrowid)
@@ -80,7 +80,7 @@ def get(user: User, job_id: Any) -> Optional[Dict[str, Any]]:
         job_id = int(job_id)
     except (TypeError, ValueError):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM jobs WHERE id = ? AND user_id = ?", (job_id, user.id)).fetchone()
     return _row(r) if r else None
 
@@ -102,19 +102,19 @@ def list_for(user: User, statuses: Sequence[str] = (), limit: int = 0) -> List[D
     if limit:
         sql += " LIMIT ?"
         args.append(limit)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [_row(r) for r in conn.execute(sql, args).fetchall()]
 
 
 def count_active(user: User) -> int:
-    with get_db_connection() as conn:
+    with connection() as conn:
         return int(conn.execute("SELECT COUNT(*) FROM jobs WHERE user_id = ? AND status = 'active'",
                                 (user.id,)).fetchone()[0])
 
 
 def users_with_active() -> List[str]:
     """The ids of the users who have an active job."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: lists user ids only (the tick runs per user)
         return [r[0] for r in conn.execute("SELECT DISTINCT user_id FROM jobs WHERE status = 'active'")]
 
@@ -132,14 +132,14 @@ def update(user: User, job_id: int, **fields: Any) -> Optional[Dict[str, Any]]:
         args.append(value)
     cols.append("updated_at = ?")
     args.append(utc())
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(f"UPDATE jobs SET {', '.join(cols)} WHERE id = ? AND user_id = ?", (*args, job_id, user.id))
         conn.commit()
     return get(user, job_id)
 
 
 def delete(user: User, job_id: int) -> bool:
-    with get_db_connection() as conn:
+    with connection() as conn:
         gone = conn.execute("DELETE FROM jobs WHERE id = ? AND user_id = ?", (job_id, user.id)).rowcount
         conn.commit()
     return bool(gone)
@@ -147,7 +147,7 @@ def delete(user: User, job_id: int) -> bool:
 
 def runs_today(user: User, day: str) -> int:
     """How many background runs ``user``'s jobs made on the local day ``day`` (ISO date)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return int(conn.execute("SELECT COALESCE(SUM(runs_count), 0) FROM jobs WHERE user_id = ? AND runs_day = ?",
                                 (user.id, day)).fetchone()[0])
 
@@ -160,7 +160,7 @@ def add_step(user: User, job_id: int, kind: str, text: str, run_id: str = "") ->
     text = " ".join(str(text or "").split()) if kind != "reply" else str(text or "").strip()
     if len(text) > STEP_TEXT_MAX:
         text = text[:STEP_TEXT_MAX - 1].rstrip() + "…"
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("INSERT INTO job_steps (job_id, user_id, at, kind, text, run_id) VALUES (?, ?, ?, ?, ?, ?)",
                            (job_id, user.id, utc(), kind, text, run_id or ""))
         conn.commit()
@@ -169,7 +169,7 @@ def add_step(user: User, job_id: int, kind: str, text: str, run_id: str = "") ->
 
 def steps(user: User, job_id: int, limit: int = 100) -> List[Dict[str, Any]]:
     """The job's steps, newest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM job_steps WHERE job_id = ? AND user_id = ? ORDER BY at DESC, id DESC "
                             "LIMIT ?", (job_id, user.id, limit)).fetchall()
     return [dict(r) for r in rows]
@@ -177,7 +177,7 @@ def steps(user: User, job_id: int, limit: int = 100) -> List[Dict[str, Any]]:
 
 def last_step(user: User, job_id: int, kind: str, since: str) -> Optional[Dict[str, Any]]:
     """The job's newest step of ``kind`` at or after ``since`` (UTC ISO)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM job_steps WHERE job_id = ? AND user_id = ? AND kind = ? AND at >= ? "
                          "ORDER BY at DESC, id DESC LIMIT 1", (job_id, user.id, kind, since)).fetchone()
     return dict(r) if r else None
@@ -186,7 +186,7 @@ def last_step(user: User, job_id: int, kind: str, since: str) -> Optional[Dict[s
 # --- Waits ----------------------------------------------------------------------------------------
 
 def add_wait(user: User, job_id: int, *, watch_id: str, condition: str, until: Optional[str]) -> Dict[str, Any]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("INSERT INTO job_waits (job_id, user_id, watch_id, condition, until, status, created_at) "
                            "VALUES (?, ?, ?, ?, ?, 'waiting', ?)", (job_id, user.id, watch_id, condition, until, utc()))
         conn.commit()
@@ -200,7 +200,7 @@ def get_wait(user: User, wait_id: Any) -> Optional[Dict[str, Any]]:
         wait_id = int(wait_id)
     except (TypeError, ValueError):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM job_waits WHERE id = ? AND user_id = ?", (wait_id, user.id)).fetchone()
     return dict(r) if r else None
 
@@ -211,12 +211,12 @@ def waits(user: User, job_id: int, statuses: Sequence[str] = ()) -> List[Dict[st
     if statuses:
         sql += f" AND status IN ({','.join('?' * len(statuses))})"
         args += list(statuses)
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [dict(r) for r in conn.execute(sql + " ORDER BY id", args).fetchall()]
 
 
 def wait_for_watch(user: User, job_id: int, watch_id: str) -> Optional[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM job_waits WHERE job_id = ? AND user_id = ? AND watch_id = ? "
                          "ORDER BY id DESC LIMIT 1", (job_id, user.id, watch_id)).fetchone()
     return dict(r) if r else None
@@ -226,7 +226,7 @@ def set_wait(user: User, wait_id: int, status: str) -> None:
     if status not in WAIT_STATUSES:
         raise ValueError(f"wait status must be one of {WAIT_STATUSES}")
     closed = None if status in (WAITING, PAUSED) else utc()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE job_waits SET status = ?, closed_at = ? WHERE id = ? AND user_id = ?",
                      (status, closed, wait_id, user.id))
         conn.commit()

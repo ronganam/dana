@@ -26,7 +26,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from core import users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.about import facts
 from addons.about.values import (FACT_MAX_CHARS, SECTION_KEYS, clean_text, looks_sensitive, normalize,
@@ -45,7 +45,7 @@ _LEGACY_SECRET = re.compile(r"(password|passwd|passcode|token|secret|api_?key|cr
 
 def owner_id() -> Optional[str]:
     """Id of the user who owns the old memories (None: nobody does)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT user_id FROM about_state WHERE key = ? ORDER BY user_id LIMIT 1",
                            (LEGACY_MEMORIES_KEY,)).fetchone()
     return row["user_id"] if row else None
@@ -80,7 +80,7 @@ def migrate_legacy() -> int:
     if user is None:
         return 0
     created = 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             # scoped: memories has no user_id: the old single-owner table, copied to its owner (owner_id)
             "SELECT key, value, category, updated_at FROM memories "
@@ -94,7 +94,7 @@ def migrate_legacy() -> int:
             continue
         text = legacy_text(key, value)
         now = now_iso()
-        with get_db_connection() as conn:
+        with connection() as conn:
             cur = conn.execute(
                 "INSERT OR IGNORE INTO about_facts (id, user_id, section, text, status, source_kind, source_ref, "
                 "legacy_key, created_at, updated_at, confirmed_at) "
@@ -115,7 +115,7 @@ def unmigrated_rows(user: User, query: Optional[str] = None) -> List[Dict[str, A
     anyone else)."""
     if not owns_memories(user):
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             # scoped: owns_memories(user) checked above (memories has no user_id)
             "SELECT key, value, category, updated_at FROM memories "
@@ -135,7 +135,7 @@ def memory_keys(user: User) -> List[str]:
     """Every old memory key, for their owner's Telegram "Forget" picker (empty for anyone else)."""
     if not owns_memories(user):
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [r["key"] for r in conn.execute("SELECT key FROM memories ORDER BY key ASC").fetchall()]
 
 
@@ -143,7 +143,7 @@ def memory_categories(user: User) -> List[str]:
     """The old memory categories, for their owner's Telegram "List" picker (empty for anyone else)."""
     if not owns_memories(user):
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT DISTINCT category FROM memories WHERE category IS NOT NULL").fetchall()
     return [r["category"] for r in rows if r["category"]]
 
@@ -156,7 +156,7 @@ def old_memory(user: User, key: str) -> Optional[Dict[str, Any]]:
     """The old memory row ``key`` when ``user`` owns the old memories."""
     if not owns_memories(user):
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT key, value, category, updated_at FROM memories WHERE key = ?",
                            (_clean_key(key),)).fetchone()
     return dict(row) if row else None
@@ -166,7 +166,7 @@ def delete_old_memory(user: User, key: str) -> bool:
     """Delete the old memory row ``key`` (only its owner can). Returns whether a row went."""
     if not owns_memories(user):
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("DELETE FROM memories WHERE key = ?", (_clean_key(key),))
         conn.commit()
         return cur.rowcount > 0
@@ -174,7 +174,7 @@ def delete_old_memory(user: User, key: str) -> bool:
 
 def restore_old_memory(row: Dict[str, Any]) -> None:
     """Put back an old memory row :func:`old_memory` returned (undo)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT OR IGNORE INTO memories (key, value, category, updated_at) VALUES (?, ?, ?, ?)",
                      (row["key"], row["value"], row["category"], row["updated_at"]))
         conn.commit()

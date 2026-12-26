@@ -14,7 +14,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Optional
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import suggestions
 from addons.phone.notifications import triage
@@ -103,7 +103,7 @@ def list_notifications(user: User, *, status: Optional[str] = "active", bucket: 
     # scoped: where starts with n.user_id = ? (above)
     sql = f"SELECT n.* FROM notifications n WHERE {' AND '.join(where)} ORDER BY n.posted_at DESC LIMIT ?"
     params.append(max(1, min(int(limit or 200), 1000)))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql, params).fetchall()
     sugg: Dict[str, List[Dict[str, Any]]] = {}
     if with_suggestions and rows:
@@ -114,7 +114,7 @@ def list_notifications(user: User, *, status: Optional[str] = "active", bucket: 
 
 def get_notification(user: User, nid: str) -> Optional[Dict[str, Any]]:
     """``user``'s notification ``nid`` with its suggestions (None: not found or not theirs)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone()
     if not row:
         return None
@@ -123,7 +123,7 @@ def get_notification(user: User, nid: str) -> Optional[Dict[str, Any]]:
 
 def counts(user: User) -> Dict[str, Any]:
     """``user``'s Inbox counts per bucket, snoozed, untriaged, and the pending suggestions they can see."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         now = utc_now_iso()
         rows = conn.execute("SELECT bucket, COUNT(*) AS n FROM notifications WHERE user_id = ? AND status = 'active' "
                             "AND (snoozed_until IS NULL OR snoozed_until <= ?) GROUP BY bucket", (user.id, now)).fetchall()
@@ -140,7 +140,7 @@ def counts(user: User) -> Dict[str, Any]:
 def delete_package(user: User, package: str) -> int:
     """Forget everything from an app in ``user``'s Inbox (they stopped
     capturing it). Notifications a task was created from are kept."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         ids = [r["id"] for r in conn.execute(
             "SELECT id FROM notifications WHERE user_id = ? AND package = ? AND id NOT IN "
             "(SELECT ref_id FROM task_links WHERE ref_type = 'notification' AND role = 'origin')",

@@ -33,7 +33,7 @@ import logging
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
 from core import budget, clock, events, llm, user_profile, users
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.phone import draft_block, found_chat, known, loops, suggestions, tracked
@@ -161,7 +161,7 @@ async def process_batch(user: User, ids: Sequence[str]) -> Dict[str, Dict[str, A
 
 async def _process(user: User, ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
     todo: List[Dict[str, Any]] = []
-    with get_db_connection() as conn:
+    with connection() as conn:
         for nid in dict.fromkeys(ids):
             n = row(conn, user, nid)
             if not n:
@@ -244,7 +244,7 @@ def _source_rules(user: User, n: Dict[str, Any], decision: Dict[str, Any]) -> Di
 
 def _store(user: User, n: Dict[str, Any], decision: Dict[str, Any], status: str, model: str) -> Dict[str, Any]:
     """Write ``decision`` on ``user``'s notification ``n``."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "UPDATE notifications SET triage_status = ?, category = ?, priority = ?, priority_score = ?, bucket = ?, "
             "triage = ?, action_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
@@ -269,7 +269,7 @@ def _attempts(n: Dict[str, Any]) -> int:
 def _not_judged(user: User, n: Dict[str, Any], error: str) -> None:
     """``n`` got no answer: pending for a later try, failed after :data:`MAX_ATTEMPTS`."""
     attempts = _attempts(n) + 1
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE notifications SET triage_status = ?, triage = ?, updated_at = CURRENT_TIMESTAMP "
                      "WHERE id = ? AND user_id = ?",
                      ("failed" if attempts >= MAX_ATTEMPTS else "pending",
@@ -279,7 +279,7 @@ def _not_judged(user: User, n: Dict[str, Any], error: str) -> None:
 
 async def _follow_up(user: User, nid: str, decision: Dict[str, Any]) -> None:
     """Escalate / extract suggestions for a freshly triaged notification."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = row(conn, user, nid)
     if not n:
         return
@@ -298,7 +298,7 @@ async def _follow_up(user: User, nid: str, decision: Dict[str, Any]) -> None:
         if age <= EXTRACT_MAX_AGE_HOURS * 3600:
             await extract_suggestions(user, n)
         else:
-            with get_db_connection() as conn:
+            with connection() as conn:
                 conn.execute("UPDATE notifications SET action_status = 'none' WHERE id = ? AND user_id = ?",
                              (nid, user.id))
                 conn.commit()
@@ -310,7 +310,7 @@ def retry_pending(user: User, max_age_hours: int = 24) -> int:
     since = (clock.now() - datetime.timedelta(hours=max_age_hours)).isoformat(timespec="seconds")
     before = (datetime.datetime.now(datetime.timezone.utc)
               - datetime.timedelta(seconds=RETRY_AFTER_SECONDS)).strftime("%Y-%m-%d %H:%M:%S")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT id, triage, triage_status FROM notifications WHERE user_id = ? AND triage_status = 'pending' "
             "AND posted_at >= ? AND updated_at <= ? ORDER BY posted_at DESC LIMIT 300",
@@ -321,7 +321,7 @@ def retry_pending(user: User, max_age_hours: int = 24) -> int:
 def resume_unfinished(user: User, max_age_hours: int = 24) -> int:
     """After a restart: triage what ``user`` had queued, retry their recent failures."""
     since = (clock.now() - datetime.timedelta(hours=max_age_hours)).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         ids = [r["id"] for r in conn.execute(
             "SELECT id FROM notifications WHERE user_id = ? AND triage_status IN ('pending', 'failed') "
             "AND posted_at >= ? ORDER BY posted_at DESC LIMIT 300", (user.id, since)).fetchall()]
@@ -339,7 +339,7 @@ def resume_unfinished(user: User, max_age_hours: int = 24) -> int:
 
 async def _extract_by_id(user: User, nid: str) -> None:
     async with _semaphore():
-        with get_db_connection() as conn:
+        with connection() as conn:
             n = row(conn, user, nid)
         if n:
             await extract_suggestions(user, n)
@@ -433,7 +433,7 @@ async def extract_suggestions(user: User, n: Dict[str, Any]) -> int:
             if len(trig) > 1:
                 key = next(k for k in ("time", "location", "car", "wake") if k in trig)
                 sg["payload"]["triggers"] = {key: trig[key]}
-        with get_db_connection() as conn:
+        with connection() as conn:
             replace_pending_suggestions(conn, user, n["id"], found, source_type="notification")
             # scoped: n is the user's notification (read with row(conn, user, …))
             conn.execute("UPDATE notifications SET action_status = 'done', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -445,7 +445,7 @@ async def extract_suggestions(user: User, n: Dict[str, Any]) -> int:
         return await known.screen(user, "notification", n["id"])
     except Exception as e:
         logger.warning(f"Suggestion extraction failed for notification {n.get('id')}: {e}")
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: n is the user's notification (read with row(conn, user, …))
             conn.execute("UPDATE notifications SET action_status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                          (n["id"],))

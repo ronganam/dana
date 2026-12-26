@@ -17,7 +17,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import Connection
 from addons.homeassistant import client as ha_client, home_map
@@ -49,7 +49,7 @@ def _utc() -> str:
 
 def chosen(user: User) -> Optional[List[str]]:
     """The ids ``user`` pinned, in order; None when they never chose (the defaults apply)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT entity_ids FROM ha_pinned WHERE user_id = ?", (user.id,)).fetchone()
     if row is None:
         return None
@@ -82,7 +82,7 @@ def clean_ids(value: Any) -> List[str]:
 
 def save(user: User, entity_ids: Sequence[str]) -> None:
     """Pin exactly ``entity_ids`` for ``user`` (an empty list pins nothing, and stays so)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO ha_pinned (user_id, entity_ids, updated_at) VALUES (?, ?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET entity_ids = excluded.entity_ids, "
                      "updated_at = excluded.updated_at", (user.id, json.dumps(list(entity_ids)), _utc()))
@@ -91,7 +91,7 @@ def save(user: User, entity_ids: Sequence[str]) -> None:
 
 def reset(user: User) -> None:
     """Back to the defaults."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM ha_pinned WHERE user_id = ?", (user.id,))
         conn.commit()
 
@@ -101,7 +101,7 @@ def record_use(user: Optional[User], entity_id: str) -> None:
     if user is None or not ha_client.valid_entity_id(entity_id or ""):
         return
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("INSERT INTO ha_entity_use (user_id, entity_id, uses, last_used) VALUES (?, ?, 1, ?) "
                          "ON CONFLICT(user_id, entity_id) DO UPDATE SET uses = uses + 1, "
                          "last_used = excluded.last_used", (user.id, entity_id, _utc()))
@@ -112,7 +112,7 @@ def record_use(user: Optional[User], entity_id: str) -> None:
 
 def uses(user: User) -> Dict[str, Tuple[int, str]]:
     """entity id → (uses, last used) for ``user``."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT entity_id, uses, last_used FROM ha_entity_use WHERE user_id = ?",
                             (user.id,)).fetchall()
     return {r["entity_id"]: (int(r["uses"]), r["last_used"]) for r in rows}

@@ -53,7 +53,7 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import live
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import agent_permissions
 from addons.phone.addon import addon
@@ -207,7 +207,7 @@ def record(user: User, agent: str, host: str, event: Dict[str, Any], open_url: s
     # Any later event of the session means it moved on: an open permission request is moot.
     cleared = agent_permissions.clear_session(user, [sid]) if name != "PermissionRequest" else []
 
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = _get(conn, user, sid)
         if name == "SessionEnd":
             gone = conn.execute("DELETE FROM agent_sessions WHERE user_id = ? AND (id = ? OR id LIKE ?)",
@@ -359,7 +359,7 @@ def snapshot(user: User) -> List[Dict[str, Any]]:
     seconds. Older rows are deleted."""
     now = datetime.datetime.now(datetime.timezone.utc)
     stale, done = _utc(now - datetime.timedelta(seconds=STALE_AFTER)), _utc(now - datetime.timedelta(seconds=DONE_KEEP))
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM agent_sessions WHERE user_id = ? AND (updated_at < ? AND status IN ('running', "
                      "'waiting') OR updated_at < ?)", (user.id, stale, _utc(now - datetime.timedelta(days=1))))
         rows = [dict(r) for r in conn.execute("SELECT * FROM agent_sessions WHERE user_id = ? "
@@ -511,7 +511,7 @@ def forget(user: User, key: str) -> bool:
     without an answer (the agent asks in its terminal). False: no such session
     of theirs."""
     rolled = {e["id"] for e in snapshot(user) if e["status"] == "running"} if key == SUMMARY_KEY else set()
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, thread, parent FROM agent_sessions WHERE user_id = ?", (user.id,)).fetchall()
         hit = [r for r in rows if (r["id"] in rolled if key == SUMMARY_KEY else _key(r["id"]) == key)]
         if not hit:
@@ -605,7 +605,7 @@ async def answer(user: User, key: str, action: str) -> bool:
     if not agent_permissions.decide(user, rid, decision):
         return False
     words = {"allow": "Allowed", "always": "Allowed for this session", "deny": "Denied"}[decision]
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE agent_sessions SET status = 'running', activity = ?, rev = rev + 1, updated_at = ? "
                      "WHERE user_id = ? AND id = ?", (_line(f"{words}: {req.asked}"), _utc(), user.id, req.session))
         conn.commit()

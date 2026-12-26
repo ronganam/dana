@@ -87,7 +87,7 @@ import aiohttp
 import httpx
 
 from core import users, wake
-from core.db import get_db_connection
+from core.db import connection
 from core.devices import Device
 from core.users import INSECURE_DEV_ENV, User
 from core.addons import store
@@ -176,7 +176,7 @@ async def _access_token() -> Optional[str]:
 
 def latest_seq(user: User) -> int:
     """The newest number of ``user``'s events (0: none)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT MAX(seq) AS s FROM phone_events WHERE user_id = ?", (user.id,)).fetchone()
     return int(row["s"] or 0)
 
@@ -262,7 +262,7 @@ def register(user: User, device: Device, transport: str, address: str, app_versi
     else:
         address = check_endpoint(address)
     now = _utc()
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: one row per push address, whoever's: only the installed app holds it
         moved = conn.execute("DELETE FROM phone_push WHERE transport = ? AND address = ? AND device_id != ?",
                              (transport, address, device.id)).rowcount
@@ -283,7 +283,7 @@ def devices(user: User) -> List[Dict[str, Any]]:
     """``user``'s devices registered for push, most recently updated first:
     the transport and, for UnifiedPush, the endpoint's host (never a token or
     an endpoint)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT p.device_id, d.name, d.kind, p.transport, p.address, p.app_version, d.created_at, "
                             "p.updated_at, p.last_fetch_at, p.last_seq FROM phone_push p "
                             "JOIN devices d ON d.id = p.device_id WHERE p.user_id = ? ORDER BY p.updated_at DESC",
@@ -305,7 +305,7 @@ def _drop(transport: str, address: str) -> None:
     """Remove the registration its push service reported gone; a user left
     with none needs to reconnect their phone (``store.needs_reconnect``: open
     the app, or pair it again), cleared by the next :func:`register`."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: an address its push service reported gone: the registration holding it goes, whoever's
         owners = {r["user_id"] for r in conn.execute("SELECT user_id FROM phone_push WHERE transport = ? "
                                                     "AND address = ?", (transport, address)).fetchall()}
@@ -332,7 +332,7 @@ def events_after(user: User, after: int, device: Optional[Device] = None) -> Dic
     restored, …), so the app can register again instead of silently getting
     no pings."""
     now = _utc()
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT seq, type, data, created_at FROM phone_events WHERE user_id = ? AND seq > ? "
                             "AND expires_at > ? ORDER BY seq LIMIT ?",
                             (user.id, max(0, int(after)), now, MAX_FETCH)).fetchall()
@@ -356,7 +356,7 @@ def events_after(user: User, after: int, device: Optional[Device] = None) -> Dic
 def _store(user: User, type_: str, data: Dict[str, Any], replace: bool = False) -> int:
     now = datetime.datetime.now(datetime.timezone.utc)
     expires = now + datetime.timedelta(seconds=TTL.get(type_, DEFAULT_TTL))
-    with get_db_connection() as conn:
+    with connection() as conn:
         if replace:  # the new event carries the whole state: earlier ones of the type are superseded
             conn.execute("DELETE FROM phone_events WHERE user_id = ? AND type = ?", (user.id, type_))
         cur = conn.execute("INSERT INTO phone_events (user_id, type, data, created_at, expires_at) "
@@ -464,7 +464,7 @@ async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = Fal
         logger.info(f"Phone push: {type_} held for user {user.id} until they are up")
         return True
     seq = _store(user, type_, {k: v for k, v in data.items() if v is not None}, replace=replace)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [(r["transport"], r["address"]) for r in conn.execute(
             "SELECT transport, address FROM phone_push WHERE user_id = ?", (user.id,)).fetchall()]
     if not rows:
@@ -518,7 +518,7 @@ async def notify(user: User, title: str, text: str, tag: str = "", channel: str 
 def _hold(user: User, type_: str, data: Dict[str, Any]) -> None:
     now = datetime.datetime.now(datetime.timezone.utc)
     expires = now + datetime.timedelta(seconds=TTL.get(type_, DEFAULT_TTL))
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO phone_held_pushes (user_id, type, data, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
                      (user.id, type_, json.dumps({k: v for k, v in data.items() if v is not None}, ensure_ascii=False),
                       _utc(now), _utc(expires)))
@@ -527,7 +527,7 @@ def _hold(user: User, type_: str, data: Dict[str, Any]) -> None:
 
 def held(user: User) -> List[Dict[str, Any]]:
     """``user``'s pushes waiting for them to be up, oldest first (``{id, type, data, created_at}``)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [{"id": r["id"], "type": r["type"], "data": json.loads(r["data"]), "created_at": r["created_at"]}
                 for r in conn.execute("SELECT * FROM phone_held_pushes WHERE user_id = ? AND expires_at > ? "
                                       "ORDER BY id", (user.id, _utc())).fetchall()]
@@ -536,7 +536,7 @@ def held(user: User) -> List[Dict[str, Any]]:
 async def release_held(user: User) -> int:
     """Send ``user``'s held pushes once they are up and looking (expired ones are
     dropped). Returns how many were sent."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM phone_held_pushes WHERE user_id = ? AND expires_at <= ?", (user.id, _utc()))
         conn.commit()
     waiting = held(user)
@@ -544,7 +544,7 @@ async def release_held(user: User) -> int:
         return 0
     sent = 0
     for h in waiting:
-        with get_db_connection() as conn:
+        with connection() as conn:
             gone = conn.execute("DELETE FROM phone_held_pushes WHERE id = ? AND user_id = ?",
                                 (h["id"], user.id)).rowcount
             conn.commit()

@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from core import budget, clock, llm, user_profile
 from core.addons import sharing
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.tasks import service
@@ -67,7 +67,7 @@ def open_tasks(user: User, only_task: Optional[str] = None) -> List[Dict[str, An
         where, args = f"{where} AND t.id = ?", [*args, only_task]
     else:
         where, args = f"{where} AND t.created_by = ?", [*args, user.id]
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             f"SELECT t.* FROM tasks t WHERE t.status = 'needs_action' AND {where} "
             "ORDER BY t.updated_at DESC, t.created_at DESC LIMIT ?", (*args, MAX_TASKS * 2))]

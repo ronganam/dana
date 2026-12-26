@@ -17,7 +17,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import users
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.about import prompt
 from addons.about.values import (FACT_MAX_CHARS, KEEP_INACTIVE, MAX_CHARS, MAX_FACTS, MAX_PROPOSED,
@@ -52,7 +52,7 @@ def load_prompts() -> None:
 # --- Reads ------------------------------------------------------------------------
 
 def list_facts(user: User, status: str = "active") -> List[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT * FROM about_facts WHERE user_id = ? AND status = ? ORDER BY created_at ASC, id ASC",
             (user.id, status)).fetchall()
@@ -60,14 +60,14 @@ def list_facts(user: User, status: str = "active") -> List[Dict[str, Any]]:
 
 
 def get_fact(user: User, fact_id: str) -> Optional[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM about_facts WHERE id = ? AND user_id = ?", (fact_id, user.id)).fetchone()
     return fact_dict(row) if row else None
 
 
 def snapshot(user: User, fact_id: str) -> Optional[Dict[str, Any]]:
     """The raw row of ``user``'s fact (for :func:`restore_snapshot`)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM about_facts WHERE id = ? AND user_id = ?", (fact_id, user.id)).fetchone()
     return dict(row) if row else None
 
@@ -84,7 +84,7 @@ def public(fact: Dict[str, Any]) -> Dict[str, Any]:
 def removed(user: User, limit: int = REMOVED_LISTED) -> List[Dict[str, Any]]:
     """``user``'s dismissed proposals and forgotten facts, newest first (restorable)."""
     marks = ",".join("?" * len(REMOVED_STATUSES))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             f"SELECT * FROM about_facts WHERE user_id = ? AND status IN ({marks}) "
             "ORDER BY COALESCE(inactive_at, updated_at) DESC, id LIMIT ?",
@@ -117,7 +117,7 @@ def find_similar(user: User, text: str) -> Optional[Dict[str, Any]]:
 def removed_texts(user: User) -> List[Dict[str, Any]]:
     """Every fact ``user`` removed, undid or dismissed (their "do not re-add" list), oldest first."""
     marks = ",".join("?" * len(REMOVED_STATUSES))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT * FROM about_facts WHERE user_id = ? AND status IN ({marks}) "
                             "ORDER BY created_at ASC, id ASC", (user.id, *REMOVED_STATUSES)).fetchall()
     return [fact_dict(r) for r in rows]
@@ -140,7 +140,7 @@ def resolve(user: User, ref: str) -> Tuple[Optional[Dict[str, Any]], List[Dict[s
     f = get_fact(user, fid)
     if f and f["status"] == "active":
         return f, []
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM about_facts WHERE user_id = ? AND legacy_key = ? AND status = 'active'",
                            (user.id, r.lower().replace(" ", "_"))).fetchone()
     if row:
@@ -200,13 +200,13 @@ def add_fact(user: User, text: str, section: Optional[str] = None, *, source_kin
     now = now_iso()
     dup = find_similar(user, t)
     if dup:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE about_facts SET confirmed_at = ? WHERE id = ? AND user_id = ?",
                          (now, dup["id"], user.id))
             conn.commit()
         return dup, False
     fid = uuid.uuid4().hex[:10]
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "INSERT INTO about_facts (id, user_id, section, text, status, source_kind, source_ref, source_label, "
             "legacy_key, created_at, updated_at, confirmed_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
@@ -234,7 +234,7 @@ def update_fact(user: User, fact_id: str, text: Optional[str] = None, section: O
         raise ValueError(f"Unknown section '{section}'. Use one of: {', '.join(SECTION_KEYS)}.")
     new_section = section or old["section"]
     now = now_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "UPDATE about_facts SET text = ?, section = ?, source_kind = ?, source_ref = COALESCE(?, source_ref), "
             "source_label = ?, updated_at = ?, confirmed_at = ? WHERE id = ? AND user_id = ?",
@@ -247,7 +247,7 @@ def update_fact(user: User, fact_id: str, text: Optional[str] = None, section: O
 
 def restore_snapshot(user: User, snap: Dict[str, Any]) -> None:
     """Put ``user``'s fact back exactly as ``snap`` (a raw row from :func:`snapshot`) had it."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "UPDATE about_facts SET text = ?, section = ?, status = ?, source_kind = ?, source_ref = ?, "
             "source_label = ?, updated_at = ?, inactive_at = ? WHERE id = ? AND user_id = ?",
@@ -278,7 +278,7 @@ def propose_fact(user: User, text: str, section: Optional[str] = None, *, source
     sec = section if section in SECTION_KEYS else guess_section(t)
     fid = uuid.uuid4().hex[:10]
     now = now_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "INSERT INTO about_facts (id, user_id, section, text, status, source_kind, source_ref, source_label, "
             "created_at, updated_at) VALUES (?, ?, ?, ?, 'proposed', ?, ?, ?, ?, ?)",
@@ -310,7 +310,7 @@ def accept_fact(user: User, fact_id: str, text: Optional[str] = None,
         return dup, False
     edited = normalize(new_text) != normalize(old["text"])
     now = now_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "UPDATE about_facts SET status = 'active', text = ?, section = ?, source_kind = ?, updated_at = ?, "
             "confirmed_at = ?, inactive_at = NULL WHERE id = ? AND user_id = ? AND status = 'proposed'",
@@ -325,7 +325,7 @@ def accept_fact(user: User, fact_id: str, text: Optional[str] = None,
 def dismiss_fact(user: User, fact_id: str) -> bool:
     """Turn down ``user``'s proposal: it stays listed (restorable) and is never proposed again."""
     now = now_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute(
             "UPDATE about_facts SET status = 'dismissed', inactive_at = ?, updated_at = ? "
             "WHERE id = ? AND user_id = ? AND status = 'proposed'", (now, now, fact_id, user.id))
@@ -338,7 +338,7 @@ def dismiss_fact(user: User, fact_id: str) -> bool:
 def forget_fact(user: User, fact_id: str) -> bool:
     """Mark ``user``'s fact forgotten (hidden, and never re-added for them by the learner or tools)."""
     now = now_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute(
             "UPDATE about_facts SET status = 'forgotten', inactive_at = ?, updated_at = ? "
             "WHERE id = ? AND user_id = ? AND status = 'active'", (now, now, fact_id, user.id))
@@ -353,7 +353,7 @@ def restore_fact(user: User, fact_id: str) -> bool:
     """Bring back one of ``user``'s inactive facts: a dismissed proposal
     becomes a proposal again, anything else (forgotten, dropped) active."""
     now = now_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute(
             "UPDATE about_facts SET status = CASE status WHEN 'dismissed' THEN 'proposed' ELSE 'active' END, "
             "inactive_at = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND status NOT IN ('active', 'proposed')",
@@ -372,7 +372,7 @@ def enforce_cap(user: User, protect: Optional[str] = None) -> List[str]:
     chats/calls (least recently confirmed first), then imported from the old
     Memory list, then the user's own (oldest first). ``protect`` (the fact just
     added or edited) is never dropped. Returns the dropped ids."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             "SELECT id, text, source_kind, COALESCE(confirmed_at, updated_at) AS seen FROM about_facts "
             "WHERE user_id = ? AND status = 'active'", (user.id,)).fetchall()]
@@ -404,7 +404,7 @@ def enforce_cap(user: User, protect: Optional[str] = None) -> List[str]:
 
 def _purge_inactive(user: User) -> None:
     """Keep only ``user``'s newest ``KEEP_INACTIVE`` forgotten / dismissed / dropped rows."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "DELETE FROM about_facts WHERE user_id = ? AND status NOT IN ('active', 'proposed') AND id NOT IN ("
             "SELECT id FROM about_facts WHERE user_id = ? AND status NOT IN ('active', 'proposed') "

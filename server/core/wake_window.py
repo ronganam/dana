@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 DEFAULT = ("05:00", "12:00")
@@ -73,7 +73,7 @@ def _now() -> str:
 
 
 def _row(user: User) -> Optional[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM wake_windows WHERE user_id = ?", (user.id,)).fetchone()
     return dict(r) if r else None
 
@@ -111,7 +111,7 @@ def set_window(user: User, value: Optional[Dict[str, Any]]) -> Window:
         ValueError: a malformed window.
     """
     start, end = check(value) if value is not None else (None, None)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO wake_windows (user_id, set_start, set_end, updated_at) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT(user_id) DO UPDATE SET set_start = excluded.set_start, set_end = excluded.set_end, "
                      "updated_at = excluded.updated_at", (user.id, start, end, _now()))
@@ -153,7 +153,7 @@ def note_unlock(user: User, local: datetime.datetime) -> None:
         return
     mornings[day] = hhmm
     learned = learn(mornings) if len(mornings) >= LEARN_DAYS else (None, None)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO wake_windows (user_id, learned_start, learned_end, mornings, updated_at) "
                      "VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET "
                      "learned_start = excluded.learned_start, learned_end = excluded.learned_end, "
@@ -188,7 +188,7 @@ def still_up(user: User, local: datetime.datetime) -> bool:
     session ending today (see the module docstring)."""
     if local.hour * 60 + local.minute >= _minutes(get(user).start):
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         woke = conn.execute("SELECT 1 FROM wake_log WHERE user_id = ? AND date = ?",
                             (user.id, local.date().isoformat())).fetchone()
         return woke is None and not _slept_today(conn, user, local)

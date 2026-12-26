@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from core import clock, paths
 from core.addons.data import UserTable
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 MAX_PROFILES = 10
@@ -187,7 +187,7 @@ def recent_tasks(user: User, limit: int = 20) -> List[Dict[str, Any]]:
 
 def fail_unfinished() -> int:
     """At start: tasks left running or waiting by a stopped Dana end as failed (their model loop is gone)."""
-    with get_db_connection() as db:
+    with connection() as db:
         # scoped: server-wide at startup, no user is acting; every user's unfinished tasks end the same way
         cur = db.execute("UPDATE browser_tasks SET status = 'failed', pending = NULL, result = ?, updated_at = ? "
                          "WHERE status IN ('running', 'needs_approval', 'needs_user')",

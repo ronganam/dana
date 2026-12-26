@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from core import events
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 NAME_MAX = 60
@@ -78,7 +78,7 @@ def _row(r: sqlite3.Row) -> Zone:
 
 def list_zones(user: User) -> List[Zone]:
     """``user``'s zones, Home first, then by name."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM zones WHERE user_id = ? ORDER BY is_home DESC, name COLLATE NOCASE",
                             (user.id,)).fetchall()
     return [_row(r) for r in rows]
@@ -86,7 +86,7 @@ def list_zones(user: User) -> List[Zone]:
 
 def get(user: User, zone_id: str) -> Optional[Zone]:
     """``user``'s zone ``zone_id`` (None for an unknown one or someone else's)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM zones WHERE id = ? AND user_id = ?", (zone_id, user.id)).fetchone()
     return _row(r) if r else None
 
@@ -96,7 +96,7 @@ def find(user: User, name: str) -> Optional[Zone]:
     wanted = (name or "").strip()
     if not wanted:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM zones WHERE user_id = ? AND name = ? COLLATE NOCASE",
                          (user.id, wanted)).fetchone()
     return _row(r) if r else None
@@ -106,7 +106,7 @@ def home(user: Optional[User]) -> Optional[Zone]:
     """``user``'s Home zone (None without a user or without one)."""
     if user is None:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM zones WHERE user_id = ? AND is_home = 1", (user.id,)).fetchone()
     return _row(r) if r else None
 
@@ -175,7 +175,7 @@ def _insert(user: User, name: Any, latitude: Any, longitude: Any, radius_m: Any,
     zone = Zone(id=uuid.uuid4().hex[:12], user_id=user.id, name=_name(name),
                 latitude=_number("latitude", latitude, -90, 90), longitude=_number("longitude", longitude, -180, 180),
                 radius_m=_radius(radius_m), is_home=bool(is_home), created_at=_now())
-    with get_db_connection() as conn:
+    with connection() as conn:
         if _taken(conn, user, zone.name):
             raise Invalid("name", f"You already have a zone called {zone.name}.")
         if zone.is_home:
@@ -210,7 +210,7 @@ def update(user: User, zone_id: str, changes: Mapping[str, Any]) -> Zone:
         fields["radius_m"] = _radius(changes["radius_m"])
     if "is_home" in changes:
         fields["is_home"] = bool(changes["is_home"])
-    with get_db_connection() as conn:
+    with connection() as conn:
         if "name" in fields and _taken(conn, user, fields["name"], zone.id):
             raise Invalid("name", f"You already have a zone called {fields['name']}.")
         if fields.get("is_home"):
@@ -229,7 +229,7 @@ def update(user: User, zone_id: str, changes: Mapping[str, Any]) -> Zone:
 
 def delete(user: User, zone_id: str) -> bool:
     """Remove ``user``'s zone; False when they have none with that id."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("DELETE FROM zones WHERE id = ? AND user_id = ?", (zone_id, user.id))
         conn.commit()
     if cur.rowcount:

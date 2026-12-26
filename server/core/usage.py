@@ -58,7 +58,7 @@ import litellm
 from litellm.integrations.custom_logger import CustomLogger
 
 from core import clock, purposes, runs, users
-from core.db import get_db_connection
+from core.db import connection
 
 logger = logging.getLogger(__name__)
 
@@ -343,7 +343,7 @@ _EVENT_COLUMNS = ("ts", "day", "user_id", "kind", "purpose", "source", "ref", "s
 
 def _write(rows: List[Dict[str, Any]]) -> None:
     placeholders = ",".join("?" for _ in _EVENT_COLUMNS)
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: inserts rows that carry their own user_id column
         conn.executemany(f"INSERT INTO usage_events ({','.join(_EVENT_COLUMNS)}) VALUES ({placeholders})",
                          [tuple(r[c] for c in _EVENT_COLUMNS) for r in rows])
@@ -378,7 +378,7 @@ def rollup_sync(raw_days: int = RAW_DAYS) -> int:
     and delete them (one transaction; late rows for an already folded day add
     to its row). Returns how many raw rows were folded."""
     cutoff = (clock.now().date() - datetime.timedelta(days=raw_days)).isoformat()
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide roll-up of old raw rows into daily totals
         n = conn.execute("SELECT COUNT(*) FROM usage_events WHERE day < ?", (cutoff,)).fetchone()[0]
         if not n:
@@ -506,7 +506,7 @@ def summary(rng: str = "30d", filters: Optional[Dict[str, Any]] = None,
     (``None``: everyone, system calls included)."""
     first, last, days = _bounds(rng)
     flt = _clean_filters(filters, DIMENSIONS)
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = _grouped(conn, first, last, flt, user_id)
         previous = None
         if first is not None:
@@ -547,7 +547,7 @@ def summary(rng: str = "30d", filters: Optional[Dict[str, Any]] = None,
 def spent_since(first: datetime.date) -> float:
     """USD spent by everyone (system calls included) from ``first`` (a local
     day) on: stored rows of both tables plus what is still queued."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide total for the monthly budget (core/budget.py)
         row = conn.execute("SELECT (SELECT COALESCE(SUM(cost), 0) FROM usage_events WHERE day >= ?) + "
                            "(SELECT COALESCE(SUM(cost), 0) FROM usage_daily WHERE day >= ?)",
@@ -579,7 +579,7 @@ def events(limit: int = 50, before: Optional[int] = None, sort: str = "recent", 
         params.append(int(before))
     order = "cost IS NULL, cost DESC, id DESC" if sort == "cost" else "id DESC"
     limit = max(1, min(int(limit), 200))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = [dict(r) for r in conn.execute(
             # scoped: where gets user_id = ? when one user is asked; None = everyone (see_everyone)
             f"SELECT * FROM usage_events WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ?", params + [limit]).fetchall()]
@@ -613,7 +613,7 @@ def conversation_cost(user_id: str, session_id: str, since: Optional[float] = No
         if since is not None:
             where += " AND ts >= ?"
             params.append(float(since))
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 # scoped: user_id = ? and the user's own session
                 "SELECT purpose, COALESCE(SUM(cost), 0) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced "

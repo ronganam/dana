@@ -3,7 +3,7 @@ import logging
 import datetime
 from typing import List, Any, Mapping, Optional, Dict, Sequence
 from core import answer_ui, thread, tool_failure
-from core.db import get_db_connection
+from core.db import connection
 from core.history import DISPLAY_KEYS, for_model, prune_history
 from core.addons import registry
 
@@ -21,7 +21,7 @@ def _loads(raw: Optional[str], default: Any) -> Any:
 
 
 def session_exists(user_id: str, session_id: str) -> bool:
-    with get_db_connection() as conn:
+    with connection() as conn:
         return conn.execute("SELECT 1 FROM sessions WHERE user_id = ? AND session_id = ?",
                             (user_id, session_id)).fetchone() is not None
 
@@ -32,7 +32,7 @@ def owned_by_someone_else(user_id: str, session_id: str) -> bool:
     user has."""
     if _is_thread(session_id):
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT user_id FROM sessions WHERE session_id = ?", (session_id,)).fetchall()
     owners = {r["user_id"] for r in rows}
     return bool(owners) and user_id not in owners
@@ -54,7 +54,7 @@ def _upsert(conn, user_id: str, session_id: str, column: str, value: Optional[st
 
 def _stored_history(user_id: str, session_id: str) -> List[Dict[str, Any]]:
     """An ordinary session's stored history, display keys and all."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT history FROM sessions WHERE user_id = ? AND session_id = ?",
                            (user_id, session_id)).fetchone()
     return list(_loads(row["history"], [])) if row else []
@@ -85,7 +85,7 @@ def append_history(user_id: str, session_id: str, entries: List[Dict[str, Any]],
     if prune:
         history = prune_history(history)
     app = registry.acting_for()
-    with get_db_connection() as conn:
+    with connection() as conn:
         _upsert(conn, user_id, session_id, "history", json.dumps(history, default=str))
         if app is not None and app.user_id == str(user_id):
             # Work done for a connected app wrote here: the session holds the app's words for good.
@@ -109,7 +109,7 @@ OWNER_SPOKEN = f"(for_app IS NULL AND session_id NOT LIKE '{APP_SESSION_PREFIX}%
 def app_of_session(user_id: str, session_id: str) -> Optional[str]:
     """The connected app whose work wrote into (or made) ``user_id``'s session ``session_id`` (``for_app``), or
     None: every run there is that app's work (core/connector/scope.py ``app_of_run``)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT for_app FROM sessions WHERE user_id = ? AND session_id = ?",
                            (user_id, session_id)).fetchone()
     return str(row["for_app"]) if row is not None and row["for_app"] else None
@@ -127,7 +127,7 @@ def owner_histories(user_id: str, where: str = "", args: Sequence[Any] = (),
     ``where`` adds conditions (SQL on the ``sessions`` row, with ``args``)."""
     sql = (f"SELECT session_id, history, status, updated_at FROM sessions WHERE user_id = ? AND {OWNER_SPOKEN}"
            + (f" AND ({where})" if where else "") + f" ORDER BY {order}")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(sql, (user_id, *args)).fetchall()
     out = []
     for r in rows:
@@ -145,7 +145,7 @@ def clear_history(user_id: str, session_id: str) -> None:
     thread cannot be cleared."""
     if _is_thread(session_id):
         raise ValueError("The main conversation cannot be cleared.")
-    with get_db_connection() as conn:
+    with connection() as conn:
         _upsert(conn, user_id, session_id, "history", "[]")
         conn.commit()
 
@@ -154,7 +154,7 @@ def clear_history(user_id: str, session_id: str) -> None:
 
 def get_pending(user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
     """The suspended run waiting for the user (approval, selection, step limit), or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT pending_approval FROM sessions WHERE user_id = ? AND session_id = ?",
                            (user_id, session_id)).fetchone()
     pending = _loads(row["pending_approval"], None) if row else None
@@ -166,14 +166,14 @@ def waiting_for_someone_else(user_id: str, session_id: str) -> bool:
     does (a shared Telegram group: the buttons belong to whoever triggered them)."""
     if get_pending(user_id, session_id) is not None:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT 1 FROM sessions WHERE session_id = ? AND user_id != ? "
                            "AND pending_approval IS NOT NULL LIMIT 1", (session_id, user_id)).fetchone()
     return row is not None
 
 
 def set_pending(user_id: str, session_id: str, payload: Dict[str, Any]) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         _upsert(conn, user_id, session_id, "pending_approval", json.dumps(payload, default=str))
         conn.commit()
 
@@ -182,7 +182,7 @@ def pop_pending(user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
     """Take the pending prompt off the session (None when there was none)."""
     pending = get_pending(user_id, session_id)
     if pending is not None:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE sessions SET pending_approval = NULL, updated_at = CURRENT_TIMESTAMP "
                          "WHERE user_id = ? AND session_id = ?", (user_id, session_id))
             conn.commit()
@@ -197,7 +197,7 @@ def find_ui(user_id: str, session_id: str, ui_id: str) -> Optional[Dict[str, Any
     if not answer_ui.UI_ID.match(str(ui_id or "")):
         return None
     if _is_thread(session_id):
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute("SELECT message FROM thread_messages WHERE user_id = ? AND thread_id = ? "
                                 "AND message LIKE ?", (user_id, session_id, f"%{ui_id}%")).fetchall()
         messages = [_loads(r["message"], {}) for r in rows]
@@ -214,7 +214,7 @@ def find_ui(user_id: str, session_id: str, ui_id: str) -> Optional[Dict[str, Any
 
 def get_session_state(user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
     """Gets the complete session state dictionary from the database."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(
             "SELECT session_id, history, pending_approval, status, title, debug_info, context, updated_at "
             "FROM sessions WHERE user_id = ? AND session_id = ?",
@@ -242,7 +242,7 @@ def get_session_state(user_id: str, session_id: str) -> Optional[Dict[str, Any]]
 
 def list_all_sessions(user_id: str) -> List[Dict[str, Any]]:
     """The user's sessions, sorted by updated_at descending."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         cursor = conn.execute(
             "SELECT session_id, status, title, history, updated_at FROM sessions WHERE user_id = ? "
             "ORDER BY updated_at DESC", (user_id,)
@@ -287,7 +287,7 @@ def create_new_session_db(user_id: str, session_id: str, title: str = "New Chat"
     good (``sessions.for_app``): every run in it is the app's work (core/connector/scope.py)."""
     if _is_thread(session_id):
         title, context = thread.THREAD_TITLE, None
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "INSERT OR IGNORE INTO sessions (user_id, session_id, history, pending_approval, status, title, "
             "debug_info, context, updated_at) VALUES (?, ?, '[]', NULL, 'idle', ?, '{}', ?, CURRENT_TIMESTAMP)",
@@ -307,7 +307,7 @@ def create_new_session_db(user_id: str, session_id: str, title: str = "New Chat"
 
 def set_session_status(user_id: str, session_id: str, status: str):
     """Updates only the status column of a session."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "UPDATE sessions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND session_id = ?",
             (status, user_id, session_id)
@@ -316,7 +316,7 @@ def set_session_status(user_id: str, session_id: str, status: str):
 
 def set_session_title(user_id: str, session_id: str, title: str):
     """Updates only the title column of a session."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute(
             "UPDATE sessions SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND session_id = ?",
             (title, user_id, session_id)
@@ -331,7 +331,7 @@ def delete_session_from_db(user_id: str, session_id: str):
     """
     if _is_thread(session_id):
         raise ValueError("The main conversation cannot be deleted.")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM sessions WHERE user_id = ? AND session_id = ?", (user_id, session_id))
         conn.commit()
 
@@ -339,7 +339,7 @@ def delete_session_from_db(user_id: str, session_id: str):
 def delete_session_row(user_id: str, session_id: str) -> bool:
     """Debug: delete the session row whatever it is (the thread's row too; its
     messages stay). False when the user has no such session."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         n = conn.execute("DELETE FROM sessions WHERE user_id = ? AND session_id = ?",
                          (user_id, session_id)).rowcount
         conn.commit()
@@ -348,7 +348,7 @@ def delete_session_row(user_id: str, session_id: str) -> bool:
 
 def list_debug_sessions(user_id: str) -> List[Dict[str, Any]]:
     """Debug: every session row of the user (the thread's too), newest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT session_id, history, pending_approval, updated_at FROM sessions "
                             "WHERE user_id = ? ORDER BY updated_at DESC", (user_id,)).fetchall()
     return [{
@@ -372,7 +372,7 @@ def save_session_debug(user_id: str, session_id: str, error_context: Optional[st
             "route": getattr(agent, "route", None) if agent else None,
             "error_context": error_context,
         })
-        with get_db_connection() as conn:
+        with connection() as conn:
             _upsert(conn, user_id, session_id, "debug_info", debug_info_str)
             conn.commit()
     except Exception as e:
@@ -385,7 +385,7 @@ def build_session_debug_payload(user_id: str, session_id: str,
     history, pending state and ``environment`` (``core.debug_env.environment_for``:
     empty unless the user may see the server's). Returns None if the user has
     no such session."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(
             "SELECT history, pending_approval, debug_info FROM sessions WHERE user_id = ? AND session_id = ?",
             (user_id, session_id),

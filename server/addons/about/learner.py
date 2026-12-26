@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import budget, llm, session, thread, user_profile, users
 from core.addons import LearnItem, registry
-from core.db import get_db_connection
+from core.db import connection
 from core.text import carries_untrusted, untrusted
 from core.users import User
 from addons.about import facts
@@ -234,7 +234,7 @@ async def collect_items(user: User, now: Optional[datetime.datetime] = None) -> 
     floor_dt = now - datetime.timedelta(days=LEARN_LOOKBACK_DAYS)
     floor = _sql_ts(floor_dt)
     quiet = _sql_ts(now - datetime.timedelta(minutes=LEARN_QUIET_MINUTES))
-    with get_db_connection() as conn:
+    with connection() as conn:
         state = _get_state(conn, user.id, "learner", {}) or {}
         sessions_bm: Dict[str, Dict[str, str]] = dict(state.get("sessions") or {})
         candidates: List[Tuple[str, str, Dict[str, Any]]] = _thread_candidates(conn, user, state, now, floor_dt)
@@ -500,7 +500,7 @@ async def learn_once(user: User, now: Optional[datetime.datetime] = None) -> Dic
         outcome.update(apply_learned(user, result, items))
     state = collected["state"]
     state["last_run"] = now_iso()
-    with get_db_connection() as conn:
+    with connection() as conn:
         _set_state(conn, user.id, "learner", state)
         conn.commit()
     if items:

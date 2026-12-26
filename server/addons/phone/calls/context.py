@@ -15,7 +15,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from core import authorship, clock, user_profile, zones
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from core.addons import store
 from addons.knowledge import projects as knowledge_projects
@@ -47,7 +47,7 @@ def open_tasks(user: Optional[User]) -> List[Dict[str, str]]:
     """Open tasks the user can see (none without ``tasks``)."""
     try:
         where, args = tasks_service.visible_sql(user, "")
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 f"SELECT id, title, written_by_app, app_text FROM tasks WHERE status != 'completed' AND {where} "
                 "ORDER BY created_at DESC LIMIT 60", args).fetchall()
@@ -65,7 +65,7 @@ def pending_suggestions(user: Optional[User], limit: int = MAX_PROMPT_SUGGESTION
     """The user's newest pending task / event suggestions (id, title), for the prompts."""
     if user is None:
         return []
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, payload FROM call_suggestions WHERE user_id = ? AND status = 'pending' "
                             "AND kind IN ('task', 'event', 'task_update') ORDER BY created_at DESC LIMIT ?",
                             (user.id, limit)).fetchall()
@@ -151,7 +151,7 @@ def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
     if user is None:
         return out
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             rows = conn.execute(
                 "SELECT source_type, status, payload FROM call_suggestions s WHERE user_id = ? "
                 "AND status IN ('accepted', 'dismissed') AND COALESCE(result_ref, '') NOT IN ('expired', 'passed') "

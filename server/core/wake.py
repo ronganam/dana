@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import briefing, clock, composers, events, signals, users, wake_window
 from core.addons import registry
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ def available(user: Optional[User]) -> bool:
 def done_today(user: User, today: str) -> bool:
     """Whether ``user``'s wake was already confirmed on ``today``."""
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             return conn.execute("SELECT 1 FROM wake_log WHERE user_id = ? AND date = ?",
                                 (user.id, today)).fetchone() is not None
     except Exception as e:
@@ -272,7 +272,7 @@ async def _fire_wake(user: User, today: str, why: str, at: Optional[datetime.dat
     """Record ``user``'s wake of ``today`` (``at``: when, default now) and send
     ``core.user.woke`` and the briefing; False when it was already recorded."""
     when = _local(at) if at is not None else clock.now()
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("INSERT OR IGNORE INTO wake_log (user_id, date, at, why) VALUES (?, ?, ?, ?)",
                            (user.id, today, when.isoformat(timespec="seconds"), (why or "")[:200]))
         conn.commit()

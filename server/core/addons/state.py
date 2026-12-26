@@ -20,7 +20,7 @@ import logging
 import sqlite3
 from typing import FrozenSet, Optional, Tuple
 
-from core.db import ChangeWatch, connection, get_db_connection
+from core.db import ChangeWatch, connection
 from core.users import User
 from core.addons.addon import all_addons, get_addon, version
 
@@ -109,7 +109,7 @@ def set_disabled(name: str, value: bool, *, by: Optional[User] = None) -> None:
     if value and addon.everyone:
         raise CannotDisable(f"The {name} addon cannot be disabled: every user has it.")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO addon_state (addon, disabled, changed_by, changed_at) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT(addon) DO UPDATE SET disabled = excluded.disabled, "
                      "changed_by = excluded.changed_by, changed_at = excluded.changed_at",

@@ -54,7 +54,7 @@ from core import briefing as briefings, budget, cards, clock, llm, notify, now a
 from core import authorship, user_locale
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
 from core.addons import helpers, registry, scheduler
-from core.db import get_db_connection
+from core.db import connection
 from core.text import untrusted
 from core.users import User
 from addons.tasks import evidence, groups, links, matching, moments, service, someday as someday_offer, triggers
@@ -138,7 +138,7 @@ def due_reminders(user: User, now: datetime.datetime, hidden: Dict[str, Any]) ->
     dismissed in Now."""
     fires = triggers.last_fired(user)
     where, args = service.visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         tasks = [dict(r) for r in conn.execute(f"SELECT * FROM tasks WHERE status = 'needs_action' AND {where}",
                                                args).fetchall()]
     out = []
@@ -235,7 +235,7 @@ def reminder_day_items(user: User, ctx: NowContext) -> List[DayItem]:
     """Open reminders at their time, at their moment (home, a place, the car, waking), and those
     due today without a time (the ``today`` slot: all day)."""
     where, args = service.visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         tasks = [dict(r) for r in conn.execute(
             "SELECT id, title, triggers, due_date, status FROM tasks WHERE status = 'needs_action' AND "
             f"((triggers IS NOT NULL AND triggers NOT IN ('', '{{}}')) OR due_date IS NOT NULL) AND {where}",
@@ -268,7 +268,7 @@ def reminder_day_items(user: User, ctx: NowContext) -> List[DayItem]:
 
 def _completed(user: User, since: datetime.datetime) -> List[Dict[str, Any]]:
     """``user``'s own reminders finished since ``since``, by them (Dana's own: ``evidence.auto_completed``)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return [dict(r) for r in conn.execute(
             "SELECT id, title, updated_at FROM tasks WHERE status = 'completed' AND done_by = '' AND user_id = ? "
             "AND datetime(updated_at) >= datetime(?) ORDER BY updated_at DESC LIMIT 40",
@@ -340,7 +340,7 @@ async def clear_on_phone(user: User, task_id: str) -> None:
 def _restore(user: User, task_id: str, before: Dict[str, Any], expect: Dict[str, Any]) -> None:
     cols = ("status", "triggers", "snooze_count", "updated_at")
     service.check_still_writable(user, task_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: service.check_still_writable(user, task_id) above
         cur = conn.execute("SELECT status, triggers FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not cur:
@@ -561,7 +561,7 @@ def _hhmm(iso: Optional[str]) -> str:
 
 def _briefing(user: User, today: str) -> Section:
     where, args = service.visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT id, title, priority, due_date, triggers, written_by_app, app_text FROM tasks "
             "WHERE status = 'needs_action' "
@@ -616,7 +616,7 @@ def _review(user: User, now: datetime.datetime) -> Section:
     week_ago = (now - datetime.timedelta(days=7)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     where, args = service.visible_sql(user, "")
     names = {g["id"]: g["name"] for g in groups.list_groups(user)}
-    with get_db_connection() as conn:
+    with connection() as conn:
         tasks = [dict(r) for r in conn.execute(f"SELECT * FROM tasks WHERE status = 'needs_action' AND {where}", args)]
         done = [dict(r) for r in conn.execute(
             f"SELECT title, updated_at, written_by_app, app_text FROM tasks WHERE status = 'completed' "
@@ -819,7 +819,7 @@ def search_reminders(user: User, q: str, limit: int) -> List[Hit]:
     """``user``'s open tasks (own and on lists shared with them) whose title or note matches."""
     like = helpers.like_pattern(q)
     where, args = service.visible_sql(user, "")
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT id, title, description, triggers, due_date FROM tasks WHERE status = 'needs_action' "
             f"AND (title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\') AND {where} "

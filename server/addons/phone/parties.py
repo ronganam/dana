@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional
 
 from core.addons import helpers, registry
-from core.db import get_db_connection
+from core.db import connection
 from core.text import looks_like_number, norm_name, norm_phone
 from core.users import User
 from addons.contacts import store as contacts_store
@@ -75,13 +75,13 @@ def not_theirs(user: User, person_id: str, digits: str) -> bool:
     """The person has numbers, and the known number ending in ``digits`` is none of them."""
     if not digits:
         return False
-    with get_db_connection() as conn:
+    with connection() as conn:
         numbers = people_store.phones_of(conn, person_id)
     return bool(numbers) and digits not in {tail(n) for n in numbers}
 
 
 def _named_exactly(user: User, person_id: str, name: str) -> bool:
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = people_store.row(conn, user, person_id)
     return r is not None and norm_name(name) in people_store.names_of(r)
 
@@ -204,7 +204,7 @@ def missed_caller(user: User, n: Mapping[str, Any]) -> Party:
             return p
     if n.get("sender"):
         return party(user, n["sender"])
-    with get_db_connection() as conn:
+    with connection() as conn:
         labels = _labels(conn, user, n.get("package") or "")
     rest = [f for f in fields if norm_name(f) not in labels]
     return party(user, rest[0] if rest else (fields[0] if fields else ""))

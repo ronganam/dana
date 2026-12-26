@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from core import budget, cards, clock
 from core.addons import DraftAsk, registry
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import draft_block, drafts, loops
 from addons.phone.event_types import EMAIL_APPS
@@ -48,14 +48,14 @@ _writing: Dict[Tuple[str, str], "asyncio.Task[Dict[str, Any]]"] = {}
 
 
 def _row(user: User, nid: str) -> Optional[Dict[str, Any]]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone()
     return dict(r) if r else None
 
 
 def _loop(user: User, nid: str) -> Optional[Dict[str, Any]]:
     """The user's open question that came with the notification ``nid`` and whose chat Dana can write in."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         r = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND source_id = ? AND state IN ('open', 'snoozed') "
                          "AND direction = 'waiting_on_me' AND channel != '' AND chat_id != '' ORDER BY opened_at DESC LIMIT 1",
                          (user.id, nid)).fetchone()
@@ -137,7 +137,7 @@ async def _write(user: User, row: Mapping[str, Any], another: bool) -> Dict[str,
 def _thread(row: Mapping[str, Any], who: str) -> List[Tuple[str, str]]:
     if row["transcript"]:
         return [(who, str(row["transcript"]))]
-    with get_db_connection() as conn:
+    with connection() as conn:
         chat = notif_format.chat_block(conn, dict(row))
     return [(m.get("who") or who, m["text"]) for m in (chat or {}).get("messages", [])] or [(who, _text(row))]
 

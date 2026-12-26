@@ -72,27 +72,67 @@ def get_db_connection(path: Optional[PathLike] = None) -> sqlite3.Connection:
     return conn
 
 
+class _Idle(threading.local):
+    """The connection a thread keeps open between two :func:`connection` blocks. Opening one is cheap, but the first
+    statement on a new one reads and parses the whole schema (about 2 ms with every addon's tables), and a request
+    makes dozens of small reads."""
+    conn: Optional[sqlite3.Connection] = None
+    key: Optional[Tuple[Any, ...]] = None
+
+    def take(self, key: Optional[Tuple[Any, ...]]) -> Optional[sqlite3.Connection]:
+        conn, mine, self.conn, self.key = self.conn, self.key, None, None
+        if conn is not None and (key is None or mine != key):
+            if mine is not None and mine[0] == os.getpid():  # (never close a parent process's connection in a fork)
+                conn.close()
+            return None
+        return conn
+
+    def __del__(self) -> None:  # the thread ended
+        with contextlib.suppress(Exception):
+            self.take(None)
+
+
+_idle = _Idle()
+
+
+def _file_key(path: str) -> Optional[Tuple[Any, ...]]:
+    """Which file ``path`` is now: a kept connection is not used on a file that replaced it (a restore), in a fork,
+    or with another busy timeout."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return os.getpid(), path, st.st_dev, st.st_ino, DB_BUSY_TIMEOUT_MS
+
 
 @contextlib.contextmanager
 def connection(path: Optional[PathLike] = None) -> Iterator[sqlite3.Connection]:
     """:func:`get_db_connection` for one block: committed (or rolled back on an error) like ``with conn:``, and
-    closed when the block ends.
+    given back when the block ends: do not use it, or a cursor of it, after the block.
+
+    Each thread keeps one idle connection for its next block (:class:`_Idle`); a block inside another one gets its
+    own. A block that failed, or changed how the connection works (``isolation_level``, ``row_factory``), has it
+    closed instead.
 
     ``with get_db_connection() as conn:`` does not close the connection, and dropping the last reference does not
     either: every ``sqlite3.Connection`` is in a reference cycle (CPython keeps its statement cache as a
-    ``functools.lru_cache`` wrapped around the connection itself), so it, its file descriptors (the database, its
-    journal) and its memory wait for the cyclic garbage collector, which runs only after enough other allocations.
-    A burst of requests that each open a few such connections piles up descriptors (the third review of the
-    connector's door: 19 to 145 over 350 calls). Every reader on a connected app's call path uses this
-    (tests/test_connector_door.py counts the descriptors); the hundreds of other ``with get_db_connection()``
-    blocks are each freed at the next collection (not changed here: some keep using the connection after the block,
-    so closing in ``__exit__`` would break them)."""
-    conn = get_db_connection(path)
+    ``functools.lru_cache`` wrapped around the connection itself), so it, its file descriptors and its memory wait
+    for the cyclic garbage collector. A burst of requests that each open a few piles up descriptors, so every
+    reader on a request's path uses this (tests/test_connector_door.py counts the descriptors)."""
+    name = str(path or DATABASE_PATH)
+    key = _file_key(name)
+    conn = _idle.take(key) or get_db_connection(path)
+    usual, fine = conn.isolation_level, False
     try:
         with conn:
             yield conn
+        fine = not conn.in_transaction and conn.isolation_level == usual and conn.row_factory is sqlite3.Row
     finally:
-        conn.close()
+        if fine and key is not None and _idle.conn is None and key == _file_key(name):
+            _idle.conn, _idle.key = conn, key
+        else:
+            conn.close()
+
 
 class ChangeWatch:
     """Tells whether anything was committed to the database since the last

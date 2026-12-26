@@ -9,7 +9,7 @@ import logging
 import os
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 from addons.phone import config as phone_config
 from addons.phone.calls.store import RECORDINGS_DIR
@@ -25,7 +25,7 @@ def purge_old_audio(user: User, days: int = AUDIO_RETENTION_DAYS) -> int:
         return 0
     cutoff = (datetime.datetime.utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     removed = 0
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT id, filename FROM phone_calls WHERE audio_deleted_at IS NULL AND created_at < ? AND user_id = ?",
             (cutoff, user.id)).fetchall()

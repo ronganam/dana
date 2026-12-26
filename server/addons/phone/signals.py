@@ -31,7 +31,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import devices, signals, wake, zones
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -137,7 +137,7 @@ def event_key(event: Dict[str, Any]) -> str:
 
 def _claim(user: User, key: str, now: datetime.datetime) -> bool:
     """Remember ``key`` for ``user``; False when it was already there (a repeat)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         cur = conn.execute("INSERT OR IGNORE INTO phone_signal_keys (user_id, key, at) VALUES (?, ?, ?)",
                            (user.id, key, now.isoformat(timespec="seconds")))
         conn.commit()
@@ -145,7 +145,7 @@ def _claim(user: User, key: str, now: datetime.datetime) -> bool:
 
 
 def _prune(now: datetime.datetime) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide retention of event hashes older than the stale limit
         conn.execute("DELETE FROM phone_signal_keys WHERE at < ?",
                      ((now - datetime.timedelta(hours=STALE_HOURS + 1)).isoformat(timespec="seconds"),))
@@ -157,7 +157,7 @@ def _prune(now: datetime.datetime) -> None:
 
 def store_screen(user: User, start_ms: int, end_ms: int) -> None:
     """One screen-on stretch of ``user``'s phone (the same start again keeps the longer end)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO phone_screen_sessions (user_id, start_ms, end_ms) VALUES (?, ?, ?) "
                      "ON CONFLICT(user_id, start_ms) DO UPDATE SET end_ms = MAX(end_ms, excluded.end_ms)",
                      (user.id, start_ms, end_ms))
@@ -173,7 +173,7 @@ def screen_stretches(user: User, since_utc: datetime.datetime,
     since_ms, until_ms = int(since_utc.timestamp() * 1000), int(until_utc.timestamp() * 1000)
     recent_ms = int((datetime.datetime.now(datetime.timezone.utc)
                      - datetime.timedelta(hours=signals.ACTIVE_HOURS)).timestamp() * 1000)
-    with get_db_connection() as conn:
+    with connection() as conn:
         last = conn.execute("SELECT MAX(end_ms) AS e FROM phone_screen_sessions WHERE user_id = ?",
                             (user.id,)).fetchone()["e"]
         if last is None or last < recent_ms:
