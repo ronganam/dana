@@ -7,7 +7,7 @@ zones can be copied in once (below); Home Assistant does not report arrivals.
 
 Code: `core/zones.py` (the zones), `core/zones_api.py` (HTTP), `core/places.py` (the place search, a country's
 currency); web: `static/zones.js` + `zones.css` (the Settings → Zones card and the place picker the wizard shares).
-Table: core migration `m0006_zones_wizard`. Tests: `bin/test test_zones`, `bin/test test_web_zones`; the import is in
+Table: core migration `m0006_zones_wizard`. Tests: `bin/test test_zones`; the import is in
 `test_homeassistant_users`, location reminders on zones in `test_tasks_users`, the phone's zone events and
 `zones_changed` in `test_signals`.
 

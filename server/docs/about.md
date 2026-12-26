@@ -119,7 +119,7 @@ The shared thread keeps its newest `THREAD_KEEP_MESSAGES`; older messages move t
 
 ## The About you page (`web/about.js`)
 
-The addon's page (id `memory`, nav "About you"; `web/about.js`, pure part `web/about-core.js` = `DanaAboutCore`, tested by `tests/test_web_about.mjs`): one centred column (at most 720 px) of sections and groups, "Add a fact" (tonal) in the place header. Every change shows a snackbar with Undo.
+The addon's page (id `memory`, nav "About you"; `web/about.js`, pure part `web/about-core.js` = `DanaAboutCore`): one centred column (at most 720 px) of sections and groups, "Add a fact" (tonal) in the place header. Every change shows a snackbar with Undo.
 
 - **To check** (when any): each proposal as a row with its source, **Accept** as the pill and "Edit and accept" / "Dismiss" in its "⋯".
 - **The facts by section** (People, Home, Habits, Other): each fact is an editable row — its text is the editor, saved when it loses focus (Enter saves, Escape puts it back) — with "Move to another section" and **Forget** in its "⋯". The supporting line shows only for what Dana learned ("Learned from a chat · 3 Dec", "Saved when you asked · 3 Dec"); what the user added or edited has none. Then the space used (a thin meter and "Using 1,240 of 4,000 characters"), and a folded "Dismissed and removed" whose rows have **Restore**.

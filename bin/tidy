@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# What finished work leaves on this machine: worktrees, branches and dev images.
+#
+#   bin/tidy             list what would go, and what is kept and why
+#   bin/tidy --do        remove it
+#   bin/tidy --images R  only the images of registry R (bin/ship runs this): the last 3 of each stay
+#
+# A worktree goes when its commit is on origin/master, it has no uncommitted or untracked file and no program
+# runs in it; a local branch when it is on origin/master and no worktree has it. Nothing else is touched: work that is
+# not on master stays until you merge it or delete it yourself. Remote branches are only listed.
+set -euo pipefail
+
+images() {  # registry: every Dana image of it but the newest 3 of each name (the registry keeps its own copies)
+  docker images --format '{{.Repository}} {{.Tag}} {{.CreatedAt}}' | grep -E "^$1/dana[^ ]* " | sort -k1,1 -k3,4r \
+    | awk '$2 != "<none>" && ++n[$1] > 3 {print $1 ":" $2}' || true
+}
+
+if [ "${1:-}" = --images ]; then
+  old="$(images "${2:?a registry}")"
+  # shellcheck disable=SC2086
+  [ -z "$old" ] || { docker rmi $old >/dev/null 2>&1 || true; echo "tidy: $(wc -l <<< "$old") old local image(s) removed"; }
+  exit 0
+fi
+do=0; case "${1:-}" in --do) do=1 ;; "") ;; *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+
+cd "$(dirname "$0")/.."
+git fetch -q --prune origin
+base=origin/master
+here="$(git rev-parse --show-toplevel)"
+main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+busy="$(for p in /proc/[0-9]*; do readlink "$p/cwd" 2>/dev/null || true; done | sort -u)"
+
+while read -r tree; do
+  if [ "$tree" = "$main" ] || [ "$tree" = "$here" ]; then continue; fi
+  [ -d "$tree" ] || continue
+  if ! git merge-base --is-ancestor "$(git -C "$tree" rev-parse HEAD)" "$base"; then echo "keep   $tree: not on master"
+  elif [ -n "$(git -C "$tree" status --porcelain)" ]; then echo "keep   $tree: uncommitted files"
+  elif grep -qE "^$tree(/|$)" <<< "$busy"; then echo "keep   $tree: a program runs in it"
+  else
+    echo "remove $tree"
+    # (--force: only for the ignored files, build output, that every worktree has)
+    [ "$do" = 0 ] || git worktree remove --force "$tree"
+  fi
+done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
+[ "$do" = 0 ] || git worktree prune
+
+while read -r branch tree; do
+  if [ "$branch" = master ]; then continue; fi
+  if ! git merge-base --is-ancestor "$branch" "$base"; then [ -n "$tree" ] || echo "keep   branch $branch: not on master"
+  elif [ -n "$tree" ] && [ -d "$tree" ]; then :
+  else echo "remove branch $branch"; [ "$do" = 0 ] || git branch -q -D "$branch"; fi
+done < <(git for-each-ref refs/heads --format='%(refname:short) %(worktreepath)')
+
+git for-each-ref refs/remotes/origin --merged "$base" --format='%(refname:short)' | grep -vE '^origin(/master|/HEAD)?$' \
+  | sed 's/^/on master, still on GitHub: /' || true
+[ "$do" = 1 ] || echo "(nothing removed: bin/tidy --do)"

@@ -99,12 +99,17 @@ WEAR_APK="wear/build/outputs/apk/release/wear-release.apk"
 FACE_APK="watchface/build/outputs/apk/release/watchface-release.apk"
 
 if [[ $SKIP_BUILD -eq 0 ]]; then
+  # One release build at a time on a machine (each needs up to 7 GB): another worktree's waits.
+  mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/dana-ship"
+  exec 9> "${XDG_CACHE_HOME:-$HOME/.cache}/dana-ship/build.lock"
+  flock -n 9 || { echo "==> Another release build is running: waiting for it"; flock 9; }
   echo "==> Building release APKs"
   if [[ $DEV -eq 1 ]]; then
-    ./gradlew -q -PdanaBuild="$DEV_BUILD" :app:assemblePhoneRelease
+    ./gradlew -q -PdanaBuild="$DEV_BUILD" :app:assemblePhoneRelease 9>&-
   else
-    ./gradlew :app:assemblePhoneRelease :wear:assembleRelease :watchface:assembleRelease
+    ./gradlew :app:assemblePhoneRelease :wear:assembleRelease :watchface:assembleRelease 9>&-
   fi
+  exec 9>&-
 fi
 [[ -f "$PHONE_APK" ]] || { echo "ERROR: $PHONE_APK not found — build failed?" >&2; exit 1; }
 [[ $DEV -eq 1 || -f "$WEAR_APK" ]] || { echo "ERROR: $WEAR_APK not found — build failed?" >&2; exit 1; }

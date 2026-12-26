@@ -73,7 +73,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pip install -r requirements.txt
       - run: bin/fetch-python-wasi  # run_code's sandbox runtime (docs/sandbox.md)
-      - run: python bin/test --full  # the full tier: the add-on kit scripts and every sweep
+      - run: python bin/test --full  # every script
 
   android:
     needs: changes
@@ -100,14 +100,13 @@ jobs:
             fi
           done < <(find . -path '*/build' -prune -o \( -name '*_web.json' -o -name 'golden.sse' \) -type f -print)
           exit $status
-      # Unit tests, the phone and watch debug APKs, lint (app: new issues only, over
-      # app/lint-baseline.xml), and the kiosk / TV flavors compiled. Two workers: three
-      # :app variants compiled at once exhaust the Kotlin daemon's heap (as in release.yml).
+      # Unit tests, the phone and watch debug APKs, and the kiosk / TV flavors compiled. Two workers:
+      # three :app variants compiled at once exhaust the Kotlin daemon's heap (as in release.yml). Lint is
+      # not run here: it took most of the job and crashes on its own bugs; a release build runs its fatal checks.
       - run: >-
           ./gradlew --no-configuration-cache --continue --max-workers=2
           :app:testPhoneDebugUnitTest :wear:testDebugUnitTest :protocol:testDebugUnitTest
           :app:assemblePhoneDebug :wear:assembleDebug
-          :app:lintPhoneDebug :wear:lintDebug
           :app:compileKioskDebugKotlin :app:compileTvDebugKotlin
 
   raycast:

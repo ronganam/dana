@@ -10,7 +10,7 @@ import kotlin.math.sin
 /*
  * The alarm's snooze dial without Compose: the menu (time, place, car,
  * waking up), what releasing on a leaf means, and the geometry that both
- * draws and hit-tests the fan (unit-tested in SnoozeDialTest).
+ * draws and hit-tests the fan.
  */
 
 sealed class MenuNode {

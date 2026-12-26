@@ -25,7 +25,7 @@ data class ReviewPlan(
 
 /**
  * Sorts a review into what needs a yes, what Dana does anyway, and what stays
- * (pure, tested in `ReviewPlanTest`; the web's is `moments-core.js`). Where an
+ * (pure; the web's is `moments-core.js`). Where an
  * item sits follows what Dana *proposed*, so changing a choice never moves it.
  */
 object ReviewPlanner {

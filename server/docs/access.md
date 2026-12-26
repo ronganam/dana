@@ -102,9 +102,7 @@ first user's values), tables from migrations `m0002_users` and
   first name), `about()` (the "About <first name>:" block) and
   `mentions(name)` (their context names someone, used by the call labels).
   It reads only the user's own row, so nothing in a prompt comes from another
-  user. The first admin's prompts are pinned byte for byte by
-  `test_parity.py` and `tests/fixtures/calls/` (with the tests' made-up profile,
-  `testenv.py`).
+  user. (`tests/test_prompts_users.py`).
 - **Call labels** (`addons/phone/calls/labels.py`): one catalog for
   everyone; `{first}` in a hint is the user's first name.
 - **Where the first admin is still looked up** (`users.first_admin()`): the
@@ -756,8 +754,7 @@ Rules:
 - One connection per addon per user (primary key `(user_id, addon)`).
 - Every user has `core`, with no row; it cannot be connected or disconnected.
   A new user has only `essentials` until addons are connected for them.
-- Tool names, descriptions and argument schemas are the same for everyone;
-  the first admin's list is pinned by `test_parity.py`.
+- Tool names, descriptions and argument schemas are the same for everyone.
 
 ### Addons
 

@@ -9,7 +9,7 @@ import java.time.LocalDateTime
  * The day view at the top of Reminders: the hours from now as one track,
  * with the calendar's events as bars and each reminder that fires then as a
  * point on it, then the two moments that are not a time (waking, home).
- * No Compose here (unit-tested in DayTimelineTest).
+ * No Compose here.
  */
 
 /** Something on the track: a calendar event (a bar from [start] to [end]) or a reminder (a point at [start]). */

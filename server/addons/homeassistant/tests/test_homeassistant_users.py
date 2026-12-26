@@ -16,7 +16,7 @@ its signal records from a stored connection, keeping the rest; ``/webhook``
 is gone while ``/webhook/whatsapp/waha`` takes only signed events (an internal Host
 header proves nothing); nothing reads the old env names; the TV tool takes
 its TV and channel command from the user's settings (a non-numeric channel
-refused); media players and tv_open / tv_volume: test_ha_media_players. No
+refused). No
 network beyond localhost.
 """
 

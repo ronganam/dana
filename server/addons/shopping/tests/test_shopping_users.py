@@ -96,6 +96,9 @@ class FakeResponse:
         return self._data
 
 
+events.PUSH_EVERY = 0.6  # (10 s between two pushes of a user)
+
+
 async def fake_post(self, url, *args, **kwargs):
     if "fcm.googleapis.com" in url:
         msg = (kwargs.get("json") or {})["message"]
@@ -346,7 +349,7 @@ async def test_edit_share(client: TestClient) -> None:
 # --- 4. Live: both change one list ------------------------------------------------------------
 
 async def test_live(client: TestClient) -> None:
-    events.PUSH_EVERY = 0.6
+    events.PUSH_EVERY = 2.0  # (longer than the burst takes on a busy machine)
     PINGS.clear()
     a_stream = await client.get("/api/shopping/events", headers=h(ADMIN))
     b_stream = await client.get("/api/shopping/events", headers=h(BOB))

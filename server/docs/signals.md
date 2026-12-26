@@ -15,7 +15,7 @@ Code: `core/signals.py` (sources, ranking, delivery), `core/signals_api.py` (`GE
 phone's events and screen sessions; `POST /api/signals` in `addons/phone/api.py`), `addons/essentials/weather.py`
 (Open-Meteo), `core/signal_history.py` (the kept transitions: "History"). Tables: `signal_sources`, `wake_windows`
 (core migration `m0008_signals`), `signal_history` (core migration `m0016_signal_history`), `phone_screen_sessions`,
-`phone_signal_keys` (phone migration `m0004_signals`). Tests: `bin/test test_signals`, `bin/test test_signal_history`; the payload is captured in `tests/fixtures/signals_web.json` (`WRITE_WEB_FIXTURE=1
+`phone_signal_keys` (phone migration `m0004_signals`). Tests: `bin/test test_signals`; the payload is captured in `tests/fixtures/signals_web.json` (`WRITE_WEB_FIXTURE=1
 bin/test test_signals`), which the Android contract test reads.
 
 ## Sources and ranking
@@ -136,7 +136,7 @@ evening's night (`core/wake_window.py` `still_up`): before their wake window sta
 today (the phone's last `sleep` delivery). `core/clock.py` words it: `clock.late_night(user)`, `clock.tomorrow(user)`
 (today's date during such a night: the tasks addon resolves "tomorrow at 11" with it) and `clock.describe_now(user)`,
 whose line in the agent's and the realtime call's prompt then says "It is late night of <weekday>: the user has not
-slept yet, so "tonight" still means this night and "tomorrow" means <the date after waking>". Test: `test_late_night`.
+slept yet, so "tonight" still means this night and "tomorrow" means <the date after waking>".
 
 ## Weather from Open-Meteo
 

@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * monthsGeometry, cashflowGeometry, balanceGeometry, valueGeometry and
  * their helpers): pure numbers in a W × H box (the Canvas's pixels, the
  * paddings given in the same unit), so drawing and touch read the same
- * positions. Tested in `MoneyDashGeometryTest`.
+ * positions.
  */
 object MoneyDashGeometry {
 

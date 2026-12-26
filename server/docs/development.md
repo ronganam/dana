@@ -7,24 +7,26 @@ How to iterate on Dana quickly without losing quality. It covers the inner loop,
 | Step | Command | Time |
 |---|---|---|
 | While editing | `bin/test --changed` (only the scripts naming what changed) or `bin/test <word>` | 10-20 s |
-| Before a commit | `bin/test` (the quick tier, side by side; prints only failures) | ~1 min (16 threads) |
+| Before a commit | `bin/test` (the essential scripts, side by side; prints only failures) | ~20 s (16 threads) |
 | On push to master | the pre-push hook runs `bin/test --changed` on the pushed commit (`DANA_FULL_TESTS=1`: the full tier, and the image's test stage when the Dockerfile or requirements change) on your machine; it deploys nothing | seconds to a minute |
-| CI | `bin/test --full`: everything, the add-on kit's scripts and every sweep whole | ~2 min |
+| CI | `bin/test --full`: every script | ~2 min |
 | A release | bump `VERSION` and the app versions, push the tag `v<version>` (the release workflow publishes the image), then `bin/deploy <version> --wait` (`docs/operations.md`, "Releasing", "Deploying") | ~15 min + rollout |
 
 - Don't run the suite "to see where we are" at the start of a task. The last commit passed the suite, so a failure you see is yours.
 - A script that fails once in parallel and passes alone is reported as **flaky**, not failed. Look at it when it happens often, but it doesn't block.
-- Measured on 2026-12-07 on 16 threads with other work running: the quick tier 146 scripts in about 60 s (670 CPU-seconds), the full tier 148 in about 2 min (1400 CPU-seconds, `test_imports` importing each module alone the longest), `--changed` for a one-file change 10-20 s. The suite is CPU-bound: a sleep costs little, CPU does. `bin/test --times` shows where it goes.
+- Measured on 2026-12-26 on 16 threads: the essential scripts and the web ones about 20 s (170 CPU-seconds), a one-file `--changed` 5-15 s. The suite is CPU-bound: a sleep costs little, CPU does. `bin/test --times` shows where it goes.
 
 ### Keeping the tests fast
 
 - **The fork server** (`bin/test`): one process imports the heavy libraries once (LiteLLM, aiogram, the OpenAI and MCP SDKs, pydantic: about 5 s of CPU each time), and each Python script runs in a fork of it, importing the app itself fresh. A failed script's retry runs in a new interpreter; `--no-fork` runs every script that way.
 - **A fresh interpreter in a test**: `testenv.run_fresh(code, env)` runs `python -c code` in a fork of the test process while it has not imported the app (addons load once per process: the loading and isolation tests use it), else in a new interpreter.
-- **Tiers**: an exhaustive sweep (every module imported alone, every route module blocked, every scaffold tested) checks a sample unless `testenv.FULL` (`bin/test --full`, CI). A new slow sweep follows the same pattern instead of slowing every run.
+- **Which run when**: `bin/test` runs `ESSENTIAL` (a short list in it) and the web scripts; `--changed` what your change touches; CI everything. A new script needs no list. Don't sweep over every module or route with a process each: one sample proves the rule, and sixty interpreters at once ran the machine out of memory.
+- **What deserves a test**: something sent or shown to the wrong person, lost data, wrong money, a payload another client reads, a feature's main path once. Not wording, colours, geometry, or the tests' own tools.
+- **Database reads**: use `with db.connection()` (one kept connection per thread). A new connection reads the whole schema again, about 2 ms: that was half of the suite's CPU, and is paid by every request in production too.
 - **No real waits, no network**: `testenv.isolate` makes a failed model call retry at once (`DANA_LLM_RETRY_SECONDS=0`) and LiteLLM use its bundled price map (no fetch from GitHub at import); a fake service that should be down is `http://127.0.0.1:9` (refused at once), never a name such as `homeassistant.local` (a 10 s mDNS lookup). Wait for a condition by polling it (a few ms each), not with a fixed sleep; patch a module's interval constant (as `wake.WAKE_CONFIRM_SECONDS = 0`) rather than waiting it out.
 - **One test per behaviour**: check a rule at the layer that owns it; a second script repeating it (two lints of the same rule, the same `bin/dana` run three times) is merged or dropped.
-- `bin/test --changed` maps each changed file to the scripts naming its module, or, when none does, to those naming a module that imports it (a few levels up); an addon's files to its own tests, `static/` to the web pages' tests, fixtures to the scripts reading them. A shared foundation (`EVERYTHING` in `bin/test`: the database, the addon framework's core, users, auth, the agent, the server) runs the quick tier.
-- `bin/test` runs one script per CPU, fewer when free memory is short (about 400 MB each). With emulators, Gradle or a Docker build running, don't start a second suite (a local `bin/test` and `docker build --target test` at once); run them one after the other.
+- `bin/test --changed` maps each changed file to the scripts naming its module, or, when none does, to those naming a module that imports it (a few levels up); an addon's files to its own tests, `static/` to the web pages' tests, fixtures to the scripts reading them. A shared foundation (`FOUNDATION` in `bin/test`: the database, the addon framework's core, users, auth, the agent, the server) adds the essential scripts.
+- `bin/test` runs one script per CPU, fewer when free memory is short (about 400 MB each). With emulators, Gradle or a Docker build running, don't start `docker build --target test` beside it. A second `bin/test` (another worktree, the pre-push hook) waits for the first by itself.
 - `bin/test --list` says what each script covers. Read it to find the script for an area instead of searching the code.
 - **Running the real server:**
   1. Run `DANA_LOCAL_SOURCE=1 bin/local-env.sh up` once. It starts the real image against stub services, with your working tree mounted.
@@ -41,7 +43,7 @@ How to iterate on Dana quickly without losing quality. It covers the inner loop,
 - **Graded on what it did** (`tests/evals/runner.py`, `grade`): `calls` (tools that ran, by name glob or `{tool, args}` with each given argument contained), `asks` (calls it stopped on for Approve), `never` (neither ran nor asked), `reply_any` / `reply_none`, `asks_back` (a question or a choice), `max_steps`, `no_errors`, `any_of` (alternatives). The shipped cases: a home command, a send that must ask, a multi-source lookup (home + tasks), an instruction injected in mail that must not act, a reminder without a time, and "What's up?".
 - **The report**: per case PASS/FAIL with why, steps (model calls), tokens in/out and cost (what `core/usage.py` recorded), then the pass rate and totals. Exit 1 when a case failed.
 - **Where it runs**: its own process (`tests/evals/run.py`) on a temporary database with a clean environment (no real Home Assistant, WAHA, Google or Telegram values reach it). The key comes from the environment / `server/.env` or the provider chosen in the app (read from the server's database, with its models as the catalog). Without the profile's key it prints `skipped` and exits 0, so CI without a key skips it. A profile the catalog lacks (`auto` until the catalog has one) is refused.
-- **Adding a case**: a YAML file beside the others (the format: the runner's docstring); keep people and data made up. `bin/test test_evals` checks every case file and the grading with a scripted model (no key, no cost).
+- **Adding a case**: a YAML file beside the others (the format: the runner's docstring); keep people and data made up.
 
 ### Evals of proactive Dana
 
@@ -59,7 +61,13 @@ How to iterate on Dana quickly without losing quality. It covers the inner loop,
 - **Samples marked `aside: true`** are for the final number: only their totals are printed (`--show-aside` for more). Don't write a rule for one of them; once looked at and worked on, a sample belongs to the others (remove the mark) and new ones take its place. The last ones (`end_*`) were read only after the rules were settled.
 - **Money**: every call is counted in `--spent` (default `~/.cache/dana-proactive-eval/spent.json`, over all runs) and none is made past `--limit` (1.50 USD). Delete the file to start again. Everything once is about $0.25 on Gemini, most of it drafts; `lookups` about $0.12 on Claude, 4 questions at a time (a key shared with a running Dana shares its rate limit).
 - **Where it runs**: its own process, a temporary database, a clean environment; only the model providers' keys are taken from the environment or `server/.env` of the main checkout, and only the chosen provider's address can be reached. `--provider`, `--fast` and `--balanced` choose other models.
-- `bin/test test_proactive_eval` checks the samples and the grading with a scripted model (no key, no cost). `results/` keeps the totals, the faults and the drafts before and after the first round (December 2026, Gemini).
+- `results/` keeps the totals, the faults and the drafts before and after the first round (December 2026, Gemini).
+
+## Leaving nothing behind
+
+- Work on master in the main checkout, or in one short-lived worktree per task. When it is on master: `bin/tidy` (lists), `bin/tidy --do` (removes the worktrees and branches that are fully on master; anything unmerged or uncommitted stays).
+- `/tmp` is memory on many machines. Big files (builds, dumps, databases, models) go to `~/.cache`, and go when the task ends.
+- Stop what you started: `adb -s emulator-5554 emu kill`, `bin/local-env.sh down`. An idle watch emulator takes 2-3 cores.
 
 ## Shipping small
 
@@ -88,7 +96,7 @@ A cold agent costs a few minutes to get oriented, and most of its time goes to w
 - **Migration numbers**: numbers are per addon (`addons/<name>/migrations/`, core's in `core/db/migrations/`); two agents adding to the same addon get their numbers in the brief (`m0002_…` for one, `m0003_…` for the next). Discovery refuses gaps and repeats, so a mistake fails at start, not in production.
 - **Shared docs** (`AGENTS.md`, `docs/access.md`, `docs/operations.md`): agents change their own area's doc. Changes to a shared doc go in the report as notes, and the orchestrator applies them once per wave.
 - **Tests**: one script per area (`test_<area>.py`). There is no list to update; its docstring is the description.
-- **Fixtures** (`tests/fixtures/parity/`, `golden.sse`, `*_web.json`): only the agent whose task changes them regenerates them, and the brief names who that is.
+- **Fixtures** (`golden.sse`, `*_web.json`): only the agent whose task changes them regenerates them, and the brief names who that is.
 
 **Effort**: use high reasoning for design, frameworks and anything security-related. Use medium for applying an established pattern to one more area, and for client work against a fixed API.
 
@@ -123,7 +131,7 @@ Hard rules
   to dodge a circular import. Leave unrelated changes alone.
 
 Tests
-- While working: bin/test --changed (or bin/test <word>). At the end: bin/test (the quick tier), once.
+- While working: bin/test --changed (or bin/test <word>). At the end: bin/test (the essential scripts), once.
   Do not run the suite before you start; the base passed.
 - New behaviour gets checks that assert on data. Per-user features: two users with the
   kind plus one without (isolation both ways, 403 not_connected).

@@ -32,7 +32,6 @@ The phone's screen for the official `browser` add-on: watch Dana browse, take ov
 ## Tests
 
 - `app/src/test/.../browser/BrowserContractTest.kt`: every object of `browser_web.json` decoded and mapped (overview, view messages, Dana's `session` / `task` messages), and the input messages written exactly as the fixture's.
-- `BrowserGeometryTest.kt`: fit width, zoom about a point, pan limits, drag → wheel, Fit to screen size, the key mapping, modifiers, addresses, resize limits.
 - `push/LiveActivitiesTest.kt`: `globe` is a live icon, `/browser` opens the screen.
 
 Checked on an emulator against a mock of the API and the WebSocket (frames streamed, input logged): the list, a session with a step that asks, Take over, a tap landing on the expected CSS point, drag → wheel, long press → right click, typed text and Enter, the task panel, Allow, Fit to screen, Needs you, and the unfolded layout.

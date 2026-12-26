@@ -37,4 +37,4 @@ Projects on the phone: a wedding, a trip, a flat hunt — decisions whose option
 
 ## Tests
 
-`app/src/test/java/io/github/ronganam/dana/projects/`: `ProjectsJsonTest` (the fixture's list / owner / read-share payloads, the writers), `ProjectKeeperContractTest` (against `server/tests/fixtures/project_keeper_web.json`), `ProjectsCoreTest` (numbers, money, best values, order, section lines, countdown, budget, `setField`, phones, values by type, the column payload, helpers), `ProjectMarkdownTest` (tables, lists, checks, code). The fixtures are the server's `server/tests/fixtures/projects_web.json` and `project_keeper_web.json`, read from there.
+`app/src/test/java/io/github/ronganam/dana/projects/`: `ProjectsJsonTest` (the fixture's list / owner / read-share payloads, the writers), `ProjectKeeperContractTest` (against `server/tests/fixtures/project_keeper_web.json`), `ProjectsCoreTest` (numbers, money, best values, order, section lines, countdown, budget, `setField`, phones, values by type, the column payload, helpers). The fixtures are the server's `server/tests/fixtures/projects_web.json` and `project_keeper_web.json`, read from there.

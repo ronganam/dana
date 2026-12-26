@@ -8,7 +8,7 @@ Code: `core/dashboard.py` (presets, layouts, who reads what, the payload), `core
 the API), the table `dashboards` (`core/db/migrations/`), the page `static/dashboard.{html,css,js}`, the editor
 `static/dashboard-editor.js` (on the Devices page, `static/devices.js`), the widget hook `@addon.widget`
 (`core/addons/addon.py`, `docs/addon-reference.md`) and the renderers' SDK `Dana.widget` (`static/dana.js`).
-Tests: `tests/test_dashboard.py`, `tests/test_web_dashboard_editor.mjs`; the payloads clients read are
+Tests: `tests/test_dashboard.py`; the payloads clients read are
 captured in `tests/fixtures/dashboard_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_dashboard`).
 
 ## Widgets

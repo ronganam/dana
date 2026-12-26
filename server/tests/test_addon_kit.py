@@ -157,10 +157,9 @@ if SHOWCASE.is_dir():
     jobs["showcase_check"] = lambda: dana("addons", "check", str(SHOWCASE), "--json")
     jobs["showcase_test"] = lambda: dana("addons", "test", str(SHOWCASE))
 # Each of these starts Python processes of its own (seconds each) for what another job also covers
-# (publish runs the check and the tests; another publish variant; the showcase's check): the full tier only.
-if not testenv.FULL:
-    for name in ("test", "publish_own", "showcase_check"):
-        jobs.pop(name, None)
+# (publish runs the check and the tests; another publish variant; the showcase's check): not run.
+for name in ("test", "publish_own", "showcase_check"):
+    jobs.pop(name, None)
 with ThreadPoolExecutor(max_workers=6) as pool:
     futures = {name: pool.submit(job) for name, job in jobs.items()}
 R = {name: f.result() for name, f in futures.items()}

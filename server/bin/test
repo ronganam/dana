@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Run the test scripts side by side and print only what needs attention.
 
-    bin/test                     the quick tier: every script (test_*.py except test_agent.py, test_*.mjs)
-                                 but the add-on kit's two (kit, scaffold), each sweep on a sample
-    bin/test --full              the full tier: everything, each sweep whole (DANA_FULL_TESTS=1: CI, the image)
+    bin/test                     the essential scripts (ESSENTIAL below, and every web one): under half a minute
+    bin/test --full              every script, each sweep whole (DANA_FULL_TESTS=1: CI, the image)
     bin/test shopping users      only scripts whose path contains one of the words
     bin/test --changed           only scripts touched by, or naming, what changed since HEAD
     bin/test --changed master    … since another ref (e.g. the branch point)
@@ -25,12 +24,15 @@ route module …) checks a sample of it by default (testenv.FULL).
 
 --changed maps each changed file to the scripts naming its module (or, when none does, a
 module importing it, a few levels up), an addon's files to its tests, static/ to the web
-pages' tests, fixtures to the scripts reading them; a shared foundation (EVERYTHING), or a
-file nothing maps to, runs the quick tier.
+pages' tests, fixtures to the scripts reading them; a shared foundation (FOUNDATION), or a
+file nothing maps to, adds the essential scripts.
+
+One run at a time on a machine: a second one (another worktree, the pre-push hook) waits for
+the first, as both at once run out of memory. A script is stopped after TIMEOUT seconds.
 
 A script that fails is run once more on its own (some checks are timing-based and
 can trip under load); one that then passes is reported as flaky, not failed.
-Logs of every run are kept in a temporary directory printed at the end.
+Logs are kept on disk for a day (~/.cache/dana-tests/logs).
 Exit code: 0 when everything passed (flaky included), 1 otherwise.
 """
 
@@ -38,29 +40,48 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
+import fcntl
 import functools
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import IO
 
 ROOT = Path(__file__).resolve().parent.parent
 NEVER = {"test_agent.py"}            # calls the real model
-# Changing one of these can break anything: --changed runs everything.
-EVERYTHING = ("tests/testenv.py", "tests/testfakes.py", "requirements.txt", "requirements.lock", "main.py",
+# What must never break, one or two scripts for each: who may do what, whose data it is, what is sent, the
+# database, the agent's turn, the home screen, and the add-ons used every day. Keep it short: a new script is
+# found by --changed and CI, and does not belong here.
+ESSENTIAL = {
+    *(f"tests/test_{n}.py" for n in (
+        "imports", "db", "auth", "users", "security", "sql_scoping", "multi_user_core", "addons", "addon_loading",
+        "agent_actions", "run_stream", "untrusted_tools", "trust", "connector", "now", "shade", "speak", "followup",
+        "web_shell")),
+    "addons/calendar/tests/test_calendar_users.py", "addons/jobs/tests/test_jobs.py",
+    "addons/money/tests/test_money.py", "addons/phone/tests/test_drafts.py",
+    "addons/phone/tests/test_notifications.py", "addons/tasks/tests/test_tasks_users.py",
+    "addons/watches/tests/test_watches.py", "addons/whatsapp/tests/test_whatsapp_users.py",
+}
+# Changing one of these can break anything: --changed adds the essential scripts to those naming it.
+FOUNDATION = ("tests/testenv.py", "tests/testfakes.py", "requirements.txt", "requirements.lock", "main.py",
               "core/db/", "core/addons/__init__.py", "core/addons/addon.py", "core/addons/loader.py",
               "core/addons/registry.py", "core/addons/store.py", "addons/__init__.py", "core/users.py",
               "core/auth.py", "core/agent.py", "core/server.py", "tests/fixtures/db_8_1_0.sql", "bin/test")
-# Not run for a change unless it names them (--full or their own words run them): what changes them is
-# the add-on kit and its scaffold (cli/), which --changed maps to them.
 KIT_SCRIPTS = {"tests/test_addon_kit.py", "tests/test_addon_scaffold.py"}
 
 
 MB_PER_JOB = 400                     # a test script with the app imported peaks around 250 MB
+MB_SPARE = 2048                      # left for everything else on the machine
+TIMEOUT = 300                        # seconds a script may take before it is stopped
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "dana-tests"
 
 
 def default_jobs() -> int:
@@ -72,12 +93,41 @@ def default_jobs() -> int:
         available_mb = int(re.search(r"MemAvailable:\s+(\d+)", meminfo).group(1)) // 1024
     except (OSError, AttributeError):
         return cpus
-    return max(2, min(cpus, available_mb // MB_PER_JOB))
+    return max(2, min(cpus, (available_mb - MB_SPARE) // MB_PER_JOB))
 
 
+@functools.cache
 def python() -> str:
-    venv = ROOT / ".venv" / "bin" / "python"
-    return str(venv) if venv.exists() else sys.executable
+    """The server's venv: this checkout's, else the main checkout's (a worktree has none), else this interpreter."""
+    homes = [ROOT]
+    with contextlib.suppress(OSError):
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
+                                capture_output=True, text=True).stdout.strip()
+        if common:
+            homes.append(Path(common).parent / "server")
+    return next((str(p) for h in homes if (p := h / ".venv" / "bin" / "python").exists()), sys.executable)
+
+
+def alone() -> IO[str]:
+    """Wait until no other run is going on this machine; the lock ends with the returned file."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    held = (CACHE / "lock").open("w")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Another bin/test is running on this machine: waiting for it …", flush=True)
+        fcntl.flock(held, fcntl.LOCK_EX)
+    return held
+
+
+def tidy() -> None:
+    """Remove what runs of more than a day ago left: logs, and the scratch folders of scripts that were killed."""
+    old = time.time() - 86400
+    for folder in [*(CACHE / "logs").glob("*"), *(p for kind in ("test", "tests", "zygote", "hook")
+                                                  for p in Path(tempfile.gettempdir()).glob(f"dana-{kind}-*"))]:
+        with contextlib.suppress(OSError):
+            if folder.is_dir() and not folder.is_symlink() and folder.stat().st_mtime < old:
+                shutil.rmtree(folder, True)
 
 
 def script_paths() -> list[Path]:
@@ -141,9 +191,10 @@ def select_for(files: list[str], scripts: list[str], new: set[str] = frozenset()
     """The scripts to run for changed ``files`` (paths from this folder; ``new``: the added ones)."""
     if not files:
         return [], "nothing changed"
-    if any(f.startswith(EVERYTHING) for f in files):
-        return scripts, "a shared foundation changed"
     picked: set[str] = set()
+    why = f"{len(files)} changed file(s)"
+    if any(f.startswith(FOUNDATION) for f in files):
+        picked, why = {s for s in scripts if s in ESSENTIAL}, "a shared foundation changed: with the essential scripts"
     sources = {s: (ROOT / s).read_text() for s in scripts}
     importers: dict[str, set[str]] | None = None
     for f in files:
@@ -180,10 +231,10 @@ def select_for(files: list[str], scripts: list[str], new: set[str] = frozenset()
             hits.update(named)
             if module and f in new:
                 hits.add("tests/test_imports.py")
-        if not hits and f.endswith(".py") and not f.startswith("../"):
-            return scripts, f"nothing tests {f}: running everything"
+        if not hits and f.endswith(".py") and not f.startswith(("../", "tests/")):
+            hits, why = {s for s in scripts if s in ESSENTIAL}, f"nothing tests {f}: with the essential scripts"
         picked |= hits
-    return sorted(picked), f"{len(files)} changed file(s)"
+    return sorted(picked), why
 
 
 def naming(module: str, sources: dict[str, str]) -> set[str]:
@@ -274,7 +325,16 @@ def zygote(sock_path: str) -> dict:
             if pid == 0:                              # the script's process
                 conn.close()
                 return req
-            _, status, usage = os.wait4(pid, 0)
+            deadline = time.monotonic() + TIMEOUT
+            while not (done := os.wait4(pid, os.WNOHANG))[0]:
+                if time.monotonic() > deadline:
+                    with open(req["log"], "a") as log:
+                        log.write(f"\nError: stopped after {TIMEOUT} s\n")
+                    os.kill(pid, signal.SIGKILL)
+                    done = os.wait4(pid, 0)
+                    break
+                time.sleep(0.02)
+            _, status, usage = done
             conn.sendall(json.dumps([os.waitstatus_to_exitcode(status), usage.ru_utime + usage.ru_stime]).encode())
             os._exit(0)
         conn.close()
@@ -323,7 +383,6 @@ class ForkServer:
         return rc
 
     def close(self) -> None:
-        import shutil
         self.proc.kill()
         self.proc.wait()
         shutil.rmtree(self.dir, True)
@@ -341,14 +400,17 @@ def run(name: str, logdir: Path, suffix: str = "") -> tuple[str, int, float, Pat
     cmd = ["node", name] if name.endswith(".mjs") else [python(), name]
     with log.open("w") as fh:
         proc = subprocess.Popen(cmd, cwd=ROOT, env=env(), stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        timer = threading.Timer(TIMEOUT, proc.kill)
+        timer.start()
         _, status, usage = os.wait4(proc.pid, 0)
+        timer.cancel()
         proc.returncode = rc = os.waitstatus_to_exitcode(status)
     if not suffix:
         CPU[name] = usage.ru_utime + usage.ru_stime
     return name, rc, time.monotonic() - start, log
 
 
-TIMES = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "dana-tests" / "durations.json"
+TIMES = CACHE / "durations.json"
 
 
 def load_times() -> dict[str, float]:
@@ -383,7 +445,6 @@ def main(argv: list[str]) -> int:
     ap.add_argument("words", nargs="*", help="run only scripts whose name contains one of these")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="REF")
     ap.add_argument("--full", action="store_true")
-    ap.add_argument("--quick", action="store_true", help=argparse.SUPPRESS)  # the default now (older callers pass it)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("-j", "--jobs", type=int, default=default_jobs())
@@ -404,20 +465,22 @@ def main(argv: list[str]) -> int:
     full = args.full or bool(os.environ.get("DANA_FULL_TESTS"))
     if full:
         os.environ["DANA_FULL_TESTS"] = "1"          # the scripts' exhaustive sweeps (testenv.FULL)
-    why = "the full tier" if full else "the quick tier: --full adds the add-on kit's scripts and the sweeps"
-    every = len(scripts)
+    why = "everything" if full else "the essential ones; --changed: what your change touches, --full: everything"
     if args.changed:
         scripts, why = select_changed(args.changed, scripts)
     if args.words:
         scripts = [s for s in scripts if any(w in s for w in args.words)]
         why = f"matching {' '.join(args.words)}"
-    elif not full and len(scripts) == every:
-        scripts = [s for s in scripts if s not in KIT_SCRIPTS]
+    elif not full and not args.changed:
+        scripts = [s for s in scripts if s in ESSENTIAL or s.endswith(".mjs")]
     if not scripts:
         print(f"No test scripts to run ({why}).")
         return 0
 
-    logdir = Path(tempfile.mkdtemp(prefix="dana-tests-"))
+    held = alone() if len(scripts) > 4 else None     # (a few scripts never wait)
+    tidy()
+    (CACHE / "logs").mkdir(parents=True, exist_ok=True)
+    logdir = Path(tempfile.mkdtemp(prefix=time.strftime("%m%d-%H%M%S-"), dir=CACHE / "logs"))
     print(f"Running {len(scripts)} script(s) ({why}), {args.jobs} at a time …", flush=True)
     start = time.monotonic()
     global FORK
@@ -460,6 +523,8 @@ def main(argv: list[str]) -> int:
             print(f"  {d:6.1f}  {CPU.get(name, 0):6.1f}  {name}")
         print(f"  CPU in all: {sum(CPU.values()):.0f} s")
     print(f"  logs: {logdir}")
+    if held:
+        held.close()
     return 1 if broken else 0
 
 

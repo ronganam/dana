@@ -29,7 +29,7 @@ data class DayLine(
     val id: String = ""
 )
 
-/** The Morning page's words (pure, tested in `MorningWordsTest`). */
+/** The Morning page's words (pure). */
 object MorningWords {
     private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
     private val SHORT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)

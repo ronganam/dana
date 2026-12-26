@@ -95,7 +95,7 @@ Every client lists open reminders in the same groups, in this order, and the ser
 | `later` | a time after today; or no moment and a due date after today |
 | `none` | no moment and no due date |
 
-A time later today wins over the other moments; a passed time next to a wake or place trigger leaves the task in that group. A due date never overrides a moment. Now's `day.today` lists the `today` reminders that have no time (docs/now.md, "Day slots"). Test: `addons/tasks/tests/test_task_moment_groups.py`.
+A time later today wins over the other moments; a passed time next to a wake or place trigger leaves the task in that group. A due date never overrides a moment. Now's `day.today` lists the `today` reminders that have no time (docs/now.md, "Day slots").
 
 **Lists**: `GET /api/task-groups` marks the user's own General list with `is_default: true` (tasks without a list go there). Its id is `general` only for the first user who got the default lists and `<user id>-general` for everyone else, so a client must use the flag, never the id.
 

@@ -13,7 +13,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.IsoFields
 import java.util.Locale
 
-/** The weekly review's words (pure, tested in `ReviewWordsTest`). */
+/** The weekly review's words (pure). */
 object ReviewWords {
     private val SHORT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
     private val RANGE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)

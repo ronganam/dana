@@ -69,7 +69,7 @@ data class DayPlan(val allDay: List<String>, val earlier: List<DayLine>, val ent
     val empty: Boolean get() = allDay.isEmpty() && earlier.isEmpty() && entries.none { it is DayEntry.Line }
 }
 
-/** What the Morning page shows and in which order (pure, tested in `MorningPlanTest`; the web's is `moments-core.js`). */
+/** What the Morning page shows and in which order (pure; the web's is `moments-core.js`). */
 object MorningPlanner {
     /** Rows of "Needs you" shown before "Show more". */
     const val NEEDS_SHOWN = 5

@@ -25,8 +25,8 @@ Android: JDK 21 and the Android SDK; open `android/` in Android Studio or use `.
 ```bash
 cd server
 bin/test --changed      # while working: only what your change touches (seconds)
-bin/test                # before you open a pull request: the quick tier (about a minute on 16 threads)
-bin/test --full         # everything CI runs: the add-on kit's scripts and every sweep (about 2 min)
+bin/test                # before you open a pull request: the essential scripts (under half a minute on 16 threads)
+bin/test --full         # every script, as CI runs them
 bin/test --list         # what each test script covers
 
 cd android
@@ -48,4 +48,4 @@ cd android
 
 ## Pull requests
 
-One topic per pull request, with a description of what changed and how you checked it. CI runs the server suite and, for Android, the unit tests, the phone and watch debug builds and lint.
+One topic per pull request, with a description of what changed and how you checked it. CI runs the server suite and, for Android, the unit tests and the phone and watch debug builds.

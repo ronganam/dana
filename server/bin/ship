@@ -5,6 +5,10 @@
 #   bin/ship               tests of what changed (bin/test --changed) since the last ship, build, deploy, wait for the pod
 #   bin/ship --no-test     skip the tests (they also run on push)
 #   bin/ship --no-wait     return once the deploy commit is pushed
+#   bin/ship --force       ship although HEAD does not contain what was shipped last
+#
+# Refuses a HEAD without the commit shipped last (another branch's work would vanish from your Dana, and
+# its newer database be refused): merge that first. Keeps the last 3 local images of each kind.
 #
 # Builds the image's `app` stage from HEAD (git archive: uncommitted changes are left out) for
 # this machine's platform only, with the local Docker layer cache, tags it
@@ -21,12 +25,13 @@ config="${DANA_DEPLOY_CONFIG:-$site/deploy.env}"
 . "$config"
 : "${DANA_DEV_IMAGE:?ship: set DANA_DEV_IMAGE in $config (a registry your Dana pulls from)}"
 
-test=1; wait=(--wait)
+test=1; force=0; wait=(--wait)
 for arg in "$@"; do
   case "$arg" in
     --no-test) test=0 ;;
     --no-wait) wait=() ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --force) force=1 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ship: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -38,12 +43,17 @@ tag="$(tr -d '[:space:]' < VERSION)-$sha"
 image="$DANA_DEV_IMAGE:$tag"
 [ -n "$(git status --porcelain -- . ':!.venv')" ] && echo "ship: note: uncommitted changes are not shipped (HEAD $sha only)"
 
+last="$(cat "$state/last" 2>/dev/null || true)"
+if [ "$force" = 0 ] && [ -n "$last" ] && ! git merge-base --is-ancestor "$last" HEAD 2>/dev/null; then
+  echo "ship: HEAD ($sha) does not contain what was shipped last (${last:0:8}): merge it first, or --force" >&2
+  exit 1
+fi
+
 if [ "$test" = 1 ]; then
-  base="$(cat "$state/last" 2>/dev/null || true)"
+  base="$last"
   git cat-file -e "${base:-x}^{commit}" 2>/dev/null || base="$(git merge-base HEAD origin/master 2>/dev/null || echo HEAD~1)"
-  py=.venv/bin/python; [ -x "$py" ] || py=python3
   echo "ship: quick tests of what changed since ${base:0:7}"
-  "$py" bin/test --changed "$base" || { echo "ship: tests failed; nothing shipped (--no-test to skip)" >&2; exit 1; }
+  bin/test --changed "$base" || { echo "ship: tests failed; nothing shipped (--no-test to skip)" >&2; exit 1; }
 fi
 
 echo "ship: building $image"
@@ -63,5 +73,6 @@ for manifest in "$ctx"/addons/*/addon.py; do
   echo "ship: $wref built and pushed"
 done
 echo "ship: $image built and pushed in $((SECONDS - start)) s"
-git rev-parse HEAD > "$state/last"
 DANA_IMAGE="$DANA_DEV_IMAGE" "$server/bin/deploy" "$tag" "${wait[@]}"
+git rev-parse HEAD > "$state/last"
+"$(dirname "$server")/bin/tidy" --images "${DANA_DEV_IMAGE%/*}" || true

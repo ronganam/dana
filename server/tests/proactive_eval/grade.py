@@ -1,6 +1,6 @@
 """Grading of the evals of proactive Dana, in code (docs/development.md, "Evals of proactive Dana"): what was followed
 against what is really in a message, the alarms against those that should come, and a draft against what it may say.
-All pure; tests/test_proactive_eval.py checks it."""
+All pure."""
 from __future__ import annotations
 
 import re

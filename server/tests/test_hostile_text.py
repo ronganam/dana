@@ -25,8 +25,10 @@ from addons.style import words
 from addons.travel import places
 
 # A reader takes well under half a second on a workstation; the limit leaves room for a busy, slower machine. What these
-# texts are for took minutes, or never ended.
+# texts are for took minutes, or never ended. A quarter of the longest text is read: what goes wrong with the whole of
+# it is far past the limit with that too.
 LIMIT = 4
+SHARE = 4
 failures: List[str] = []
 
 
@@ -50,6 +52,7 @@ def ends(name: str, read: Callable[[str], Any], size: int, pieces: List[str]) ->
     """``read`` answers in time for each of ``pieces`` repeated to ``size`` characters, alone and with an end that makes
     a pattern look back."""
     late, worst = [], (0.0)
+    size = max(1, size // SHARE)
     for piece in pieces:
         for end in ("", "\u2026!"):
             text = (piece * (size // len(piece) + 1))[:size] + end

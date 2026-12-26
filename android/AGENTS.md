@@ -50,7 +50,7 @@ Build only the variant you need (`:app:assemblePhoneDebug`, not `assembleDebug`)
 bin/deploy-app.sh --bump X.Y.Z --notes "What changed"
 ```
 
-CI (`../.github/workflows/ci.yml`, the `android` job, on changes under `android/` or `server/tests/fixtures/`) runs the unit tests, `:app:assemblePhoneDebug`, `:wear:assembleDebug`, both lint tasks and the kiosk / TV compiles, and fails when a copy of a server fixture (`*_web.json`, `golden.sse`) sits anywhere under `android/` and differs from the server's. The phone also offers published versions in Settings → App Update. Commit the version bump (`app/` and `wear/build.gradle.kts`) with the change.
+CI (`../.github/workflows/ci.yml`, the `android` job, on changes under `android/` or `server/tests/fixtures/`) runs the unit tests, `:app:assemblePhoneDebug`, `:wear:assembleDebug` and the kiosk / TV compiles (lint is run by hand: slow, and it crashes on its own bugs), and fails when a copy of a server fixture (`*_web.json`, `golden.sse`) sits anywhere under `android/` and differs from the server's. The phone also offers published versions in Settings → App Update. Commit the version bump (`app/` and `wear/build.gradle.kts`) with the change.
 
 **Critical rules** (details in `docs/release.md`):
 - `:app` and `:wear` must be signed with the **same key**, or every watch→phone message is silently dropped.

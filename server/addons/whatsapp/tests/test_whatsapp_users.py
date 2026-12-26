@@ -540,12 +540,12 @@ async def test_inbound() -> None:
         async with TestClient(TestServer(app)) as http:
             phone_patch = patch.object(notify, "push_notify", phone)
             phone_patch.start()
-            async def post(body) -> int:
+            async def post(body, dropped: bool = False) -> int:
                 n = len(announced)
                 raw = json.dumps(body).encode()
                 r = await http.post("/webhook/whatsapp/waha", headers=signed(raw), data=raw)
                 assert r.status == 200
-                await until(lambda: len(announced) > n, timeout=1.5)
+                await until(lambda: len(announced) > n, timeout=0.3 if dropped else 1.5)
                 await asyncio.sleep(0.05)
                 return r.status
 
@@ -569,7 +569,7 @@ async def test_inbound() -> None:
             check("inbound: usage row carries Bob", usage_rows()[-1][0] == BOB.id, usage_rows())
 
             announced.clear()
-            await post(voice_event(A_ACCOUNT, "default", "A1", WA_A.root))
+            await post(voice_event(A_ACCOUNT, "default", "A1", WA_A.root), dropped=True)
             check("inbound: redelivery deduped (per connection)", announced == [])
             await post(voice_event(B_ACCOUNT, "bob", "A1", WA_B.root))
             check("inbound: the same message id for another connection is not a duplicate", announced == [BOB.id])
@@ -577,7 +577,7 @@ async def test_inbound() -> None:
             announced.clear()
             WA_A.calls(), WA_B.calls()
             n_usage = len(usage_rows())
-            await post(voice_event("972599999999@c.us", "default", "U1", WA_A.root))
+            await post(voice_event("972599999999@c.us", "default", "U1", WA_A.root), dropped=True)
             check("inbound: an account nobody has → dropped (nothing announced, nothing transcribed, WAHA not asked)",
                   announced == [] and len(usage_rows()) == n_usage and not WA_A.calls() and not WA_B.calls())
 
@@ -585,11 +585,11 @@ async def test_inbound() -> None:
             check("inbound: no me, one connection with that session → that user", announced == [BOB.id],
                   announced)
             announced.clear()
-            await post(voice_event(None, "nobody", "N2", WA_B.root))
+            await post(voice_event(None, "nobody", "N2", WA_B.root), dropped=True)
             check("inbound: no me, no connection with that session → dropped", announced == [])
             store.connect(CARL, "whatsapp", credentials={"url": WA_B.url, "api_key": "key-b", "session": "default"})
             await asyncio.sleep(0.1)
-            await post(voice_event(None, "default", "N3", WA_A.root))
+            await post(voice_event(None, "default", "N3", WA_A.root), dropped=True)
             check("inbound: no me, several connections with that session → dropped", announced == [])
             store.disconnect(CARL, "whatsapp")
             WA_A.calls(), WA_B.calls()

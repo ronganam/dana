@@ -146,7 +146,7 @@ Calls, Calendar…).
   line announces the change.
 
 The pure part (places, defaults, a saved choice, what is under Library, the current place, its dot,
-pin / unpin / move) is `static/app-places.js`, tested by `tests/test_web_places.mjs`.
+pin / unpin / move) is `static/app-places.js`.
 
 ## Add-on screens (`static/addon-screen.js`, `static/addon-screen.css`)
 
@@ -264,8 +264,7 @@ opens. At most one filled action each.
   what was already dealt with or couldn't be made first) or "Make one now".
 
 Rows in a moment keep the interface's left edge whatever their language (design.md §4). The pure part (routes, the
-briefing's plan, the review's plan, labels, picks and receipts) is `DanaMoments` (`tests/test_web_moments.mjs`, on the
-fixture `tests/fixtures/moments_web.json` the Android tests read too: `MorningPlanTest`, `ReviewPlanTest`).
+briefing's plan, the review's plan, labels, picks and receipts) is `DanaMoments`.
 
 ## Chat (`static/app-chat.js`, `static/app-stream.js`, `static/app-thread.js`, `static/app-voice.js`)
 

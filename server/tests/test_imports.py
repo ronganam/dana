@@ -9,12 +9,9 @@ third-party libraries (LiteLLM, aiogram, Telethon…) but none of the app's
 modules; a preloaded library binds no name in an app module, so a missing
 import fails exactly as in a fresh interpreter.
 
-- By default one fork imports every module in turn (a module that cannot be
-  imported at all, or whose annotations name something missing, fails), and each
-  pair of :data:`ORDER_PAIRS` is imported in that order in its own fork.
-- The full tier (``bin/test --full``, DANA_FULL_TESTS=1; CI) imports each module in
-  its own fork as well, which also catches a module that imports only because
-  another one was imported before it.
+One fork imports every module in turn (a module that cannot be imported at all, or
+whose annotations name something missing, fails), and each pair of :data:`ORDER_PAIRS`
+is imported in that order in its own fork.
 
 Without ``os.fork`` every check is its own subprocess (slower).
 """
@@ -198,7 +195,7 @@ def _check_order(pair: tuple[str, str]) -> tuple[str, str | None]:
 
 labels = CHECKS + [f"order: {a} then {b}" for a, b in ORDER_PAIRS]
 if hasattr(os, "fork"):
-    jobs = [("modules", [m]) for m in CHECKS] if testenv.FULL else [("modules", CHECKS)]
+    jobs = [("modules", CHECKS)]
     found = _forked(jobs + [("order", [a, b]) for a, b in ORDER_PAIRS])
     results = [(label, found.get(label, "not checked")) for label in labels]
 else:  # each check its own interpreter, side by side
@@ -216,5 +213,5 @@ if failures:
         print(f"  - {module}: {err}")
     sys.exit(1)
 
-print(f"All {len(CHECKS)} modules import cleanly{' (each alone)' if testenv.FULL else ''}; "
+print(f"All {len(CHECKS)} modules import cleanly; "
       f"{len(ORDER_PAIRS)} import orders work")

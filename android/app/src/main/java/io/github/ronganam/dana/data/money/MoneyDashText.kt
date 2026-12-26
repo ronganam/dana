@@ -14,8 +14,7 @@ import kotlin.math.roundToLong
 /**
  * The words and numbers of the Money dashboards: a port of the web's pure
  * `server/static/money-core.js` (₪ formatting, dates, the tiles, the sentences),
- * so the app says what the web page says. Tested in `MoneyDashTextTest`
- * against the server's fixtures. Plain strings: Hebrew runs inside a server
+ * so the app says what the web page says. Plain strings: Hebrew runs inside a server
  * sentence are isolated with [isolateHebrew]; amounts are drawn left to right
  * by the screens.
  */

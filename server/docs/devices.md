@@ -11,7 +11,7 @@ in QR codes and the setup link), `core/auth.py` (the request's device, `/login` 
 `static/devices.js` + `devices.css` (the Devices page), `static/setup.html` + `setup.js` (the setup page),
 `static/login.html`; the wizard: `core/wizard.py` + `core/wizard_api.py`, its steps in `static/setup.js`. Tables:
 core migrations `m0005_devices`, `m0006_zones_wizard` (`user_wizard`). Tests: `bin/test test_devices`,
-`bin/test test_web_devices`, `bin/test test_wizard`, `bin/test test_web_setup`.
+`bin/test test_devices`.
 
 ## Device
 

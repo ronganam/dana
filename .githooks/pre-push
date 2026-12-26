@@ -49,12 +49,11 @@ fi
 checkout="$(mktemp -d "${TMPDIR:-/tmp}/dana-prepush-XXXXXX")"
 trap 'git -C "$root" worktree remove --force "$checkout" >/dev/null 2>&1 || rm -rf "$checkout"' EXIT
 git worktree add --detach -q "$checkout" "$tested"
-python="$root/server/.venv/bin/python"; [ -x "$python" ] || python=python3
 
 args=()
 if [ -n "${DANA_FULL_TESTS:-}" ]; then args=(--full); elif [ -n "$base" ]; then args=(--changed "$base"); fi
-echo "pre-push: bin/test ${args[*]:-(the quick tier)} on ${tested:0:7} (DANA_FULL_TESTS=1 for all; skip with --no-verify)"
-(cd "$checkout/server" && "$python" bin/test "${args[@]}") || { echo "pre-push: tests failed; nothing pushed."; exit 1; }
+echo "pre-push: bin/test ${args[*]:-(the essential scripts)} on ${tested:0:7} (DANA_FULL_TESTS=1 for all; skip with --no-verify)"
+(cd "$checkout/server" && bin/test "${args[@]}") || { echo "pre-push: tests failed; nothing pushed."; exit 1; }
 
 if [ -n "${DANA_FULL_TESTS:-}" ] && grep -qE '^(server/Dockerfile|server/requirements\.(txt|lock)|\(everything\))$' <<< "$changed"; then
   echo "pre-push: the image changed: running the suite in the image's test stage"

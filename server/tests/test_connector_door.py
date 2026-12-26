@@ -1301,7 +1301,7 @@ async def test_slow_answer(t: Dict[str, Any]) -> None:
     sends every POST) started the header deadline, which then closed the connection right after an answer slower
     than HEAD_SECONDS, without Connection: close: the tunnel client could pick it from its pool for the next call
     (a 502). Now no answer is ever followed by a close it did not announce."""
-    old = (door.HEAD_SECONDS, door.MAX_AGE_SECONDS)
+    old, old_body = (door.HEAD_SECONDS, door.MAX_AGE_SECONDS), connector_api.BODY_SECONDS
     door.HEAD_SECONDS = 0.3
     body = json.dumps(rpc_body("tools/call", {"name": "gate_note", "arguments": {"text": "split"}})).encode()
     head = (f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t['act']}\r\n"
@@ -1367,6 +1367,8 @@ async def test_slow_answer(t: Dict[str, Any]) -> None:
             writer.close()
             check("…a connection marked while its call ran: the answer says Connection: close, then it closes",
                   first.startswith(b"HTTP/1.1 200 ") and b"connection: close" in first.lower() and closed, first[:300])
+        connector_api.BODY_SECONDS = 1.0
+        async with Door(allowed="127.0.0.1/32", deadline=30.0) as patient:
             # Refused before its body came (the body never comes): the answer says Connection: close.
             reader, writer = await asyncio.open_connection("127.0.0.1", patient.port)
             writer.write(head.replace(t["act"].encode(), b"not-a-key"))
@@ -1381,6 +1383,7 @@ async def test_slow_answer(t: Dict[str, Any]) -> None:
                   refused.startswith(b"HTTP/1.1 401 ") and b"connection: close" in refused.lower() and closed
                   and lingered < connector_api.BODY_SECONDS + 2, (refused[:300], round(lingered, 2)))
     finally:
+        connector_api.BODY_SECONDS = old_body
         door.HEAD_SECONDS, door.MAX_AGE_SECONDS = old
         RAN["gate_note"] = ran  # test_deadline counts its own
         NOTED.clear()

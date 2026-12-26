@@ -6,7 +6,7 @@ can load to see Dana filled in and remove in one click.
 Code: `core/household_api.py` (the household over HTTP), `core/demo.py` + `core/demo_api.py` (the demo),
 `core/users.py` (`User.demo`, `users.demo_users()`), `core/auth.py` (viewing the demo), each addon's `demo.py`
 (its sample data); web: `static/household.js` + `household.css` (the Household screen), `static/demo.js` (the
-banner on Now). Tests: `bin/test test_household test_demo test_web_household`.
+banner on Now). Tests: `bin/test test_household test_demo`.
 
 ## The household
 
