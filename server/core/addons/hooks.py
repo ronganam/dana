@@ -533,6 +533,23 @@ class DayItem:
         return out
 
 
+@dataclass
+class Glance:
+    """One short line kept at hand where there is room for a single one, like the watch face (docs/day.md,
+    "Glances"): ``title`` ("17:42") and ``text`` ("home"), with more in ``note`` ("platform 3 · 4 min late").
+    ``at`` (aware) is its moment: it is shown until then. Give the next several (trains), so a watch that cannot
+    ask goes on to the following one by itself."""
+    title: str
+    at: datetime.datetime
+    text: str = ""
+    note: str = ""
+    icon: str = ""
+
+    def to_json(self, source: str) -> Dict[str, Any]:
+        return {"source": source, "title": self.title, "text": self.text, "note": self.note, "icon": self.icon,
+                "at": self.at.isoformat(timespec="seconds")}
+
+
 @dataclass(frozen=True)
 class NowContext:
     """What a Now hook gets besides the user: the moment, the cards the user

@@ -1,9 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="watch_face_name">Dana</string>
-    <string name="event_slot_1_label">Next Event</string>
-    <string name="event_slot_2_label">Following Event</string>
-    <string name="task_slot_1_label">Next Task</string>
-    <string name="task_slot_2_label">Following Task</string>
-    <string name="watch_face_description">Dana assistant watch face with events and tasks</string>
+    <string name="watch_face_description">Your day at a glance: the next event, reminders, the next train</string>
+
+    <!-- The face's editor -->
+    <string name="accent_name">Colour</string>
+    <string name="accent_violet">Violet</string>
+    <string name="accent_sky">Sky</string>
+    <string name="accent_teal">Teal</string>
+    <string name="accent_sage">Sage</string>
+    <string name="accent_amber">Amber</string>
+    <string name="accent_rose">Rose</string>
+    <string name="accent_white">White</string>
+    <string name="slot_ring">Ring</string>
+    <string name="slot_needs">Badge</string>
+    <string name="slot_next">Next</string>
+    <string name="slot_line_1">Line 1</string>
+    <string name="slot_line_2">Line 2</string>
+    <string name="slot_line_3">Line 3</string>
+    <string name="slot_line_4">Line 4</string>
+    <string name="slot_glance">Bottom line</string>
 </resources>

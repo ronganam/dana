@@ -29,8 +29,14 @@ data class NowPayload(
      */
     val held: List<io.github.ronganam.dana.data.connector.HeldCall> = emptyList(),
     /** The day as one line (`line`, docs/day.md); null from an older server: read it with `DayModel.line`. */
-    val line: TodayLine? = null
+    val line: TodayLine? = null,
+    /** The add-ons' short lines for the watch face (`glances`, docs/day.md "Glances"), soonest first. */
+    val glances: List<NowGlance> = emptyList()
 )
+
+/** One of [NowPayload.glances]; [at] is an ISO time: it is shown until then. */
+@kotlinx.serialization.Serializable
+data class NowGlance(val source: String = "", val title: String = "", val text: String = "", val note: String = "", val icon: String = "", val at: String = "")
 
 /** [people]: conversations waiting for an answer (the Messages badge); null from an older server. */
 @kotlinx.serialization.Serializable

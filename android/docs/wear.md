@@ -41,6 +41,7 @@ Built and measured on a OnePlus Watch 2 (OPWE242, Wear OS 4, 32-bit arm); an emu
   - **Needs you** shows how many things need the owner and the first of them (tap to open the Needs you screen and answer). From a phone that sends no list (`needs` null) it goes on to the pending suggestions with Accept / Dismiss (`SuggestionActionActivity` → `/suggestion_action {id, action}`).
   - **Shopping** shows "Shopping · N", the first four items to buy (with quantity) and "+N more"; a tap opens the Shopping screen.
 - Complications (`SHORT_TEXT`, refreshed when a snapshot arrives): Messages (what needs you; opens Dana), shopping items left (`shopping_count` with the watch's own waiting ticks applied; opens the Shopping screen), how many things need you (`WaitingComplicationService`; opens the Needs you screen).
+- The watch face and its complications (`face/`): `docs/watch-face.md`.
 - The phone's side lives in `docs/people.md`.
 
 ## Live and waiting (`wear/.../live/`, phone `data/wear/WatchLiveBridge.kt`)

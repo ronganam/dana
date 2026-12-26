@@ -484,7 +484,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 ## Hooks
 
-Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
+Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
 ### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=None, stores=None, standing=False, lookup=None)`
 
@@ -786,6 +786,25 @@ def watered_today(user: User, ctx: NowContext) -> List[DayItem]:
         if at is not None and ctx.since is not None and at >= ctx.since:
             out.append(DayItem(title=f"Watered {p['name']}", kind="plant", at=at, fields={"by": "you"}))
     return out
+```
+
+### `@addon.glance`
+
+`def f(user, ctx: NowContext) -> list[Glance]`: short lines to keep at hand on the watch face,
+soonest first, the next train and the ones after it (docs/day.md, "Glances"). Only read what is already
+known: a job fetches.
+
+From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
+
+```python
+@addon.glance
+def next_watering(user: User, ctx: NowContext) -> List[Glance]:
+    """The coming waterings, one line on the watch face."""
+    hour = int(store_settings(user).get("remind_hour") or 9)
+    first = ctx.now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    days = (first + datetime.timedelta(days=n) for n in range(3))
+    return [Glance(title=f"{at:%H:%M}", text="water the plants", at=at, icon="sprout") for at in days
+            if at > ctx.now and store.plants(user)]
 ```
 
 ### `@addon.still_true(name)`
@@ -1308,6 +1327,21 @@ home), `wake`, `today` (no time), `place:<arrive|leave>:<zone>`, `car:<enter|lea
 | `at` | datetime or None | `None` |
 | `slot` | str | `''` |
 | `fields` | dict of str → any | `{}` |
+
+### Glance
+
+One short line kept at hand where there is room for a single one, like the watch face (docs/day.md,
+"Glances"): `title` ("17:42") and `text` ("home"), with more in `note` ("platform 3 · 4 min late").
+`at` (aware) is its moment: it is shown until then. Give the next several (trains), so a watch that cannot
+ask goes on to the following one by itself.
+
+| Field | Type | Default |
+|---|---|---|
+| `title` | str | required |
+| `at` | datetime | required |
+| `text` | str | `''` |
+| `note` | str | `''` |
+| `icon` | str | `''` |
 
 ### NowContext
 

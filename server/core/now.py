@@ -323,6 +323,24 @@ def _hook_day_items(user: User, ctx: NowContext, addons: Optional[Set[str]] = No
     return out
 
 
+# At most this many glances of one addon.
+GLANCES_MAX = 12
+
+
+def _glances(user: User, ctx: NowContext) -> List[Dict[str, Any]]:
+    """The short lines of every ``@addon.glance`` of an addon ``user`` has, those still ahead, soonest first
+    (docs/day.md, "Glances")."""
+    out: List[Dict[str, Any]] = []
+    for hook in registry.hooks("glance", user):
+        try:
+            ahead = sorted((g for g in hook.func(user, ctx) or [] if g.at > ctx.now), key=lambda g: g.at)
+            title = registry.get_addon(hook.addon).title
+            out += [g.to_json(title) for g in ahead[:GLANCES_MAX]]
+        except Exception as e:
+            logger.warning(f"Glances of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+    return sorted(out, key=lambda g: g["at"])
+
+
 # The fix kinds a client carries out itself, and the arg naming their target.
 _CLIENT_FIXES = {"connect": "addon", "screen": "screen", "url": "url"}
 
@@ -652,6 +670,7 @@ async def _build(user: User) -> Dict[str, Any]:
                 **({"home": home} if home is not None else {}),
                 "lede": _lede(user, now, events, weather, items),
                 "briefing": briefing_row(user, now),
+                "glances": _glances(user, ctx),
                 "items": items,
                 "held": held,
                 "setup": setup,

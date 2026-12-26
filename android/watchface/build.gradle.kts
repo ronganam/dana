@@ -18,10 +18,10 @@ android {
 
     defaultConfig {
         applicationId = "io.github.ronganam.dana.watchface"
-        minSdk = 30
+        minSdk = 34
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "2.0"
     }
 
     signingConfigs {

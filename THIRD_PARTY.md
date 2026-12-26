@@ -6,7 +6,6 @@ Dana's own code is under the [GNU AGPL v3.0](LICENSE) (the example add-ons and t
 |---|---|---|
 | `android/app/src/main/res/font/inter_*.ttf` | [Inter](https://github.com/rsms/inter) | SIL Open Font License 1.1 |
 | `android/*/src/main/res/font/dm_mono_regular.ttf` | [DM Mono](https://github.com/googlefonts/dm-mono) | SIL Open Font License 1.1 |
-| `android/watchface/src/main/res/font/wfs_bebasneue_*.ttf` | [Bebas Neue](https://github.com/dharmatype/Bebas-Neue) | SIL Open Font License 1.1 |
 | `android/*/src/main/res/font/instrument_serif_*.ttf` | [Instrument Serif](https://github.com/Instrument/instrument-serif) | SIL Open Font License 1.1 |
 | `server/static/vendor/fonts/roboto-flex-*.woff2` | [Roboto Flex](https://github.com/googlefonts/roboto-flex) (the web app's typeface) | SIL Open Font License 1.1 |
 | `server/static/vendor/fonts/noto-sans-hebrew.woff2` | [Noto Sans Hebrew](https://github.com/notofonts/hebrew) (the web app's Hebrew) | SIL Open Font License 1.1 |

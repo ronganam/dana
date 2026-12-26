@@ -24,8 +24,10 @@ import io.github.ronganam.dana.protocol.SnapshotEvent
 import io.github.ronganam.dana.protocol.SnapshotPerson
 import io.github.ronganam.dana.protocol.SnapshotSuggestion
 import io.github.ronganam.dana.protocol.SnapshotTask
+import io.github.ronganam.dana.protocol.WatchAgenda
 import io.github.ronganam.dana.protocol.WatchNeed
 import io.github.ronganam.dana.protocol.WatchNeedAct
+import io.github.ronganam.dana.data.wear.WatchAgendas
 import io.github.ronganam.dana.data.wear.WatchLiveBridge
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -166,6 +168,13 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             events.await()?.let { list ->
                 o = o.copy(events = todaysEvents(list).take(4).map { SnapshotEvent(it.first, it.second) })
             }
+            // What could not be read stays as the watch has it: it lets go by itself of what has passed.
+            val had = o.agenda ?: WatchAgenda()
+            o = o.copy(agenda = WatchAgenda(
+                events = events.await()?.let { WatchAgendas.events(it, java.time.ZonedDateTime.now()) } ?: had.events,
+                reminders = tasks.await()?.let { WatchAgendas.reminders(it, java.time.ZonedDateTime.now()) } ?: had.reminders,
+                glances = now?.let { WatchAgendas.glances(it.glances) } ?: had.glances,
+            ))
             o = o.copy(updatedAt = System.currentTimeMillis())
             WidgetSnapshot.save(context, o)
             // What is live and waiting goes with it, and the day's points.

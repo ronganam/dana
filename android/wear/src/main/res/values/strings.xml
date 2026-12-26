@@ -4,14 +4,19 @@
     <!-- Launcher entries, tiles and complications (manifest labels) -->
     <string name="label_tasks">Reminders</string>
     <string name="label_shopping">Shopping</string>
-    <string name="label_events">Dana · Events</string>
-    <string name="label_events_2">Dana · Events 2</string>
-    <string name="label_events_3">Dana · Events 3</string>
-    <string name="label_events_4">Dana · Events 4</string>
-    <string name="label_tasks_c">Dana · Reminders</string>
-    <string name="label_tasks_2">Dana · Reminders 2</string>
-    <string name="label_tasks_3">Dana · Reminders 3</string>
-    <string name="label_tasks_4">Dana · Reminders 4</string>
+    <string name="label_face_next">Dana · Next event</string>
+    <string name="label_face_line_1">Dana · Day, line 1</string>
+    <string name="label_face_line_2">Dana · Day, line 2</string>
+    <string name="label_face_line_3">Dana · Day, line 3</string>
+    <string name="label_face_line_4">Dana · Day, line 4</string>
+    <string name="label_face_ring">Dana · The next 12 hours</string>
+    <string name="label_face_glance">Dana · Next train</string>
+    <string name="agenda_title">Coming up</string>
+    <string name="agenda_all_day">All day</string>
+    <string name="face_nothing">Nothing planned</string>
+    <!-- 1: the time left, 2: "17:30–18:30" or "until 18:30" -->
+    <string name="face_in">in %1$s · %2$s</string>
+    <string name="face_left">%1$s left · %2$s</string>
     <string name="label_calendar">Calendar</string>
     <string name="label_today">Today</string>
     <string name="label_waiting">Needs you</string>
@@ -249,12 +254,10 @@
     <string name="tile_all_clear">No open reminders.</string>
 
     <!-- Complication previews in the watch-face editor -->
+    <string name="preview_event_lunch">Lunch with Maya</string>
+    <string name="preview_task_call">Call the garage</string>
+    <string name="preview_glance">home</string>
     <string name="preview_event_standup">Standup</string>
     <string name="preview_event_review">Review</string>
-    <string name="preview_event_yoga">Yoga</string>
-    <string name="preview_event_dinner">Dinner</string>
     <string name="preview_task_groceries">Groceries</string>
-    <string name="preview_task_docs">Docs</string>
-    <string name="preview_task_report">Report</string>
-    <string name="preview_task_meeting">Meeting</string>
 </resources>
