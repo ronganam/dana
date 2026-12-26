@@ -263,6 +263,11 @@
             </intent-filter>
         </service>
 
+        <!-- The yes and no on the notification of a request that waits for an OK -->
+        <receiver
+            android:name=".live.ApprovalAnswerReceiver"
+            android:exported="false" />
+
         <!-- Accept / Dismiss from the Waiting tile (launched by the tile host, so exported) -->
         <activity
             android:name=".cards.SuggestionActionActivity"

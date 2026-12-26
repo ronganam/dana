@@ -17,6 +17,7 @@ import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchAnswerReply
 import io.github.ronganam.dana.protocol.WatchApproval
+import io.github.ronganam.dana.protocol.WearApprovalPrompt
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.protocol.WatchLiveAction
 import io.github.ronganam.dana.protocol.WatchLivePart
@@ -148,6 +149,24 @@ object WatchLiveBridge {
         )
     }
 
+    /** The approvals the watch was told of itself ([askedOnWatch]) and when: the phone's own notification of one stays on the phone. */
+    private val toldOnWatch = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** A list this soon after the question may have been made before it. */
+    private const val TOLD_GRACE_MS = 5_000L
+
+    /** A request made on the watch in [conversation] waits for [prompt]: as the watch's approval, the same one Now lists. */
+    fun askedOnWatch(conversation: String, prompt: WearApprovalPrompt, nowMs: Long = System.currentTimeMillis()): WatchApproval {
+        val id = APPROVAL_PREFIX + conversation
+        toldOnWatch[id] = nowMs
+        return WatchApproval(
+            id = id, sessionId = conversation, callId = prompt.toolCallId, title = prompt.title.ifBlank { prompt.toolName.orEmpty() },
+            detail = prompt.body, cut = prompt.cut, yes = prompt.yes, no = prompt.no, asker = prompt.asker,
+        )
+    }
+
+    /** The watch shows [key] by itself: a bridged copy would buzz it twice. */
+    fun toldOnWatch(key: String): Boolean = toldOnWatch.containsKey(key)
+
     /** What waits on the watch from one Now answer: the held calls (someone waits on them) first, then Now's approvals. */
     fun approvalsOf(p: NowPayload, nowMs: Long): List<WatchApproval> =
         (HeldCalls.waiting(p.held, nowMs).map(::approvalOf) + p.items.mapNotNull(::approvalOf)).take(WatchLivePart.MAX_APPROVALS)
@@ -190,8 +209,9 @@ object WatchLiveBridge {
         WatchNeed(key, title, if (text.length > WatchLivePart.MAX_NEED_TEXT) text.take(WatchLivePart.MAX_NEED_TEXT - 1).trimEnd() + "…" else text, acts)
 
     /** [part] with the list the server just sent: an approval no longer on it is gone. */
-    fun withNeeds(part: WatchLivePart, needs: List<WatchNeed>): WatchLivePart {
+    fun withNeeds(part: WatchLivePart, needs: List<WatchNeed>, nowMs: Long = System.currentTimeMillis()): WatchLivePart {
         val keys = needs.mapTo(HashSet()) { it.key }
+        toldOnWatch.entries.removeIf { it.key !in keys && nowMs - it.value >= TOLD_GRACE_MS }
         return part.copy(needs = needs, approvals = part.approvals.filter { it.id in keys })
     }
 

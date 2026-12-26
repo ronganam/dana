@@ -527,6 +527,7 @@ class WearMessageListenerService : WearableListenerService() {
                             )
                         }
                         sendReply(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE), responseJson.encode().toByteArray())
+                        tellAsked(nodeId, conversation, responseJson)
                     }
                     WearPaths.APPROVE_ACTION -> {
                         val asked = WearRunAction.decode(String(data)) ?: throw IllegalArgumentException("Unreadable action")
@@ -541,6 +542,7 @@ class WearMessageListenerService : WearableListenerService() {
                             getApiService().chat.act(action, onEvent = onEvent)
                         }
                         sendReply(nodeId, WearPaths.response(WearPaths.APPROVE_ACTION), responseJson.encode().toByteArray())
+                        tellAsked(nodeId, action.sessionId, responseJson)
                     }
                     WearPaths.GET_TASKS -> {
                         val tasks = getApiService().tasks.tasks()
@@ -685,6 +687,7 @@ class WearMessageListenerService : WearableListenerService() {
     private fun answerVoice(turn: VoiceTurn, reply: WearReply) {
         if (!turn.claimAnswer()) return
         sendReply(turn.nodeId, WearPaths.RESPONSE_VOICE_STREAM, reply.encode().toByteArray())
+        tellAsked(turn.nodeId, turn.conversation, reply)
         if (voiceTurn === turn) voiceTurn = null
         WatchTurns.end()
     }
@@ -737,6 +740,15 @@ class WearMessageListenerService : WearableListenerService() {
             Log.e(TAG, "Couldn't recover the watch's voice turn", e)
             answerVoice(turn, WearReply(error = watchError(e)))
         }
+    }
+
+    /**
+     * The request the watch made waits for the owner's OK: told on a path of its own, which wakes the watch's app
+     * when its screen is gone (the reply reaches only an open one), so it buzzes and shows the card.
+     */
+    private fun tellAsked(nodeId: String, conversation: String, reply: WearReply) {
+        val approval = WatchLiveBridge.askedOnWatch(conversation, reply.pendingApproval ?: return)
+        sendReply(nodeId, WearPaths.APPROVAL_ASKED, approval.encode().toByteArray())
     }
 
     private fun sendReply(nodeId: String, path: String, data: ByteArray) {

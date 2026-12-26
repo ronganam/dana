@@ -109,4 +109,10 @@ class WearLiveTest {
         val spoken = WearSendMessage("main", "lights off", "spoken")
         assertEquals(spoken, WearSendMessage.decode(spoken.encode()))
     }
+
+    @Test fun anApprovalAskedOnTheWatchTravelsByItself() {
+        assertEquals(approval, WatchApproval.decode(approval.encode()))
+        assertNull(WatchApproval.decode("not json"))
+        assertTrue("the watch's card service hears it", WearPaths.APPROVAL_ASKED.startsWith("/wear/dana_"))
+    }
 }

@@ -70,6 +70,8 @@ object WearPaths {
     const val CARD = "/wear/dana_card"
     /** Drop the watch's card of a kind (JSON: kind). */
     const val CARD_CLEAR = "/wear/dana_card_clear"
+    /** A request made on the watch waits for the owner's OK ([WatchApproval]): the watch buzzes and shows it. */
+    const val APPROVAL_ASKED = "/wear/dana_approval"
     /** The phone's widget snapshot, trimmed for the tiles and complications. */
     const val SNAPSHOT = "/wear/dana_snapshot"
     /** A reminder rings: ring on the watch too ([ReminderAlarm]). */

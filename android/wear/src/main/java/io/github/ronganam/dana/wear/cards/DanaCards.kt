@@ -23,7 +23,9 @@ import io.github.ronganam.dana.wear.tiles.WaitingTileService
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import io.github.ronganam.dana.protocol.DanaSnapshot
+import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WearCard
+import io.github.ronganam.dana.wear.live.ApprovalAlert
 import io.github.ronganam.dana.wear.R
 
 /**
@@ -31,6 +33,7 @@ import io.github.ronganam.dana.wear.R
  *
  *   /wear/dana_card        {kind, title, subtitle, lines[], ref}  → one notification per kind (`caller`, `meeting`, `briefing`; `dana_reply` bridges from the phone by itself and is never duplicated here)
  *   /wear/dana_card_clear  {kind}                                → removes it (call ended)
+ *   /wear/dana_approval    a request made here that waits for an OK → a buzz and its card ([ApprovalAlert])
  *   /wear/dana_snapshot    trimmed widget snapshot               → Today / Waiting / Shopping tiles, complications, the Shopping and Live / Waiting screens, the Ongoing Activity
  */
 class DanaCardListenerService : WearableListenerService() {
@@ -42,6 +45,7 @@ class DanaCardListenerService : WearableListenerService() {
             WearPaths.CARD -> WearCard.decode(text)?.let { showCard(this, it) } ?: Log.w(TAG, "Bad payload on ${event.path}")
             WearPaths.CARD_CLEAR -> WearCard.decode(text)?.let { notificationManager(this).cancel(notificationId(it.kind)) }
                 ?: Log.w(TAG, "Bad payload on ${event.path}")
+            WearPaths.APPROVAL_ASKED -> WatchApproval.decode(text)?.let { ApprovalAlert.asked(this, it) } ?: Log.w(TAG, "Bad payload on ${event.path}")
             WearPaths.SNAPSHOT -> DanaSnapshot.decode(text)?.let { SnapshotStore.save(this, it) } ?: Log.w(TAG, "Bad payload on ${event.path}")
         }
     }

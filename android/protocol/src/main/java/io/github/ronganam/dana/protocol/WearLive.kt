@@ -84,7 +84,13 @@ data class WatchApproval(
      * approval also comes [cut], so a watch from before this field offers only the no too.
      */
     val asker: String = "",
-)
+) {
+    fun encode(): String = WearJson.encodeToString(serializer(), this)
+
+    companion object {
+        fun decode(text: String): WatchApproval? = serializer().decodeOrNull(text)
+    }
+}
 
 /**
  * One thing of the day line (server docs/day.md), in the order the watch says them: what is

@@ -34,7 +34,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.wear.debug.DebugSamples
+import io.github.ronganam.dana.wear.live.ApprovalAlert
 import java.util.UUID
 
 /**
@@ -185,6 +187,15 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         DebugSamples.attachThread(::onMessage)
         PhoneNode.prefetch(appContext)
 
+        // Answered from its notification, Needs you or the phone: its card goes here too.
+        viewModelScope.launch {
+            var shown: WatchApproval? = null
+            ApprovalAlert.open.collect { now ->
+                if (now == null && shown?.sessionId == sessionId) _pendingApproval.value = null
+                shown = now
+            }
+        }
+
         // Tell the phone which watch-app version we run (for update
         // awareness), off the press-to-listen path.
         viewModelScope.launch {
@@ -204,6 +215,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     private fun isMidConversation(): Boolean {
         if (_isRecording.value || awaitingReply) return true
         if (_pendingApproval.value != null || _pendingSelection.value != null || _pendingExtension.value != null) return true
+        // Its card is about to open over this: no microphone under it.
+        if (ApprovalAlert.unseen()) return true
         val idleFor = System.currentTimeMillis() - prefs.lastConversationActivityAt
         return prefs.lastConversationActivityAt > 0 && idleFor < CONVERSATION_IDLE_MS
     }
@@ -620,6 +633,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     fun approveAction(approved: Boolean) {
         // A connected app's request (or cut words) is approved only on its card on the phone: never send that yes.
         if (approved && _pendingApproval.value?.phoneOnly == true) return
+        ApprovalAlert.answeredInChat(appContext, sessionId)
         _statusText.value = if (approved) str(R.string.status_executing) else str(R.string.status_denying)
         _pendingApproval.value = null
         awaitingReply = true

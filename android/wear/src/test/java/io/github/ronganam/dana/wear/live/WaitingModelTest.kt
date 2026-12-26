@@ -192,4 +192,14 @@ class WaitingModelTest {
         assertEquals(2, WaitingModel.count(snap, now, answers))
         assertTrue(WaitingModel.buttons(WaitingModel.waiting(snap, now)[3], "Approve", "Deny").isEmpty())
     }
+
+    @Test
+    fun aQuestionIsSettledOnceTheListLeavesItOutButNotByAListMadeBeforeIt() {
+        val asked = WatchApproval(id = "approval:main", callId = "c2", title = "Send a message to Gal")
+        val without = DanaSnapshot()
+        assertFalse("too soon to tell", ApprovalAlert.settled(asked, without, ApprovalAlert.GRACE_MS - 1))
+        assertTrue(ApprovalAlert.settled(asked, without, ApprovalAlert.GRACE_MS))
+        assertFalse("it still waits", ApprovalAlert.settled(asked, DanaSnapshot(approvals = listOf(asked.copy(title = "Other words"))), 60_000))
+        assertTrue("another call waits in its place", ApprovalAlert.settled(asked, DanaSnapshot(approvals = listOf(asked.copy(callId = "c3"))), 60_000))
+    }
 }

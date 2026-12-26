@@ -10,6 +10,7 @@ import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Wearable
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WatchAnswer
+import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchAnswerReply
 import io.github.ronganam.dana.protocol.WearPaths
 import io.github.ronganam.dana.wear.R
@@ -84,9 +85,25 @@ object WatchWaiting {
         init(context)
         scope.launch {
             _snapshot.value = snapshot
+            ApprovalAlert.onSnapshot(context, snapshot)
             _answers.value = WaitingModel.prune(_answers.value, snapshot, System.currentTimeMillis())
             refreshSurfaces(context.applicationContext)
         }
+    }
+
+    /** [approval] was asked just now: on the list before the phone's next snapshot has it. */
+    fun onAsked(context: Context, approval: WatchApproval) {
+        init(context)
+        val s = _snapshot.value ?: DanaSnapshot()
+        _answers.value = _answers.value - WaitingEntry.Approval(approval).key  // an answer to an earlier call of the same conversation
+        _snapshot.value = s.copy(approvals = listOf(approval) + s.approvals.filter { it.id != approval.id })
+        refreshSurfaces(context.applicationContext)
+    }
+
+    /** The approval of [callId], as the phone last listed it. */
+    fun approval(context: Context, callId: String): WatchApproval? {
+        init(context)
+        return _snapshot.value?.approvals.orEmpty().firstOrNull { callId.isNotBlank() && it.callId == callId }
     }
 
     /** A screen opened: ask the phone for what is live and waiting right now (it answers with a snapshot). */
@@ -131,6 +148,7 @@ object WatchWaiting {
 
     private fun setAnswer(key: String, state: AnswerState) {
         _answers.value = _answers.value + (key to state)
+        app?.let { ApprovalAlert.onAnswer(it, key, state) }
     }
 
     private suspend fun send(context: Context, path: String, bytes: ByteArray): Boolean {
