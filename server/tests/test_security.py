@@ -785,18 +785,18 @@ async def test_waha_accounts(http: TestClient, waha: FakeWAHA, bobs: FakeWAHA) -
 async def test_telegram_chats(http: TestClient) -> None:
     store.connect(BOB, "whatsapp", credentials={"url": store.get(ADMIN, "whatsapp").credentials["url"],
                                                 "session": "bob"})
-    r = await http.put("/api/addons/whatsapp", json={"settings": {"voice_telegram_chat_id": 111}},
+    r = await http.put("/api/addons/whatsapp", json={"settings": {"test_chat": 111}},
                        headers=h(BOB_TOKEN))
-    check("chat: a member's voice-transcript chat cannot be someone else's",
-          r.status == 400 and store.get(BOB, "whatsapp").settings.get("voice_telegram_chat_id") is None, r.status)
-    r = await http.put("/api/addons/whatsapp", json={"settings": {"voice_telegram_chat_id": -100555}},
+    check("chat: a member's Telegram chat setting cannot be someone else's",
+          r.status == 400 and store.get(BOB, "whatsapp").settings.get("test_chat") is None, r.status)
+    r = await http.put("/api/addons/whatsapp", json={"settings": {"test_chat": -100555}},
                        headers=h(BOB_TOKEN))
     check("chat: …nor a group",
-          r.status == 400 and store.get(BOB, "whatsapp").settings.get("voice_telegram_chat_id") is None, r.status)
-    r = await http.put("/api/addons/whatsapp", json={"settings": {"voice_telegram_chat_id": 222}},
+          r.status == 400 and store.get(BOB, "whatsapp").settings.get("test_chat") is None, r.status)
+    r = await http.put("/api/addons/whatsapp", json={"settings": {"test_chat": 222}},
                        headers=h(BOB_TOKEN))
     check("chat: a member's own private chat is accepted", r.status == 200 and
-          store.get(BOB, "whatsapp").settings["voice_telegram_chat_id"] == 222, r.status)
+          store.get(BOB, "whatsapp").settings["test_chat"] == 222, r.status)
     store.disconnect(BOB, "whatsapp")
     check("chat: shopping has no Telegram setting any more",
           [f.name for f in store.get_addon("shopping").settings] == ["active_list"]
@@ -1271,7 +1271,8 @@ async def main() -> None:
         await test_link_downloads(http)
         await test_waha(http, waha, evil)
         await test_waha_accounts(http, waha, bobs)
-        await test_telegram_chats(http)
+        with testenv.telegram_chat_field():
+            await test_telegram_chats(http)
         await test_change_rules(http)
         await test_active_list(http)
         await test_undo_access()

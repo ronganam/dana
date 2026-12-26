@@ -47,7 +47,7 @@ GAL = users.create("Gal")
 ROBIN_TOKEN, _ = users.issue_token(ROBIN.id, "test")
 testenv.connect_admin("phone")
 testenv.connect_admin("whatsapp", credentials={"url": "https://waha.test/api/", "api_key": "test-waha-key",
-                                               "session": "default"}, settings={"voice_telegram_chat_id": 555})
+                                               "session": "default"})
 
 results = []
 ENV = ("TRANSCRIBE_MODEL", "MODEL_VOICE_TRANSCRIPT", "MODEL_CALL_TRANSCRIPT", "OPENAI_API_KEY", "GEMINI_API_KEY",
@@ -286,10 +286,10 @@ async def test_whatsapp():
                "_data": {"key": {"remoteJid": "100200300@lid", "fromMe": False}, "pushName": "Maya",
                          "message": {"audioMessage": {"mimetype": "audio/ogg; codecs=opus", "ptt": True}}}}
     with patch.object(wa_events, "download_media_bytes", new=AsyncMock(return_value=b"fake-audio")), \
-            patch.object(wa_events.telegram, "send_voice", new=AsyncMock()) as telegram:
+            patch.object(wa_events.event_types, "announce_message") as announce:
         await wa_events.process_event(conn, {"event": "message", "session": "default", "payload": payload})
-    check("whatsapp: a voice note without a transcription model is skipped (nothing sent)",
-          not telegram.await_count)
+    check("whatsapp: a voice note without a transcription model is announced without a transcript",
+          announce.call_count == 1 and announce.call_args.args[3] == "", announce.call_args)
     with patch.object(wa_messages.waha, "download_media_bytes", new=AsyncMock(return_value=b"fake-audio")):
         text = await wa_messages._media(conn, {"media": {"mimetype": "audio/ogg", "url": "https://waha.test/f.ogg"}})
     check("whatsapp: a voice note read through the tools says why it has no text",

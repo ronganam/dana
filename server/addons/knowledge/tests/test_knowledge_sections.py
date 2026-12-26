@@ -354,8 +354,7 @@ async def main() -> None:
         # --- save_whatsapp_file ---------------------------------------------------------------------
         waha = FakeWAHA("A", "key-a", {"default": {"id": "972500000001@c.us"}}, ("972500000011@c.us", "Ori"), "Ori")
         await waha.start()
-        store.connect(ROBIN, "whatsapp", credentials={"url": waha.url, "api_key": "key-a", "session": "default"},
-                      settings={"voice_telegram_chat_id": 1})
+        store.connect(ROBIN, "whatsapp", credentials={"url": waha.url, "api_key": "key-a", "session": "default"})
         out = await tool(ROBIN, "save_whatsapp_file", chat_id="972500000011@c.us",
                          message_id="false_972500000011@c.us_m3", item_id=ori, note="קובץ")
         with get_db_connection() as conn:

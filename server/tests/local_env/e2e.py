@@ -435,9 +435,8 @@ async def upgrade(c: Client) -> Dict[str, Any]:
     # bin/local-env.sh connected WhatsApp with the CLI (another process, no event loop): the server's
     # learn_account job asks WAHA within a minute (addons/whatsapp/accounts.py).
     account = await until(lambda: _account(c, ADMIN_TOKEN), timeout=75, every=1)
-    check("upgrade: whatsapp voice chat setting and the account learned from WAHA",
-          settings.get("whatsapp", {}).get("voice_telegram_chat_id") == ADMIN_TG and account == ADMIN_ACCOUNT,
-          (settings.get("whatsapp"), account))
+    check("upgrade: whatsapp's account learned from WAHA",
+          account == ADMIN_ACCOUNT, account)
     check("upgrade: calendar_id setting", settings.get("calendar", {}).get("calendar_id") == "primary", settings.get("calendar"))
     check("upgrade: cameras url; shopping has only the active-list setting", settings.get("cameras", {}).get("url") == "http://stubs:5000"
           and settings.get("shopping") == {"active_list": None}, (settings.get("cameras"), settings.get("shopping")))
@@ -808,8 +807,7 @@ async def second_user(c: Client, admin_id: str) -> Dict[str, str]:
         "settings": {"tv_entity": "media_player.maya_tv"}}, token)
     check("member: connects her own Home Assistant (201, token not echoed)", r.status == 201 and "local-ha-token-b" not in r.text, r)
     r = await c.put("/api/addons/whatsapp", {
-        "credentials": {"url": "http://stubs:3000/api/", "api_key": "local-waha-key", "session": "maya"},
-        "settings": {"voice_telegram_chat_id": MEMBER_TG}}, token)
+        "credentials": {"url": "http://stubs:3000/api/", "api_key": "local-waha-key", "session": "maya"}}, token)
     check("member: connects her own WhatsApp session (201)", r.status == 201 and "local-waha-key" not in r.text, r)
     for kind in ("homeassistant", "whatsapp"):
         r = await c.post(f"/api/addons/{kind}/test", token=token)
@@ -1171,15 +1169,11 @@ async def waha_inbound(c: Client, maya: Dict[str, str]) -> None:
     check("waha: a signed event without a token (200)", r.status == 200, r)
     got = await until(lambda: voice_pushes(c, ADMIN_TOKEN, "E2EVA"), timeout=15)
     check("waha: the admin's account → the admin's phone", got, (await c.phone_events(ADMIN_TOKEN))["events"][-3:])
-    tg = await until(lambda: _tg_to(c, ADMIN_TG, "Voice note for whoever"), timeout=10)
-    check("waha: … and the admin's voice Telegram chat", tg, await c.telegram_sent())
     check("waha: nothing for the member", not await voice_pushes(c, tok, "E2EVA"))
 
     r = await c.waha(voice_event(MEMBER_ACCOUNT, "maya", "E2EVM"))
     got = await until(lambda: voice_pushes(c, tok, "E2EVM"), timeout=15)
     check("waha: her account → her phone", r.status == 200 and got, r)
-    tg = await until(lambda: _tg_to(c, MEMBER_TG, "Voice note for whoever"), timeout=10)
-    check("waha: … and her voice Telegram chat", tg, await c.telegram_sent())
     check("waha: nothing for the admin", not await voice_pushes(c, ADMIN_TOKEN, "E2EVM"))
     waha = await c.ctrl("GET", "/waha/log")
     media = [x for x in waha["requests"] if x["path"].startswith("/api/files/")]
@@ -1341,9 +1335,6 @@ async def security(c: Client, maya: Dict[str, str]) -> None:
     r = await c.get("/api/ha/state/light.living_room%3Fx", tok)
     check("address: a malformed entity id → 400", r.status == 400, r)
 
-    r = await c.put("/api/addons/whatsapp", {"settings": {"voice_telegram_chat_id": ADMIN_TG}}, tok)
-    check("telegram chat: a member can't send her transcripts to another user's chat (400)", r.status == 400
-          and (r.body or {}).get("field") == "voice_telegram_chat_id", r)
     r = await c.put("/api/addons/whatsapp", {"credentials": {"session": "default"}}, tok)
     check("whatsapp: a member can't take the admin's WAHA session (400)", r.status == 400
           and (r.body or {}).get("field") == "session", r)

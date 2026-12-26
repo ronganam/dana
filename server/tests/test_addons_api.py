@@ -563,21 +563,21 @@ async def test_rules_and_users(client: TestClient) -> None:
     check("rules: a member's own address is shown to them; changeable within the allowed origins",
           bob_host.get("value") == addresses.normalize(HA_B.url) and bob_host["can_change"] is True
           and bob_host["rule"] == "Only an address an admin has allowed for this service.", bob_host)
-    voice = field(addons["whatsapp"], "voice_telegram_chat_id")
+    voice = field(addons["whatsapp"], "test_chat")
     check("rules: a member without a Telegram id cannot set a Telegram chat",
           voice["can_change"] is False and voice["why_not"] == "Set by an admin", voice)
     users.add_telegram_id(BOB.id, 424242)
     status, body = await call(client, "GET", "/api/addons/whatsapp", BOB_AUTH)
-    voice = field(body, "voice_telegram_chat_id")
+    voice = field(body, "test_chat")
     check("rules: …with one, they may, and the rule says which",
           voice["can_change"] is True and voice["rule"] == "Only your own Telegram id (your private chat with the bot).",
           voice)
     status, _ = await call(client, "PUT", "/api/addons/whatsapp", BOB_AUTH,
-                           {"settings": {"voice_telegram_chat_id": 424242}})
+                           {"settings": {"test_chat": 424242}})
     status2, refused = await call(client, "PUT", "/api/addons/whatsapp", BOB_AUTH,
-                                  {"settings": {"voice_telegram_chat_id": 111}})
+                                  {"settings": {"test_chat": 111}})
     check("rules: their own id saves, another is refused on the field", status == 200 and status2 == 400
-          and refused["field"] == "voice_telegram_chat_id", refused)
+          and refused["field"] == "test_chat", refused)
     check("rules: the WAHA address is shown to its member, the key and session are not",
           field(body, "url").get("value") == addresses.normalize(WAHA.url) and "value" not in field(body, "session")
           and "value" not in field(body, "api_key"), body["credentials"])
@@ -604,7 +604,7 @@ async def test_rules_and_users(client: TestClient) -> None:
     addons = by_name(body)
     check("rules: an admin acting for a member may change cameras and their Telegram chat",
           addons["cameras"]["can_change"] and field(addons["cameras"], "url")["can_change"]
-          and field(addons["whatsapp"], "voice_telegram_chat_id")["can_change"], addons["cameras"])
+          and field(addons["whatsapp"], "test_chat")["can_change"], addons["cameras"])
     check("rules: an admin acting for a member sees the member's address",
           field(addons["homeassistant"], "host").get("value") == addresses.normalize(HA_B.url))
 
@@ -815,7 +815,8 @@ async def main() -> None:
         await test_other_user(client)
         await test_checks_and_options(client)
         await test_live_effects(client)
-        await test_rules_and_users(client)
+        with testenv.telegram_chat_field():
+            await test_rules_and_users(client)
         await test_web_fixture(client)
     for fake in (HA_A, HA_B, WAHA, FRIGATE):
         await fake.server.close()

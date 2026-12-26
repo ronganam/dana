@@ -173,11 +173,16 @@ const waRo = F.member_readonly_field.body;
 const waRoHtml = C.renderDetail(waRo, {});
 check("read-only field: the member's WAHA address (no origin allowed) has no input, with the reason",
       !inputOf(waRoHtml, "url") && /data-field="url"[\s\S]*Set by an admin/.test(waRoHtml), waRoHtml);
-const voice = C.renderDetail(member.whatsapp, {});
+// No shipped addon has a Telegram chat setting: one added to the payload, as the server sends it.
+const withChat = (item, rule) => ({ ...item, settings: [...item.settings, { name: "test_chat", label: "Test chat", type: "telegram_chat", description: "A Telegram chat",
+    help: "", url: "", placeholder: "", required: false, secret: false, set: false, value: null, default: null, can_change: true, why_not: null, rule }] });
+const memberChat = withChat(member.whatsapp, "Only your own Telegram id (your private chat with the bot).");
+const adminChat = withChat(forMember.whatsapp, null);
+const voice = C.renderDetail(memberChat, {});
 check("telegram chat: a numeric input with the rule for the member",
-      inputOf(voice, "voice_telegram_chat_id").includes('inputmode="numeric"') && voice.includes("Only your own Telegram id"));
+      inputOf(voice, "test_chat").includes('inputmode="numeric"') && voice.includes("Only your own Telegram id"));
 check("admin for the member: cameras and the Telegram chat are editable",
-      C.renderDetail(forMember.cameras, {}).includes('data-name="url"') && inputOf(C.renderDetail(forMember.whatsapp, {}), "voice_telegram_chat_id"));
+      C.renderDetail(forMember.cameras, {}).includes('data-name="url"') && inputOf(C.renderDetail(adminChat, {}), "test_chat"));
 
 // --- what is sent ----------------------------------------------------------------------------------
 check("send: nothing typed → nothing to save", C.buildChanges(admin.homeassistant, { values: {}, remove: [] }) === null);
@@ -193,7 +198,7 @@ check("send: a read-only field is never sent", C.buildChanges(member.cameras, { 
 check("send: removing an optional saved secret sends null",
       JSON.stringify(plain(C.buildChanges(member.whatsapp, { values: {}, remove: ["api_key"] }))) === JSON.stringify({ credentials: { api_key: null } }));
 check("send: a required secret is never removed", C.buildChanges(admin.homeassistant, { values: {}, remove: ["token"] }) === null);
-check("send: a Telegram chat goes as a number", plain(C.buildChanges(forMember.whatsapp, { values: { voice_telegram_chat_id: "-100123" } })).settings.voice_telegram_chat_id === -100123);
+check("send: a Telegram chat goes as a number", plain(C.buildChanges(adminChat, { values: { test_chat: "-100123" } })).settings.test_chat === -100123);
 const haTv = { ...admin.homeassistant, settings: admin.homeassistant.settings.map((f) => (f.name === "tv_entity" ? { ...f, value: "media_player.x" } : f)) };
 check("send: a setting emptied goes back to its default (null)", plain(C.buildChanges(haTv, { values: { tv_entity: "" } })).settings.tv_entity === null);
 check("send: a list setting goes as a list",

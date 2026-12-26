@@ -11,8 +11,8 @@ session; name maps / "me" caches / dedupe are per connection; Carl has no
 tools; saved contacts and the call pipeline's known people per user; a saved
 image is served only to its user; the account is learned at connect,
 by the startup loop (WAHA down → retried) and lazily; inbound events routed by
-``me.id`` to the right user (transcript to that user's Telegram chat only,
-usage row theirs, no direct phone push: the phone add-on puts it in the Inbox), an unknown
+``me.id`` to the right user (the message announced with its transcript as
+theirs only, usage row theirs, no direct phone push: the phone add-on puts it in the Inbox), an unknown
 account dropped, no ``me`` with one / several candidate connections; reading
 shows each message's id and files by name (only voice notes downloaded),
 read_whatsapp_file reads a file by id (untrusted; a made-up id refused), the
@@ -20,9 +20,8 @@ read tools are untrusted, forwarding by id from the user's own session (a
 made-up or unknown id refused) and its approval card; own_chat_id (the
 stored account, else WAHA's me.id cached per connection with a TTL) is a
 plain helper: a send to the user's own chat id asks first like any other, and
-"me" is no special chat id; ✨
-Summarize only for the transcript's user. LiteLLM runs offline
-(``mock_response``); Telegram and phone push are mocked; no network beyond
+"me" is no special chat id. LiteLLM runs offline
+(``mock_response``); phone push is mocked; no network beyond
 localhost.
 """
 
@@ -60,14 +59,11 @@ users.bootstrap()
 from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 testenv.connect_admin("whatsapp", credentials={"url": "http://admin-waha.invalid/api/", "api_key": "admin-key",
-                                               "session": "default"},
-                      settings={"voice_telegram_chat_id": 1001})
+                                               "session": "default"})
 
 from core import assistant_api  # noqa: E402
-from addons.whatsapp import telegram as wa_telegram  # noqa: E402
 from core.addons import webhooks  # noqa: E402
 from core.addons.hooks import signature  # noqa: E402
-import core.telegram_bot as tb  # noqa: E402
 from core import images, notify, usage  # noqa: E402
 from addons.phone.calls import context as call_context  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
@@ -142,9 +138,9 @@ def signed(body: bytes) -> Dict[str, str]:
 def test_import() -> None:
     wa = store.require(ADMIN, "whatsapp")
     # the address is stored normalised (no trailing slash)
-    check("connection: url / key / session as connected, the voice chat setting",
+    check("connection: url / key / session as connected, no settings",
           dict(wa.credentials) == {"url": "http://admin-waha.invalid/api", "api_key": "admin-key", "session": "default"}
-          and wa.settings["voice_telegram_chat_id"] == 1001, (dict(wa.credentials), dict(wa.settings)))
+          and not wa.settings, (dict(wa.credentials), dict(wa.settings)))
     old_names = ("WAHA_URL", "WAHA_API_KEY", "WAHA_TOKEN", "WAHA_SESSION", "WHATSAPP_VOICE_TELEGRAM_CHAT_ID")
     root = testenv.SERVER
     readers = []
@@ -152,7 +148,7 @@ def test_import() -> None:
         text = path.read_text(encoding="utf-8")
         readers += [f"{path.relative_to(root)}: {n}" for n in old_names if re.search(rf'["\']{n}["\']', text)]
     check("old env names: read by nothing", not readers, readers)
-    check("no owner-specific defaults in the addon (no default address, no voice chat)",
+    check("no owner-specific defaults in the addon (no default address)",
           all(f.default is None for f in store.get_addon("whatsapp").credentials + store.get_addon("whatsapp").settings)
           and not re.search(r"https?://waha\.", "".join(p.read_text(encoding="utf-8")
                                                for p in (root / "addons" / "whatsapp").glob("*.py"))))
@@ -168,8 +164,7 @@ async def test_connect() -> None:
     store.update(ADMIN, "whatsapp", credentials={"url": WA_A.url, "api_key": "key-a"})
     check("credentials change: the stored account is forgotten",
           store.require(ADMIN, "whatsapp").account in (None, ""))
-    store.connect(BOB, "whatsapp", credentials={"url": WA_B.url, "api_key": "key-b", "session": "bob"},
-                  settings={"voice_telegram_chat_id": 2002})
+    store.connect(BOB, "whatsapp", credentials={"url": WA_B.url, "api_key": "key-b", "session": "bob"})
     for addon in ("tasks", "people"):
         store.connect(BOB, addon)
     learned = await until(lambda: store.require(ADMIN, "whatsapp").account == A_ACCOUNT
@@ -520,16 +515,6 @@ def voice_event(me: Optional[str], session: str, mid: str, media_root: str) -> D
     return body
 
 
-def make_bot() -> tb.TelegramBot:
-    bot = tb.TelegramBot.__new__(tb.TelegramBot)
-    bot.bot = AsyncMock()
-    return bot
-
-
-def sent_chats(bot) -> List[int]:
-    return [c.kwargs["chat_id"] for c in bot.bot.send_message.await_args_list]
-
-
 def usage_rows() -> List[Tuple[str, str, str]]:
     usage.flush_sync()
     with get_db_connection() as conn:
@@ -538,30 +523,36 @@ def usage_rows() -> List[Tuple[str, str, str]]:
 
 
 async def test_inbound() -> None:
-    bot = make_bot()
-    notify.register_telegram(bot)
+    announced: List[str] = []  # the user of each message announced with a transcript
+    real_announce = events.event_types.announce_message
+
+    def announce(user, payload, names, transcript=""):
+        if transcript:
+            assert transcript == f"transcript for {user.name}", transcript
+            announced.append(user.id)
+        return real_announce(user, payload, names, transcript)
+
     phone = AsyncMock(return_value=True)
     app = web.Application()
     setup_auth(app)
     webhooks.setup(app)
-    try:
+    with patch.object(events.event_types, "announce_message", announce):
         async with TestClient(TestServer(app)) as http:
-            phone_patch = patch.object(events.notify, "push_notify", phone)
+            phone_patch = patch.object(notify, "push_notify", phone)
             phone_patch.start()
             async def post(body) -> int:
-                n = len(bot.bot.send_message.await_args_list)
+                n = len(announced)
                 raw = json.dumps(body).encode()
                 r = await http.post("/webhook/whatsapp/waha", headers=signed(raw), data=raw)
                 assert r.status == 200
-                await until(lambda: len(bot.bot.send_message.await_args_list) > n, timeout=1.5)
+                await until(lambda: len(announced) > n, timeout=1.5)
                 await asyncio.sleep(0.05)
                 return r.status
 
             WA_A.calls(), WA_B.calls()
             await post(voice_event(A_ACCOUNT, "default", "A1", WA_A.root))
-            check("inbound: the admin's account → transcript to the admin's chat only (with ✨ Summarize)",
-                  sent_chats(bot) == [1001] and "transcript for" in bot.bot.send_message.await_args.kwargs["text"]
-                  and bot.bot.send_message.await_args.kwargs["reply_markup"] is not None, sent_chats(bot))
+            check("inbound: the admin's account → announced with its transcript as the admin's only",
+                  announced == [ADMIN.id], announced)
             check("inbound: no direct phone push from the whatsapp addon (the phone addon's Inbox carries it)",
                   phone.await_count == 0)
             check("inbound: downloaded from the admin's WAHA with their key only",
@@ -570,37 +561,36 @@ async def test_inbound() -> None:
                                                                             "whatsapp:false_100000000000417@lid_A1")],
                   usage_rows())
 
-            bot.bot.send_message.reset_mock()
+            announced.clear()
             await post(voice_event("972500000002:7@s.whatsapp.net", "bob", "B1", WA_B.root))
-            check("inbound: Bob's account (device-suffixed id) → his chat only", sent_chats(bot) == [2002],
-                  sent_chats(bot))
+            check("inbound: Bob's account (device-suffixed id) → his only", announced == [BOB.id],
+                  announced)
             check("inbound: Bob's from his WAHA only", {c[2] for c in WA_B.calls()} == {"key-b"} and not WA_A.calls())
             check("inbound: usage row carries Bob", usage_rows()[-1][0] == BOB.id, usage_rows())
 
-            bot.bot.send_message.reset_mock()
+            announced.clear()
             await post(voice_event(A_ACCOUNT, "default", "A1", WA_A.root))
-            check("inbound: redelivery deduped (per connection)", sent_chats(bot) == [])
+            check("inbound: redelivery deduped (per connection)", announced == [])
             await post(voice_event(B_ACCOUNT, "bob", "A1", WA_B.root))
-            check("inbound: the same message id for another connection is not a duplicate", sent_chats(bot) == [2002])
+            check("inbound: the same message id for another connection is not a duplicate", announced == [BOB.id])
 
-            bot.bot.send_message.reset_mock()
+            announced.clear()
             WA_A.calls(), WA_B.calls()
             n_usage = len(usage_rows())
             await post(voice_event("972599999999@c.us", "default", "U1", WA_A.root))
-            check("inbound: an account nobody has → dropped (nothing sent, nothing transcribed, WAHA not asked)",
-                  sent_chats(bot) == [] and len(usage_rows()) == n_usage and not WA_A.calls() and not WA_B.calls())
+            check("inbound: an account nobody has → dropped (nothing announced, nothing transcribed, WAHA not asked)",
+                  announced == [] and len(usage_rows()) == n_usage and not WA_A.calls() and not WA_B.calls())
 
             await post(voice_event(None, "bob", "N1", WA_B.root))
-            check("inbound: no me, one connection with that session → that user", sent_chats(bot) == [2002],
-                  sent_chats(bot))
-            bot.bot.send_message.reset_mock()
+            check("inbound: no me, one connection with that session → that user", announced == [BOB.id],
+                  announced)
+            announced.clear()
             await post(voice_event(None, "nobody", "N2", WA_B.root))
-            check("inbound: no me, no connection with that session → dropped", sent_chats(bot) == [])
-            store.connect(CARL, "whatsapp", credentials={"url": WA_B.url, "api_key": "key-b", "session": "default"},
-                          settings={"voice_telegram_chat_id": 3003})
+            check("inbound: no me, no connection with that session → dropped", announced == [])
+            store.connect(CARL, "whatsapp", credentials={"url": WA_B.url, "api_key": "key-b", "session": "default"})
             await asyncio.sleep(0.1)
             await post(voice_event(None, "default", "N3", WA_A.root))
-            check("inbound: no me, several connections with that session → dropped", sent_chats(bot) == [])
+            check("inbound: no me, several connections with that session → dropped", announced == [])
             store.disconnect(CARL, "whatsapp")
             WA_A.calls(), WA_B.calls()
 
@@ -609,29 +599,7 @@ async def test_inbound() -> None:
             accounts._retry_at.clear()
             await post(voice_event(B_ACCOUNT, "bob", "L1", WA_B.root))
             check("inbound: account learned lazily, the event then routed to Bob",
-                  sent_chats(bot) == [2002] and store.require(BOB, "whatsapp").account == B_ACCOUNT, sent_chats(bot))
-
-            # ✨ Summarize: only the transcript's user.
-            key = next(k for k, e in wa_telegram._transcripts.items() if e["user_id"] == ADMIN.id)
-            sent_data = [c.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
-                         for c in bot.bot.send_message.await_args_list if c.kwargs.get("reply_markup")]
-            check("summarize: the button is the whatsapp addon's (a:whatsapp:<key>, at most 64 bytes)",
-                  all(d.startswith("a:whatsapp:") and len(d.encode()) <= 64 for d in sent_data) and sent_data)
-
-            def callback():
-                return SimpleNamespace(data=f"a:whatsapp:{key}", answer=AsyncMock(),
-                                       message=SimpleNamespace(chat=SimpleNamespace(id=1001), edit_text=AsyncMock()))
-            summarize = AsyncMock(return_value="short")
-            with patch.object(wa_telegram, "summarize_text", summarize):
-                cb = callback()
-                await bot.handle_addon_button(cb, BOB)
-                check("summarize: refused for another user (alert, nothing summarized, message untouched)",
-                      summarize.await_count == 0 and cb.answer.await_args.kwargs.get("show_alert") is True
-                      and not cb.message.edit_text.await_count)
-                cb = callback()
-                await bot.handle_addon_button(cb, ADMIN)
-                check("summarize: works for the transcript's user", summarize.await_count == 1
-                      and "✨ Summary" in cb.message.edit_text.await_args.args[0])
+                  announced == [BOB.id] and store.require(BOB, "whatsapp").account == B_ACCOUNT, announced)
 
             # A session WhatsApp signed out: Bob's connection needs reconnecting, nobody else's.
             def status_event(status: str) -> Dict[str, Any]:
@@ -647,41 +615,6 @@ async def test_inbound() -> None:
             check("session.status: working again clears it", await until(lambda: store.reconnects(BOB) == []),
                   store.reconnects(BOB))
             phone_patch.stop()
-    finally:
-        notify.register_telegram(None)
-
-
-def test_startup_report() -> None:
-    records: List[logging.LogRecord] = []
-
-    class Grab(logging.Handler):
-        def emit(self, record):
-            records.append(record)
-
-    from addons.whatsapp import hooks as wa_hooks
-    handler = Grab()
-    level = wa_hooks.logger.level
-    wa_hooks.logger.setLevel(logging.INFO)
-    wa_hooks.logger.addHandler(handler)
-    try:
-        # a value stored before chat settings were validated (store.update refuses it now)
-        with get_db_connection() as conn:
-            conn.execute("UPDATE connections SET settings = json_set(settings, '$.voice_telegram_chat_id', 'nope') "
-                         "WHERE user_id = ? AND addon = 'whatsapp'", (BOB.id,))
-            conn.commit()
-        store.invalidate()
-        for u in (ADMIN, BOB):
-            wa_hooks.report_voice_chat(u)
-    finally:
-        wa_hooks.logger.removeHandler(handler)
-        wa_hooks.logger.setLevel(level)
-        store.update(BOB, "whatsapp", settings={"voice_telegram_chat_id": 2002})
-    text = [r.getMessage() for r in records]
-    check("startup: where each user's transcripts go is reported per connection",
-          any(ADMIN.id in t and "chat 1001" in t for t in text)
-          and any(BOB.id in t and "NOT" in t and r.levelno == logging.WARNING for t, r in zip(text, records))
-          and not any("Inbox" in t for t in text)
-          and not any(CARL.id in t for t in text), text)
 
 
 async def main() -> None:
@@ -696,7 +629,6 @@ async def main() -> None:
     await test_pin_send()
     await test_own_chat()
     await test_inbound()
-    test_startup_report()
     await WA_A.server.close()
     await WA_B.server.close()
 

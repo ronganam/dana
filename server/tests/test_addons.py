@@ -309,17 +309,17 @@ def test_credentials():
     secret = "waha-secret-" + Fernet.generate_key().decode()[:16]
     conn = store.connect(MEMBER_USER, "whatsapp", credentials={"url": "http://waha.test", "api_key": secret,
                                                                "session": "s1"},
-                         settings={"voice_telegram_chat_id": 42}, account="972500000000@c.us")
+                         settings={"test_chat": 42}, account="972500000000@c.us")
     check("credentials: round trip", dict(conn.credentials) == {"url": "http://waha.test", "api_key": secret,
                                                                  "session": "s1"}, str(dict(conn.credentials)))
     check("credentials: settings and account kept",
-          conn.settings["voice_telegram_chat_id"] == 42 and conn.account == "972500000000@c.us")
+          conn.settings["test_chat"] == 42 and conn.account == "972500000000@c.us")
     with sqlite3.connect(str(DATABASE_PATH)) as raw:
         stored = raw.execute("SELECT credentials, settings FROM connections WHERE user_id = ? AND addon = 'whatsapp'",
                              (MEMBER_USER.id,)).fetchone()
     check("credentials: stored as a Fernet token, not plaintext",
           stored[0].startswith("gAAAA") and secret not in stored[0] and "waha.test" not in stored[0])
-    check("credentials: settings are plain JSON", stored[1] == '{"voice_telegram_chat_id": 42}', stored[1])
+    check("credentials: settings are plain JSON", stored[1] == '{"test_chat": 42}', stored[1])
     check("credentials: the plaintext is nowhere in the database file", secret.encode() not in raw_db_bytes())
     check("credentials: a required credential is checked",
           raises(lambda: store.connect(users.create("NoCreds", MEMBER), "calendar"), ValueError, "refresh_token"))
@@ -464,7 +464,8 @@ async def main():
     test_per_user_lists()
     await test_execution()
     await test_needs()
-    test_credentials()
+    with testenv.telegram_chat_field():
+        test_credentials()
     test_settings_and_cache()
     test_onboarding_words()
     test_key()

@@ -206,8 +206,7 @@ connect_addons() {
     echo "==> Connecting the admin's addons to the stubs (bin/dana addons connect)"
     _connect homeassistant 'host=http://stubs:8123\ntoken=local-ha-token-a\n' \
         phone_battery_sensor=sensor.robin_phone_battery
-    _connect whatsapp 'url=http://stubs:3000/api\napi_key=local-waha-key\nsession=default\n' \
-        voice_telegram_chat_id=111111111
+    _connect whatsapp 'url=http://stubs:3000/api\napi_key=local-waha-key\nsession=default\n'
     _connect calendar 'refresh_token=local-google-refresh-token\n' calendar_id=primary
     _connect cameras '' url=http://stubs:5000
     _connect ops ''

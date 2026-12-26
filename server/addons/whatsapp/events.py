@@ -13,10 +13,7 @@ and the phone addon's suggestions from WhatsApp). Beyond that we only act on
 downloaded from the user's WAHA and transcribed (``core/llm.transcribe``,
 usage theirs) before the message is announced, so its event carries the
 transcript: the phone addon puts it on the voice note's Inbox row and in one
-phone notification (addons/phone/notifications/voice.py). Telegram gets it
-only when the user chose a chat for it (the ``voice_telegram_chat_id``
-setting), where the transcript carries a "✨ Summarize" button handled by
-addons/whatsapp/telegram.py.
+phone notification (addons/phone/notifications/voice.py).
 """
 
 import logging
@@ -25,12 +22,11 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from core import llm, notify, users
+from core import llm, users
 from core.addons import Connection
-from addons.whatsapp import accounts, event_types, messages, telegram
+from addons.whatsapp import accounts, event_types, messages
 from addons.whatsapp.client import (api_url, config, download_media_bytes, get_chat_id_to_name_map,
-                                          get_message_sender_name, session_status, signature)
-from addons.whatsapp.config import voice_chat_id
+                                          session_status, signature)
 
 logger = logging.getLogger(__name__)
 
@@ -120,10 +116,9 @@ async def _resolve_media_url(conn: Connection, payload: Dict[str, Any]) -> Optio
     return None
 
 
-async def _voice_note(conn: Connection, payload: Dict[str, Any], message_id: str, mapping: Dict[str, str]) -> str:
-    """An incoming 1:1 voice note: download → transcribe (→ Telegram when the user
-    chose a chat for it). Returns the transcript ("" for anything else, or when
-    it could not be transcribed); the announced event carries it to the phone."""
+async def _voice_note(conn: Connection, payload: Dict[str, Any], message_id: str) -> str:
+    """An incoming 1:1 voice note: download → transcribe. Returns the
+    transcript ("" for anything else, or when it could not be transcribed); the announced event carries it to the phone."""
     if payload.get("fromMe"):
         logger.debug(f"Ignoring outgoing WhatsApp message {message_id}")
         return ""
@@ -160,11 +155,6 @@ async def _voice_note(conn: Connection, payload: Dict[str, Any], message_id: str
         return ""
     logger.info(f"Transcribed WhatsApp voice message {message_id}: {transcript[:100]!r}")
     messages.remember_transcript(conn, message_id, transcript)
-
-    chat_id = voice_chat_id(conn)
-    if chat_id is not None:
-        sender = get_message_sender_name(payload, mapping) or "Unknown"
-        await telegram.send_voice(conn.user, chat_id, sender, transcript, message_id)
     return transcript
 
 
@@ -184,10 +174,8 @@ async def process_event(conn: Connection, data: Dict[str, Any]) -> None:
     """Handle one WAHA event for ``conn`` (whose WhatsApp it is), as its user.
 
     Every new message is announced (``whatsapp.message.received``); an
-    incoming 1:1 voice message is first downloaded and transcribed (and sent
-    to Telegram when the user chose a chat for it), and its event carries the
-    transcript. Never
-    raises; errors are logged so the webhook always stays healthy.
+    incoming 1:1 voice message is first downloaded and transcribed, and its
+    event carries the transcript. Never raises; errors are logged so the webhook always stays healthy.
     """
     with users.acting_as(conn.user):
         await _process(conn, data)
@@ -229,7 +217,7 @@ async def _process(conn: Connection, data: Dict[str, Any]) -> None:
         # An incoming 1:1 voice note is transcribed first, so the event carries its text.
         transcript = ""
         try:
-            transcript = await _voice_note(conn, payload, message_id, mapping)
+            transcript = await _voice_note(conn, payload, message_id)
         except Exception as e:
             logger.error(f"Handling WhatsApp voice message {message_id} failed: {e}", exc_info=True)
         try:

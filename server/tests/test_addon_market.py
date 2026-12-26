@@ -258,8 +258,7 @@ async def test_list(c: TestClient) -> None:
     check("list: an official addon's needs and touches (WhatsApp: a WAHA server, optional keys; its server, "
           "acting outside, stored credentials, other addons' data)",
           [n["kind"] for n in wa["needs"] if not n["optional"]] == ["hardware", "account"]
-          and {"kind": "env", "what": "TELEGRAM_BOT_TOKEN", "optional": True}.items() <= next(
-              n for n in wa["needs"] if n["what"] == "TELEGRAM_BOT_TOKEN").items()
+          and [(n["kind"], n["what"].split(":")[0]) for n in wa["needs"] if n["optional"]] == [("account", "a transcription model")]
           and not any(n["what"] == "WAHA_WEBHOOK_SECRET" for n in wa["needs"])
           and wa["touches"] == {"hosts": ["your WAHA server"], "acts_outside": True, "stores_credentials": True,
                                 "reads": ["knowledge", "people"]}, wa)

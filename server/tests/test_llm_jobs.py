@@ -42,7 +42,7 @@ helper = llm.thinking_kwargs(llm.SONNET, llm.effort_for("task_emoji_x", "chat"),
 check("claude: chat helpers think at low effort", helper.get("output_config") == {"effort": "low"}, str(helper))
 check("claude: a tiny max_tokens leaves room for thinking", helper["max_tokens"] >= 1024, str(helper))
 check("effort: a user-started purpose without one keeps the model's default",
-      llm.effort_for("voice_summary") == "" and "output_config" not in llm.thinking_kwargs(llm.HAIKU, "", {}))
+      llm.effort_for("speech_check") == "" and "output_config" not in llm.thinking_kwargs(llm.HAIKU, "", {}))
 check("effort: search thinks at medium", llm.effort_for("chat", "search") == "medium"
       and llm.thinking_kwargs(llm.SONNET, "medium", {}).get("output_config") == {"effort": "medium"})
 check("effort: background purposes think at low", llm.effort_for("wake_briefing") == "low"

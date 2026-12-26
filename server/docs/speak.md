@@ -132,7 +132,7 @@ Every other sender goes straight to `core.notify.send` (or the phone's `push`), 
 | `core/briefing.py` | Meeting cards | Tied to the minute the meeting starts, and shown, not told |
 | `addons/phone/notifications/digest.py` | The digest of notifications, on Telegram | At the hours of its setting; the phone's app shows none (what needs the user is there by itself, `docs/shade.md`) |
 | `addons/phone/notifications/escalation.py` | Urgent notifications, said again when not seen | Someone else said it, and it is urgent now |
-| `addons/phone/notifications/actions.py`, `addons/phone/notifications/voice.py`, `addons/whatsapp/telegram.py` | A button pressed on a notification; the words of a voice note | The answer to a press; the message itself, readable |
+| `addons/phone/notifications/actions.py`, `addons/phone/notifications/voice.py` | A button pressed on a notification; the words of a voice note | The answer to a press; the message itself, readable |
 | `addons/money/otp.py` | A sign-in code is needed; signed in | The user is signing in, and the code runs out |
 | `core/connector/notices.py` | A connected app's first call, a new address, a limit reached, wrong keys, an end date a week away | Security: never held or lowered |
 | `core/live.py` | Live activities | A state that is shown while it lasts |

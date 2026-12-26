@@ -188,10 +188,11 @@ def test_addons(tmp: Path) -> None:
     rc, _, err = run("addons", "connect", "bob", "whatsapp", "--credentials-stdin", stdin="api_key=k\n")
     check("connect: a missing required credential is refused", rc == 1 and "needs" in err
           and not store.is_connected(users.get(bob.id), "whatsapp"), err)
-    rc, out, _ = run("addons", "connect", "bob", "whatsapp", "--credentials-stdin", "voice_telegram_chat_id=-100123",
-                     stdin="url=http://waha-bob.invalid\nsession=bob\n")
-    check("connect: a JSON value is stored as JSON (a chat id as a number)",
-          rc == 0 and store.get(users.get(bob.id), "whatsapp").settings["voice_telegram_chat_id"] == -100123, out)
+    with testenv.telegram_chat_field():
+        rc, out, _ = run("addons", "connect", "bob", "whatsapp", "--credentials-stdin", "test_chat=-100123",
+                         stdin="url=http://waha-bob.invalid\nsession=bob\n")
+        check("connect: a JSON value is stored as JSON (a chat id as a number)",
+              rc == 0 and store.get(users.get(bob.id), "whatsapp").settings["test_chat"] == -100123, out)
     rc, _, _ = run("addons", "disconnect", "bob", "whatsapp")
     rc, _, err = run("addons", "update", "bob", "calendar", "calendar_id=x")
     check("update: not connected → told to connect", rc == 1 and "addons connect" in err)

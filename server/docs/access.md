@@ -204,9 +204,7 @@ it is built; the core never imports it. Reminders, the wake briefing, the
 weekly review and the notification digest use it. Phone push is per user and
 separate (`addons/phone/push.py`: `await push.send(user, type, data)` /
 `push.notify(user, title, text, …)` reach only that user's devices; nothing
-without the `phone` addon). A user's inbound voice-note transcripts go
-to the chat of their `whatsapp` setting `voice_telegram_chat_id`
-(`notify.whatsapp_voice(user, chat_id, …)`, docs/whatsapp.md).
+without the `phone` addon).
 
 ## Access level
 
@@ -420,8 +418,7 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   conflict: `account_conflict` in `/api/addons` for that user (present
   only then), `bin/dana addons show`, and a warning in the log
   naming both user ids (no message content).
-- **Telegram chats.** `Field(type=TELEGRAM_CHAT)` (WhatsApp
-  `voice_telegram_chat_id`): stored as a number. A user without
+- **Telegram chats.** `Field(type=TELEGRAM_CHAT)`: stored as a number. A user without
   `manage_users` may set only one of their own Telegram ids (their private
   chat with the bot); a group chat (a negative id) is set by an admin.
 - **User-triggered fetches** (`core/outbound.py`). A download a user starts
@@ -611,7 +608,7 @@ has a natural seam: `homeassistant/client.py` + `home_map.py`,
 - **credentials**: fields needed to connect (empty for built-in services).
   Stored encrypted (see "Credentials").
 - **settings**: per-user choices (which Home Assistant entities are "me", the
-  Telegram chat voice transcripts go to, …), plain JSON, with declared defaults.
+  calendars to read, …), plain JSON, with declared defaults.
 - a field's **type** (`Field(type=…)`): `TEXT` (default), `ADDRESS` (a
   service's base URL), `NAME` (an identifier such as a WAHA session),
   or `TELEGRAM_CHAT` (a chat id); `store` validates and normalises them for every
@@ -774,7 +771,7 @@ Rules:
 | `people` | people, briefs | none | none | built in, no sharing; people, their numbers (unique per user), briefs and the call card per user; calls / notifications linked only from the user's own (both by their `user_id`, `activity.calls_sql` / `notifications_sql`) (docs/people.md) |
 | `phone` | the Android phone: push, notifications Inbox, calls and suggestions, app icons (files per user under `app-icons/<user id>/`) | none (each device pairs and gets its own token; its push registration is keyed by that device) | none | built in. Devices, push events (one `seq` numbering for the server, each event fetched only by its user), notifications (FTS, rules, summaries, declines, action requests, digest state), calls (uploads, recordings, transcripts, labels, FTS search, processing / reanalysis / backfill as the owner), call and notification suggestions (only their owner's: listed, accepted, dismissed, edited, undone, popped up), context chats on them, the self-check marks `push` / `notification_sync` / `triage`, the calls check and the loops per user; `/api/phone/*`, `/api/notifications/*`, `/api/calls/*` and `/api/suggestions/*` for the caller, 403 `not_connected` without the addon (docs/notifications.md, docs/calls.md) |
 | `homeassistant` | Home Assistant | `host` (an address), `token` | `phone_battery_sensor` (the dashboards' Batteries widget default), `tv_entity` (the TV's media player `tv_open` / `tv_volume` / `control_android_tv` use when not given one; its device's other players are used too) + `tv_channel_command` (an ADB command with `{channel}` for `control_android_tv`'s `watch_channel`, e.g. a TV provider app's deep link; unset: no channel changes); `connector_domains` (default `light, fan, climate, media_player, cover`) and `connector_cover_classes` (default `awning, blind, curtain, shade, shutter, window`): what a connected app's `control_home_device` may run without asking ("Home Assistant" below) | no limits on Dana's side: whatever the token can do. Everything per connection: REST / WebSocket clients, zones, states cache, home map, media players' details. Tools, `/api/ha/*` (zone import included), the HA camera proxies (which also need `cameras`): the caller's connection, 403 `not_connected` without it |
-| `whatsapp` | WAHA | `url` (an address), `api_key` (optional), `session` (a name, not one another user's connection uses) | `voice_telegram_chat_id` (none): the user's voice-transcript chat (their own Telegram id unless an admin sets it) | account: the session's WhatsApp id, learned from WAHA (routes inbound events, see "Inbound"). Tools, name maps, "me", dedupe, saved contacts (`whatsapp_contacts`) and the images its tools save per connection / user (docs/whatsapp.md). No HTTP endpoint of its own besides the inbound webhook |
+| `whatsapp` | WAHA | `url` (an address), `api_key` (optional), `session` (a name, not one another user's connection uses) | none | account: the session's WhatsApp id, learned from WAHA (routes inbound events, see "Inbound"). Tools, name maps, "me", dedupe, saved contacts (`whatsapp_contacts`) and the images its tools save per connection / user (docs/whatsapp.md). No HTTP endpoint of its own besides the inbound webhook |
 | `calendar` | Google Calendar | `refresh_token` (from the Google sign-in, "Google account") | `calendar_id` (`primary`): where new events go, `selected_calendars` (none): ids of the calendars shown and searched (none chosen: `calendar_id`) | OAuth client id/secret are server-wide. The tools take a calendar by name or ID (default: `calendar_id` for writes, the selected ones for `search_calendar`), times as `YYYY-MM-DDTHH:MM` (the user's zone) or `YYYY-MM-DD` (all day; an end names the last day); `search_calendar` defaults to today + 30 days (with a query: a year back and ahead) and cuts descriptions; `update_event` with only a new start keeps the event's length. Tools, `/api/calendar/*`, undo of events, accepting an event suggestion and the composers' calendar reads (Now, briefing, meeting cards, weekly review, the `calendar` self-check) use the acting user's connection; credentials (access token) and today's events cached per connection; 403 `not_connected` without it. No sharing on Dana's side: calendars Google shares with a user show through their own account (docs/now.md). Watches: `calendar.event.starting` (`addons/calendar/event_types.py`, the `starting` job every minute) is emitted once per event start per user about 10 minutes before a timed event (not all-day, started or declined ones) with `{event_id, title, start, end (local ISO), location, attendees (comma-joined, without the user), minutes_before, description (short, plain)}`; the next hour is read per connection every 5 minutes; each emit is claimed in `calendar_starting` (user, event id, start: once across restarts, again for a moved event), whose rows are its history (pruned after 30 days) |
 | `contacts` | Google Contacts | `refresh_token` (from the Google sign-in) | none | a copy of the user's contacts, synced in the background (`CONTACTS_SYNC_MINUTES`) and deleted on disconnect; search / read tools, `add_contact` / `update_contact` ask first; fills the user's people and names unknown callers (docs/contacts.md) |
 | `gmail` | Gmail | `refresh_token` (from the Google sign-in) | none | account: the mailbox address. Chat tools only (`Addon(realtime=False)`: not offered or run in realtime voice), but the sends, offered there and handed to the chat for the card; sending asks first, other changes have Undo; reading tools are `untrusted_result`; no mail is stored. Watches: `gmail.email.received` from the inbox's history every minute (the `inbox` job; `gmail_inbox` / `gmail_received`: docs/gmail.md, "New mail for watches") |
@@ -1213,7 +1210,7 @@ uploads, recordings, transcripts, labels, FTS search, processing and
 reanalysis as the owner, call suggestions, pop-ups, context chats, audio
 retention, startup resume, the backfill, the calls self-check); their Home
 Assistant (tools, endpoints, zones, home map); their WhatsApp (tools, caches, saved contacts, inbound
-voice notes and their Telegram chat); their Google Calendar (tools,
+voice notes); their Google Calendar (tools,
 `/api/calendar/*`, the selected calendars, event undo, today's events in Now,
 the briefing, meeting cards, the weekly review, the `calendar` self-check);
 their Frigate (every camera endpoint and its caches). Saved images

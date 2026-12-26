@@ -25,7 +25,7 @@ The choice sets every job's default (`llm.model`, `llm.model_for`: chat → bala
 
 | Variable | Used for |
 |---|---|
-| `MODEL` | Telegram + trigger agent runs, small helpers (task emoji/group, WhatsApp name matching, voice-note and media summaries) |
+| `MODEL` | Telegram + trigger agent runs, small helpers (task emoji/group, WhatsApp name matching, media summaries) |
 | `BACKGROUND_MODEL` | default for the structured jobs below |
 | `CALL_ANALYSIS_MODEL` | call analysis (→ `BACKGROUND_MODEL`) |
 | `NOTIFICATION_MODEL` | notification triage (the LLM judge), notification → task/event extraction and Inbox summaries (→ `BACKGROUND_MODEL`) |

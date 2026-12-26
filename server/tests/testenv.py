@@ -29,6 +29,7 @@ store or use the developer's real credentials, so this:
 """
 
 import atexit
+import contextlib
 import os
 import shutil
 import subprocess
@@ -202,3 +203,18 @@ def connect_admin(addon: str, credentials: Optional[dict] = None, settings: Opti
         store.update(admin, addon, credentials=credentials, settings=settings)
     else:
         store.connect(admin, addon, credentials=credentials, settings=settings)
+
+
+@contextlib.contextmanager
+def telegram_chat_field(addon: str = "whatsapp", name: str = "test_chat"):
+    """Give ``addon`` a setting ``name`` of type ``TELEGRAM_CHAT`` for the block (no shipped addon
+    has one): what the store, the API and the rules do with that type of field."""
+    from core.addons import TELEGRAM_CHAT, Field
+    from core.addons.addon import get_addon
+    target = get_addon(addon)
+    before = target.settings
+    target.settings = (*before, Field(name, "A Telegram chat (tests)", type=TELEGRAM_CHAT, label="Test chat"))
+    try:
+        yield name
+    finally:
+        target.settings = before

@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.20.0",
+   "dana_version": "10.22.1",
    "entries": [
     {
      "author": "Someone",
@@ -211,12 +211,6 @@
      "optional": true,
      "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
      "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-    },
-    {
-     "kind": "env",
-     "optional": true,
-     "what": "TELEGRAM_BOT_TOKEN",
-     "why": "Sends the voice-note transcripts to your Telegram"
     }
    ],
    "options": false,
@@ -236,22 +230,7 @@
      "url": null
     }
    ],
-   "settings": [
-    {
-     "can_change": true,
-     "default": null,
-     "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-     "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-     "label": "Send voice-note transcripts to",
-     "name": "voice_telegram_chat_id",
-     "placeholder": "123456789",
-     "rule": "A Telegram chat id: a person's own id, or a group's (a negative number).",
-     "type": "telegram_chat",
-     "url": null,
-     "value": null,
-     "why_not": null
-    }
-   ],
+   "settings": [],
    "setup": [
     "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
     "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",
@@ -938,7 +917,7 @@
        "can_change": true,
        "default": true,
        "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
-       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). You tap Send; how many a day is in How Dana tells you. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -1270,12 +1249,6 @@
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
        "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-      },
-      {
-       "kind": "env",
-       "optional": true,
-       "what": "TELEGRAM_BOT_TOKEN",
-       "why": "Sends the voice-note transcripts to your Telegram"
       }
      ],
      "options": false,
@@ -1295,22 +1268,7 @@
        "url": null
       }
      ],
-     "settings": [
-      {
-       "can_change": true,
-       "default": null,
-       "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-       "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-       "label": "Send voice-note transcripts to",
-       "name": "voice_telegram_chat_id",
-       "placeholder": "123456789",
-       "rule": "A Telegram chat id: a person's own id, or a group's (a negative number).",
-       "type": "telegram_chat",
-       "url": null,
-       "value": null,
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
       "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",
@@ -3267,7 +3225,7 @@
        "can_change": true,
        "default": true,
        "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
-       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). You tap Send; how many a day is in How Dana tells you. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -3558,12 +3516,6 @@
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
        "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-      },
-      {
-       "kind": "env",
-       "optional": true,
-       "what": "TELEGRAM_BOT_TOKEN",
-       "why": "Sends the voice-note transcripts to your Telegram"
       }
      ],
      "options": false,
@@ -3583,22 +3535,7 @@
        "url": null
       }
      ],
-     "settings": [
-      {
-       "can_change": true,
-       "default": null,
-       "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-       "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-       "label": "Send voice-note transcripts to",
-       "name": "voice_telegram_chat_id",
-       "placeholder": "123456789",
-       "rule": "A Telegram chat id: a person's own id, or a group's (a negative number).",
-       "type": "telegram_chat",
-       "url": null,
-       "value": 424242,
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
       "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",
@@ -5473,7 +5410,7 @@
        "can_change": true,
        "default": true,
        "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
-       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). You tap Send; how many a day is in How Dana tells you. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -5765,12 +5702,6 @@
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
        "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-      },
-      {
-       "kind": "env",
-       "optional": true,
-       "what": "TELEGRAM_BOT_TOKEN",
-       "why": "Sends the voice-note transcripts to your Telegram"
       }
      ],
      "options": false,
@@ -5790,22 +5721,7 @@
        "url": null
       }
      ],
-     "settings": [
-      {
-       "can_change": true,
-       "default": null,
-       "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-       "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-       "label": "Send voice-note transcripts to",
-       "name": "voice_telegram_chat_id",
-       "placeholder": "123456789",
-       "rule": "A Telegram chat id: a person's own id, or a group's (a negative number).",
-       "type": "telegram_chat",
-       "url": null,
-       "value": null,
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
       "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",
@@ -7601,7 +7517,7 @@
        "can_change": true,
        "default": true,
        "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
-       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). You tap Send; how many a day is in How Dana tells you. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -7892,34 +7808,13 @@
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
        "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-      },
-      {
-       "kind": "env",
-       "optional": true,
-       "what": "TELEGRAM_BOT_TOKEN",
-       "why": "Sends the voice-note transcripts to your Telegram"
       }
      ],
      "options": false,
      "pages": [],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": null,
-       "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-       "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-       "label": "Send voice-note transcripts to",
-       "name": "voice_telegram_chat_id",
-       "placeholder": "123456789",
-       "rule": "Only your own Telegram id (your private chat with the bot).",
-       "type": "telegram_chat",
-       "url": null,
-       "value": 424242,
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
       "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",
@@ -9722,7 +9617,7 @@
        "can_change": true,
        "default": true,
        "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
-       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). You tap Send; how many a day is in How Dana tells you. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -10013,34 +9908,13 @@
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
        "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-      },
-      {
-       "kind": "env",
-       "optional": true,
-       "what": "TELEGRAM_BOT_TOKEN",
-       "why": "Sends the voice-note transcripts to your Telegram"
       }
      ],
      "options": false,
      "pages": [],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": null,
-       "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-       "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-       "label": "Send voice-note transcripts to",
-       "name": "voice_telegram_chat_id",
-       "placeholder": "123456789",
-       "rule": "Only your own Telegram id (your private chat with the bot).",
-       "type": "telegram_chat",
-       "url": null,
-       "value": 424242,
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
       "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",
@@ -11843,7 +11717,7 @@
        "can_change": true,
        "default": true,
        "description": "Prepare an answer to a question that waited 15 minutes, for the user to change and send themselves",
-       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). Nothing is sent until you tap Send. Needs the add-on How you write.",
+       "help": "In your words, after looking for what it needs in what you connected (calendar, mail, chats, payments…). You tap Send; how many a day is in How Dana tells you. Needs the add-on How you write.",
        "label": "Prepare answers",
        "name": "prepare_answers",
        "placeholder": "",
@@ -12134,34 +12008,13 @@
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
        "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-      },
-      {
-       "kind": "env",
-       "optional": true,
-       "what": "TELEGRAM_BOT_TOKEN",
-       "why": "Sends the voice-note transcripts to your Telegram"
       }
      ],
      "options": false,
      "pages": [],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": false,
-       "default": null,
-       "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-       "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-       "label": "Send voice-note transcripts to",
-       "name": "voice_telegram_chat_id",
-       "placeholder": "123456789",
-       "rule": null,
-       "type": "telegram_chat",
-       "url": null,
-       "value": null,
-       "why_not": "Set by an admin"
-      }
-     ],
+     "settings": [],
      "setup": [
       "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
       "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",
@@ -13684,34 +13537,13 @@
      "optional": true,
      "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
      "why": "Transcribes the voice notes you receive (Claude does not hear audio)"
-    },
-    {
-     "kind": "env",
-     "optional": true,
-     "what": "TELEGRAM_BOT_TOKEN",
-     "why": "Sends the voice-note transcripts to your Telegram"
     }
    ],
    "options": false,
    "pages": [],
    "requires": null,
    "server_settings": [],
-   "settings": [
-    {
-     "can_change": true,
-     "default": null,
-     "description": "Telegram chat inbound voice-note transcripts go to (None: none).",
-     "help": "Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
-     "label": "Send voice-note transcripts to",
-     "name": "voice_telegram_chat_id",
-     "placeholder": "123456789",
-     "rule": "Only your own Telegram id (your private chat with the bot).",
-     "type": "telegram_chat",
-     "url": null,
-     "value": 424242,
-     "why_not": null
-    }
-   ],
+   "settings": [],
    "setup": [
     "Run a WAHA server (a WhatsApp Web bridge) that Dana's server can reach; the link on the address below shows how.",
     "In WAHA's dashboard, start a session and scan its QR code with WhatsApp on your phone (Settings → Linked devices).",

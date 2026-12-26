@@ -3,8 +3,7 @@
 Each user connects their own WAHA session: the `whatsapp` addon
 (docs/access.md, "Addons") holds `url` (WAHA's address as its dashboard opens on, `http://waha:3000`,
 or its API base `…/api`: an address with no path gets `/api`, `client.base_url`),
-`api_key` (optional: no `X-Api-Key` header without one) and `session` as encrypted credentials, the setting
-`voice_telegram_chat_id`, and the session's own WhatsApp id in
+`api_key` (optional: no `X-Api-Key` header without one) and `session` as encrypted credentials, and the session's own WhatsApp id in
 `addons.account`. The first admin's values come once from env
 (`addons/bootstrap.py`; docs/configuration.md); nothing else reads the
 old env names.
@@ -14,7 +13,7 @@ old env names.
 | File | What |
 |---|---|
 | `addon.py` | the declaration (`on_connect` / `on_credentials_change` learn the account, `blocked` refuses the tools of a connection in an account conflict) |
-| `config.py` | kind name, WAHA's default session name, the `voice_telegram_chat_id` setting and `voice_chat_id(conn)` (strict: an int or None, logged) |
+| `config.py` | kind name, WAHA's default session name, the webhook's settings |
 | `client.py` | per connection: `config(conn)` → (base url, headers, session), `signature(conn)` (cache key), `fetch_me(conn)` / `get_my_identifiers(conn, client)`, the chat-id → name map (5 min, per connection), `get_message_sender_name`, `download_media_bytes(conn, url)` |
 | `resolve.py` | `resolve_chat_id_and_name(conn, name)`: saved contacts → chat id (a message id given as the chat → its chat, `chat_of`) → preferred contacts → WAHA chats / contacts (transliteration, recency, the chat model `purpose="whatsapp_match"`) → number check |
 | `contacts.py` | the user's saved contacts (table `whatsapp_contacts`): `resolve_rows` / `search_rows` (nicknames whose value is a chat id), `preferred(user, name)` (category `preferred`), `known_people(user)` (contact rows for the call-analysis prompt; empty without the addon) |
@@ -63,8 +62,6 @@ asked. The read tools (and
 `untrusted_result`: their text is written by other people, so the model
 reads it framed (`core.text.untrusted`) and the rest of the turn asks before
 any `acts_outside` tool (docs/agent-actions.md, "Text written by others").
-The voice-note summary (the Telegram button) frames the transcript the same
-way.
 
 **Forwarding.** `forward_whatsapp_message(chat_id, message_id, what)`
 (`confirm`) posts WAHA's `/api/forwardMessage` with the connection's session:
@@ -194,9 +191,7 @@ Docs/knowledge.md → Sections, decisions and files.
 - **Processing** (`events.process_event`, as the connection's user): only
   incoming 1:1 `audio/*` voice notes (`ptt`) are downloaded from the user's
   WAHA, transcribed with `core/llm.transcribe` (`source="whatsapp"`, usage
-  theirs). The transcript then goes to Telegram only when the user chose a
-  chat for it (`addons/whatsapp/telegram.send_voice(user, chat_id, …)`, their
-  `voice_telegram_chat_id` setting; unset: not sent, the usual case). Its home
+  theirs). The transcript's home
   is the phone add-on's Inbox: the `phone` add-on puts it on the phone's own
   notification of that voice note and sends one phone notification with it
   (`docs/notifications.md`, "Voice notes"), from the announced event. This
@@ -240,24 +235,13 @@ Docs/knowledge.md → Sections, decisions and files.
   No history: Dana keeps no copy of messages (dry runs see none; the phone
   addon keeps the burst rows it suggests from, like any notification, under
   its retention).
-- The Telegram copy (`addons/whatsapp/telegram.py`, sent with
-  `notify.telegram_send`) carries a `✨ Summarize` inline button (data
-  `a:whatsapp:<key>`, answered by the addon's `@addon.telegram_button`),
-  which summarizes the transcript on demand with the model
-  (`core/voice.summarize_text`) and edits the message in place — only for
-  the user the transcript belongs to (anyone else gets "⛔ This transcript
-  belongs to someone else."). Transcripts live in the addon's in-memory
-  bounded cache (`telegram.CACHE_MAX`, with their user), so old buttons
-  report "expired" after a restart. At startup the adapter logs, per user with WhatsApp, where their
-  transcripts go (`hooks.report_voice_chat`: unset = the Inbox only; a
-  malformed setting is a warning).
 - Tests: `bin/test test_waha_voice` (the pipeline, all network calls mocked),
   `bin/test test_whatsapp_events` (`whatsapp.message.received`: shapes, groups,
   from_me, media, replies, transcripts, dedupe, two users),
   `bin/test test_whatsapp_suggestions` (the phone addon's suggestions from it),
   `bin/test test_whatsapp_users` (two fake WAHA instances: tools, caches,
   contacts, images, reading with ids and file names, forwarding, accounts,
-  routing, Summarize per user), `bin/test
+  routing), `bin/test
   test_security` (one connection per account).
 
 **To verify against the real WAHA before relying on it** (the fake follows

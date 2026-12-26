@@ -27,9 +27,8 @@ without the bot) or when sending fails (logged).
 The core never imports the Telegram adapter: at startup the adapter
 (core/telegram_bot.py) registers itself with :func:`register_telegram` as a
 :class:`TelegramChannel`. An addon sends a message with its own buttons to a
-chat with :func:`telegram_send` (``whatsapp``: a voice-note transcript with
-"Summarize"); a press reaches that addon's ``@addon.telegram_button``
-handler, for the user who pressed it, with a :class:`ButtonPress`.
+chat with :func:`telegram_send`; a press reaches that addon's
+``@addon.telegram_button`` handler, for the user who pressed it, with a :class:`ButtonPress`.
 
 """
 

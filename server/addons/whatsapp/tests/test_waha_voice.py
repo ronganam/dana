@@ -7,7 +7,7 @@ Standalone script (matches the repo's test convention):
 Covers the filters (1:1 only, incoming only, voice notes only), dedup of WAHA
 webhook redeliveries, and the download -> transcribe -> announce pipeline with all
 network calls mocked (the announced event carries the transcript to the phone
-addon: addons/phone/notifications/voice.py; Telegram only when the user chose a chat). The events run for the first admin's whatsapp connection
+addon: addons/phone/notifications/voice.py). The events run for the first admin's whatsapp connection
 (imported from the env values below), as addons/whatsapp/events.py
 does for a routed event (routing itself: test_whatsapp_users.py).
 """
@@ -23,20 +23,18 @@ from cryptography.fernet import Fernet
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()  # a throwaway key for the fake credentials
 
 from unittest.mock import AsyncMock, MagicMock, patch
-from types import SimpleNamespace
 
-from core import db, notify, users
+from core import db, users
 from addons import bootstrap as addons_bootstrap
-from core.addons import Connection, store
-from addons.whatsapp import config as wa_config, events as wa, telegram as wa_telegram
+from core.addons import store
+from addons.whatsapp import events as wa
 
 db.migrate()
 users.bootstrap()
 addons_bootstrap.bootstrap()
 testenv.connect_admin("homeassistant", credentials={"host": "https://ha.test/", "token": "test-token"})
 testenv.connect_admin("whatsapp", credentials={"url": "https://waha.test/api/", "api_key": "test-waha-key",
-                                               "session": "default"},
-                      settings={"voice_telegram_chat_id": 555})
+                                               "session": "default"})
 USER = users.first_admin()
 CONN = store.require(USER, "whatsapp")
 
@@ -112,13 +110,6 @@ def transcripts(announce) -> list:
     return [c.args[3] for c in announce.call_args_list if len(c.args) > 3 and c.args[3]]
 
 
-class _FakeBot:
-    """Stands in for core.telegram_bot.TelegramBot (core.notify's Telegram channel) in the WAHA pipeline tests."""
-
-    def __init__(self, error=None):
-        self.send_text = AsyncMock(side_effect=error)
-
-
 async def test_direct_voice_is_transcribed_and_notified():
     wa._SEEN_MESSAGE_IDS.clear()
     p_dl, p_tr, p_map, p_notify = _patch_pipeline("תזכיר לי לקנות חלב")
@@ -132,58 +123,6 @@ async def test_direct_voice_is_transcribed_and_notified():
     assert args[0].id == CONN.user.id, args
     assert transcripts(notify) == ["תזכיר לי לקנות חלב"], args
     print("✓ 1:1 voice note -> transcribed, announced with its transcript")
-
-
-async def test_transcript_also_sent_to_telegram():
-    wa._SEEN_MESSAGE_IDS.clear()
-    bot = _FakeBot()
-    p_dl, p_tr, p_map, p_notify = _patch_pipeline("תזכיר לי לקנות חלב")
-    notify.register_telegram(bot)
-    try:
-        with p_dl, p_tr, p_map, p_notify as phone:
-            await wa.process_event(CONN, make_event())
-    finally:
-        notify.register_telegram(None)
-    bot.send_text.assert_awaited_once()
-    args, kwargs = bot.send_text.await_args.args, bot.send_text.await_args.kwargs
-    # To the chat the connection's whatsapp setting names, with the sender and the transcript.
-    assert args[0] == 555, args
-    assert "מאיה כהן" in args[1] and "תזכיר לי לקנות חלב" in args[1], args
-    button = kwargs["buttons"][0]
-    assert button.addon == "whatsapp" and wa_telegram._transcripts[button.key]["user_id"] == USER.id, kwargs
-    # The announced event still carries it (the phone addon's Inbox row and notification).
-    assert transcripts(phone) == ["תזכיר לי לקנות חלב"]
-    print("✓ transcript also pushed to Telegram")
-
-
-async def test_telegram_failure_does_not_break_pipeline():
-    wa._SEEN_MESSAGE_IDS.clear()
-    bot = _FakeBot(error=RuntimeError("telegram down"))
-    p_dl, p_tr, p_map, p_notify = _patch_pipeline()
-    notify.register_telegram(bot)
-    try:
-        with p_dl, p_tr as tr, p_map, p_notify as phone:
-            await wa.process_event(CONN, make_event())  # must never raise
-    finally:
-        notify.register_telegram(None)
-    tr.assert_awaited_once()
-    assert len(transcripts(phone)) == 1
-    print("✓ Telegram failure doesn't break the WhatsApp pipeline")
-
-
-async def test_telegram_only_when_the_user_chose_a_chat():
-    wa._SEEN_MESSAGE_IDS.clear()
-    bot = _FakeBot()
-    p_dl, p_tr, p_map, p_notify = _patch_pipeline("שלום")
-    notify.register_telegram(bot)
-    try:
-        with p_dl, p_tr, p_map, p_notify as phone, patch.object(wa, "voice_chat_id", return_value=None):
-            await wa.process_event(CONN, make_event())
-    finally:
-        notify.register_telegram(None)
-    bot.send_text.assert_not_awaited()
-    assert transcripts(phone) == ["שלום"]
-    print("✓ no Telegram chat chosen -> no Telegram, the transcript still announced")
 
 
 async def test_group_voice_is_ignored():
@@ -285,124 +224,6 @@ async def test_media_url_refetched_when_absent():
     print("✓ missing media.url refetched by message id")
 
 
-async def _make_telegram_bot(**attrs):
-    """Bare TelegramBot (skips __init__/network), registered as core.notify's Telegram channel."""
-    from core.telegram_bot import TelegramBot
-
-    bot = TelegramBot.__new__(TelegramBot)
-    bot.bot = AsyncMock()
-    for key, value in attrs.items():
-        setattr(bot, key, value)
-    notify.register_telegram(bot)
-    return bot
-
-
-async def test_telegram_notify_builds_summarize_button():
-    bot = await _make_telegram_bot()
-    ok = await wa_telegram.send_voice(USER, 424242, "דנה <x>", "שלום, תזכורת לקנות חלב", "false_1@lid_ABC")
-    assert ok is True
-    kwargs = bot.bot.send_message.await_args.kwargs
-    assert kwargs["chat_id"] == 424242, kwargs
-    assert kwargs["parse_mode"] == "HTML", kwargs
-    # Sender/transcript are escaped for HTML parse mode.
-    assert "דנה &lt;x&gt;" in kwargs["text"], kwargs["text"]
-    assert "תזכורת לקנות חלב" in kwargs["text"], kwargs["text"]
-
-    data = kwargs["reply_markup"].inline_keyboard[0][0].callback_data
-    assert data.startswith("a:whatsapp:"), data
-    assert len(data.encode()) <= 64, data
-    key = data.rsplit(":", 1)[1]
-    assert wa_telegram._transcripts[key]["transcript"] == "שלום, תזכורת לקנות חלב"
-    print("✓ Telegram message carries the transcript + Summarize button (the whatsapp addon's)")
-
-
-async def test_telegram_chat_id_comes_from_the_setting():
-    """One explicit source: the user's whatsapp setting voice_telegram_chat_id. No guessing, no fallbacks."""
-    def chat(value):
-        return wa_config.voice_chat_id(Connection(user=USER, addon="whatsapp",
-                                                  settings={"voice_telegram_chat_id": value}))
-
-    assert wa_config.voice_chat_id(CONN) == 555  # imported from WHATSAPP_VOICE_TELEGRAM_CHAT_ID
-    assert chat(123456789) == 123456789
-    assert chat("  -1001234567890  ") == -1001234567890
-    assert chat("") is None
-    assert chat(None) is None
-    assert chat("not-a-number") is None
-    print("✓ voice_telegram_chat_id parsed strictly (valid / missing / malformed)")
-
-
-async def test_telegram_notify_skipped_without_target_chat():
-    bot = await _make_telegram_bot()
-    ok = await wa_telegram.send_voice(USER, None, "דנה", "היי", "m1")
-    assert ok is False
-    bot.bot.send_message.assert_not_awaited()
-    print("✓ no Telegram send when voice_telegram_chat_id is unset")
-
-
-async def test_summarize_callback_edits_message_with_summary():
-    bot = await _make_telegram_bot()
-    await wa_telegram.send_voice(USER, 555, "דנה", "תזכורת לקנות חלב", "m2")
-    key = bot.bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data.rsplit(":", 1)[1]
-
-    callback = SimpleNamespace(
-        data=f"a:whatsapp:{key}",
-        answer=AsyncMock(),
-        message=SimpleNamespace(chat=SimpleNamespace(id=555), edit_text=AsyncMock()),
-    )
-    with patch.object(wa_telegram, "summarize_text", new=AsyncMock(return_value="לקנות חלב")):
-        await bot.handle_addon_button(callback, USER)
-
-    callback.answer.assert_awaited_once()
-    call = callback.message.edit_text.await_args
-    text = call.args[0] if call.args else call.kwargs["text"]
-    assert "תזכורת לקנות חלב" in text, text
-    assert "✨ Summary" in text, text
-    assert "לקנות חלב" in text, text
-    # Button is gone after a successful summary.
-    assert call.kwargs.get("reply_markup") is None
-    print("✓ Summarize button appends the AI summary and drops itself")
-
-
-async def test_summarize_callback_reports_expired_transcript():
-    bot = await _make_telegram_bot()
-    callback = SimpleNamespace(
-        data="a:whatsapp:deadbeef1234",
-        answer=AsyncMock(),
-        message=SimpleNamespace(chat=SimpleNamespace(id=555), edit_text=AsyncMock()),
-    )
-    await bot.handle_addon_button(callback, USER)
-    callback.answer.assert_awaited_once()
-    assert callback.answer.await_args.kwargs.get("show_alert") is True
-    callback.message.edit_text.assert_not_awaited()
-    print("✓ expired transcript reports gracefully")
-
-
-async def test_telegram_omits_summarize_button_for_silent_note():
-    bot = await _make_telegram_bot()
-    await wa_telegram.send_voice(USER, 555, "דנה", "", "silent")
-    kwargs = bot.bot.send_message.await_args.kwargs
-    assert kwargs["reply_markup"] is None, kwargs
-    assert "(no speech detected)" in kwargs["text"], kwargs["text"]
-    print("✓ silent voice note gets no Summarize button")
-
-
-async def test_wa_voice_cache_is_bounded():
-    await _make_telegram_bot()
-    for i in range(wa_telegram.CACHE_MAX + 7):
-        await wa_telegram.send_voice(USER, 555, "דנה", f"msg {i}", f"m{i}")
-    assert len(wa_telegram._transcripts) == wa_telegram.CACHE_MAX
-    print("✓ transcript cache is bounded")
-
-
-async def test_long_transcript_is_truncated_for_telegram():
-    bot = await _make_telegram_bot()
-    await wa_telegram.send_voice(USER, 555, "דנה", "א" * 5000, "long")
-    text = bot.bot.send_message.await_args.kwargs["text"]
-    assert len(text) < 4096, len(text)
-    assert "truncated" in text, text
-    print("✓ over-long transcript truncated below Telegram's limit")
-
-
 async def test_direct_chat_detection():
     assert wa._is_direct_chat("972500000000@c.us")
     assert wa._is_direct_chat("100000000000417@lid")
@@ -416,9 +237,6 @@ async def test_direct_chat_detection():
 async def main():
     tests = [
         test_direct_voice_is_transcribed_and_notified,
-        test_transcript_also_sent_to_telegram,
-        test_telegram_failure_does_not_break_pipeline,
-        test_telegram_only_when_the_user_chose_a_chat,
         test_group_voice_is_ignored,
         test_outgoing_message_is_ignored,
         test_non_voice_media_is_ignored,
@@ -427,14 +245,6 @@ async def main():
         test_duplicate_redelivery_is_deduped,
         test_non_message_event_is_ignored,
         test_media_url_refetched_when_absent,
-        test_telegram_notify_builds_summarize_button,
-        test_telegram_chat_id_comes_from_the_setting,
-        test_telegram_notify_skipped_without_target_chat,
-        test_summarize_callback_edits_message_with_summary,
-        test_summarize_callback_reports_expired_transcript,
-        test_telegram_omits_summarize_button_for_silent_note,
-        test_wa_voice_cache_is_bounded,
-        test_long_transcript_is_truncated_for_telegram,
         test_direct_chat_detection,
     ]
     for test in tests:

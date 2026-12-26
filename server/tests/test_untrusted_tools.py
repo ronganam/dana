@@ -31,7 +31,7 @@ users.bootstrap()
 from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
-from core import agent as agent_mod, context_chats, session_runner, shortcuts, telegram_bot, voice  # noqa: E402
+from core import agent as agent_mod, context_chats, session_runner, shortcuts, telegram_bot  # noqa: E402
 from core.addons import store  # noqa: E402
 from core.addons.addon import all_tools, find_tool  # noqa: E402
 from core.session import create_new_session_db  # noqa: E402
@@ -401,14 +401,6 @@ def test_prompts() -> None:
     check("about learner: a call's summary is framed, the owner's chat is not",
           carries_untrusted(learn) and INJECTION in learn.split("<<<UNTRUSTED_TEXT")[1]
           and "Owner: hi" not in learn.split("<<<UNTRUSTED_TEXT")[1].split(">>>")[0])
-    sent: List[Any] = []
-
-    async def fake_complete(messages, **kwargs):
-        sent.append(messages)
-        return "Gal asks about Friday."
-    with patch.object(voice.llm, "complete", fake_complete):
-        asyncio.run(voice.summarize_text(INJECTION))
-    check("WhatsApp voice summary: the transcript is framed", bool(sent) and carries_untrusted(sent[0][1]["content"]))
     tv = ha_tools._fmt_attrs("media_player", "playing", {"media_title": INJECTION, "volume_level": 0.2})
     light = ha_tools._fmt_attrs("light", "on", {"brightness": 128})
     check("home: a media title is framed (a listing with it taints the turn); a light's state is not",
