@@ -50,7 +50,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, undo, undoable
+from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, shade, undo, undoable
 from core import authorship, user_locale
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
 from core.addons import helpers, registry, scheduler
@@ -63,7 +63,7 @@ from addons.tasks.addon import addon
 logger = logging.getLogger(__name__)
 
 TIME_CHECK_SECONDS = int(os.getenv("TIME_CHECK_INTERVAL", "30"))
-MAX_REMINDERS = int(os.getenv("NOW_MAX_REMINDERS", "4"))
+MAX_REMINDERS = int(os.getenv("NOW_MAX_REMINDERS", "8"))
 # A reminder that fired longer ago than this is left to the Reminders screen.
 REMINDER_MAX_HOURS = float(os.getenv("NOW_REMINDER_MAX_HOURS", "48"))
 # On the day line a reminder that fired asks for this long; then it is one of those that can wait.
@@ -223,7 +223,9 @@ def reminder_cards(user: User, ctx: NowContext) -> List[Card]:
             title=cards.clip(t["title"], 160), why=why,
             primary=cards.action("done", "Done"),
             secondary=now_screen.snooze_options(user, now) + [cards.action("dismiss", "Dismiss")],
-            schedulable=True, ref={"type": "task", "id": t["id"]}, blocks=blocks,
+            schedulable=True, ref={"type": "task", "id": t["id"]}, blocks=blocks, about="tasks.reminder",
+            asks=[{"key": f"task:{t['id']}", "title": cards.clip(t["title"], 160), "text": why,
+                   "acts": [{"id": f"task:{t['id']}", "action": "done", "label": "Done"}]}],
             asks_until=t["_fired_at"] + datetime.timedelta(hours=ASKS_HOURS)))
     return out
 
@@ -331,6 +333,7 @@ def _writable(user: User, task_id: str) -> Dict[str, Any]:
 
 async def clear_on_phone(user: User, task_id: str) -> None:
     """Take the reminder off ``user``'s devices (the push channel's ``reminder_clear``)."""
+    shade.settle(user, ref=f"task:{task_id}")
     await notify.send(user, notify.Message(kind="reminder_clear", data={"task_id": str(task_id)}))
 
 
@@ -480,6 +483,9 @@ def done_cards(user: User, ctx: NowContext) -> List[Card]:
             title=f"Done? {cards.clip(t['title'], 150)}", why=f"Looks done: {evidence.reason(row)}",
             primary=cards.action("done", "Done"), secondary=[cards.action("dismiss", "Not yet")],
             asks_until=(helpers.parse_time(row.get("at")) or ctx.now) + datetime.timedelta(hours=ASKS_HOURS),
+            asks=[{"key": f"taskdone:{t['id']}", "title": f"Done? {cards.clip(t['title'], 150)}", "text": evidence.reason(row),
+                   "acts": [{"id": f"taskdone:{t['id']}", "action": "done", "label": "Done"},
+                            {"id": f"taskdone:{t['id']}", "action": "dismiss", "label": "Not yet"}]}],
             schedulable=False, ref={"type": "task", "id": t["id"]}))
     for row in evidence.auto_completed(user, ctx.now):
         t = row["task"]

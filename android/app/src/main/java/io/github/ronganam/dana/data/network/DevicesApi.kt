@@ -29,7 +29,7 @@ data class SpeechAnswer(val server: Boolean = false, val live: Boolean = false)
 
 /** One event of the phone's outbox: its number, type and data (read per type by `PhoneEvents`). */
 @Serializable
-data class PhoneEvent(val seq: Long = 0, val type: String = "", val data: JsonObject = JsonObject(emptyMap()))
+data class PhoneEvent(val seq: Long = 0, val type: String = "", val data: JsonObject = JsonObject(emptyMap()), val createdAt: String = "")
 
 /**
  * A page of `GET /api/phone/events`; [registered] false = the server forgot this phone; [device] false = the

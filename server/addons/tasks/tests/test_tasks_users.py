@@ -334,8 +334,8 @@ def test_reminders_ring_together(fake_notify, sent: List[Tuple[str, str]]) -> No
         n = run(car("leave"))
     events = pushed()
     data = events[-1][1] if events else {}
-    entries = [{"task_id": high, "task_title": "Buy *stamps*", "priority": "high", "trigger_type": "car_leave"},
-               {"task_id": low, "task_title": "Return the drill", "priority": "medium", "trigger_type": "car_leave"}]
+    entries = [{"task_id": high, "task_title": "Buy *stamps*", "priority": "high", "trigger_type": "car_leave", "lane": "need", "need": f"task:{high}"},
+               {"task_id": low, "task_title": "Return the drill", "priority": "medium", "trigger_type": "car_leave", "lane": "need", "need": f"task:{low}"}]
     check("two tasks on one car event: one reminder event with both, high priority first; its own fields the first's",
           n == 2 and [t for t, _ in events] == ["reminder"] and data == {**entries[0], "reminders": entries}, str(events))
     check("two tasks on one car event: one Telegram message listing them, escaped",

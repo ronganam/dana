@@ -91,8 +91,8 @@ addon = Addon(
     realtime=True,
     events=MONEY_EVENTS,
     # One per kind of alerts.KINDS, under its name: what its default watch tells the user as (docs/speak.md).
-    says=(SayKind("low_balance", "The bank balance may run low", level="now"),
-          SayKind("unusual", "An unusual or a double charge", level="now"),
+    says=(SayKind("low_balance", "The bank balance may run low", level="now", needs=True),
+          SayKind("unusual", "An unusual or a double charge", level="now", needs=True),
           SayKind("salary", "The salary is late", level="moment"),
           SayKind("renewal", "A yearly charge renews soon", level="moment"),
           SayKind("card_bill", "A card bill bigger than usual", level="moment"),

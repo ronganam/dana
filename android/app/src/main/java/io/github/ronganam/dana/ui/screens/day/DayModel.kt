@@ -127,6 +127,19 @@ object DayModel {
         return DayCards(held, approvals + late, cards, rest + forgotten, quiet)
     }
 
+    /**
+     * What needs the owner now: the server's one list, without what was just answered here ([hidden], and held calls no
+     * longer among [held]). From an older server: the cards that ask and the live activities waiting ([liveWaiting]).
+     */
+    fun needs(line: TodayLine, cards: DayCards, hidden: Set<String>, held: List<HeldCall>? = null, liveWaiting: List<String> = emptyList()): List<String> {
+        val list = line.needs ?: return cards.held.map { it.card.title } + (cards.approvals + cards.cards).map { it.title } + liveWaiting
+        val calls = held?.mapTo(HashSet()) { HELD_ID + it.id }
+        return list.filter { n ->
+            val card = n.card ?: return@filter true
+            card !in hidden && (calls == null || !card.startsWith(HELD_ID) || card in calls)
+        }.map { it.title }
+    }
+
     /** Someday with its suggestion gone once it was answered ([hidden]); null when nothing is left to say. */
     fun someday(line: TodayLine, hidden: Set<String>): LineSomeday? = line.someday
         ?.let { s -> if (s.suggestion?.id in hidden) s.copy(suggestion = null) else s }
@@ -203,6 +216,13 @@ object DayModel {
         return "${day(from)} ${start.format(CLOCK)}${until.orEmpty()}"
     }
 
+    /** What the card [id] asks, one by one, when it is about several things. */
+    fun holds(line: TodayLine?, id: String): List<String> =
+        line?.needs.orEmpty().filter { it.card == id }.map { it.title }.takeIf { it.size > 1 }.orEmpty()
+
+    /** The heading over what needs the owner: "1 thing needs you", "3 things need you" (the same words as the shade and the watch). */
+    fun needWords(n: Int): String = if (n == 1) "1 thing needs you" else "$n things need you"
+
     fun waitWords(n: Int): String = "$n can wait"
 
     // --- Opening -------------------------------------------------------------------------------
@@ -235,8 +255,7 @@ object DayModel {
         val quiet: Boolean get() = asks.isEmpty() && happening == null && ahead.isEmpty()
     }
 
-    fun sheet(line: TodayLine, cards: DayCards): SheetNow {
-        val asks = (cards.approvals + cards.cards).map { it.title }
+    fun sheet(line: TodayLine, asks: List<String>): SheetNow {
         val shown = asks.take(SHEET_ASKS)
         return SheetNow(shown, asks.size - shown.size, happening(line).firstOrNull(), ahead(line, SHEET_AHEAD))
     }

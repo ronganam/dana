@@ -402,6 +402,8 @@ function parseNow(text) {
   var line = dayLine(data.line, items)
   return {
     lede: oneLine(data.lede, 300),
+    // How many things need the user: the same number as on the phone and the day (server/docs/shade.md).
+    needs: data.line && data.line.needs && Array.isArray(data.line.needs.items) ? data.line.needs.items.length : (line ? line.first : items).length,
     items: line ? line.first : items,
     rest: line ? line.rest : [],
     ahead: line ? line.ahead : [],

@@ -685,10 +685,11 @@ async def deliver(b: Dict[str, Any], user: User) -> bool:
     _mark_delivered(b, user, _now_iso())
     if edition == EVENING:
         ok = await notify_mod.push_notify(user, b["headline"], "\n".join("• " + p for p in b["points"]),
-                                          tag="briefing-evening")
+                                          tag="briefing-evening", about="briefing", label="Your briefing", hours=10)
     else:
         payload = push_payload(b, await asyncio.to_thread(counts, user))
-        res = await notify_mod.send(user, notify_mod.Message(kind="briefing", data=payload))
+        res = await notify_mod.send(user, notify_mod.Message(kind="briefing", data=payload, about="briefing",
+                                                             label="Your briefing", hours=6))
         ok = any(res.values())
     if BRIEFING_TELEGRAM:
         ok = await notify(user, "☀️ " + b["headline"] + "\n\n" + "\n".join("• " + p for p in b["points"])) or ok
@@ -802,7 +803,7 @@ async def check_meetings(user: User, now: Optional[datetime.datetime] = None) ->
         cards_out = card_hook.func(user, [e["title"], *e["attendees"]], 2) if card_hook is not None else []
         for c in cards_out:
             await notify_mod.send(user, notify_mod.Message(
-                kind="context_card",
+                kind="context_card", about="meeting", label="Before a meeting", hours=(MEETING_CARD_MINUTES + 30) / 60,
                 data={"reason": "meeting", "event_title": e["title"], "starts_at": e["start"],
                       "minutes": round(mins), "card": c},
             ))

@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import io.github.ronganam.dana.R
+import io.github.ronganam.dana.push.Shade
 
 /**
  * The server's `alert` push event (see [io.github.ronganam.dana.push.PhoneEvents])
@@ -81,9 +81,9 @@ object NotificationAlertReceiver {
     }
 
     private fun build(context: Context, alert: Alert, pending: PendingIntent, quiet: Boolean): NotificationCompat.Builder =
-        NotificationCompat.Builder(context, if (quiet) CHANNEL_QUIET else CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("⚡ ${if (alert.attempt > 1) "Still waiting · " else ""}${alert.app}${alert.title?.let { ": $it" } ?: ""}")
+        Shade.builder(context, if (quiet) CHANNEL_QUIET else CHANNEL)
+            .setSubText(alert.app)
+            .setContentTitle((if (alert.attempt > 1) "Still waiting · " else "") + (alert.title ?: alert.app))
             .setContentText(alert.text ?: "Needs you now")
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.text ?: ""))
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MAX)

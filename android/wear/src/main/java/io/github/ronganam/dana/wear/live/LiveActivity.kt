@@ -53,6 +53,7 @@ import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.data.PhoneHandoff
 import io.github.ronganam.dana.wear.ui.components.ApprovalCard
+import io.github.ronganam.dana.wear.ui.components.NeedCard
 import io.github.ronganam.dana.wear.ui.components.FilledButton
 import io.github.ronganam.dana.wear.ui.components.HueDot
 import io.github.ronganam.dana.wear.ui.components.QuietLine
@@ -70,7 +71,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Live (what is going on: trains, coding sessions, each with its countdown)
- * and Waiting on you (approvals and permission prompts, each with exactly
+ * and Needs you (approvals and permission prompts, each with exactly
  * what will run, then its answers). Opened from the Ongoing Activity, the
  * Waiting tile and complication, and the side menu. Opening one asks the
  * phone for a fresh snapshot ([WatchWaiting.requestFresh]).
@@ -225,7 +226,7 @@ fun LiveScreen() {
 }
 
 /**
- * Waiting on you: each approval as the approval card (the title naming the target, the exact words, why it asks),
+ * Needs you: each approval as the approval card (the title naming the target, the exact words, why it asks),
  * then its filled yes and text no in the card's words; a coding agent's prompt the same way with its own answers.
  */
 @Composable
@@ -262,6 +263,7 @@ fun WaitingScreen() {
                             else -> ""
                         }
                     )
+                    is WaitingEntry.Need -> NeedCard(entry.title, entry.detail)
                     is WaitingEntry.Prompt -> Column(Modifier.fillMaxWidth()) {
                         ApprovalCard(title = entry.title, why = entry.live.context, body = entry.detail)
                         Row(Modifier.padding(start = 14.dp, top = 4.dp)) { TimeLine(entry.live, now) }
@@ -281,7 +283,7 @@ fun WaitingScreen() {
                             }
                             when {
                                 i == primary -> FilledButton(button.label, onClick = onClick)
-                                button.positive -> TonalButton(button.label, onClick = onClick)
+                                button.positive || entry is WaitingEntry.Need -> TonalButton(button.label, onClick = onClick)
                                 else -> TextButton(button.label, onClick = onClick)
                             }
                         }

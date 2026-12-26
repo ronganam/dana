@@ -42,6 +42,8 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
   fetches ``GET /api/money/code-requests/{id}`` and posts the code; 4 minutes)
 - ``notify``: title, text, tag, channel (``messages`` | ``digest`` | ``important``); a question with an answer ready
   also has ``answer`` (addons/phone/drafts.py: the texts to send with one tap)
+  ``lane`` (``need`` | ``know`` | ``off``: an app that knows lanes shows only a ``need`` for itself, the rest is
+  in ``shade``), ``need`` (its key there), ``rev`` (which telling of a note) and ``items`` (several things in one message, each its own)
 - ``notify_clear``: tag (silent: that notification is settled and goes away)
 - ``shopping``: list_id, version (silent: a shopping list the user is on changed;
   the widget / watch read it again; at most one per user per 10 seconds,
@@ -49,6 +51,8 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
 - ``live``: activities (list; the user's live activities, the whole state each
   time, so it replaces earlier ones: ``GET /api/live``'s object, core/live.py,
   sent by core through the ``push`` channel; docs/live.md)
+- ``shade``: at, count, needs, know (what needs the user and what is good to know, the whole
+  state each time: core/shade.py; it replaces earlier ones)
 - ``zones_changed``: changed_at (the user's zones changed: the app reads
   ``GET /api/zones`` again and registers its geofences; replaces earlier ones)
 - ``dana_reply``: Dana's answer, or the approval / selection it waits for,
@@ -106,10 +110,13 @@ TTL = {
     "weekly_review": 3 * 24 * 3600,
     "shopping": 10 * 60,
     "live": 6 * 3600,
+    "shade": 24 * 3600,
     "dana_reply": 12 * 3600,
     "zones_changed": KEEP_EVENTS_DAYS * 24 * 3600,
 }
 DEFAULT_TTL = 3600
+# What only tidies up never wakes a sleeping phone: it comes when the phone is next awake.
+QUIET_PINGS = ("shade",)
 # A device that hasn't fetched (or registered) for this long is gone (old phone).
 STALE_DEVICE_DAYS = 60
 MAX_FETCH = 50
@@ -354,7 +361,7 @@ def _store(user: User, type_: str, data: Dict[str, Any], replace: bool = False) 
             conn.execute("DELETE FROM phone_events WHERE user_id = ? AND type = ?", (user.id, type_))
         cur = conn.execute("INSERT INTO phone_events (user_id, type, data, created_at, expires_at) "
                            "VALUES (?, ?, ?, ?, ?)",
-                           (user.id, type_, json.dumps(data, ensure_ascii=False), _utc(now), _utc(expires)))
+                           (user.id, type_, json.dumps(data, ensure_ascii=False), now.isoformat(timespec="milliseconds"), _utc(expires)))
         # Keep the numbering (AUTOINCREMENT), drop old rows and the push registrations of long-silent devices.
         # scoped: server-wide retention of old push events (KEEP_EVENTS_DAYS)
         conn.execute("DELETE FROM phone_events WHERE created_at < ?",
@@ -374,7 +381,7 @@ def ping_data(seq: int, type_: str) -> Dict[str, str]:
 async def _ping(client: httpx.AsyncClient, token: str, seq: int, type_: str, auth: str) -> bool:
     """One FCM data message. Drops tokens FCM says are gone."""
     body = {"message": {"token": token, "data": ping_data(seq, type_),
-                        "android": {"priority": "HIGH", "ttl": f"{TTL.get(type_, DEFAULT_TTL)}s"}}}
+                        "android": {"priority": "NORMAL" if type_ in QUIET_PINGS else "HIGH", "ttl": f"{TTL.get(type_, DEFAULT_TTL)}s"}}}
     url = f"https://fcm.googleapis.com/v1/projects/{_project_id()}/messages:send"
     for attempt in range(2):
         try:
@@ -496,13 +503,16 @@ async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = Fal
 
 async def notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages",
                  wait_while_asleep: bool = False, open: Optional[str] = None,
-                 say: Optional[Dict[str, Any]] = None, answer: Optional[Dict[str, Any]] = None) -> bool:
+                 say: Optional[Dict[str, Any]] = None, answer: Optional[Dict[str, Any]] = None, lane: str = "",
+                 need: str = "", rev: int = 0, items: Optional[List[Dict[str, Any]]] = None) -> bool:
     """A plain notification on ``user``'s phone (posted by the app). ``open``: the path inside Dana it opens;
     ``say``: ``{id, answers: [{answer, label}]}``, the answers of something Dana says unasked (core/speak.py);
-    ``answer``: a prepared answer the app can send from the notification (addons/phone/drafts.py)."""
+    ``answer``: a prepared answer the app can send from the notification (addons/phone/drafts.py); ``lane``, ``need``,
+    ``rev`` and ``items``: where it shows, what it is about, which telling of it and the several things one message holds (core/shade.py)."""
     return await send(user, "notify", {"title": title[:200], "text": text[:4000], "tag": tag[:120] or None,
                                        "channel": channel, "open": open, "say": say,
-                                       **({"answer": answer} if answer else {})}, wait_while_asleep=wait_while_asleep)
+                                       **{k: v for k, v in (("answer", answer), ("lane", lane), ("need", need),
+                                                            ("rev", rev), ("items", items)) if v}}, wait_while_asleep=wait_while_asleep)
 
 
 def _hold(user: User, type_: str, data: Dict[str, Any]) -> None:

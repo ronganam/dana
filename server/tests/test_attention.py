@@ -45,7 +45,7 @@ from addons import bootstrap as addons_bootstrap  # noqa: E402
 
 addons_bootstrap.bootstrap()
 
-from core import addons_api, checks, clock, now_api, now_hidden  # noqa: E402
+from core import addons_api, checks, clock, now_api, now_hidden, shade  # noqa: E402
 from core.addons import store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
@@ -404,6 +404,7 @@ def test_fixture() -> None:
 
 
 async def main() -> None:
+    shade.SETTLE_SECONDS = 3600            # the state sent after a change is a push too: it would mend Gal's push by itself
     test_store()
     async with TestClient(TestServer(build_app())) as client:
         await test_refused(client)

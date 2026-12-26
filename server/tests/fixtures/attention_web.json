@@ -298,16 +298,6 @@
       {
        "cells": [
         {
-         "label": "Fri",
-         "ok": false,
-         "value": "–"
-        },
-        {
-         "label": "Sat",
-         "ok": false,
-         "value": "–"
-        },
-        {
          "label": "Sun",
          "ok": false,
          "value": "–"
@@ -329,6 +319,16 @@
         },
         {
          "label": "Thu",
+         "ok": false,
+         "value": "–"
+        },
+        {
+         "label": "Fri",
+         "ok": false,
+         "value": "–"
+        },
+        {
+         "label": "Sat",
          "ok": false,
          "value": "–"
         }
@@ -375,13 +375,13 @@
      "blocks": [
       {
        "items": [
-        "Pixel · FCM · last check-in just now"
+        "Pixel · FCM · last check-in 13h ago"
        ],
        "label": "Push",
        "type": "facts"
       }
      ],
-     "detail": "Last check-in just now",
+     "detail": "Last check-in 13h ago",
      "fix": null,
      "ignored_until": null,
      "key": "push",

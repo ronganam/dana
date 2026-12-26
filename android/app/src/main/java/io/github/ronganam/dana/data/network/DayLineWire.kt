@@ -3,6 +3,8 @@ package io.github.ronganam.dana.data.network
 import io.github.ronganam.dana.data.models.LineBriefing
 import io.github.ronganam.dana.data.models.LineEarlier
 import io.github.ronganam.dana.data.models.LineItem
+import io.github.ronganam.dana.data.models.LineKnow
+import io.github.ronganam.dana.data.models.LineNeed
 import io.github.ronganam.dana.data.models.LinePoint
 import io.github.ronganam.dana.data.models.LineQueue
 import io.github.ronganam.dana.data.models.LineSomeday
@@ -111,6 +113,32 @@ internal data class LineSomedayWire(val count: Int = 0, val late: Int = 0, val s
 }
 
 @Serializable
+internal data class LineNeedWire(
+    val key: OptString = null,
+    val title: OptString = null,
+    val card: OptString = null,
+    val text: OptString = null,
+    val acts: LenientList<EntryActWire> = emptyList()
+) {
+    fun toModel(): LineNeed? = key?.let { k ->
+        title?.let { LineNeed(k, it, card, text.orEmpty(), acts.filter { a -> !a.label.isNullOrBlank() }.mapNotNull { a -> a.toModel() }) }
+    }
+}
+
+@Serializable
+internal data class LineNeedsWire(val items: LenientList<LineNeedWire> = emptyList())
+
+@Serializable
+internal data class LineKnowWire(
+    val count: Int = 0,
+    val ids: TextList = emptyList(),
+    val open: OptString = null,
+    val lines: LenientList<LineItemWire> = emptyList()
+) {
+    fun toModel(): LineKnow? = if (count <= 0) null else LineKnow(count, ids, lines.mapNotNull { it.title }, open ?: "/")
+}
+
+@Serializable
 internal data class TodayLineWire(
     val day: OptString = null,
     val queue: LineQueueWire = LineQueueWire(),
@@ -121,13 +149,15 @@ internal data class TodayLineWire(
     val anytime: LenientList<LineItemWire> = emptyList(),
     val tomorrow: LineTomorrowWire? = null,
     val someday: LineSomedayWire? = null,
-    val calendar: Boolean = true
+    val calendar: Boolean = true,
+    val needs: LineNeedsWire? = null,
+    val know: LineKnowWire? = null
 ) {
     fun toModel() = TodayLine(
         day = day, queue = LineQueue(queue.first, queue.rest), briefing = briefing?.toModel(), earlier = earlier.toModel(),
         happening = happening.mapNotNull { it.toModel() }, ahead = ahead.mapNotNull { it.toModel() },
         anytime = anytime.mapNotNull { it.toModel() }, tomorrow = tomorrow?.toModel(), someday = someday?.toModel(),
-        calendarOk = calendar
+        calendarOk = calendar, needs = needs?.items?.mapNotNull { it.toModel() }, know = know?.toModel()
     )
 }
 

@@ -1,20 +1,17 @@
 package io.github.ronganam.dana
 
-import androidx.annotation.StringRes
 import io.github.ronganam.dana.data.network.ServerConfig
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import io.github.ronganam.dana.data.models.Briefing
 import io.github.ronganam.dana.data.models.PersonCard
 import io.github.ronganam.dana.data.wear.WearCards
 import io.github.ronganam.dana.data.network.PeopleApi
 import androidx.core.content.edit
-import io.github.ronganam.dana.R
+import io.github.ronganam.dana.push.NeedRef
+import io.github.ronganam.dana.push.Shade
 
 /** Opens the person's page (People screen) from a card, widget or notification. */
 const val EXTRA_OPEN_PERSON_ID = "io.github.ronganam.dana.OPEN_PERSON_ID"
@@ -32,16 +29,7 @@ const val EXTRA_OPEN_SESSION = "io.github.ronganam.dana.OPEN_SESSION"
  * - `weekly_review` → "Weekly review is ready" opening the review screen
  */
 object DanaCards {
-    private const val TAG = "DanaCards"
     const val KEY_BRIEFING = "briefing_cache"
-
-    private const val CH_BRIEFING = "dana_briefing"
-    private const val CH_PEOPLE = "dana_people"
-    private const val CH_REVIEW = "dana_review"
-
-    private fun channel(context: Context, nm: NotificationManager, id: String, @StringRes name: Int, importance: Int) {
-        nm.createNotificationChannel(NotificationChannel(id, context.getString(name), importance))
-    }
 
     private fun openApp(context: Context, code: Int, extras: Intent.() -> Unit): PendingIntent =
         PendingIntent.getActivity(
@@ -49,15 +37,6 @@ object DanaCards {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).apply(extras),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-    private fun post(context: Context, tag: String, id: Int, builder: NotificationCompat.Builder) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        try {
-            nm.notify(tag, id, builder.build())
-        } catch (e: SecurityException) {
-            Log.w(TAG, "No notification permission", e)
-        }
-    }
 
     // --- Briefing ---
 
@@ -76,58 +55,52 @@ object DanaCards {
         ServerConfig.prefs(context).edit { putString(KEY_BRIEFING, PeopleApi.briefingText(b)) }
     }
 
-    fun showBriefing(context: Context, b: Briefing) {
+    /** The `briefing` push: kept for the app and the widgets, on the watch, and in the shade when it is one that [show]s itself ([need]: with a sound). */
+    fun showBriefing(context: Context, b: Briefing, show: Boolean, need: NeedRef?) {
         if (b.headline.isBlank()) return
         storeBriefing(context, b)
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        channel(context, nm, CH_BRIEFING, R.string.channel_briefing, NotificationManager.IMPORTANCE_DEFAULT)
-        val style = NotificationCompat.InboxStyle().setBigContentTitle("☀️ ${b.headline}")
+        WearCards.send(context, "briefing", b.headline, b.nextEvent.orEmpty(), b.points)
+        if (!show) return
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(b.headline)
         b.points.forEach { style.addLine(it) }
-        post(context, "briefing", 1, NotificationCompat.Builder(context, CH_BRIEFING)
-            .setSmallIcon(android.R.drawable.ic_menu_day)
-            .setContentTitle("☀️ ${b.headline}")
+        Shade.post(context, "briefing", 1, Shade.mark(Shade.builder(context), need, alert = need != null)
+            .setContentTitle(b.headline)
             .setContentText(b.points.firstOrNull().orEmpty())
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .setContentIntent(openApp(context, 7101) { putExtra(EXTRA_OPEN_SCREEN, "briefing") }))
-        WearCards.send(context, "briefing", "☀️ ${b.headline}", b.nextEvent.orEmpty(), b.points)
+            .setContentIntent(openApp(context, 7101) { putExtra(EXTRA_OPEN_SCREEN, "briefing") }).build(), need)
     }
 
     // --- Person card before a meeting ---
 
     /** The `context_card` push: [c] before a meeting called [event], [mins] from now. */
-    fun showMeetingCard(context: Context, c: PersonCard, event: String, mins: Int) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        channel(context, nm, CH_PEOPLE, R.string.channel_people, NotificationManager.IMPORTANCE_HIGH)
+    fun showMeetingCard(context: Context, c: PersonCard, event: String, mins: Int, show: Boolean, need: NeedRef?) {
+        WearCards.send(context, "meeting", c.name, "$event · ${c.headline}", c.summaryLines(), c.personId)
+        if (!show) return
         val title = "${c.name} · $event"
         val lines = listOf(c.headline) + c.summaryLines()
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
         lines.take(6).forEach { style.addLine(it) }
-        post(context, "meeting:${c.personId}", 2, NotificationCompat.Builder(context, CH_PEOPLE)
-            .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+        Shade.post(context, "meeting:${c.personId}", 2, Shade.mark(Shade.builder(context), need, alert = need != null)
             .setContentTitle(title)
             .setContentText(if (mins > 0) "In $mins min · ${c.headline}" else c.headline)
             .setStyle(style)
             .setAutoCancel(true)
             .setTimeoutAfter(45 * 60 * 1000L)
-            .setContentIntent(openApp(context, c.personId.hashCode()) { putExtra(EXTRA_OPEN_PERSON_ID, c.personId) }))
-        WearCards.send(context, "meeting", c.name, "$event · ${c.headline}", c.summaryLines(), c.personId)
+            .setContentIntent(openApp(context, c.personId.hashCode()) { putExtra(EXTRA_OPEN_PERSON_ID, c.personId) }).build(), need)
     }
 
     // --- Weekly review ---
 
     /** The `weekly_review` push: [items] things to decide, [summaryLines] the review's summary. */
-    fun showReviewReady(context: Context, headline: String, items: Int, summaryLines: List<String>) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        channel(context, nm, CH_REVIEW, R.string.channel_review, NotificationManager.IMPORTANCE_DEFAULT)
+    fun showReviewReady(context: Context, headline: String, items: Int, summaryLines: List<String>, need: NeedRef?) {
         val summary = summaryLines.joinToString(" · ")
-        post(context, "weekly_review", 3, NotificationCompat.Builder(context, CH_REVIEW)
-            .setSmallIcon(android.R.drawable.ic_menu_agenda)
-            .setContentTitle("🗓️ Weekly review — $headline")
+        Shade.post(context, "weekly_review", 3, Shade.mark(Shade.builder(context), need, alert = need != null)
+            .setContentTitle("Weekly review: $headline")
             .setContentText(if (items > 0) "$items things to decide. Tap to review." else "Nothing to decide this week.")
             .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(summary, if (items > 0) "$items things to decide. Tap to review." else "").filter { it.isNotBlank() }.joinToString("\n")))
             .setAutoCancel(true)
-            .setContentIntent(openApp(context, 7103) { putExtra(EXTRA_OPEN_REVIEW, true) }))
+            .setContentIntent(openApp(context, 7103) { putExtra(EXTRA_OPEN_REVIEW, true) }).build(), need)
     }
 }

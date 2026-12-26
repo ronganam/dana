@@ -159,7 +159,9 @@ def noticed_screen(user: User, ctx: ScreenContext) -> Screen:
     if changed:
         parts.append(Part("Changed", rows=changed))
     parts.append(Part(rows=[Row("How Dana tells you", " · ".join(f"{n['label']}: {n['value']}" for n in speak_choices.numbers(user)) + " a day",
-                                icon="bell", open=Open("noticed_how"))]))
+                                icon="bell", open=Open("noticed_how")),
+                            Row("Where notifications show", "Which ones make a sound, which stay quiet", icon="bell",
+                                open=Open("told_where"))]))
     return Screen("What Dana noticed", "What Dana told you by herself, and why", sections=parts)
 
 

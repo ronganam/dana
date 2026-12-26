@@ -24,6 +24,9 @@ import io.github.ronganam.dana.protocol.SnapshotEvent
 import io.github.ronganam.dana.protocol.SnapshotPerson
 import io.github.ronganam.dana.protocol.SnapshotSuggestion
 import io.github.ronganam.dana.protocol.SnapshotTask
+import io.github.ronganam.dana.protocol.WatchNeed
+import io.github.ronganam.dana.protocol.WatchNeedAct
+import io.github.ronganam.dana.data.wear.WatchLiveBridge
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,8 +46,7 @@ data class WidgetSnapshot(
     val briefingHeadline: String?, val briefingPoints: List<String>,
     val events: List<Pair<String, String>>,            // time, title — today's remaining
     val tasks: List<Triple<String, String, String>>,    // id, title, due label
-    val suggestions: List<Triple<String, String, String>>, // id, title, source
-    val suggestionCount: Int,
+    val needs: List<WatchNeed>,                         // what needs the owner, as in the shade and on the watch
     val people: List<WidgetPerson>,
     val inboxNeeds: Int, val inboxActive: Int, val inboxPoints: List<String>,
     val updatedAt: Long,
@@ -67,8 +69,11 @@ data class WidgetSnapshot(
                 briefingPoints = brief?.points ?: o.briefingPoints,
                 events = o.events.map { it.time to it.title },
                 tasks = o.tasks.map { Triple(it.id, it.title, it.due) },
-                suggestions = o.suggestions.map { Triple(it.id, it.title, it.source) },
-                suggestionCount = o.suggestionCount,
+                // An older server has no list: what it suggested is what waits.
+                needs = WatchLiveBridge.needs(context) ?: o.suggestions.map {
+                    val card = "sug:" + it.id
+                    WatchNeed(card, it.title, acts = listOf(WatchNeedAct(card, "accept", "Accept"), WatchNeedAct(card, "dismiss", "Dismiss")))
+                },
                 people = o.people.map { WidgetPerson(it.id, it.name, it.initials, it.ago, it.phone, it.open, it.drifting) },
                 inboxNeeds = o.inboxNeeds ?: 0, inboxActive = o.inboxActive, inboxPoints = o.inboxPoints,
                 updatedAt = o.updatedAt,
@@ -203,9 +208,17 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
         /** A new pairing (or none): an empty snapshot drawn at once, then a fresh read when paired. */
         fun reset(context: Context) {
             WidgetSnapshot.save(context, DanaSnapshot(), commit = true)
+            WatchLiveBridge.forget(context)
+            io.github.ronganam.dana.push.Shade.forget(context)
             ShoppingWidgetSync.changed(context)
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { DanaWidgetsImpl.updateAll(context) }
             if (ServerConfig.load(context).isConfigured) refreshNow(context)
+        }
+
+        fun needsChanged(context: Context) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                runCatching { WaitingWidget().updateAll(context) }.onFailure { Log.w(TAG, "Widget update failed", it) }
+            }
         }
 
         fun refreshNow(context: Context) {

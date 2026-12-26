@@ -185,7 +185,7 @@ MONEY_EVENTS = (
               {"transaction_id": "the transaction's id", "amount": "signed: - money out",
                "counterparty": "the merchant", "account": "the account's name",
                "reason": "large | first_time | duplicate", "why": "why it stands out, in words",
-               "typical": "the usual charge there, or 0", **_WORDS},
+               "typical": "the usual charge there, or 0", "card": "the id of its card on the day", **_WORDS},
               history=_recorded("money.charge.unusual")),
     EventType("money.income.late", "The salary (the regular income) has not arrived some days after its usual day.",
               {"counterparty": "who usually pays it", "amount": "its usual amount",

@@ -30,7 +30,7 @@ import java.util.UUID
 import kotlin.coroutines.resume
 
 /**
- * The watch's Live and Waiting on you for this process: the last snapshot's
+ * The watch's Live and Needs you for this process: the last snapshot's
  * live part ([snapshot]), the owner's answers on their way or done
  * ([answers]), and the round trip to the phone: [WearPaths.WAITING_ACTION]
  * out, its answer back on the response path, [WearPaths.GET_WAITING] when a

@@ -513,7 +513,7 @@ async def deliver(r: Dict[str, Any], user: User) -> bool:
     """Push the review to ``user``'s channels and, unless ``REVIEW_TELEGRAM=0``, to them on Telegram."""
     n = sum(1 for i in r["items"] if i.get("enabled"))
     res = await notify_mod.send(user, notify_mod.Message(
-        kind="weekly_review",
+        kind="weekly_review", about="weekly_review", label="The weekly review", hours=72,
         data={"id": r["id"], "headline": r["headline"], "items": len(r["items"]), "proposed": n,
               "summary": r["summary"]},
     ))

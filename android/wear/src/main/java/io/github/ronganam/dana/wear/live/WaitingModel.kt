@@ -4,6 +4,7 @@ import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchLive
+import io.github.ronganam.dana.protocol.WatchNeed
 
 /**
  * What waits for the owner on the watch: a run's approval (from Now) or a
@@ -26,6 +27,13 @@ sealed interface WaitingEntry {
         override val title get() = live.title
         override val detail get() = live.subtitle
     }
+
+    /** Anything else on the server's list (a reminder that went off, an answer someone waits for). */
+    data class Need(val need: WatchNeed) : WaitingEntry {
+        override val key get() = "need:" + need.key
+        override val title get() = need.title
+        override val detail get() = need.text
+    }
 }
 
 /** One answer button: [label] shown, [answer] sent; [positive] draws it as going ahead. */
@@ -39,7 +47,7 @@ sealed interface AnswerState {
     data class Failed(val error: String) : AnswerState
 }
 
-/** The pure rules of the watch's Live and Waiting on you (tested by `WaitingModelTest`). */
+/** The pure rules of the watch's Live and Needs you (tested by `WaitingModelTest`). */
 object WaitingModel {
     /** An answered entry stays hidden at most this long while the phone's next snapshot still lists it. */
     const val ANSWERED_HIDE_MS = 60_000L
@@ -62,10 +70,16 @@ object WaitingModel {
     fun soonest(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): WatchLive? =
         running(snapshot, nowMs, answers).firstOrNull()
 
-    /** What waits for the owner: approvals first, then live activities that ask; answered ones left out. */
+    /**
+     * What needs the owner, the same list as on the phone: approvals first, then live activities that ask, then the rest
+     * in the server's order; answered ones left out.
+     */
     fun waiting(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): List<WaitingEntry> {
-        val all = snapshot?.approvals.orEmpty().map { WaitingEntry.Approval(it) } +
-            running(snapshot, nowMs, answers).filter { it.needsYou }.map { WaitingEntry.Prompt(it) }
+        val approvals = snapshot?.approvals.orEmpty()
+        val prompts = running(snapshot, nowMs, answers).filter { it.needsYou }
+        val told = approvals.map { it.id }.toSet() + snapshot?.live.orEmpty().filter { it.needsYou }.map { "live:" + it.id }
+        val all = approvals.map { WaitingEntry.Approval(it) } + prompts.map { WaitingEntry.Prompt(it) } +
+            snapshot?.needs.orEmpty().filter { it.key !in told }.map { WaitingEntry.Need(it) }
         return all.filter { e ->
             val a = answers[e.key]
             !(a is AnswerState.Done && nowMs - a.at < ANSWERED_HIDE_MS)
@@ -102,6 +116,7 @@ object WaitingModel {
         is WaitingEntry.Prompt -> entry.live.actions.filter { it.kind == "server" }.map {
             AnswerButton(it.label, WatchAnswer(WatchAnswer.LIVE, entry.live.id, it.id), positive = !it.id.startsWith("deny"))
         }
+        is WaitingEntry.Need -> entry.need.acts.map { AnswerButton(it.label, WatchAnswer(WatchAnswer.NEED, it.id, it.action), positive = false) }
     }
 
     /** An approval answered on the phone only: too long to read here, or a connected app asks. */

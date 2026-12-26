@@ -85,7 +85,8 @@ REACHED = {"push": True}
 
 
 async def fake_send(user: Any, message: notify.Message) -> Dict[str, bool]:
-    SENT.append((user.id, message))
+    if message.kind != "shade":  # the state its devices get besides (core/shade.py)
+        SENT.append((user.id, message))
     await asyncio.sleep(0)
     return dict(REACHED)
 

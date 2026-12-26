@@ -158,7 +158,8 @@ async def signed_in(user: User, source: Mapping[str, Any]) -> None:
     name = providers.name_of(source["company"])
     try:
         await notify.push_notify(user, f"Signed in to {name}", "Dana is reading your transactions.",
-                                 tag=f"money-{source['id']}", channel="digest")
+                                 tag=f"money-{source['id']}", channel="digest", about="money.signed_in",
+                                 label="Signed in to a bank or card", lane="off")
     except Exception as e:
         logger.warning(f"Money: the signed-in notice for source {source['id']} failed: {e}")
 

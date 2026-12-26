@@ -171,6 +171,10 @@ test("Now: items validated and bounded, approval session, secondary verbs", () =
   assert.deepStrictEqual(D.secondaryOf(now.items[1], "snooze").args, { minutes: 60 })
   assert.strictEqual(D.secondaryOf(now.items[1], "ignore"), null)
   assert.strictEqual(D.parseNow("not json"), null)
+  assert.strictEqual(now.needs, 2) // an older server: its cards
+  const day = { items: [{ id: "loops:open", kind: "loops", title: "2 waiting on you" }],
+    line: { queue: { first: ["loops:open"], rest: [] }, needs: { count: 2, items: [{ key: "loop:1", title: "Answer Maya" }, { key: "loop:2", title: "Call back Gal" }] } } }
+  assert.strictEqual(D.parseNow(JSON.stringify(day)).needs, 2) // the same number as on the phone, not the cards
 })
 
 test("Now: the day line: what waits counts, the rest can wait, then what is ahead", () => {

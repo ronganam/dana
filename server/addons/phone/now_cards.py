@@ -15,7 +15,7 @@ from core.addons import Card, DayItem, NowContext, helpers, store
 from core.db import get_db_connection
 from core.users import User
 from addons.calendar import config as calendar_config, tools as calendar_tools
-from addons.phone import loops_hooks, suggestions as phone_suggestions
+from addons.phone import loops_hooks, parties, suggestions as phone_suggestions
 from addons.phone.addon import addon
 from addons.phone.calls import actions as suggestion_actions
 from addons.phone.calls import store as calls_store
@@ -23,7 +23,7 @@ from addons.phone.calls.store import parse_call_time
 from addons.phone.notifications import (format as notif_format, overview as notification_overview,
                                         shade as notification_shade, store as notification_store, whatsapp as notif_whatsapp)
 
-MAX_NOTIFICATIONS = int(os.getenv("NOW_MAX_NOTIFICATIONS", "3"))
+MAX_NOTIFICATIONS = int(os.getenv("NOW_MAX_NOTIFICATIONS", "8"))
 MAX_SUGGESTIONS = int(os.getenv("NOW_MAX_SUGGESTIONS", "4"))
 MAX_QUIET = 20
 SAME_TIME = datetime.timedelta(minutes=30)
@@ -84,10 +84,10 @@ def _asks_until(at: Optional[datetime.datetime], hours: float, now: datetime.dat
 # --- Notification cards ---------------------------------------------------------------------
 
 def _answer_is_ready(user: User, ctx: NowContext) -> Callable[[Dict[str, Any]], bool]:
-    """Whether a WhatsApp notification of the phone is a question the Open loops card shows with an answer: one question
-    is one card, the one with the answer. In doubt whether it is the same person, both show."""
+    """Whether a WhatsApp notification of the phone is a question the Open loops card asks about: one question
+    is one card, that one. In doubt whether it is the same person, both show."""
     ready = [(_norm(q["detail"]), q["person_id"], _norm(q["who"]), cards.parse_local(q["opened_at"]))
-             for q in (loops_hooks.on_card(user, ctx.now) if loops_hooks.SECTION_ID not in ctx.hidden else ()) if q["draft"] and q["detail"]]
+             for q in loops_hooks.shown(user, ctx, "waiting_on_me") if loops_hooks.asks(q, ctx.now) and q["detail"]]
 
     def answered(n: Dict[str, Any]) -> bool:
         text, at = _norm(n.get("text") or ""), cards.parse_local(n.get("posted_at"))
@@ -115,8 +115,8 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
                 break
             api = notification_store.to_api(n)
             rule, subject = notif_format.rule_subject(conn, n)
-            if rule == "mute":
-                continue
+            if rule == "mute" or parties.is_missed_call(n) and parties.missed_callers(user, n):
+                continue  # who called is on the Open loops card; one that only says how many called is here
             posted = cards.parse_local(n.get("posted_at"))
             parts = notif_format.notification_parts(n)
             same = (n["package"], _norm(parts["headline"]))
@@ -146,6 +146,10 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
                 extra={"notification": {"id": n["id"], "key": n.get("device_key"), "package": n["package"],
                                         "app": n.get("app_name"), "can_reply": can_reply, "on_phone": api["on_phone"],
                                         "actions": api["actions"]}},
+                asks=[{"key": f"notif:{n['id']}", "title": f"Reply to {parts['who']}" if can_reply and parts["who"] else title,
+                       "text": title if can_reply and parts["who"] else cards.clip(parts["rest"] or n.get("app_name") or "", 300),
+                       "elsewhere": bool(api["on_phone"]),
+                       "acts": [{"id": f"notif:{n['id']}", "action": "dismiss", "label": "Dismiss"}]}],
             ))
     return out
 
@@ -246,7 +250,10 @@ def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, tran
         title=cards.clip(p.get("title") or "Suggestion", 160), why=why,
         primary=primary, secondary=secondary, schedulable=s["kind"] == "task",
         ref={"type": "call" if s["source_type"] == "call" else "notification", "id": s["source_id"]},
-        blocks=blocks, asks_until=_asks_until(when, SUGGESTION_HOURS, now),
+        blocks=blocks, asks_until=_asks_until(when, SUGGESTION_HOURS, now), about="phone.call_suggestions",
+        # All that came up in one call is one thing to look at.
+        asks=[{"key": f"call:{s['source_id']}", "title": f"Look at what came up with {c.get('contact') or 'your call'}",
+               "text": cards.clip(p.get("title") or "", 160), "open": f"/calls?call={s['source_id']}"}] if s["source_type"] == "call" else [],
     )
 
 

@@ -230,7 +230,9 @@ async def push_channel(user: User, message: Message) -> bool:
         d = message.data
         return await push.notify(user, str(d.get("title") or ""), str(d.get("text") or ""),
                                  tag=str(d.get("tag") or ""), channel=str(d.get("channel") or "messages"),
-                                 open=d.get("open"), say=d.get("say"), answer=d.get("answer"))
+                                 open=d.get("open"), say=d.get("say"), answer=d.get("answer"),
+                                 lane=str(d.get("lane") or ""), need=str(d.get("need") or ""),
+                                 rev=int(d.get("rev") or 0), items=d.get("items"))
     return await push.send(user, message.kind, dict(message.data), replace=message.replace)
 
 

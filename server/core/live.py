@@ -47,7 +47,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-from core import action_log, clock, dashboard_events, notify, same_origin, users
+from core import action_log, clock, dashboard_events, notify, same_origin, shade, users
 from core.addons import registry
 from core.addons.addon import Addon, get_addon
 from core.db import get_db_connection
@@ -142,7 +142,9 @@ class Activity:
     ``selected`` is a choice key ("" = the first); ``open`` an https URL or a
     Dana path ("/israel_rail"); ``alert`` a key: an update alerts only the
     first time each non-empty value is seen; ``ends_at``: it expires by
-    itself; ``refresh_at``: when the addon's ``live_refresh`` should run next."""
+    itself; ``refresh_at``: when the addon's ``live_refresh`` should run next;
+    ``needs``: it waits for the user now, so it is one of the things that need
+    them (docs/shade.md)."""
     title: str
     text: str = ""
     context: str = ""
@@ -159,15 +161,18 @@ class Activity:
     alert: str = ""
     ends_at: Optional[datetime.datetime] = None
     refresh_at: Optional[datetime.datetime] = None
+    needs: bool = False
 
 
 @dataclass(frozen=True)
 class Final:
-    """What an ended activity leaves behind for a few minutes ("Arrived")."""
+    """What an ended activity leaves behind for a few minutes ("Arrived"). ``told``: the add-on tells the user itself how
+    it ended, so it is no notification of its own."""
     title: str
     text: str = ""
     tone: str = "neutral"
     open: str = ""
+    told: bool = False
 
 
 @dataclass(frozen=True)
@@ -401,6 +406,8 @@ def _body(a: Activity, wire: bool, selected: str) -> Dict[str, Any]:
         d["open"] = opened
     if a.alert:
         d["alert"] = a.alert
+    if a.needs:
+        d["needs"] = True
     if a.ends_at is not None:
         d["ends_at"] = _time(a.ends_at, wire)
     if not wire and a.refresh_at is not None:
@@ -438,7 +445,7 @@ def _activity_from(d: Dict[str, Any]) -> Activity:
     return _display_from(
         d, actions=tuple(Action(x["id"], x["label"], x["kind"]) for x in d.get("actions", ())),
         choices=tuple(Choice(c["key"], _display_from(c)) for c in d.get("choices", ())),
-        selected=d.get("selected", ""), alert=d.get("alert", ""), ends_at=_parse_time(d.get("ends_at")),
+        selected=d.get("selected", ""), alert=d.get("alert", ""), needs=bool(d.get("needs")), ends_at=_parse_time(d.get("ends_at")),
         refresh_at=_parse_time(d.get("refresh_at")))
 
 
@@ -636,7 +643,20 @@ async def _end(user: User, addon: str, key: str, final: Optional[Final]) -> bool
     if not cur.rowcount:
         return False
     _queue_push(user, urgent=True)
+    if final is not None and not final.told:
+        await _tell_final(user, addon, key, final)
     return True
+
+
+async def _tell_final(user: User, addon: str, key: str, final: Final) -> None:
+    """How it ended is good to know (core/shade.py); one that failed asks for the user."""
+    name = _source(addon)
+    tag, words = f"live-{addon}:{key}", {"title": final.title, "text": final.text, "open": final.open}
+    if final.tone != "bad":
+        shade.route(user, about=f"live.{addon}", label=f"{name}: what ended", data={**words, "tag": tag}, hours=12)
+        return
+    await notify.send(user, notify.Message(kind="notify", data={**words, "tag": tag, "channel": "messages"},
+                                           about=f"live.{addon}.failed", label=f"{name}: what failed", lane=shade.NEED, hours=12))
 
 
 async def end(user: User, addon: Addon, key: str, final: Optional[Final] = None) -> bool:
@@ -808,6 +828,7 @@ async def _push(user: User) -> None:
     async with lock:  # one at a time per user: each carries the state at its turn
         try:
             dashboard_events.publish(user, "live", {"count": len(active(user))})
+            shade.touch(user)
             await notify.send(user, notify.Message(kind="live", data=payload(user), replace=True))
         except Exception:
             logger.exception(f"Live push for user {user.id} failed")

@@ -88,14 +88,14 @@ class DayModelTest {
     @Test
     fun `the assistant sheet says what asks, what is on and the next two`() {
         val p = payload("""{"queue":{"first":["a","b","c"],"rest":["d"]}}""", card("a"), card("b"), card("c"), card("d"))
-        val asks = DayModel.sheet(p.line!!, cards(p))
+        val asks = DayModel.sheet(p.line!!, DayModel.needs(p.line!!, cards(p), emptySet()))
         assertEquals(listOf("a", "b"), asks.asks)
         assertEquals(1, asks.moreAsks)
-        val day = DayModel.sheet(fixture, DayModel.cards(fixture, emptyList(), emptyList(), emptyList()))
+        val day = DayModel.sheet(fixture, emptyList())
         assertEquals("Planning", day.happening?.title)
         assertEquals(listOf("1:1 with Noa", "Call the garage"), day.ahead.map { it.title })
         val quiet = payload("{}")
-        assertTrue(DayModel.sheet(quiet.line!!, cards(quiet)).quiet)
+        assertTrue(DayModel.sheet(quiet.line!!, DayModel.needs(quiet.line!!, cards(quiet), emptySet())).quiet)
     }
 
     @Test
@@ -103,5 +103,28 @@ class DayModelTest {
         val line = payload("""{"someday":{"count":0,"suggestion":${card("someday:1", "someday")}}}""").line!!
         assertEquals("someday:1", DayModel.someday(line, emptySet())?.suggestion?.id)
         assertNull(DayModel.someday(line, setOf("someday:1")))
+    }
+
+    @Test
+    fun `what needs the owner is the server's list without what was answered here`() {
+        val line = payload("""{"queue":{"first":["loops","task:1"]},"needs":{"count":4,"items":[
+            {"key":"loop:1","title":"Answer Maya","card":"loops"},{"key":"loop:2","title":"Call back Gal","card":"loops"},
+            {"key":"task:1","title":"Water the plants","card":"task:1"},{"key":"live:phone:a","title":"Allow it?"},
+            {"key":"held:h1","title":"Add an event","card":"held:h1"}]}}""").line!!
+        val none = DayModel.cards(line, emptyList(), emptyList(), emptyList())
+        assertEquals(5, DayModel.needs(line, none, emptySet()).size)
+        assertEquals("a card with two asks", listOf("Water the plants", "Allow it?", "Add an event"), DayModel.needs(line, none, setOf("loops")))
+        assertEquals("the held call was answered", 4, DayModel.needs(line, none, emptySet(), held = emptyList()).size)
+        assertEquals("a folded card names what it holds", listOf("Answer Maya", "Call back Gal"), DayModel.holds(line, "loops"))
+        assertEquals("one thing is the card's own title", emptyList<String>(), DayModel.holds(line, "task:1"))
+        assertEquals(emptyList<String>(), DayModel.holds(null, "loops"))
+        assertEquals("1 thing needs you", DayModel.needWords(1))
+        assertEquals("5 things need you", DayModel.needWords(5))
+    }
+
+    @Test
+    fun `from an older server the cards that ask and what waits live are what needs the owner`() {
+        val p = payload("""{"queue":{"first":["a"],"rest":["b"]}}""", card("a"), card("b"))
+        assertEquals(listOf("a", "Allow it?"), DayModel.needs(p.line!!, cards(p), emptySet(), liveWaiting = listOf("Allow it?")))
     }
 }

@@ -88,7 +88,7 @@ object NowModel {
             "reminder" -> NowVisual.Glyph(NowGlyph.REMINDER)
             "check" -> NowVisual.Glyph(NowGlyph.CHECK)
             "review" -> NowVisual.Glyph(NowGlyph.REVIEW)
-            "notification" -> NowVisual.Glyph(NowGlyph.NOTIFICATION)
+            "notification", "note" -> NowVisual.Glyph(NowGlyph.NOTIFICATION)
             "money" -> NowVisual.Glyph(NowGlyph.MONEY)
             "person_proposal" -> NowVisual.Glyph(NowGlyph.PERSON)
             "loops" -> NowVisual.Glyph(NowGlyph.LOOPS)

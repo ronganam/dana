@@ -290,7 +290,8 @@ async def send_reminders(user: User, items: List[Dict[str, Any]], trigger_type: 
     # The phone's push channel counts a queued event as sent (a phone that missed the ping fetches it on
     # its next sync).
     sent = await notify.send(user, notify.Message(reminder_text(titles, trigger_type), parse_mode="Markdown",
-                                                  kind="reminder", data=data))
+                                                  kind="reminder", data=data, about="tasks.reminder", label="Your reminders",
+                                                  lane="need", card=f"task:{data['task_id']}"))
     if not any(sent.values()):
         logger.warning(f"Reminder(s) {', '.join(titles)} not delivered now (queued for the phone's next sync, "
                        f"or no phone / chat)")

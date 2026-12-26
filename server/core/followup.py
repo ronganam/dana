@@ -319,6 +319,9 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
         if data is None:
             return None
     data["action_token"], data["token_expires_at"] = issue_token(user, sid, run.run_id, data["kind"], call_id)
+    if data["kind"] in ("approval", "selection"):  # one of the things that need the user (core/shade.py)
+        job = re.fullmatch(r"/jobs/(\d+)", str(data.get("open") or ""))
+        data["lane"], data["need"] = "need", f"job:{job.group(1)}" if job else f"approval:{sid}"
     return data
 
 
@@ -415,7 +418,7 @@ def held_payload(user: User, held: held_calls.Held, app_name: str) -> Dict[str, 
         "text": short(str(card.get("title") or "") + (" — " + body[1] if len(body) > 1 else "")),
         "asked": "", "call_id": held.id, "held_id": held.id, "app": {"id": held.app_id, "name": app_name},
         "card": card, "actions": ["deny"], "expires_at": connector_record.wire_time(held.expires_at),
-        "open": "/", "created_at": _utc()}
+        "open": "/", "created_at": _utc(), "lane": "need", "need": f"held:{held.id}"}
     data["action_token"], data["token_expires_at"] = issue_token(user, sid, "", HELD_KIND, held.id)
     return data
 

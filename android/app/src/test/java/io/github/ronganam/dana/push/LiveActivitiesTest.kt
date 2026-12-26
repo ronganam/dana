@@ -55,18 +55,12 @@ class LiveActivitiesTest {
         assertEquals("delay:4", LiveActivities.nextShown(shown, listOf(activity(rev = 5)))["a"]!!.alert)
     }
 
+    /** How it ended is good to know: in the one quiet notification, never one of its own (server docs/shade.md). */
     @Test
-    fun aFinalIsPostedOncePerRevThenForgotten() {
+    fun anEndedOneGoesAlsoWithWordsAboutTheEnd() {
         val done = activity(rev = 5, ended = true, final = LiveFinal("Done"))
-        assertEquals(listOf<Step>(Step.Final(done)), LiveActivities.plan(mapOf("a" to Shown(4, "", true)), listOf(done)))
-        // Never seen running (the phone was offline): still posted.
-        assertEquals(listOf<Step>(Step.Final(done)), LiveActivities.plan(emptyMap(), listOf(done)))
-        val shown = LiveActivities.nextShown(emptyMap(), listOf(done))
-        assertEquals(Shown(5, "", false), shown["a"])
-        assertEquals(emptyList<Step>(), LiveActivities.plan(shown, listOf(done)))
-        // Gone from the list: the posted final stays, the id is forgotten.
-        assertEquals(emptyList<Step>(), LiveActivities.plan(shown, emptyList()))
-        assertEquals(emptyMap<String, Shown>(), LiveActivities.nextShown(shown, emptyList()))
+        assertEquals(listOf<Step>(Step.Cancel("a")), LiveActivities.plan(mapOf("a" to Shown(4, "", true)), listOf(done)))
+        assertEquals(emptyList<Step>(), LiveActivities.plan(emptyMap(), listOf(done)))
     }
 
     @Test

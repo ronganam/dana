@@ -34,13 +34,14 @@ handler, for the user who pressed it, with a :class:`ButtonPress`.
 """
 
 import asyncio
+import dataclasses
 import datetime
 import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Dict, Iterable, List, Optional, Protocol, Sequence
 
-from core import dashboard_events, devices, webpush
+from core import dashboard_events, devices, shade, webpush
 from core.db import get_db_connection
 from core.users import User
 from core.addons import registry
@@ -57,7 +58,7 @@ KIND_NAMES = tuple(k for k, _ in KINDS)
 GLANCE_DEFAULT = ("reminder", "notify")
 # One reminder of a ``reminder`` message: the fields every one has, and those a watch's adds.
 REMINDER_FIELDS = ("task_id", "task_title", "priority", "trigger_type")
-REMINDER_EXTRA_FIELDS = ("text", "watch_id", "added_by_app")
+REMINDER_EXTRA_FIELDS = ("text", "watch_id", "added_by_app", "lane", "need")
 _PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -71,12 +72,23 @@ class Message:
     the answers it offers: core/speak.py); ``replace``: ``data`` is the whole state of its
     ``kind``, so a device catching up needs only the newest (the phone's push
     drops the user's earlier events of the kind). A channel skips a message
-    without what it needs."""
+    without what it needs.
+
+    ``about`` names the kind of thing it tells (``watch.<id>``, ``money.signin``) with ``label``, its words for the user,
+    and ``lane`` where it shows: ``need`` (it asks for them) or ``know`` (good to know, no sound), unless they chose
+    otherwise (core/shade.py, docs/shade.md). ``card``: the Now card that is about the same thing; ``hours``: how long
+    it counts; ``ref``: what it is about, for ``shade.settle``. What has no ``about`` is in no lane (a silent event)."""
     text: str = ""
     parse_mode: Optional[str] = None
     kind: str = ""
     data: Dict[str, Any] = field(default_factory=dict)
     replace: bool = False
+    about: str = ""
+    label: str = ""
+    lane: str = ""
+    card: str = ""
+    hours: float = 0
+    ref: str = ""
 
 
 def reminder_entries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -281,7 +293,18 @@ async def send(user: User, message: Message) -> Dict[str, bool]:
     (when it is routed there) and every channel of the addons active for them,
     concurrently, and show it on their room screens when they chose its kind.
     Returns channel name → whether it delivered (Telegram first, web push, then
-    addon order)."""
+    addon order). What the user keeps off their notifications goes nowhere
+    (``shade``: true); else the lane it goes in is in the event's ``lane``, with ``need`` (core/shade.py)."""
+    if message.about:
+        to = shade.route(user, about=message.about, label=message.label, lane=message.lane or shade.KNOW, data=message.data,
+                         card=message.card, hours=message.hours, ref=message.ref)
+        if to.lane == shade.OFF:
+            return {"shade": True}
+        data = {**message.data, **to.mark()}
+        if message.kind == "reminder":  # several reach the phone as one event: each says where it goes itself
+            data["reminders"] = [{**r, "lane": to.lane, "need": f"task:{r['task_id']}" if message.card else to.need}
+                                 for r in reminder_entries(message.data)]
+        message = dataclasses.replace(message, data=data)
     names: List[str] = []
     sends: List[Awaitable[bool]] = []
     if message.text:
@@ -303,13 +326,20 @@ async def send(user: User, message: Message) -> Dict[str, bool]:
         if isinstance(result, BaseException):
             logger.error(f"Channel {name} failed for user {user.id}: {result}")
         out[name] = result is True
+    told = [message.data]                  # and each thing of a push that tells several (the review's ``items`` is a number)
+    for name in ("reminders", "items"):
+        several = message.data.get(name)
+        told += [d for d in several if isinstance(d, dict)] if isinstance(several, list) else []
+    if any(d.get("need") for d in told):
+        shade.told(user)
     return out
 
 
-async def push_notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages") -> bool:
-    """Deliver a plain notification to ``user``'s device channels (e.g. the phone push channel)."""
+async def push_notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages", **lane: Any) -> bool:
+    """Deliver a plain notification to ``user``'s device channels (e.g. the phone push channel). ``lane``: the message's
+    ``about``, ``label``, ``lane``, ``hours`` (:class:`Message`)."""
     res = await send(user, Message(kind="notify", data={"title": title[:200], "text": text[:4000],
-                                                        "tag": tag[:120] or None, "channel": channel}))
+                                                        "tag": tag[:120] or None, "channel": channel}, **lane))
     return any(res.values())
 
 

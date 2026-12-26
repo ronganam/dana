@@ -3,6 +3,7 @@ package io.github.ronganam.dana.data.wear
 import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
+import io.github.ronganam.dana.DanaWidgets
 import io.github.ronganam.dana.data.connector.HeldCall
 import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.LiveActivity
@@ -19,7 +20,10 @@ import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.protocol.WatchLiveAction
 import io.github.ronganam.dana.protocol.WatchLivePart
+import io.github.ronganam.dana.protocol.WatchNeed
+import io.github.ronganam.dana.protocol.WatchNeedAct
 import io.github.ronganam.dana.protocol.WatchPoint
+import io.github.ronganam.dana.push.ShadeState
 import io.github.ronganam.dana.ui.screens.day.DayModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
@@ -172,6 +176,31 @@ object WatchLiveBridge {
         return (happening + asks + ahead).take(WatchLivePart.MAX_DAY)
     }
 
+    /** What needs the owner, from the day; null from a server without the list. */
+    fun needsOf(p: NowPayload): List<WatchNeed>? = p.line?.needs?.map { n ->
+        need(n.key, n.title, n.text, n.acts.map { WatchNeedAct(it.id, it.action, it.label) })
+    }?.take(WatchLivePart.MAX_NEEDS)
+
+    /** The same, from the `shade` event. */
+    fun needsOf(state: ShadeState): List<WatchNeed> = state.needs.filter { it.key.isNotEmpty() && it.title.isNotBlank() }.map { n ->
+        need(n.key, n.title, n.text, n.acts.filter { it.label.isNotBlank() }.map { WatchNeedAct(it.id, it.action, it.label) })
+    }.take(WatchLivePart.MAX_NEEDS)
+
+    private fun need(key: String, title: String, text: String, acts: List<WatchNeedAct>) =
+        WatchNeed(key, title, if (text.length > WatchLivePart.MAX_NEED_TEXT) text.take(WatchLivePart.MAX_NEED_TEXT - 1).trimEnd() + "…" else text, acts)
+
+    /** [part] with the list the server just sent: an approval no longer on it is gone. */
+    fun withNeeds(part: WatchLivePart, needs: List<WatchNeed>): WatchLivePart {
+        val keys = needs.mapTo(HashSet()) { it.key }
+        return part.copy(needs = needs, approvals = part.approvals.filter { it.id in keys })
+    }
+
+    /** An approval on the list whose words the watch doesn't have yet. */
+    fun lacksApproval(part: WatchLivePart): Boolean = part.needs.orEmpty().count { it.key.startsWith(APPROVAL_PREFIX) || it.key.startsWith(HELD_PREFIX) }
+        .coerceAtMost(WatchLivePart.MAX_APPROVALS) > part.approvals.size
+
+    private const val APPROVAL_PREFIX = "approval:"
+
     /** The hour the day turns (server docs/day.md). */
     private const val DAY_TURNS = 4
     /** A timed point stays this long after its time, until the phone says where it went. */
@@ -214,6 +243,29 @@ object WatchLiveBridge {
         update(context, part(context).copy(live = liveFor(list, now)), force = false)
     }
 
+    /** The server's list of what needs the owner changed: the watch and the home screen's widget follow. */
+    fun onNeeds(context: Context, state: ShadeState) {
+        if (io.github.ronganam.dana.BuildConfig.KIOSK || io.github.ronganam.dana.BuildConfig.TV) return
+        val old = part(context)
+        val next = withNeeds(old, needsOf(state))
+        if (next == old) return
+        update(context, next, force = false)
+        // Its words come with the day.
+        if (lacksApproval(next)) DanaWidgets.refresh(context) else DanaWidgets.needsChanged(context)
+    }
+
+    /** What needs the owner, as last heard; null when never. */
+    fun needs(context: Context): List<WatchNeed>? = part(context).needs
+
+    /** [key] was just answered here: gone before the server says so. */
+    fun dropNeed(context: Context, key: String) {
+        val p = part(context)
+        p.needs?.let { n -> update(context, p.copy(needs = n.filter { it.key != key }), force = false) }
+    }
+
+    /** Another pairing: nothing of the old one stays. */
+    fun forget(context: Context) = prefs(context).edit(commit = true) { remove(KEY_PART) }
+
     /**
      * Read the live activities and the day (its approvals, its points) from the server. [send]:
      * then send the snapshot (always when [force], as when the watch asks;
@@ -230,7 +282,7 @@ object WatchLiveBridge {
             .getOrElse { old.live }
         val next = runCatching { read ?: NowApi.parse(api.now.nowText()) }
             .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Now not read: ${it.message}") }
-            .fold({ WatchLivePart(live, approvalsOf(it, now), dayOf(it, ZonedDateTime.now())) }, { old.copy(live = live) })
+            .fold({ WatchLivePart(live, approvalsOf(it, now), dayOf(it, ZonedDateTime.now()), needsOf(it)) }, { old.copy(live = live) })
         if (send) update(context, next, force) else prefs(context).edit { putString(KEY_PART, next.encode()) }
     }
 
@@ -268,6 +320,7 @@ object WatchLiveBridge {
                         api.now.act(request.id, request.action, args)
                     }
                 }
+                WatchAnswer.NEED -> api.now.act(request.id, request.action)
                 else -> throw IllegalArgumentException("Unknown kind ${request.kind}")
             }
             WatchAnswerReply(ok = true, ref = request.ref)

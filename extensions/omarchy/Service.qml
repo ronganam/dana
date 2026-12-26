@@ -120,7 +120,7 @@ Item {
   property string toastText: ""
   property string toastUndo: ""
   property bool toastError: false
-  readonly property int needsYou: now ? now.items.length : 0
+  readonly property int needsYou: now ? now.needs : 0
 
   // ---------- Live activities (server/docs/live.md) ----------
   property var activities: []       // Dana.parseLive shape, newest-updated first

@@ -448,7 +448,7 @@ async def nudge(user: User, job_id: int, now: dt.datetime) -> bool:
     store.update(user, job_id, nudged_at=store.utc(now))
     await notify.send(user, notify.Message(f"💼 {text}", kind="notify", data={
         "title": job["title"][:200], "text": text[:4000], "tag": f"job-{job_id}", "channel": "updates",
-        "open": f"/jobs/{job_id}"}))
+        "open": f"/jobs/{job_id}"}, about="jobs.waiting", label="A job waits for you", lane="need", card=f"job:{job_id}"))
     return True
 
 

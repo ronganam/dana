@@ -118,6 +118,8 @@ The kinds Dana's own add-ons declare, and where each starts:
 
 The money kinds are told by the default money watches (`docs/money.md`): a watch an add-on made with a `say_kind` hands its words here instead of sending them, until the user changes what it does (`docs/watches.md`).
 
+Where a message shows ("Needs you" or "Good to know") is `docs/shade.md`: a kind that asks for the user is declared with `SayKind(needs=True)`.
+
 Every other sender goes straight to `core.notify.send` (or the phone's `push`), because the user asked for it or it is not a message:
 
 | Sender | What | Why not here |
@@ -128,7 +130,7 @@ Every other sender goes straight to `core.notify.send` (or the phone's `push`), 
 | `addons/jobs/runner.py`, `addons/browser/agent.py` | A job or a browser task that needs the user or ended | The user started it |
 | `core/briefing.py`, `core/weekly_review.py` | The briefing, the evening edition, the weekly review | They have times of their own, and the briefing says what waited here |
 | `core/briefing.py` | Meeting cards | Tied to the minute the meeting starts, and shown, not told |
-| `addons/phone/notifications/digest.py` | The digest of notifications | At the hours of its setting; it waits while the user sleeps |
+| `addons/phone/notifications/digest.py` | The digest of notifications, on Telegram | At the hours of its setting; the phone's app shows none (what needs the user is there by itself, `docs/shade.md`) |
 | `addons/phone/notifications/escalation.py` | Urgent notifications, said again when not seen | Someone else said it, and it is urgent now |
 | `addons/phone/notifications/actions.py`, `addons/phone/notifications/voice.py`, `addons/whatsapp/telegram.py` | A button pressed on a notification; the words of a voice note | The answer to a press; the message itself, readable |
 | `addons/money/otp.py` | A sign-in code is needed; signed in | The user is signing in, and the code runs out |

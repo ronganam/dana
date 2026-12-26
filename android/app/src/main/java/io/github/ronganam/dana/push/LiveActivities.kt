@@ -47,8 +47,8 @@ import java.io.IOException
  * - running → one ongoing notification per activity (tag `live:<id>`),
  *   silent on `live_<addon>`; a new non-empty `alert` re-posts it once on
  *   `live_<addon>_alert`.
- * - ended with a `final` → posted once per `rev` as a normal notification.
- * - missing from the list (or ended without a final) → cancelled.
+ * - waiting for the user (`needs`) → in the group of what needs them ([Shade]).
+ * - ended or missing from the list → cancelled: how it ended is in "Good to know", or needs the user when it failed.
  *
  * Buttons go to [LiveActivityReceiver]: `next` / `prev` switch the choice
  * here at once (from the cached payload) and tell the server after (kept
@@ -93,7 +93,6 @@ object LiveActivities {
     /** What [show] does with one activity. */
     sealed class Step {
         data class Live(val activity: LiveActivity, val alert: Boolean) : Step()
-        data class Final(val activity: LiveActivity) : Step()
         data class Cancel(val id: String) : Step()
     }
 
@@ -163,8 +162,7 @@ object LiveActivities {
     /**
      * The steps that make the shade match [list], given what was [shown]:
      * running ones are re-posted (alerting when `alert` is non-empty and not
-     * the last one shown), a final is posted once per `rev` (or when one shown
-     * live ended), ended ones without a final and shown ones no longer listed
+     * the last one shown), ended ones and shown ones no longer listed
      * are cancelled.
      */
     fun plan(shown: Map<String, Shown>, list: List<LiveActivity>): List<Step> {
@@ -173,8 +171,7 @@ object LiveActivities {
             val was = shown[a.id]
             when {
                 !a.ended -> steps += Step.Live(a, alert = a.alert.isNotEmpty() && a.alert != was?.alert)
-                a.final != null -> if (was == null || was.rev != a.rev || was.live) steps += Step.Final(a)
-                was != null -> steps += Step.Cancel(a.id)
+                was != null && was.live -> steps += Step.Cancel(a.id)
             }
         }
         val ids = list.map { it.id }.toSet()
@@ -182,7 +179,7 @@ object LiveActivities {
         return steps
     }
 
-    /** What is shown after [plan] ran: the listed ids only (a final stays as posted, then is forgotten). */
+    /** What is shown after [plan] ran: the listed ids only. */
     fun nextShown(shown: Map<String, Shown>, list: List<LiveActivity>): Map<String, Shown> =
         list.associate { a -> a.id to Shown(a.rev, a.alert.ifEmpty { shown[a.id]?.alert.orEmpty() }, !a.ended) }
 
@@ -281,6 +278,7 @@ object LiveActivities {
             saveShown(context, nextShown(shown, list))
             saveCache(context, list)
         }
+        Shade.summary(context)
         val stillValid = pending.filter { (id, key) -> list.any { a -> a.id == id && a.choices.any { it.key == key } } }
         if (stillValid != pending) savePending(context, stillValid)
         stillValid.forEach { (id, key) -> sendSelection(context, id, key) }
@@ -288,6 +286,11 @@ object LiveActivities {
 
     /** One activity changed here or in a reply ([a] null: it ended): redraw it, keep the cache and prefs in step. */
     internal fun replace(context: Context, id: String, a: LiveActivity?) {
+        change(context, id, a)
+        Shade.summary(context, gone = if (a == null) setOf(ShadePlan.LIVE + id) else emptySet())
+    }
+
+    private fun change(context: Context, id: String, a: LiveActivity?) {
         synchronized(lock) {
             val nm = manager(context)
             val shown = loadShown(context)
@@ -371,7 +374,6 @@ object LiveActivities {
                 if (left != null && left <= 0) cancel(nm, step.activity.id)
                 else post(nm, step.activity.id, live(context, nm, step.activity, step.alert, left))
             }
-            is Step.Final -> post(nm, step.activity.id, final(context, nm, step.activity))
             is Step.Cancel -> cancel(nm, step.id)
         }
     }
@@ -388,12 +390,13 @@ object LiveActivities {
         }
     }
 
-    /** The add-on's two channels (created on first use, in the "Live" group): (live, alert). */
-    private fun channels(context: Context, nm: NotificationManager, a: LiveActivity): Pair<String, String> {
+    /** The add-on's silent channel (created on first use, in the "Live" group). */
+    private fun channel(context: Context, nm: NotificationManager, a: LiveActivity): String {
         val source = a.source.ifBlank { a.addon }
         val live = "live_${a.addon}"
-        val alert = "live_${a.addon}_alert"
-        if (nm.getNotificationChannel(live) == null || nm.getNotificationChannel(alert) == null) {
+        // What asks for the user sounds as everything else that does ([Shade.NEEDS]).
+        nm.deleteNotificationChannel("live_${a.addon}_alert")
+        if (nm.getNotificationChannel(live) == null) {
             nm.createNotificationChannelGroup(NotificationChannelGroup(GROUP, context.getString(R.string.channel_group_live)))
             nm.createNotificationChannel(NotificationChannel(live, context.getString(R.string.channel_live, source), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = context.getString(R.string.channel_live_description)
@@ -402,12 +405,8 @@ object LiveActivities {
                 enableVibration(false)
                 setShowBadge(false)
             })
-            nm.createNotificationChannel(NotificationChannel(alert, context.getString(R.string.channel_live_alert, source), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = context.getString(R.string.channel_live_alert_description)
-                group = GROUP
-            })
         }
-        return live to alert
+        return live
     }
 
     /** The intent that goes where [open] leads ([openTarget]) from outside the app (a notification, the assistant sheet). */
@@ -439,8 +438,9 @@ object LiveActivities {
 
     private fun live(context: Context, nm: NotificationManager, a: LiveActivity, alert: Boolean, left: Long?): Notification {
         val look = a.look()
-        val (chLive, chAlert) = channels(context, nm, a)
-        val b = Notification.Builder(context, if (alert) chAlert else chLive)
+        val silent = channel(context, nm, a)
+        if (a.needs || alert) Shade.channels(context)
+        val b = Notification.Builder(context, if (a.needs || alert) Shade.NEEDS else silent)
             .setSmallIcon(icon(look.icon))
             .setColor(tone(look.tone))
             .setContentTitle(look.title)
@@ -459,6 +459,11 @@ object LiveActivities {
             else -> b.setShowWhen(false)
         }
         if (left != null) b.setTimeoutAfter(left)
+        if (a.needs) {
+            // With the others that need the user, for as long as it waits for them.
+            b.setGroup(Shade.GROUP).setGroupAlertBehavior(if (alert) Notification.GROUP_ALERT_CHILDREN else Notification.GROUP_ALERT_SUMMARY)
+            b.addExtras(Shade.extras(NeedRef(ShadePlan.LIVE + a.id, a.updatedMs ?: 0L)))
+        }
         visibleActions(a).forEach { b.addAction(Notification.Action.Builder(null, it.label, broadcast(context, a.id, it.id, it.kind)).build()) }
         b.extras.putBoolean("android.requestPromotedOngoing", true)  // Notification.EXTRA_REQUEST_PROMOTED_ONGOING
         val progress = look.progress
@@ -484,23 +489,6 @@ object LiveActivities {
         }
         if (p.tracker.isNotBlank()) style.setProgressTrackerIcon(Icon.createWithResource(context, icon(p.tracker)))
         return style.setProgress(p.value.coerceAtLeast(0))
-    }
-
-    private fun final(context: Context, nm: NotificationManager, a: LiveActivity): Notification {
-        val f = a.final ?: return live(context, nm, a, alert = false, left = null)
-        val look = a.look()
-        val (_, chAlert) = channels(context, nm, a)
-        val b = Notification.Builder(context, chAlert)
-            .setSmallIcon(icon(look.icon))
-            .setColor(tone(f.tone))
-            .setContentTitle(f.title.ifBlank { look.title })
-            .setSubText(look.context.ifBlank { a.source })
-            .setAutoCancel(true)
-            .setCategory(if (f.tone == "bad") Notification.CATEGORY_ERROR else Notification.CATEGORY_STATUS)
-            .setContentIntent(tap(context, a.id, f.open.ifBlank { look.open }))
-        if (f.text.isNotBlank()) b.setContentText(f.text).setStyle(Notification.BigTextStyle().bigText(f.text))
-        a.updatedMs?.let { b.setWhen(it).setShowWhen(true) }
-        return b.build()
     }
 
     // The shown state and pending selections (prefs) and the last payload (a file).

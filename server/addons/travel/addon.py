@@ -43,7 +43,7 @@ addon = Addon(
     validate=check_values,
     touches=Touches(hosts=("routes.googleapis.com (gets your events' addresses and where you leave from)",),
                     reads=("calendar", "phone")),
-    says=(SayKind("leave", "Time to leave for an event", level="now"),
+    says=(SayKind("leave", "Time to leave for an event", level="now", needs=True),
           SayKind("early", "An early start tomorrow", level="moment")),
     on_change=store.turned_off,
     modules=("screens",),

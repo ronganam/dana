@@ -1,6 +1,5 @@
 package io.github.ronganam.dana
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -10,7 +9,8 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
-import io.github.ronganam.dana.R
+import io.github.ronganam.dana.push.NeedRef
+import io.github.ronganam.dana.push.Shade
 
 /**
  * The server's `suggestions` push event (see [io.github.ronganam.dana.push.PhoneEvents])
@@ -24,49 +24,33 @@ import io.github.ronganam.dana.R
  * notification shows, with a full-screen intent for the lock screen.
  */
 object SuggestionsReceiver {
-    const val CHANNEL = "suggestion_review"
-    const val CHANNEL_QUIET = "suggestion_review_quiet"
     private const val TAG = "SuggestionsPopup"
 
     /** Notification (kept until handled) + the pop-up when the phone is free. */
-    fun show(context: Context, ids: List<String>, heading: String?, sourceKey: String, callId: String? = null) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.channel_suggestions), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = context.getString(R.string.channel_suggestions_description)
-            }
-        )
+    fun show(context: Context, ids: List<String>, heading: String?, sourceKey: String, callId: String? = null, need: NeedRef? = null) {
+        val nm = Shade.channels(context)
         val screen = SuggestionsPopupActivity.intent(context, ids, heading, callId, notificationKey = sourceKey)
         val pending = PendingIntent.getActivity(
             context, sourceKey.hashCode(), screen,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_QUIET, context.getString(R.string.channel_suggestions_quiet), NotificationManager.IMPORTANCE_LOW).apply {
-                description = context.getString(R.string.channel_suggestions_quiet_description)
-            }
         )
         val n = ids.size
         val busy = inCall(context) || dnd(nm)
         // The screen opens by itself: the notification only keeps them from
         // being forgotten, so it arrives quietly (no heads-up over the screen).
         val popping = !busy && canPopUp(context)
-        val builder = NotificationCompat.Builder(context, if (popping) CHANNEL_QUIET else CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_agenda)
-            .setContentTitle(if (n == 1) "1 suggestion to review" else "$n suggestions to review")
-            .setContentText(heading ?: "Tap to review")
+        val what = context.resources.getQuantityString(R.plurals.suggestions_to_look_at, n, n)
+        val builder = Shade.mark(Shade.builder(context), need, alert = !popping)
+            .setContentTitle(heading?.takeIf { it.isNotBlank() } ?: what)
+            .setContentText(what)
             .setPriority(if (popping) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(pending)
-            .addAction(android.R.drawable.ic_menu_view, "Review", pending)
+            .addAction(0, context.getString(R.string.suggestions_look), pending)
             .setAutoCancel(false)
         if (!busy && !popping) builder.setFullScreenIntent(pending, true)
         remember(context, sourceKey.hashCode(), ids)
-        try {
-            nm.notify(sourceKey.hashCode(), builder.build())
-        } catch (e: SecurityException) {
-            Log.w(TAG, "No notification permission", e)
-        }
+        Shade.post(context, null, sourceKey.hashCode(), builder.build(), need)
         if (popping) {
             try {
                 context.startActivity(screen)

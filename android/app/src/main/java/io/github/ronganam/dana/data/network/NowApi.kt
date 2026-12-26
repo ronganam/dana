@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 
 /*
@@ -281,6 +282,16 @@ class NowApi(private val http: ApiClient) {
             if (args.isNotEmpty()) put("args", args)
         }
         return NotificationsApi.actResult(http.post("/api/now/act", payload, "That didn't work"))
+    }
+
+    /** What the user's notifications should be (`GET /api/shade`, server docs/shade.md). */
+    suspend fun shade(): io.github.ronganam.dana.push.ShadeState =
+        io.github.ronganam.dana.push.ShadeState.from(ApiJson.parseToJsonElement(http.text(http.request("/api/shade"), "Couldn't read what needs you", "")) as kotlinx.serialization.json.JsonObject)
+            ?: throw java.io.IOException("Not a state")
+
+    /** The user saw these good-to-know things (`POST /api/shade/seen`, server docs/shade.md). */
+    suspend fun seenGoodToKnow(ids: List<String>) {
+        http.post("/api/shade/seen", buildJsonObject { put("ids", kotlinx.serialization.json.JsonArray(ids.map(::JsonPrimitive))) }, "Couldn't mark them as seen")
     }
 
     /**

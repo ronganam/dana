@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
             io.github.ronganam.dana.push.SayAnswers.opened(applicationContext, it)
             intent.removeExtra(io.github.ronganam.dana.push.EXTRA_SAY_OPENED)
         }
+        io.github.ronganam.dana.push.Shade.opened(applicationContext, intent)
         val kind = intent.getStringExtra(CallDebriefActivity.EXTRA_CONTEXT_KIND)
         val id = intent.getStringExtra(CallDebriefActivity.EXTRA_CONTEXT_ID)
         val callId = intent.getStringExtra(CallDebriefActivity.EXTRA_OPEN_CALL_ID)
@@ -182,6 +183,7 @@ class MainActivity : ComponentActivity() {
         // Poll server reachability only while the app is visible.
         io.github.ronganam.dana.data.network.ServerStatusMonitor.start(this)
         ViewModelProvider(this)[MainViewModel::class.java].setVisible(true)
+        io.github.ronganam.dana.push.Shade.appVisible(this, true)
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WATCH)) {
             ViewModelProvider(this)[MainViewModel::class.java].onAppForeground()
         }
@@ -190,6 +192,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         ViewModelProvider(this)[MainViewModel::class.java].setVisible(false)
+        io.github.ronganam.dana.push.Shade.appVisible(this, false)
         io.github.ronganam.dana.data.network.ServerStatusMonitor.stop()
     }
 

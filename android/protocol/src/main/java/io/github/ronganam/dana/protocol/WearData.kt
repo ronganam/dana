@@ -177,6 +177,8 @@ data class DanaSnapshot(
     val live: List<WatchLive> = emptyList(),
     val approvals: List<WatchApproval> = emptyList(),
     val day: List<WatchPoint>? = null,
+    /** Everything that needs the owner ([WatchLivePart.needs]). */
+    val needs: List<WatchNeed>? = null,
     @SerialName("live_rev") val liveRev: String = "",
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
@@ -193,10 +195,11 @@ data class DanaSnapshot(
         live = live.take(WatchLivePart.MAX_LIVE),
         approvals = approvals.take(WatchLivePart.MAX_APPROVALS),
         day = day?.take(WatchLivePart.MAX_DAY),
+        needs = needs?.take(WatchLivePart.MAX_NEEDS),
     )
 
     /** This snapshot with [part] as its live part (its [liveRev] with it). */
-    fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, day = part.day, liveRev = part.rev)
+    fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, day = part.day, needs = part.needs, liveRev = part.rev)
 
     companion object {
         /** The snapshot in [text]; null when there is none or it doesn't read. */

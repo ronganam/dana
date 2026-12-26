@@ -10,6 +10,44 @@
     "notif:n-ha"
    ]
   },
+  "needs": {
+   "count": 2,
+   "items": [
+    {
+     "key": "notif:n-gal",
+     "title": "Reply to Gal",
+     "text": "When are you home?",
+     "elsewhere": true,
+     "acts": [
+      {
+       "id": "notif:n-gal",
+       "action": "dismiss",
+       "label": "Dismiss"
+      }
+     ],
+     "card": "notif:n-gal"
+    },
+    {
+     "key": "task:t-fired",
+     "title": "Send the signed form",
+     "text": "Its reminder went off.",
+     "acts": [
+      {
+       "id": "task:t-fired",
+       "action": "done",
+       "label": "Done"
+      }
+     ],
+     "card": "task:t-fired"
+    }
+   ]
+  },
+  "know": {
+   "count": 0,
+   "ids": [],
+   "open": "/screens/essentials/told",
+   "lines": []
+  },
   "briefing": null,
   "earlier": {
    "count": 7,

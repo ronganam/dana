@@ -1,7 +1,5 @@
 package io.github.ronganam.dana.push
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -46,15 +44,11 @@ object CarReminders {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** Take [reminders] if the user is in the car; false: ring them the usual way. */
-    suspend fun show(context: Context, reminders: List<RingingReminder>): Boolean {
+    suspend fun show(context: Context, reminders: List<RingingReminder>, at: Long): Boolean {
         if (reminders.isEmpty() || !CarPresence.projecting(context)) return false
-        val nm = context.getSystemService(NotificationManager::class.java)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-        nm.createNotificationChannel(NotificationChannel(ReminderReceiver.QUIET_CHANNEL, context.getString(R.string.channel_reminders_quiet), NotificationManager.IMPORTANCE_LOW).apply {
-            description = context.getString(R.string.channel_reminders_quiet_description)
-        })
         WearReminderBridge.forwardAlarms(context, reminders)
-        reminders.forEach { r -> nm.notify(r.taskId.hashCode(), build(context, r)) }
+        reminders.forEach { r -> NeedRef(ReminderReceiver.needOf(r), at).let { Shade.post(context, null, r.taskId.hashCode(), build(context, r, it), it) } }
         scope.launch { say(context, reminders) }
         return true
     }
@@ -70,11 +64,11 @@ object CarReminders {
         return app.getString(if (result == SubmitResult.QUEUED) R.string.car_queued else if (action == DONE) R.string.car_done else R.string.car_parked_set)
     }
 
-    private fun build(context: Context, r: RingingReminder): android.app.Notification {
+    private fun build(context: Context, r: RingingReminder, ref: NeedRef): android.app.Notification {
         val title = r.taskTitle
         val text = r.text?.trim()?.takeIf { it.isNotEmpty() } ?: context.getString(R.string.car_reminder)
-        return NotificationCompat.Builder(context, ReminderReceiver.QUIET_CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        // On the silent channel: Dana says it, and the car's card alerts by its own importance.
+        return Shade.mark(Shade.builder(context, Shade.KNOW), ref, alert = true)
             .setContentTitle(title)
             .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

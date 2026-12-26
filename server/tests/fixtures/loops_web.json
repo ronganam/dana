@@ -115,7 +115,7 @@
       "proposal": null,
       "closed_by": "you",
       "opened_at": "2026-12-05T07:59:02+00:00",
-      "closed_at": "2026-12-05T10:59:02+00:00",
+      "closed_at": "2026-12-05T10:59:10+00:00",
       "snoozed_until": null,
       "nudged": false,
       "phone": "+500000301",
@@ -128,7 +128,7 @@
     "id": "loops:open",
     "kind": "loops",
     "source": "Open loops",
-    "title": "Dor Example is waiting on you",
+    "title": "Waiting on you: Dor Example",
     "why": "1 waiting on you · 1 answer ready · 2 waiting on others · 2 may be done",
     "primary": {
       "action": "done",
@@ -210,6 +210,71 @@
       "snoozed": 0,
       "done": 3,
       "dismissed": 0
-    }
+    },
+    "asks": [
+      {
+        "key": "loop:d74d96d9-8322-4fab-ba93-9f3c53366dff",
+        "title": "Answer Dor Example",
+        "open": "/loops",
+        "tag": "answer-d74d96d9-8322-4fab-ba93-9f3c53366dff",
+        "text": "Did you see the plans?",
+        "acts": [
+          {
+            "id": "loop:d74d96d9-8322-4fab-ba93-9f3c53366dff",
+            "action": "done",
+            "label": "Done"
+          }
+        ],
+        "about": "phone.answer_ready",
+        "answer": {
+          "loop_id": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
+          "to": "Dor Example",
+          "made_at": "2026-12-05T10:59:10+00:00",
+          "options": [
+            {
+              "label": "Yes",
+              "text": "Yes, I looked at them last night. The kitchen"
+            },
+            {
+              "label": "Not yet",
+              "text": "Not yet, I'll look tonight"
+            }
+          ]
+        },
+        "elsewhere": false
+      },
+      {
+        "key": "loop:26b760a9-dbb9-483c-8947-7763ca43f9b2",
+        "title": "Done? Send the quote by Thursday",
+        "open": "/loops",
+        "tag": "answer-26b760a9-dbb9-483c-8947-7763ca43f9b2",
+        "text": "Noa Example wrote after this",
+        "acts": [
+          {
+            "id": "loop:26b760a9-dbb9-483c-8947-7763ca43f9b2",
+            "action": "done",
+            "label": "Done"
+          }
+        ],
+        "about": "phone.loop_due",
+        "elsewhere": true
+      },
+      {
+        "key": "loop:4526ab30-1bd7-4f02-ad82-9da05ae6cd81",
+        "title": "Done? Book the venue together",
+        "open": "/loops",
+        "tag": "answer-4526ab30-1bd7-4f02-ad82-9da05ae6cd81",
+        "text": "Noa Example wrote after this",
+        "acts": [
+          {
+            "id": "loop:4526ab30-1bd7-4f02-ad82-9da05ae6cd81",
+            "action": "done",
+            "label": "Done"
+          }
+        ],
+        "about": "phone.loop_due",
+        "elsewhere": true
+      }
+    ]
   }
 }

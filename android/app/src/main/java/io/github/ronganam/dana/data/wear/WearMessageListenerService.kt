@@ -569,7 +569,7 @@ class WearMessageListenerService : WearableListenerService() {
                         sendReply(nodeId, WearPaths.response(WearPaths.SNOOZE_TASK), reply.encode().toByteArray())
                     }
                     WearPaths.SUGGESTION_ACTION -> {
-                        // Accept / Dismiss from the watch's "Waiting on you" tile.
+                        // Accept / Dismiss from the watch's tile (no list of needs).
                         val req = SuggestionAction.decode(String(data)) ?: throw IllegalArgumentException("Unreadable suggestion action")
                         val id = req.id
                         val ok = if (req.action == "accept") {
@@ -585,7 +585,7 @@ class WearMessageListenerService : WearableListenerService() {
                         sendReply(nodeId, WearPaths.response(WearPaths.SHOPPING_ACTION), outcome.encode().toByteArray())
                     }
                     WearPaths.GET_WAITING -> {
-                        // The watch opened Live / Waiting on you: read both fresh and send the snapshot.
+                        // The watch opened Live / Needs you: read both fresh and send the snapshot.
                         WatchLiveBridge.refresh(applicationContext, send = true, force = true)
                     }
                     WearPaths.WAITING_ACTION -> {
