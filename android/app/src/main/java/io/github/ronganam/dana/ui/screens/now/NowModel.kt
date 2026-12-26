@@ -187,6 +187,10 @@ object NowModel {
     fun metaLine(item: NowItem, open: Boolean): String =
         if (isApproval(item) && !open) metaLine(item.source, "") else metaLine(item.source, item.why)
 
+    /** Who wrote the message a notification card is about ("app · who · when"); null when the app itself speaks. */
+    fun writer(item: NowItem): String? =
+        item.source.split(" · ").takeIf { item.notification != null && it.size >= 3 }?.drop(1)?.dropLast(1)?.joinToString(" · ")
+
     /** The card's first `snooze` secondary (the shortest, server order); never invented for a kind that offers none. */
     fun snoozeAction(item: NowItem): NowAction? = item.secondary.firstOrNull { it.action == "snooze" }
 

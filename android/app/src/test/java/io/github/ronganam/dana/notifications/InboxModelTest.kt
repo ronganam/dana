@@ -4,6 +4,7 @@ import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.data.models.SuggestionSource
 import io.github.ronganam.dana.data.network.ApiJson
+import io.github.ronganam.dana.data.network.NotificationAroundWire
 import io.github.ronganam.dana.ui.screens.notifications.InboxModel
 import io.github.ronganam.dana.ui.theme.Hue
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,20 @@ class InboxModelTest {
             id = "s1", callId = "c1", kind = kind, status = "pending", payload = ApiJson.parseToJsonElement(payload) as JsonObject,
             source = source, sourceType = sourceType
         )
+
+    /** `GET /api/notifications/{id}` as the server writes it (`server/tests/fixtures/notification_web.json`). */
+    @Test
+    fun whatThePageShowsAround() {
+        val page = (ApiJson.parseToJsonElement(javaClass.classLoader!!.getResource("notification_web.json")!!.readText()) as JsonObject).getValue("notification")
+        val around = ApiJson.decodeFromJsonElement(NotificationAroundWire.serializer(), page).toModel()
+        assertEquals("Maya is waiting for an answer", around.why)
+        assertEquals("auto", around.suggest)
+        assertEquals(listOf("Yes", "No"), around.draft!!.options.map { it.label })
+        assertEquals("n1", around.draft!!.notificationId)
+        val shown = n(bucket = "needs_you", sender = "Maya", text = "Are you coming tonight?")
+        assertEquals(listOf("I have two tickets"), InboxModel.earlier(shown, around.chat).map { it.text })
+        assertEquals("Needs you · Maya is waiting for an answer", InboxModel.statusLine(shown, 0L, around.why))
+    }
 
     @Test
     fun views() {

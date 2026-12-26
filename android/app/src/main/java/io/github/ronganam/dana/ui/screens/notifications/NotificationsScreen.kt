@@ -33,6 +33,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
@@ -62,7 +64,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,8 +73,10 @@ import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.models.AlertChoice
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.LoopCounts
+import io.github.ronganam.dana.data.models.NotificationAround
 import io.github.ronganam.dana.data.models.NotificationChoices
 import io.github.ronganam.dana.data.models.NotificationCounts
+import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.data.models.QuietConversation
 import io.github.ronganam.dana.data.models.RuleSuggestion
@@ -92,6 +95,14 @@ import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.components.contentEdge
 import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.components.relativeAge
+import io.github.ronganam.dana.ui.screens.now.DraftHandlers
+import io.github.ronganam.dana.ui.screens.now.EvidenceBlock
+import io.github.ronganam.dana.ui.screens.now.ReplyArea
+import io.github.ronganam.dana.ui.screens.now.answersHere
+import io.github.ronganam.dana.ui.screens.now.ReplyHandlers
+import io.github.ronganam.dana.ui.screens.now.ReplyTarget
+import io.github.ronganam.dana.ui.screens.now.SuggestedReply
+import io.github.ronganam.dana.ui.screens.now.canReply
 import io.github.ronganam.dana.ui.theme.Group
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.hues
@@ -115,6 +126,8 @@ class InboxActions(
     val clearAll: () -> Unit,
     val openOnPhone: (PhoneNotification) -> Unit,
     val reply: (PhoneNotification, String) -> Unit,
+    /** Copy a reply that nothing here can send, and open its app. */
+    val copyAndOpen: (PhoneNotification, String) -> Unit = { _, _ -> },
     val press: (PhoneNotification, String) -> Unit,
     val askDana: (PhoneNotification) -> Unit,
     /** The app's rule (`none` | `important` | `alert` | `mute`). */
@@ -712,13 +725,20 @@ private fun Quiet(text: String, modifier: Modifier = Modifier) {
 // The detail
 // ---------------------------------------------------------------------------------------
 
+/** The replies of the opened notification (`SuggestedReplies`, `DraftsController`). */
+class InboxReplies(
+    val drafts: DraftHandlers = DraftHandlers(),
+    val suggested: (id: String) -> SuggestedReply? = { null },
+    val want: (id: String, byTap: Boolean) -> Unit = { _, _ -> }
+)
+
 /**
- * One notification, all of it (the web's detail): who and the app with
- * when, ⋯; how Dana filed it ("Needs you · Important"); the whole message in
- * its own direction; the actions (Done filled, Snooze tonal, Ask Dana);
- * **On your phone** (Open on phone, the app's own buttons, "Reply as you…");
- * its suggestions; **Notifications from <app>** (the app's rule as one
- * single-choice list) and Stop capturing.
+ * One notification, all of it: who and the app with when; why it needs you;
+ * the conversation's earlier messages, then this one whole; **the reply**,
+ * right under it, with the one Dana suggests ([ReplyArea]); then its app
+ * ("Open Slack"), Done, Snooze, the app's own buttons (Mark as read…) and Ask
+ * Dana; what Dana suggests to add. How this app's notifications are treated is
+ * in ⋯ ([AppRuleSheet]): it is about the app, not about this message.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -729,13 +749,16 @@ fun InboxDetail(
     suggestions: List<CallSuggestion>,
     busySuggestions: Set<String>,
     onBack: (() -> Unit)?,
-    actions: InboxActions
+    actions: InboxActions,
+    around: NotificationAround? = null,
+    replies: InboxReplies = InboxReplies()
 ) {
     val c = circuitColors
     val now = remember(n.id) { System.currentTimeMillis() }
     val t = InboxModel.rowText(n)
     val app = InboxModel.appName(n)
     var confirmStop by remember(n.packageName) { mutableStateOf(false) }
+    var ruleOpen by rememberSaveable(n.packageName) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         // The page header's shape (48dp back arrow when stacked), with the app's tile: who it is from and the app with when.
         Row(
@@ -765,12 +788,7 @@ fun InboxDetail(
                 )
             }
             OverflowMenu(
-                buildList {
-                    add(MenuEntry("Open on phone") { actions.openOnPhone(n) })
-                    add(MenuEntry("Ask Dana") { actions.askDana(n) })
-                    add(MenuEntry("Mute this app") { actions.setRule(n, "mute") })
-                    add(MenuEntry("Stop capturing $app…") { confirmStop = true })
-                },
+                listOf(MenuEntry("Notifications from $app…") { ruleOpen = true }),
                 label = "More for ${t.title}"
             )
         }
@@ -778,7 +796,7 @@ fun InboxDetail(
             Modifier.weight(1f).widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = GUTTER).padding(bottom = 32.dp)
         ) {
-            val facts = InboxModel.statusLine(n, now)
+            val facts = InboxModel.statusLine(n, now, around?.why)
             // Only "Needs you" is warm.
             if (facts.isNotEmpty()) Text(
                 androidx.compose.ui.text.buildAnnotatedString {
@@ -791,6 +809,8 @@ fun InboxDetail(
                 },
                 style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 4.dp)
             )
+            val earlier = remember(n, around) { InboxModel.earlier(n, around?.chat.orEmpty()) }
+            if (earlier.isNotEmpty()) EvidenceBlock(NowBlock.Chat("Earlier", earlier))
             // A subject that isn't who it's from (mail) heads the message.
             val own = n.title?.trim().orEmpty()
             if (own.isNotEmpty() && own != t.title && own != n.sender?.trim()) Text(
@@ -801,29 +821,43 @@ fun InboxDetail(
             if (body.isNotEmpty()) Text(
                 (if (n.isGroup && !n.sender.isNullOrBlank() && n.sender != t.title) "${n.sender}: " else "") + body,
                 style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Start, lineHeight = 26.sp),
-                color = c.ink, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                color = c.ink, modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
             )
             n.transcript?.let { Transcript(it, Modifier.padding(top = 12.dp)) }
 
+            val inbox = view != InboxModel.View.SNOOZED && view != InboxModel.View.DISMISSED
+            val target = remember(n, around) { ReplyTarget(n.id, n.key, around?.suggest.orEmpty(), around?.draft, app) }
+            val answers = inbox && remember(target) { canReply(target) || target.suggest.isNotBlank() }
+            if (answers) ReplyArea(
+                target, remember(n, replies, actions) { ReplyHandlers(replies.drafts, replies.suggested, replies.want, { actions.reply(n, it) }, { actions.copyAndOpen(n, it) }) },
+                Modifier.padding(top = 12.dp)
+            )
+            val buttons = remember(n) { PhoneNotificationActions.buttons(n.key) }
             FlowRow(
-                Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(top = if (answers) 12.dp else 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically
             ) {
+                val open = "Open ${isolate(app)}"
                 when (view) {
                     InboxModel.View.SNOOZED -> {
                         FilledButton("Wake now") { actions.wake(n) }
                         TonalButton("Dismiss") { actions.done(n) }
+                        TonalButton(open) { actions.openOnPhone(n) }
                     }
-                    InboxModel.View.DISMISSED -> FilledButton("Back to Messages") { actions.restore(n) }
+                    InboxModel.View.DISMISSED -> {
+                        FilledButton("Back to Messages") { actions.restore(n) }
+                        TonalButton(open) { actions.openOnPhone(n) }
+                    }
                     else -> {
-                        FilledButton("Done") { actions.done(n) }
+                        // One filled button: Send while it can be answered here, else opening it.
+                        if (answers && answersHere(target, replies.suggested(n.id))) TonalButton(open) { actions.openOnPhone(n) } else FilledButton(open) { actions.openOnPhone(n) }
+                        TonalButton("Done") { actions.done(n) }
                         SnoozeButton { until -> actions.snooze(n, until) }
                     }
                 }
+                if (inbox) buttons.forEach { b -> TonalButton(b) { actions.press(n, b) } }
                 TextButton(onClick = { actions.askDana(n) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ask Dana", color = c.accent) }
             }
-
-            OnYourPhone(n, actions)
 
             val mine = suggestions.filter { it.fromNotification && it.sourceId == n.id }
             if (mine.isNotEmpty()) {
@@ -832,16 +866,13 @@ fun InboxDetail(
                     mine.forEach { s -> item(key = s.id) { SuggestionRow(s, now, s.id in busySuggestions, { pkg -> app.takeIf { pkg == n.packageName } }, actions) } }
                 }
             }
-
-            SectionHeader("Notifications from ${isolate(app)}", Modifier.padding(top = 28.dp))
-            val current = InboxModel.ruleOf(rule)
-            GroupedSection {
-                InboxModel.RULES.forEach { r ->
-                    item(key = r.action) { RuleChoice(r, selected = r == current) { if (r != current) actions.setRule(n, r.action) } }
-                }
-            }
         }
     }
+    if (ruleOpen) AppRuleSheet(
+        app, InboxModel.ruleOf(rule), onDismiss = { ruleOpen = false },
+        onPick = { r -> actions.setRule(n, r.action); ruleOpen = false },
+        onStop = { ruleOpen = false; confirmStop = true }
+    )
     if (confirmStop) androidx.compose.material3.AlertDialog(
         onDismissRequest = { confirmStop = false },
         title = { Text("Stop capturing ${isolate(app)}?") },
@@ -866,59 +897,24 @@ private fun SnoozeButton(onPick: (Long) -> Unit) {
     }
 }
 
-/**
- * On your phone: Open on phone and the app's own buttons (Mark as read…) as
- * tonal buttons, and "Reply as you…" while it is in the shade with a reply
- * button; otherwise one line on why its buttons are gone.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Notifications from one app: how Dana treats them all (one choice, at once, with Undo), and Stop capturing. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OnYourPhone(n: PhoneNotification, actions: InboxActions) {
-    val c = circuitColors
-    val replyButton = remember(n.key) { PhoneNotificationActions.replyButton(n.key) }
-    val buttons = remember(n.key) { PhoneNotificationActions.buttons(n.key) }
-    var text by rememberSaveable(n.id) { mutableStateOf("") }
-    SectionHeader("On your phone", Modifier.padding(top = 28.dp))
-    GroupedSection {
-        item {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TonalButton("Open on phone") { actions.openOnPhone(n) }
-                    buttons.forEach { b -> TonalButton(b) { actions.press(n, b) } }
-                }
-                if (replyButton != null) {
-                    val send = {
-                        if (text.isNotBlank()) {
-                            actions.reply(n, text.trim())
-                            text = ""
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BasicTextField(
-                            value = text, onValueChange = { text = it },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink, textDirection = TextDirection.Content),
-                            cursorBrush = SolidColor(c.accent), maxLines = 4,
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { send() }),
-                            modifier = Modifier.weight(1f),
-                            decorationBox = { inner ->
-                                Box(
-                                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp, vertical = 12.dp)
-                                ) {
-                                    if (text.isEmpty()) Text("${replyButton.replaceFirstChar { it.uppercase() }} as you…", style = MaterialTheme.typography.bodyLarge, color = c.mute)
-                                    Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
-                                }
-                            }
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        TonalButton("Send", enabled = text.isNotBlank()) { send() }
-                    }
-                } else Text(
-                    if (buttons.isEmpty()) "No longer in your phone's notification shade, so it can't be answered from here. Open shows it in its app."
-                    else "It can't be answered from here.",
-                    style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 12.dp)
-                )
+private fun AppRuleSheet(app: String, current: InboxModel.Rule, onDismiss: () -> Unit, onPick: (InboxModel.Rule) -> Unit, onStop: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = GUTTER).padding(bottom = 16.dp)) {
+            Text(
+                "Notifications from ${isolate(app)}", style = MaterialTheme.typography.titleLarge, color = circuitColors.ink,
+                modifier = Modifier.padding(bottom = 12.dp).semantics { heading() }
+            )
+            GroupedSection {
+                InboxModel.RULES.forEach { r -> item(key = r.action) { RuleChoice(r, selected = r == current) { if (r != current) onPick(r) else onDismiss() } } }
+            }
+            TextButton(onClick = onStop, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
+                Text("Stop capturing ${isolate(app)}…", color = MaterialTheme.colorScheme.error)
             }
         }
     }

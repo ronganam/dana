@@ -21,7 +21,7 @@ from addons.style import measure, store, words
 logger = logging.getLogger(__name__)
 
 PURPOSE = "style_draft"
-CHANNELS = ("whatsapp", "telegram", "gmail")
+CHANNELS = ("whatsapp", "telegram", "gmail")  # those the agent's tool writes for
 TOO_LONG = 2.5                      # times the usual length
 LEAST = {"chat": 120, "group": 120, "mail": 400}
 PLAIN = {"chat": 60, "group": 60, "mail": 350}  # the usual length while none was learned
@@ -52,6 +52,8 @@ SCHEMA: Dict[str, Any] = {
 
 
 def register_of(ask: DraftAsk) -> str:
+    if ask.register:
+        return ask.register
     if ask.channel == "gmail":
         return "mail"
     return "group" if ask.to_key.endswith("@g.us") or ask.to_key.startswith("-") else "chat"
@@ -251,7 +253,7 @@ def _day(raw: Any) -> str:
 async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
     """A text ``user`` could send for ``ask``, in their own style as far as it is learned, or None: the month's
     budget holds it, the model fails, or nothing passed the checks."""
-    if ask.channel not in CHANNELS or not ask.intent.strip() or budget.holds(PURPOSE):
+    if not ask.channel or not ask.intent.strip() or budget.holds(PURPOSE):
         return None
     ask = dataclasses.replace(ask, own=_own(user, ask.own))
     register, language = register_of(ask), language_of(user, ask)

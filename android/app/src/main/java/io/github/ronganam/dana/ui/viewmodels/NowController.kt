@@ -218,11 +218,15 @@ class NowController(
             publishHidden()
         }
         onChanged(LOOPS)
+        if (cardId.startsWith("notif:")) onChanged("notification")
         refresh()
     }, onMoved = {
         onChanged(LOOPS)
         refresh()
     })
+
+    /** The replies Dana suggests to a notification being looked at (its card here, its page in Messages). */
+    val suggested = SuggestedReplies(ctx, onAnswered = { onChanged(LOOPS); onChanged("notification"); refresh() })
 
     // --- Acting -------------------------------------------------------------------------------
 
@@ -331,14 +335,16 @@ class NowController(
      * and dismiss it in Dana (and the shade), without an Undo — a sent message
      * can't be unsent.
      */
-    fun replied(item: NowItem, who: String?) {
+    fun replied(item: NowItem, who: String?, text: String) {
+        val id = item.notification?.id ?: return
         pending.add(item.id)
         publishHidden()
         ctx.scope.launch {
             try {
-                val r = ctx.api.now.act(item.id, "dismiss")
+                val keys = ctx.api.notifications.replied(id, text)
                 pending.finished(item.id)
-                applyOnPhone(item, "dismiss", r)
+                DanaNotificationListener.cancel(keys)
+                cancelAlert(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

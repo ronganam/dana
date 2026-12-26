@@ -819,7 +819,8 @@ class DraftAsk:
     """What to write as the user (``registry.provider("write_as_user", user)``:
     ``async def f(user, DraftAsk) -> Draft | None``).
 
-    ``channel``: ``whatsapp`` | ``telegram`` | ``gmail``. ``to`` / ``to_key``: whom. ``intent``: what it should
+    ``channel``: ``whatsapp`` | ``telegram`` | ``gmail``, or another app's name ("Instagram"). ``register``: ``chat`` |
+    ``group`` | ``mail``; "" = as the channel and ``to_key`` say. ``to`` / ``to_key``: whom. ``intent``: what it should
     say or do. ``thread``: the latest messages as (who, text), oldest first ("Me": the user). ``own``: the
     user's latest messages in this same chat, never another's (read live, not stored). ``facts``: what is known
     and may be used. ``language``: a code (``he``); "" = the chat's own."""
@@ -831,6 +832,7 @@ class DraftAsk:
     own: Sequence[str] = ()
     facts: Sequence[str] = ()
     language: str = ""
+    register: str = ""
 
 
 @dataclass(frozen=True)

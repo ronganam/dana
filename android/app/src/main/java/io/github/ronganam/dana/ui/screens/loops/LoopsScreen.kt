@@ -126,7 +126,7 @@ fun LoopsScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
                         onAct = { action, minutes -> c.act(l, action, minutes) },
                         onPerson = l.personId?.let { id -> { viewModel.openPerson(id) } },
                         onCall = if (l.source == "call" && l.sourceId != null) ({ viewModel.openCall(l.sourceId) }) else null,
-                        draft = l.draft?.let { d -> { DraftBlock(l.cardId, d, drafts, open = d.loopId == openLoop, onOpen = { openDraft = d.loopId }) } }
+                        draft = l.draft?.let { d -> { DraftBlock(l.cardId, d, drafts, open = d.key == openLoop, onOpen = { openDraft = d.key }) } }
                     )
                 }
             }

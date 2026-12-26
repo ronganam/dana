@@ -37,6 +37,7 @@ from core.users import User
 from addons.people import store as people_store
 from addons.phone import draft_block, loops, parties, push
 from addons.phone.config import PREPARE_ANSWERS
+from addons.phone.notifications import shade
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +240,7 @@ def _loop(user: User, loop_id: str, now: datetime.datetime) -> Dict[str, Any]:
     """``user``'s shown loop with a chat to answer in. Raises ActError when there is none, or it is closed."""
     with get_db_connection() as conn:
         row = loops._row(conn, user, loop_id)
-    if row is None or row["show_at"] > loops._utc(now):
+    if row is None or row["show_at"] > loops._utc(now) and not row["draft"]:  # with one, the user asked for it already
         raise cards.ActError("This question is gone.", 404)
     if row["state"] == "done" and row["closed_by"] == "reply":
         raise cards.ActError(f"You already answered {row['who']}.", 409, "answered")
@@ -533,6 +534,17 @@ async def redraft(user: User, loop_id: str, now: Optional[datetime.datetime] = N
     return cards.result("Here is another one", block=block)
 
 
+async def write_now(user: User, row: Mapping[str, Any], another: bool = False, now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
+    """The answer to ``user``'s loop ``row`` for somebody who looks at its message now (addons/phone/replies.py): its
+    block. Raises ActError."""
+    now = now or clock.now()
+    found = await _checked(user, row, now)
+    block = await _again(user, row, found, now, ANOTHER if another else INTENT, 0 if _kept(row, found, now) is not None else LOOK_NOW_SECONDS)
+    if block is None:
+        raise cards.ActError("No answer came out now. Try again in a minute.", 503)
+    return block
+
+
 async def _checked(user: User, row: Mapping[str, Any], now: datetime.datetime) -> Dict[str, Any]:
     """The loop's chat, when it could be read and the user has not answered in it (else the loop closes). Raises ActError."""
     found = await _read(user, row)
@@ -639,6 +651,7 @@ def _done(user: User, row: Mapping[str, Any], text: str, now: datetime.datetime)
     draft = cards.loads(row["draft"], {})
     try:
         loops.close_one(user, row["id"], "reply", now)
+        settle_notification(user, row)
         _set(user, row["id"], draft="")  # sent: opened again, the question does not offer it again
         hook = registry.provider(SENT, user)
         if hook is not None and draft.get("id"):
@@ -646,6 +659,12 @@ def _done(user: User, row: Mapping[str, Any], text: str, now: datetime.datetime)
     except Exception:
         logger.exception(f"Prepared answers: after sending one of user {user.id}")
     return cards.result(f"Sent to {draft.get('to') or row['who']}", loop=loops.get_loop(user, row["id"], now))
+
+
+def settle_notification(user: User, row: Mapping[str, Any]) -> None:
+    """The question of the loop ``row`` is answered: the message it came with leaves the user's list (and their shade)."""
+    if row["source"] in loops.CHAT_SOURCES and row["source_id"]:
+        shade.set_status(user, [row["source_id"]], "dismissed")
 
 
 def _claim(user: User, loop_id: str, now: datetime.datetime) -> bool:

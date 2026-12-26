@@ -6,6 +6,7 @@ import android.content.Context
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.InboxSummaries
 import io.github.ronganam.dana.data.models.NotificationApp
+import io.github.ronganam.dana.data.models.NotificationAround
 import io.github.ronganam.dana.data.models.NotificationCounts
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.data.network.UndoOutcome
@@ -188,6 +189,14 @@ class NotificationsController(
     /** Notifications opened from elsewhere (search, Money) that no list holds. */
     val loose: StateFlow<Map<String, PhoneNotification>> = _loose.asStateFlow()
 
+    private val _around = MutableStateFlow<Map<String, NotificationAround>>(emptyMap())
+    /** What the opened notifications' pages show around them. */
+    val around: StateFlow<Map<String, NotificationAround>> = _around.asStateFlow()
+
+    fun loadAround(id: String) {
+        ctx.scope.launch { ctx.load("Notification") { ctx.api.notifications.around(id) }?.let { _around.value = _around.value + (id to it) } }
+    }
+
     /** Load notification [id] for the detail when no list holds it. */
     fun loadOne(id: String) {
         if (id in _loose.value) return
@@ -286,9 +295,9 @@ class NotificationsController(
 
     /**
      * Dismiss [ids] now (optimistic). Returns an undo action for the snackbar.
-     * With [dismissSuggestions] their pending suggestions go too.
+     * With [dismissSuggestions] their pending suggestions go too. [first]: told to the server before it.
      */
-    fun dismiss(ids: Collection<String>, dismissSuggestions: Boolean = false): () -> Unit {
+    fun dismiss(ids: Collection<String>, dismissSuggestions: Boolean = false, first: suspend () -> Unit = {}): () -> Unit {
         val idSet = ids.toSet()
         if (idSet.isEmpty()) return {}
         val before = _items.value
@@ -308,6 +317,7 @@ class NotificationsController(
         if (dismissSuggestions) reconcileSuggestionNotifications()
         ctx.scope.launch {
             try {
+                first()
                 val keys = ctx.api.notifications.setStatus(idSet.toList(), "dismissed", dismissSuggestions = dismissSuggestions)
                 DanaNotificationListener.cancel(keys)
                 onChanged()
@@ -355,8 +365,8 @@ class NotificationsController(
     }
 
     /** A reply went out through the shade: it's handled, so it leaves the Inbox (no Undo: the message is sent). */
-    fun replied(n: PhoneNotification) {
-        dismiss(listOf(n.id))
+    fun replied(n: PhoneNotification, text: String) {
+        dismiss(listOf(n.id), first = { runCatching { DanaNotificationListener.cancel(ctx.api.notifications.replied(n.id, text)) }.onFailure { if (it is CancellationException) throw it } })
         ctx.messages.post("Sent")
     }
 

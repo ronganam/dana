@@ -32,7 +32,7 @@ from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
 from addons.people import store as people_store  # noqa: E402
-from addons.phone import draft_block, drafts, found_chat, hooks as phone_hooks, loops, loops_hooks, now_cards as phone_cards, push  # noqa: E402,F401
+from addons.phone import draft_block, drafts, found_chat, hooks as phone_hooks, loops, loops_hooks, now_cards as phone_cards, push, replies  # noqa: E402,F401
 from addons.phone.notifications import processing, whatsapp as notif_whatsapp  # noqa: E402
 from addons.whatsapp import client as wa_client  # noqa: E402
 from addons.style import compose, store as style_store  # noqa: E402
@@ -234,6 +234,26 @@ async def main() -> None:
             loops.act(ROBIN, loop, "reopen")
             check("opened again, the sent answer is not offered", loops.get_loop(ROBIN, loop)["draft"] is None and await show(ROBIN) == 0)
             check("Gal's question was not touched by any of it", row(GAL, theirs)["state"] == "open" and not row(GAL, theirs)["draft"])
+
+            # --- Asked for while the user looks at the message (addons/phone/replies.py) ----------
+            reset(a, b)
+            a.history = [msg("7", "Is the car free?", 60)]
+            with get_db_connection() as conn:
+                conn.execute("INSERT INTO notifications (id, user_id, device_key, package, app_name, title, text, sender, posted_at, status, bucket, priority, "
+                             "triage_status, content_hash) VALUES ('look', ?, 'k', 'org.telegram.messenger', 'Telegram', 'Noa', 'Is the car free?', 'Noa', ?, 'active', "
+                             "'needs_you', 'important', 'done', 'look')", (ROBIN.id, clock.now().isoformat(timespec="seconds")))
+                conn.commit()
+            loop = ask_loop(ROBIN, "7", "Is the car free?", hours=0.02, id="look", source="phone", package="org.telegram.messenger", chat_channel="whatsapp")
+            check("a minute old, it is not on the list yet and has no answer", loops.get_loop(ROBIN, loop) is None)
+            block = await replies.suggest(ROBIN, "look")
+            check("the user opens the message: its question's own answer is written at once, from the chat", block["loop_id"] == loop and asked[-1][1].channel == "whatsapp"
+                  and asked[-1][1].thread == (("Noa", "Is the car free?"),) and len(asked) == 1, block)
+            check("… and kept", await replies.suggest(ROBIN, "look") == block and len(asked) == 1)
+            status, out = await act(ROBIN, loop, card=f"loop:{loop}", text="It is", made_at=block["made_at"])
+            with get_db_connection() as conn:
+                gone = conn.execute("SELECT status FROM notifications WHERE id = 'look'").fetchone()["status"]
+            check("sent to that chat, and the message leaves the list with it", status == 200 and [(s["chatId"], s["text"]) for s in a.sent] == [(NOA, "It is")]
+                  and gone == "dismissed", (out, gone))
 
             # --- Two people of one name -------------------------------------------------
             reset(a, b)

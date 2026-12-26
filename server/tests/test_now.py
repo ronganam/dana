@@ -494,8 +494,8 @@ async def main():
               and gal["notification"]["key"] == "k-gal" and gal["notification"]["package"] == "com.whatsapp", gal)
         check("notification: source names app, sender, age", gal and gal["source"].startswith("WhatsApp · Gal · "), gal)
         chat = block(gal, "chat")
-        check("notification: chat block carries the earlier message too",
-              chat and [m["text"] for m in chat["messages"]] == ["נפגשים בשבע?", "מתי אתה מגיע?"], chat)
+        check("notification: chat block carries what came before the message its title says",
+              chat and [m["text"] for m in chat["messages"]] == ["נפגשים בשבע?"], chat)
         check("notification: actions snooze + dismiss",
               gal and [a["action"] for a in gal["secondary"]] == ["snooze", "dismiss"]
               and gal["secondary"][0]["args"] == {"minutes": 60}, gal and gal["secondary"])

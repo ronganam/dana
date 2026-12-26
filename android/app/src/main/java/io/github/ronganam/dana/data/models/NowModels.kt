@@ -81,7 +81,10 @@ data class NowNotification(
     val app: String?,
     val canReply: Boolean,
     val onPhone: Boolean,
-    val actions: List<NowNotificationButton>
+    val actions: List<NowNotificationButton>,
+    /** Whether Dana can suggest a reply: `auto` | `ask` | "", and the one there is. */
+    val suggest: String = "",
+    val draft: NowBlock.Draft? = null
 )
 
 data class NowNotificationButton(val title: String, val reply: Boolean)
@@ -142,9 +145,14 @@ sealed class NowBlock {
         val options: List<Option>,
         val missing: List<String>,
         val madeAt: String?,
-        val note: String = ""
+        val note: String = "",
+        /** A reply to a notification no loop stands for ([loopId] is then blank): its own reply button sends it. */
+        val notificationId: String = ""
     ) : NowBlock() {
         data class Option(val label: String, val text: String)
+
+        /** What the user's edits are kept by. */
+        val key: String get() = loopId.ifBlank { "notif:$notificationId" }
     }
 
     data class Unknown(val type: String, override val label: String?) : NowBlock()

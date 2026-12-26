@@ -64,7 +64,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 - `kind`: `approval` | `notification` | `suggestion` | `loops` | `reminder` | `money` | `check` | `reconnect` | `review` | `budget` | `note` (something Dana told that asks for the user and has no card of its own, `docs/shade.md`: `done` "Got it"; its client action `go {path}` opens a path inside Dana, and the client then sends `done`).
 - `schedulable`: the card may be dropped on a day slot (`action: "schedule"`).
 - `ref.type`: `thread` (approval → open the conversation), `call`, `notification`, `task`, `check`, `review` — what to open or pass as on-screen context (`POST /api/chat/context` accepts `call`, `notification`, `task`, `review`, `suggestion`, `person`).
-- `notification` (notification items only): `{id, key, package, app, can_reply, on_phone, actions: [{title, reply}]}` — `key` is the Android shade key, so the phone can reply / open / press a button through its own notification listener. `can_reply` = still in the shade and has a reply button.
+- `notification` (notification items only): `{id, key, package, app, can_reply, on_phone, actions: [{title, reply}], suggest, draft}` — `key` is the Android shade key, so the phone can reply / open / press a button through its own notification listener. `can_reply` = still in the shade and has a reply button. `suggest` / `draft`: a reply Dana can suggest, and the one there is (`docs/notifications.md`, "Suggested replies").
 
 ### Notification cards: title, source, why
 
@@ -83,7 +83,7 @@ Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, th
 | type | fields | notes |
 |---|---|---|
 | `lines` | `label`, `lines: [{text, who?, hit?}]` | Transcript excerpt (≤ 7 sentences) around the quoted one; `hit: true` on the line(s) the item came from. Transcripts have no speaker labels today, so `who` is usually absent. |
-| `chat` | `label`, `messages: [{mine, text, who?}]` | Last ≤ 5 messages of the conversation (this and earlier notifications of the same chat in the last 12 h). `mine` is always false today (the user's own messages aren't captured); `who` for "Name: text" lines in groups. |
+| `chat` | `label`, `messages: [{mine, text, who?}]` | Last ≤ 5 messages of the conversation (this and earlier notifications of the same chat in the last 12 h); on a `notification` card only the ones before the message its title says ("Earlier"). `mine` is always false today (the user's own messages aren't captured); `who` for "Name: text" lines in groups. |
 | `facts` | `label`, `items: [string]` | |
 | `text` | `label`, `text` | |
 | `week` | `label`, `cells: [{label, value, ok}]` | 7 cells, oldest first. `ok: null` = today, not known yet. |
@@ -91,7 +91,7 @@ Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, th
 | `checks` | `label`, `key`, `options: [{label, value, checked}]` | Send the checked `value`s as `args[key]` (a list) with the primary action. An option may carry `detail` (the message it is about) and `draft` (a `draft` block, below), drawn under it. |
 | `draft` | `loop_id`, `to`, `app`, `made_at`, `options: [{label, text}]` (one or two), `missing: [string]`, `note` | A prepared answer: "The draft block", below. |
 
-**The draft block.** An answer the user can change and send with one tap, inside a loop's option on the Open loops card and as the `draft` of a loop in `GET /api/loops`:
+**The draft block.** An answer the user can change and send with one tap, inside a loop's option on the Open loops card, as the `draft` of a loop in `GET /api/loops` and of a notification (there with `notification_id` in place of `loop_id` when only the notification's own Reply button can send it: `docs/notifications.md`, "Suggested replies"):
 
 ```json
 {"type": "draft", "loop_id": "…", "to": "Noa", "app": "WhatsApp", "made_at": "2026-12-22T18:05:00+02:00",
@@ -106,7 +106,7 @@ Drawn as: the message it answers, "To Noa on WhatsApp", a text field holding the
 | kind | primary | secondary | blocks |
 |---|---|---|---|
 | `approval` | `open` (client) "Review" / "Pick" | `approve` / `deny` with `args.call_id` (the waiting call; not on a pick), labelled with the card's `yes` / `no` words ("Send" / "Don't send", "Delete" / "Keep it"; "Approve" / "Deny" for a tool without its own) | `title` is the approval card's title, naming what it acts on ("Send a WhatsApp message to ⁨גל⁩", "Delete the reminder ‘⁨…⁩’", "Invite ⁨noa@…⁩ to ‘⁨Dinner⁩’"; names isolated with FSI…PDI); `card` = the whole card (`title`, `question`, `body`, `facts`, `yes`, `no`: docs/agent-actions.md, "The approval card"; not on a pick); `text` block = the content (label "Message" / "Caption" / "New text" / "Description"), `facts` "Details" = other "Label: value" lines; or `facts` Options for a pick. Same wording as the thread's and the Telegram Approve message (`core/approval_text.py`); an unknown tool gets its name as the title and its arguments as "Label: value". `asked` = the user's own request that led to it (raw text, when known), for clients that show it apart — never as the subtitle; there is no `why` (before this change `why` was "You asked: “…”"). |
-| `notification` | `reply` (client) when `can_reply`, else `open` (client) | `snooze {minutes: 60}` "In 1 h", `dismiss` | `chat` for chats, else `text` |
+| `notification` | `reply` (client) when `can_reply`, else `open` (client) | `snooze {minutes: 60}` "In 1 h", `dismiss` | `chat` for a chat with earlier messages, else `text` |
 | `suggestion` task | `accept` "Remind me …" with `args.triggers` = proposed | `dismiss` | `lines` (or `text` summary / quote), `choices` key `triggers`: proposed (selected), Tomorrow 09:00, When I get home, When I wake (no proposed trigger → "No reminder" first) |
 | `suggestion` event | `accept` "Add to calendar · Tue 19:00" | `dismiss` | `lines` / `text` |
 | `suggestion` alert (security) | `dismiss` "Got it" | — | as above |

@@ -15,7 +15,7 @@ enum class DraftBusy { SENDING, WRITING }
 data class DraftNote(val text: String, val failed: Boolean)
 
 /**
- * What the user did with one prepared answer (by its loop): the option they
+ * What the user did with one prepared answer (by its `key`): the option they
  * [chosen] and what they typed in each ([texts], by option index). [block] is
  * the block those belong to: while there is typing or a request, a newer one
  * from the server waits (the server refuses a text that no longer fits).
@@ -69,8 +69,8 @@ object DraftModel {
 
     /** Of several prepared answers one is open: the one the user [picked] or typed in, else the first. */
     fun openOne(drafts: List<NowBlock.Draft>, picked: String?, edit: (String) -> DraftEdit?): String? =
-        picked?.takeIf { id -> drafts.any { it.loopId == id } }
-            ?: (drafts.firstOrNull { edit(it.loopId)?.texts?.isNotEmpty() == true } ?: drafts.firstOrNull())?.loopId
+        picked?.takeIf { id -> drafts.any { it.key == id } }
+            ?: (drafts.firstOrNull { edit(it.key)?.texts?.isNotEmpty() == true } ?: drafts.firstOrNull())?.key
 
     // --- Words ---------------------------------------------------------------------------
 

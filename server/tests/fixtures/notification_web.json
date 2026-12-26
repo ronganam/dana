@@ -1,0 +1,74 @@
+{
+  "notification": {
+    "id": "n1",
+    "key": "key-n1",
+    "package": "com.example.pics",
+    "app_name": "Pics",
+    "title": "Maya",
+    "text": "Are you coming tonight?",
+    "sub_text": null,
+    "transcript": null,
+    "sender": "Maya",
+    "conversation": "",
+    "is_group": false,
+    "posted_at": "2026-12-26T09:00:00+00:00",
+    "status": "active",
+    "removed_reason": null,
+    "triage_status": "done",
+    "category": null,
+    "category_emoji": "🔔",
+    "priority": "important",
+    "priority_score": null,
+    "bucket": "needs_you",
+    "escalated": false,
+    "snoozed_until": null,
+    "signals": {
+      "needs_action": 0.95,
+      "from_person": 0.95,
+      "promotional": 0.02
+    },
+    "actions": [
+      {
+        "title": "Like",
+        "reply": false
+      },
+      {
+        "title": "Reply",
+        "reply": true
+      }
+    ],
+    "on_phone": true,
+    "suggestions": [],
+    "why": "Maya is waiting for an answer",
+    "chat": [
+      {
+        "mine": false,
+        "text": "I have two tickets"
+      },
+      {
+        "mine": false,
+        "text": "Are you coming tonight?"
+      }
+    ],
+    "suggest": "auto",
+    "draft": {
+      "type": "draft",
+      "notification_id": "n1",
+      "to": "Maya",
+      "app": "Pics",
+      "made_at": "2026-12-26T12:00:00.000+00:00",
+      "options": [
+        {
+          "label": "Yes",
+          "text": "Sure, at eight"
+        },
+        {
+          "label": "No",
+          "text": "Not today, sorry"
+        }
+      ],
+      "missing": [],
+      "note": ""
+    }
+  }
+}

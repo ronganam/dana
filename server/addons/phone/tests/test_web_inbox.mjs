@@ -110,5 +110,13 @@ check("loops: line with who, app, age, done?", C.loopLine(loops[0], now) === "No
 check("loops: the proposal asks", C.loopLine(loops[1], now).endsWith("Dor wrote after this — done?") && !C.loopLine(loops[1], now).includes("Dor · "));
 check("loops: kicker", C.loopKicker({ waiting_on_me: 2, waiting_on_them: 1 }) === "2 waiting on you · 1 on others" && C.loopKicker({}) === "Nothing open");
 
+// The reply under a message
+check("earlier: what the notification says itself is not said twice", eq(C.earlier({ text: "Are you coming?\nTonight" }, [{ text: "Hi" }, { text: "Are you coming?" }, { text: "Tonight" }]), [{ text: "Hi" }])
+  && eq(C.earlier({ text: "A long one that goes on" }, [{ text: "A long one…" }]), []) && eq(C.earlier({ text: "x" }, undefined), []));
+const draft = { options: [{ label: "Yes", text: "Sure" }, { label: "No", text: "Sorry" }] };
+check("reply: the answer picked fills the field", C.replyView({ draft, picked: 1 }).text === "Sorry" && C.replyView({ draft }).options.length === 2 && C.replyView({ draft }).more === "Write another");
+check("reply: the user's own words stay, also when they emptied the field", C.replyView({ draft, typed: "Mine" }).text === "Mine" && C.replyView({ draft, typed: "" }).text === "");
+check("reply: none yet, or being written", C.replyView({}).text === "" && C.replyView({}).more === "Suggest a reply" && C.replyView({ writing: true }).more === "Dana is writing a reply…");
+
 console.log(`\n${pass} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

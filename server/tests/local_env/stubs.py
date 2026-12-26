@@ -194,8 +194,9 @@ class FakeModel:
     """Chat completions in OpenAI's shape. Requests with tools are agent turns:
     they get the next scripted reply whose ``match`` text appears in the
     conversation (``POST /llm/script``), else a plain "Done." Requests without
-    tools are background jobs: structured output gets the minimal instance of
-    its schema, plain text a short neutral answer. Every request is recorded."""
+    tools are background jobs: structured output gets the scripted
+    ``{"json": {...}}`` reply that matches (it stays), else the minimal instance
+    of its schema, plain text a short neutral answer. Every request is recorded."""
 
     def __init__(self) -> None:
         self.script: List[Dict[str, Any]] = []
@@ -217,7 +218,7 @@ class FakeModel:
 
     def _pick(self, conversation: str) -> Optional[Dict[str, Any]]:
         for i, entry in enumerate(self.script):
-            if entry.get("match", "") in conversation:
+            if "json" not in (entry.get("reply") or {}) and entry.get("match", "") in conversation:
                 return self.script.pop(i)
         return None
 
@@ -239,8 +240,9 @@ class FakeModel:
             reply = (entry or {}).get("reply") or {"text": "Done."}
         elif isinstance(body.get("response_format"), dict) and body["response_format"].get("type") == "json_schema":
             schema = body["response_format"].get("json_schema", {}).get("schema", {})
+            entry = next((e for e in self.script if "json" in (e.get("reply") or {}) and e.get("match", "") in conversation), None)
             aisles = shopping_aisles(conversation, schema)
-            reply = {"text": json.dumps(aisles if aisles is not None else minimal_instance(schema))}
+            reply = {"text": json.dumps(entry["reply"]["json"] if entry else aisles if aisles is not None else minimal_instance(schema))}
         else:
             # Plain background helpers: the task emoji (max_tokens 5) wants an
             # emoji, the task list picker a list name; anything else short text.

@@ -7,11 +7,14 @@ import io.github.ronganam.dana.data.models.OverviewApp
 import io.github.ronganam.dana.data.models.OverviewCounts
 import io.github.ronganam.dana.data.models.QuietConversation
 import io.github.ronganam.dana.data.models.RuleSuggestion
+import io.github.ronganam.dana.data.models.DraftAnswer
 import io.github.ronganam.dana.data.models.InboxSummaries
 import io.github.ronganam.dana.data.models.InboxSummary
 import io.github.ronganam.dana.data.models.NotificationApp
+import io.github.ronganam.dana.data.models.NotificationAround
 import io.github.ronganam.dana.data.models.NotificationCounts
 import io.github.ronganam.dana.data.models.NotificationsOverview
+import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.data.network.ApiClient.Companion.enc
 import io.github.ronganam.dana.data.network.ApiClient.Companion.jsonBody
@@ -110,6 +113,19 @@ internal data class PhoneNotificationWire(
         categoryEmoji = categoryEmoji.ifEmpty { "🔔" }, priority = priority.ifEmpty { "normal" },
         bucket = bucket.ifEmpty { "normal" }, escalated = escalated,
         suggestions = CallsApi.suggestionsOf(suggestions), snoozedUntil = snoozedUntil, transcript = transcript
+    )
+}
+
+@Serializable
+internal data class NotificationAroundWire(
+    val why: OptString = null,
+    val chat: LenientList<BlockLineWire> = emptyList(),
+    val suggest: OptString = null,
+    val draft: NowBlockWire? = null
+) {
+    fun toModel() = NotificationAround(
+        why?.trim()?.takeIf { it.isNotEmpty() }, chat.mapNotNull { m -> m.text?.let { NowBlock.Chat.Message(it, m.mine, m.who) } },
+        suggest.orEmpty(), draft?.toDraft()
     )
 }
 
@@ -274,6 +290,25 @@ class NotificationsApi(private val http: ApiClient) {
     suspend fun get(id: String): PhoneNotification? = runCatching {
         http.decode(PhoneNotificationWire.serializer(), http.text(http.request("/api/notifications/${enc(id)}"), "Failed to fetch the notification", "{}")).toModel()
     }.getOrNull()?.takeIf { it.packageName.isNotBlank() }
+
+    /** What the page of [id] shows around it. */
+    suspend fun around(id: String): NotificationAround =
+        http.decode(NotificationAroundWire.serializer(), http.text(http.request("/api/notifications/${enc(id)}"), "Failed to fetch the notification", "{}")).toModel()
+
+    /** A reply the user could send to [id], in their own style; [another]: in place of the one there is. Nothing is sent. */
+    suspend fun replyDraft(id: String, another: Boolean = false): DraftAnswer {
+        val failure = "Couldn't write a reply"
+        val r = http.call("POST", "/api/notifications/${enc(id)}/reply-draft", buildJsonObject { if (another) put("another", true) })
+        val body = r.json()
+        if (r.code == 409 && body.text("code") == "answered") return DraftAnswer.Answered(r.error.ifBlank { "You already answered." })
+        if (!r.ok) throw ApiException(r.code, r.error.ifBlank { "$failure (HTTP ${r.code})" })
+        val block = (body["block"] as? JsonObject)?.let { ApiJson.decodeFromJsonElement(NowBlockWire.serializer(), it).toDraft() }
+        return DraftAnswer.Written(block ?: throw ApiException(r.code, failure))
+    }
+
+    /** The user's reply went out with [id]'s own button: it is settled. Returns the shade keys to cancel. */
+    suspend fun replied(id: String, text: String): List<String> =
+        cancelKeys(http.post("/api/notifications/${enc(id)}/replied", buildJsonObject { put("text", text) }, "Couldn't update notifications")["device_keys"])
 
     /** Dismiss / archive / restore. Returns the device keys to cancel in the shade. */
     suspend fun setStatus(ids: List<String>, status: String, bucket: String? = null, dismissSuggestions: Boolean = false): List<String> {

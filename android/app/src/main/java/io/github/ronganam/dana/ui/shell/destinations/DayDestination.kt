@@ -10,8 +10,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.ronganam.dana.data.models.HomeControls
 import io.github.ronganam.dana.data.models.NowAction
+import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowRef
+import io.github.ronganam.dana.ui.components.rememberCopyText
 import io.github.ronganam.dana.ui.screens.day.DayActions
 import io.github.ronganam.dana.ui.screens.day.DayModel
 import io.github.ronganam.dana.ui.screens.day.DayPane
@@ -192,15 +194,17 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         if (shell.now.value?.id != cardId) shell.selectNow(cardId)
     }
 
-    val handlers = remember(viewModel) {
+    val copyText = rememberCopyText()
+    val handlers = remember(viewModel, copyText) {
         NowHandlers(
             perform = { item, action, isPrimary -> perform(viewModel, item, action, isPrimary, ::openClient) },
             open = { item -> shell.selectNow(item.id.takeIf { it != shell.now.value?.id }) },
             ask = { item -> askAbout(viewModel, item) },
             reply = { item, text ->
                 val err = PhoneNotificationActions.reply(context, item.notification?.key, text)
-                if (err == null) nc.replied(item, item.source.split(" · ").takeIf { it.size >= 3 }?.get(1)) else nc.notice(err)
+                if (err == null) nc.replied(item, NowModel.writer(item), text) else nc.notice(err)
             },
+            copy = { item, text -> copyText(text); openClient(item) },
             choice = { item, key, i -> nc.pickChoice(item.id, key, i) },
             check = { item, key, i -> nc.toggleCheck(item, key, i) },
             fewer = { item -> nc.fewer(item.kind, true) },
@@ -211,8 +215,11 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
                 choose = { card, d, i -> keepOpen(card); nc.replies.choose(d, i) },
                 send = nc.replies::send,
                 another = nc.replies::another,
-                find = { d -> shell.openThread(ThreadContext("loop", d.loopId, d.to)) }
-            )
+                find = { d -> shell.openThread(draftContext(d)) }
+            ),
+            suggested = nc.suggested::of,
+            want = nc.suggested::want,
+            details = { item -> item.notification?.let { n -> shell.fromDay { shell.openNotifItem(n.id) } } }
         )
     }
     val liveHandlers = remember(viewModel) {
@@ -289,6 +296,10 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         stage = stage
     )
 }
+
+/** What an answer is about, for a conversation where Dana looks for what it misses. */
+internal fun draftContext(d: NowBlock.Draft): ThreadContext =
+    if (d.loopId.isBlank()) ThreadContext("notification", d.notificationId, d.to) else ThreadContext("loop", d.loopId, d.to)
 
 /** Something on the day line tapped: where it lives; Back returns to the Day ([ShellController.fromDay][io.github.ronganam.dana.ui.viewmodels.ShellController.fromDay]). */
 private fun openRef(viewModel: MainViewModel, title: String, ref: NowRef) {

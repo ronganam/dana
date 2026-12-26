@@ -398,6 +398,15 @@ data class PhoneNotification(
     val pendingSuggestions: List<CallSuggestion> get() = suggestions.filter { it.status == "pending" }
 }
 
+/** What the notification's page shows around it (`GET /api/notifications/{id}`): [why] it needs the user, the conversation's last messages, a reply. */
+data class NotificationAround(
+    val why: String?,
+    val chat: List<NowBlock.Chat.Message>,
+    /** `auto` | `ask` | "": whether Dana can suggest a reply. */
+    val suggest: String,
+    val draft: NowBlock.Draft?
+)
+
 @Serializable
 data class NotificationCounts(
     val needsYou: Int = 0,
