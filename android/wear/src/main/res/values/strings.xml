@@ -39,6 +39,8 @@
     <string name="channel_caller_description">What\'s going on with the person calling you</string>
     <string name="channel_cards">Briefing &amp; meetings</string>
     <string name="channel_cards_description">Morning briefing and who you\'re about to meet</string>
+    <string name="channel_approval">Waiting for your OK</string>
+    <string name="channel_approval_description">Something you asked for on the watch that Dana does only after you approve it</string>
     <string name="channel_live">Live</string>
     <string name="channel_live_description">What is live right now: trains, sessions that ask</string>
     <string name="channel_reminders">Task Reminders</string>

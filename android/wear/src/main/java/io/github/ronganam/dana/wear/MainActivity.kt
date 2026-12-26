@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.ViewModelProvider
+import io.github.ronganam.dana.wear.live.ApprovalAlert
 import io.github.ronganam.dana.wear.perf.WearPerf
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
@@ -130,10 +131,12 @@ class MainActivity : ComponentActivity() {
         }
         startedOnce = true
         handledNewIntent = false
+        ApprovalAlert.onScreen(this, showsIt = { wearViewModel?.pendingApproval?.value != null })
     }
 
     override fun onStop() {
         super.onStop()
+        ApprovalAlert.offScreen(this)
         if (!isChangingConfigurations) wearViewModel?.onAppHidden()
     }
 

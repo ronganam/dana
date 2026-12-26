@@ -81,6 +81,11 @@ class LiveActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WatchWaiting.init(this)
+        if (intent.getBooleanExtra(EXTRA_ASKED, false)) {
+            // Opened by the question itself ([ApprovalAlert]), often with the screen off.
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         val screen = intent.getStringExtra(EXTRA_SCREEN) ?: WAITING
         setContent {
             DanaWearTheme {
@@ -91,11 +96,18 @@ class LiveActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        ApprovalAlert.onScreen(this, showsIt = { intent.getStringExtra(EXTRA_SCREEN) != LIVE })
         WatchWaiting.requestFresh(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ApprovalAlert.offScreen(this)
     }
 
     companion object {
         const val EXTRA_SCREEN = "screen"
+        const val EXTRA_ASKED = "asked"
         const val LIVE = "live"
         const val WAITING = "waiting"
 

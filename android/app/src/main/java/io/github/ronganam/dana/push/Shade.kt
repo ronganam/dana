@@ -117,6 +117,7 @@ object Shade {
             if (ref.at > 0) builder.setWhen(ref.at).setShowWhen(alert)
             // Only the things themselves make a sound, never the group's own line.
             builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            if (WatchLiveBridge.toldOnWatch(ref.key)) builder.setLocalOnly(true)
         }
         if (!alert) builder.setSilent(true)
         return builder

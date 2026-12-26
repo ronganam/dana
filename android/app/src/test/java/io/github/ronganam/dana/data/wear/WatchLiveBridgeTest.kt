@@ -11,6 +11,7 @@ import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchLiveAction
 import io.github.ronganam.dana.protocol.WatchLivePart
 import io.github.ronganam.dana.protocol.WatchNeed
+import io.github.ronganam.dana.protocol.WearApprovalPrompt
 import io.github.ronganam.dana.push.ShadeState
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -153,5 +154,28 @@ class WatchLiveBridgeTest {
         assertEquals(listOf("held:b"), kept.approvals.map { it.id })
         assertFalse(WatchLiveBridge.lacksApproval(kept))
         assertTrue(WatchLiveBridge.lacksApproval(WatchLiveBridge.withNeeds(kept, listOf(WatchNeed("held:b"), WatchNeed("approval:c")))))
+    }
+
+    @Test fun aRequestMadeOnTheWatchAsksThereAndThePhonesCopyStaysOnThePhone() {
+        val prompt = WearApprovalPrompt(toolName = "send_message", toolCallId = "c9", title = "Send a message to Gal", body = "Running late", yes = "Send", no = "Don't send")
+        val asked = WatchLiveBridge.askedOnWatch("told", prompt, nowMs = 1_000)
+        assertEquals(
+            WatchApproval(id = "approval:told", sessionId = "told", callId = "c9", title = "Send a message to Gal", detail = "Running late", yes = "Send", no = "Don't send"),
+            asked
+        )
+        assertTrue(WatchLiveBridge.toldOnWatch("approval:told"))
+        WatchLiveBridge.withNeeds(WatchLivePart(), emptyList(), nowMs = 2_000)
+        assertTrue("a list from before the question says nothing", WatchLiveBridge.toldOnWatch("approval:told"))
+        WatchLiveBridge.withNeeds(WatchLivePart(), listOf(WatchNeed("approval:told")), nowMs = 60_000)
+        assertTrue(WatchLiveBridge.toldOnWatch("approval:told"))
+        WatchLiveBridge.withNeeds(WatchLivePart(), emptyList(), nowMs = 61_000)
+        assertFalse("answered: the next one there is the phone's again", WatchLiveBridge.toldOnWatch("approval:told"))
+    }
+
+    @Test fun whatTheWatchMayNotApproveStaysSoWhenItAsks() {
+        val asked = WatchLiveBridge.askedOnWatch("told2", WearApprovalPrompt(toolCallId = "c1", toolName = "run", cut = true, asker = "Claude"))
+        assertTrue(asked.cut)
+        assertEquals("Claude", asked.asker)
+        assertEquals("run", asked.title)
     }
 }
