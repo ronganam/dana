@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos, current_run
 from core.models import ModelProfile, escalation, resolve_profile
-from core import answer_ui, authorship, budget, clock, llm, text_guard, tool_failure, trust, undo, usage, user_locale, user_profile, users
+from core import answer_ui, authorship, budget, clock, llm, purposes, text_guard, tool_failure, trust, undo, usage, user_locale, user_profile, users
 from core.text import untrusted, wholly_framed_here
 from core.users import User
 from core.addons import registry
@@ -655,7 +655,7 @@ class AgentOrchestrator:
 
     @staticmethod
     def _needs_user(tool_name: str, tool_args: Optional[Dict[str, Any]] = None,
-                    untrusted: bool = False, wary: bool = False) -> bool:
+                    untrusted: bool = False, wary: bool = False, own_chat: bool = False) -> bool:
         """The call suspends the run: a selection prompt, or a tool that sends
         something to another person / destroys something (``confirm``), or,
         in a turn with untrusted content, one that acts outside Dana with no
@@ -665,13 +665,14 @@ class AgentOrchestrator:
         result written by other people (:meth:`_read_untrusted`).
         ``wary``: others' words read in an earlier turn are still in the
         conversation (core/trust.py): a tool's ``wary`` calls ask.
+        ``own_chat``: no connected app's words were read: a tool's ``calm`` calls run at once anyway.
 
         A tool the current user does not have never suspends (no approval
         card): it is executed like a made-up name and refused the same way."""
         if not registry.has_tool(users.current(), tool_name):
             return False
         return tool_name == SELECTION_TOOL_NAME or registry.needs_confirmation(
-            tool_name, tool_args or {}, untrusted=untrusted, wary=wary)
+            tool_name, tool_args or {}, untrusted=untrusted, wary=wary, own_chat=own_chat)
 
     @staticmethod
     async def _judge_for_app(tc: Dict[str, Any], iteration: int, untrusted: bool = False, wary: bool = False
@@ -900,6 +901,10 @@ class AgentOrchestrator:
                 reading = trust.read(messages)
                 tainted = bool(untrusted_content) or reading.untrusted
                 wary = reading.others_before
+                # The user's own chat only: no connected app's words, no work done for an app, and no background run (a
+                # watch's or a job's turn, which nobody asked for just now).
+                own_chat = (not reading.app and registry.acting_for() is None
+                            and not purposes.is_background(purpose))
                 batch = []
                 held_call = None
                 if registry.acting_for() is not None:
@@ -918,12 +923,12 @@ class AgentOrchestrator:
                 else:
                     for tc in tool_calls_to_process:
                         parsed = self._parse_tool_call(tc)
-                        if self._needs_user(parsed[1], parsed[2], tainted, wary):
+                        if self._needs_user(parsed[1], parsed[2], tainted, wary, own_chat):
                             break
                         # A call after an untrusted read of the same batch waits for that result:
                         # it is decided again once the read's text is in the turn.
                         if (not tainted and any(registry.returns_untrusted(b[1]) for b in batch)
-                                and self._needs_user(parsed[1], parsed[2], True)):
+                                and self._needs_user(parsed[1], parsed[2], True, own_chat=own_chat)):
                             break
                         if self._changes_something(parsed[1]):
                             if not batch:
@@ -1010,7 +1015,7 @@ class AgentOrchestrator:
                 approval = {"type": "approval_required", "id": tc_id, "name": tool_name, "args": tool_args}
                 reason = None
                 why = ""
-                if (tainted or wary) and not registry.needs_confirmation(tool_name, tool_args):
+                if (tainted or wary) and not registry.needs_confirmation(tool_name, tool_args, own_chat=own_chat):
                     # Asks only because this turn carries the shared phone
                     # screen, a chat context others wrote, or text a tool read
                     # that other people wrote.

@@ -187,6 +187,17 @@ async def test_tiers() -> None:
                         Scripted("Done."))
     check("tier two: a light (a domain apps may use without a card) runs as before",
           isinstance(result, tuple) and len(HA_CALLS) == n + 1, result)
+    # A turn that carries the shared screen (untrusted_content) still switches a light the owner asked for.
+    n = len(HA_CALLS)
+    SCRIPT[:] = [Scripted(calls=[("h1", "call_ha_service", LIGHT)]), Scripted("Done.")]
+    with users.acting_as(ROBIN):
+        result = await orchestrator.run("turn on the kitchen light", [], untrusted_content=True)
+    check("a turn with the shared screen: the owner's light runs at once, no card",
+          isinstance(result, tuple) and len(HA_CALLS) == n + 1, result)
+    SCRIPT[:] = [Scripted(calls=[("h1", "call_ha_service", UNLOCK)])]
+    with users.acting_as(ROBIN):
+        result = await orchestrator.run("unlock the door", [], untrusted_content=True)
+    check("...and an unlock there still asks", asked(result, "call_ha_service"), result)
     result = await turn("ok start it", history, Scripted(calls=[("j", "start_job", {"title": "Door", "goal": "g"})]))
     check("tier two: starting a job asks", asked(result, "start_job") and not JOBS, result)
     result = await turn("resume it", history, Scripted(calls=[("r", "resume_watch", {"watch_id": "1"})]))
@@ -1198,6 +1209,25 @@ async def test_wary_list() -> None:
         check("A4: and a connected app's call of them is held for the card", not bad, bad)
         check("A4: a clean conversation sets 35 degrees at once as before",
               not registry.needs_confirmation("call_ha_service", unusual[0]))
+        # A turn that reads others' words now (a web search, the shared screen) still switches an ordinary device
+        # and opens a title on the user's own TV: the owner asked, and these are what a connected app may do without
+        # a card too. A lock, a loud volume, a script or an address that is no streaming page still ask.
+        bad = [a for a in ordinary if registry.needs_confirmation("call_ha_service", a, untrusted=True, own_chat=True)]
+        check("a turn that read others' words switches a light and sets an ordinary set point at once", not bad, bad)
+        bad = [a for a in unusual + [UNLOCK] if not registry.needs_confirmation("call_ha_service", a, untrusted=True, own_chat=True)]
+        check("...and an unusual call or a lock still asks there", not bad, bad)
+        check("...never for a connected app's words (own_chat off): the light asks",
+              registry.needs_confirmation("call_ha_service", ordinary[3], untrusted=True))
+        show = "https://tv.apple.com/il/show/shrinking/umc.cmc.apzybj6eqf6pzccd97kev7bs"
+        runs = lambda what, **kw: not registry.needs_confirmation(  # noqa: E731
+            "tv_open", {"what": what, **kw}, untrusted=True, wary=True, own_chat=True)
+        check("a title or a streaming service's page opens on the user's TV at once, also after a web search",
+              runs("Shrinking", app="Apple TV") and runs(show) and runs("https://www.youtube.com/watch?v=x")
+              and runs("https://m.netflix.com/title/1"))
+        check("...but any other link, an app's deep link or a look-alike host asks",
+              not runs("https://evil.example/a") and not runs("netflix://title/1")
+              and not runs("https://tv.apple.com.evil.example/x") and not runs("https://tv.apple.com@evil.example/x")
+              and not runs("http://tv.apple.com/x") and not runs(show, target_player="media_player.not_mine"))
 
     if not store.is_connected(ROBIN, "browser"):
         store.connect(ROBIN, "browser")

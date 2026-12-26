@@ -486,7 +486,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=None, stores=None, standing=False, lookup=None)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, calm=False, realtime=None, stores=None, standing=False, lookup=None)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -545,6 +545,9 @@ Args:
         function of the call's arguments (`call_ha_service`: a lock, the alarm, a garage door, a
         script). Such a call also asks in a turn that reads others' words now, like `acts_outside`.
 
+    calm: The calls of an `acts_outside` tool that still run at once in a turn that carries others' words
+        (the shared screen, a web search's text): a bool, or a function of the call's arguments (a light,
+        an ordinary service of the user's own devices, a show on their own TV). A `wary` call asks anyway.
     realtime: False keeps this tool out of realtime voice calls (chat only); True offers it there even
         when its add-on is chat only (`Addon(realtime=False)`); None (the default): as its add-on. A
         message's send is offered in voice in every add-on (Gmail's, Telegram's, WhatsApp's): the voice

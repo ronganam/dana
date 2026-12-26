@@ -496,7 +496,7 @@ def _own_session_tool(tool: Tool) -> bool:
 
 
 def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *, untrusted: bool = False,
-                       wary: bool = False) -> bool:
+                       wary: bool = False, own_chat: bool = False) -> bool:
     """Whether this call must wait for the user's Approve (sends to another
     person or destroys something). ``arguments`` = None answers "can this
     tool ever ask" (used when no arguments are at hand).
@@ -511,6 +511,11 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
     ``wary``: the turn carries others' words read in an earlier turn (core/trust.py). Then a tool's ``wary``
     calls ask (a lock, the alarm, starting a job); they ask in an ``untrusted`` turn too.
 
+    ``own_chat``: the call is Dana's own agent's for the user, and no connected app's words were read (only others'
+    words, a shared screen or a web search): then the calls its tool declares ``calm`` run at once in an
+    ``untrusted`` turn too (a light, a title on the user's own TV). Never for a connected app, nor when an app's
+    words were read.
+
     In either, a write that would keep free text where no mark follows it (``core.addons.marks.unmarked_texts``:
     a store neither a UserTable nor its add-on marks, or a write tool that does not say where its text goes) asks
     too, unless the text is the user's own typed words of this turn: what such a turn writes stays the app's or
@@ -521,7 +526,7 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
     own = _own_session_tool(tool)
     if (untrusted or wary) and tool.wary and not own and _rule(name, tool.wary, arguments):
         return True
-    if untrusted and tool.acts_outside and not own:
+    if untrusted and tool.acts_outside and not own and not (own_chat and _calm(name, tool.calm, arguments)):
         return True
     if (untrusted or wary) and not own and marks.unmarked_texts(tool, arguments):
         return True
@@ -556,6 +561,20 @@ def may_stand(user: User, name: str, arguments: Dict[str, Any]) -> bool:
         return bool(tool.standing(user, dict(arguments)) if callable(tool.standing) else tool.standing)
     except Exception:
         logger.warning(f"The standing rule of {name} failed; asking to be safe", exc_info=True)
+        return False
+
+
+def _calm(name: str, rule: Any, arguments: Optional[Dict[str, Any]]) -> bool:
+    """The call is one its tool says runs at once even in a turn that carries others' words (``calm``). Never
+    without arguments (can it ever ask) and never when the rule fails."""
+    if not rule or arguments is None:
+        return False
+    if not callable(rule):
+        return bool(rule)
+    try:
+        return bool(rule(arguments or {}))
+    except Exception:
+        logger.warning(f"The calm rule of {name} failed; asking to be safe", exc_info=True)
         return False
 
 

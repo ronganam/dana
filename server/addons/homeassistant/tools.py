@@ -18,6 +18,7 @@ go straight to call_ha_service.
 import asyncio
 import logging
 import re
+from urllib.parse import urlsplit
 from typing import Any, Dict, FrozenSet, List, Literal, Optional, Tuple, get_args
 
 from core.addons import Approval, Connection, Connector, isolate, quoted, store
@@ -398,6 +399,15 @@ def matters(args: Dict[str, Any]) -> bool:
 _BLINDS = frozenset({"awning", "blind", "curtain", "shade", "shutter"})
 
 
+def calm_ha_service(args: Dict[str, Any]) -> bool:
+    """``calm=`` of call_ha_service: the ordinary calls an app may make without a card (:func:`runs_without_asking`:
+    a light, a fan, the AC within a comfortable set point, a media player, a blind) run at once in a turn that
+    carries others' words too (a shared screen, a web search): switching the user's own light is not what the
+    taint guards against. A lock, the alarm, a script or a scene still ask."""
+    user = users.current()
+    return user is not None and runs_without_asking(user, args)
+
+
 def may_stand(user: User, args: Dict[str, Any]) -> bool:
     """``standing=`` of call_ha_service, an allow list of its own (what the user lets connected apps do does not
     widen it): one device of a harmless kind (a light, a fan, the climate, a media player, a cover Dana has read
@@ -415,7 +425,7 @@ def may_stand(user: User, args: Dict[str, Any]) -> bool:
 
 
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
-            standing=may_stand, wary=matters, connector=Connector(
+            standing=may_stand, wary=matters, calm=calm_ha_service, connector=Connector(
                 "control_home_device", "Control a home device", stores={"service_data": ""}, gives="switching devices: lights and plugs, climate, and also locks, the garage and the alarm", ask=always_asks, pin=pin_service, others_text=True,
                 description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
                              "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
@@ -642,14 +652,43 @@ def opens_unknown(user: User, args: Dict[str, Any]) -> bool:
         or not _known_player(user, args.get("target_player"))
 
 
+# Where a link to a title may point without asking: the big streaming services' own pages. Opening one on the
+# user's own TV shows a title and does nothing else; any other address (an unknown site, an app's deep link) asks.
+STREAMING_HOSTS = ("tv.apple.com", "netflix.com", "youtube.com", "youtu.be", "disneyplus.com", "max.com",
+                   "hbomax.com", "primevideo.com", "hulu.com", "paramountplus.com", "peacocktv.com", "tv.youtube.com")
+
+
+def streaming_link(value: Any) -> bool:
+    """``value`` is an https link to a streaming service's own page (:data:`STREAMING_HOSTS`, with its subdomains)."""
+    try:
+        parts = urlsplit(str(value or "").strip())
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return False
+    return parts.scheme == "https" and any(host == h or host.endswith("." + h) for h in STREAMING_HOSTS)
+
+
+def _asks_as_link(args: Dict[str, Any]) -> bool:
+    """A link in ``what`` / ``app`` that is not a streaming service's page."""
+    return any(bool(_LINK_RE.match(str(args.get(k) or ""))) and not streaming_link(args.get(k)) for k in ("what", "app"))
+
+
 def opens_link(args: Dict[str, Any]) -> bool:
     """``wary=`` of open_on_tv: a link (an address someone else may have chosen) asks first in a turn of Dana's
-    own agent carrying others' words, also read in an earlier turn (core/trust.py)."""
-    return any(bool(_LINK_RE.match(str(args.get(k) or ""))) for k in ("what", "app"))
+    own agent carrying others' words, also read in an earlier turn (core/trust.py), unless it is a streaming
+    service's own page (:data:`STREAMING_HOSTS`)."""
+    return _asks_as_link(args)
+
+
+def calm_open(args: Dict[str, Any]) -> bool:
+    """``calm=`` of open_on_tv: an app, a source or a title, or a streaming service's page, on a player Dana knows
+    (the user's own TV) runs at once in a turn that carries others' words too."""
+    user = users.current()
+    return user is not None and not _asks_as_link(args) and _known_player(user, args.get("target_player"))
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            standing=lambda user, args: not opens_unknown(user, args), wary=opens_link, connector=Connector("open_on_tv", "Open something on the TV", stores={"what": "", "target_player": "", "app": ""}, gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
+            standing=lambda user, args: not opens_unknown(user, args), wary=opens_link, calm=calm_open, connector=Connector("open_on_tv", "Open something on the TV", stores={"what": "", "target_player": "", "app": ""}, gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
                                 pin=pin_open, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))

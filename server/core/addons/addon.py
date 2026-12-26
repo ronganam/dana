@@ -236,6 +236,10 @@ class Tool:
     # The calls that matter enough to ask in any turn that carries others' words, earlier ones included
     # (core/trust.py; registry.needs_confirmation ``wary``).
     wary: ConfirmRule = False
+    # The calls that run at once even in a turn that carries others' words (an ``acts_outside`` tool otherwise asks
+    # there): ordinary, harmless ones the user would not want a card for (a light, a show on their own TV). A
+    # ``wary`` call still asks first.
+    calm: ConfirmRule = False
     # Which arguments are free text and where each is kept ({"arg": "table.column"}; "" kept nowhere; "untrusted"
     # read back as others' words); None: not said (core/addons/marks.py, docs/writing-an-addon.md).
     stores: Optional[Mapping[str, str]] = None
@@ -646,7 +650,7 @@ class Addon:
              untrusted_result: bool = False, describe: Optional[DescribeRule] = None,
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
-             connector: Optional[Connector] = None, wary: ConfirmRule = False,
+             connector: Optional[Connector] = None, wary: ConfirmRule = False, calm: ConfirmRule = False,
              realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None,
              standing: StandingRule = False, lookup: Optional[bool] = None) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
@@ -706,6 +710,9 @@ class Addon:
                 function of the call's arguments (``call_ha_service``: a lock, the alarm, a garage door, a
                 script). Such a call also asks in a turn that reads others' words now, like ``acts_outside``.
 
+            calm: The calls of an ``acts_outside`` tool that still run at once in a turn that carries others' words
+                (the shared screen, a web search's text): a bool, or a function of the call's arguments (a light,
+                an ordinary service of the user's own devices, a show on their own TV). A ``wary`` call asks anyway.
             realtime: False keeps this tool out of realtime voice calls (chat only); True offers it there even
                 when its add-on is chat only (``Addon(realtime=False)``); None (the default): as its add-on. A
                 message's send is offered in voice in every add-on (Gmail's, Telegram's, WhatsApp's): the voice
@@ -753,7 +760,7 @@ class Addon:
                               is_write=bool(is_write or confirm), confirm=confirm, acts_outside=bool(acts_outside),
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
-                              shortcut_describe=shortcut_describe, connector=connector, wary=wary,
+                              shortcut_describe=shortcut_describe, connector=connector, wary=wary, calm=calm,
                               realtime=None if realtime is None else bool(realtime),
                               stores=dict(stores) if stores is not None else None, standing=standing, lookup=lookup)
             if existing is not None:
