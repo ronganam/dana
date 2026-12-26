@@ -134,6 +134,16 @@ async def test_messages() -> None:
           len(got) == 1 and (data["from_me"], data["sender"], data["chat"], data["text"])
           == (True, "Me", "Noa chat", "On my way"), got)
 
+    # As WAHA's NOWEB engine sends it: no "to", "from" is the chat, under its linked id.
+    lid = "100000000000001@lid"
+    noweb = {"from": lid, "to": None, "fromMe": True, "body": "On my way"}
+    got = await deliver({**body(A_ACCOUNT, "default", id=f"true_{lid}_M3", **noweb,
+                                _data={"key": {"remoteJid": lid, "remoteJidAlt": "15550100301@s.whatsapp.net", "fromMe": True}}), "event": "message.any"})
+    check("own message without a recipient field: still in its chat, by its number", [(d[3]["from_me"], d[3]["chat_id"], d[3]["chat_kind"]) for d in got]
+          == [(True, "15550100301@c.us", "person")], got)
+    got = await deliver(body(A_ACCOUNT, "default", id=f"true_{lid}_M4", **noweb))
+    check("with nothing but the message's id: the chat the id names", got and got[0][3]["chat_id"] == lid, got)
+
     own = body(A_ACCOUNT, "default", id=f"true_{NOA}_M2", **{"from": A_ACCOUNT, "to": NOA}, fromMe=True, body="See you")
     got = await deliver({**own, "event": "message.any"})
     check("WAHA's message.any (what the user writes comes only there): one event, and none for the same message again",
