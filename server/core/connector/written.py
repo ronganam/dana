@@ -11,6 +11,8 @@ for someone other than the user:
 - what Dana's own agent writes in a turn that read an app's or others' words (``core.addons.registry.execute``,
   :func:`remember_turn`): as that app's, or as others' words (``core.authorship.OTHERS``).
 
+Of a script (``run_code``) only its strings of more than one word are free text (:func:`code_texts`).
+
 :func:`find` tells whether a text holds one; ``core/trust.py`` then reads the turn as one holding that app's
 words (the strict tier; others' words: as others' words) and logs where it leaked.
 
@@ -34,6 +36,7 @@ words: it is a net under the marks, not the rule.
 
 from __future__ import annotations
 
+import ast
 import datetime
 import hashlib
 import logging
@@ -106,11 +109,25 @@ def hashes(text: Any) -> List[str]:
     return out
 
 
+def code_texts(code: str) -> List[str]:
+    """The free texts in a script (``run_code``): its strings of more than one word. Not the code around them, nor a
+    name such as an entity id: Dana writes the same lines again for another request, and they are nobody else's words.
+    A script that does not parse is one text."""
+    try:
+        found = [n.value for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Constant)]
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return [code]
+    strings = [v.decode("utf-8", "replace") if isinstance(v, bytes) else v for v in found if isinstance(v, (str, bytes))]
+    return [s for s in strings if len(s.split()) > 1]
+
+
 def texts(value: Any, key: str = "") -> Iterable[str]:
     """The free texts in ``value`` (a call's arguments): every string, but those under keys that name ids, kinds,
-    times and the like."""
+    times and the like; of a script (``code``) its :func:`code_texts`."""
     if isinstance(value, str):
-        if not _NOT_TEXT.search(key):
+        if key == "code":
+            yield from code_texts(value)
+        elif not _NOT_TEXT.search(key):
             yield value
     elif isinstance(value, dict):
         for k, v in value.items():

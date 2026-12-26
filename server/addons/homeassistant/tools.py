@@ -841,7 +841,19 @@ def _describe_tv(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Device", a.get("entity_id"))])
 
 
-@addon.tool(stores={"channel": "", "command": ""}, acts_outside=True, wary=True, describe=_describe_tv, shortcut=_shortcut_tv_allowed,
+_REMOTE_KEY = re.compile(r"[A-Z][A-Z0-9_]{0,30}")  # HOME, VOLUME_UP: never a shell command, which is lower case
+
+
+def _tv_matters(args: Dict[str, Any]) -> bool:
+    """``wary=`` of control_android_tv: everything but what a remote does (a channel by its number, one key), so a
+    shell command asks in a conversation that read others' words, and "put on channel 15" does not."""
+    action = str(args.get("action") or "").strip().lower()
+    if action == "watch_channel":
+        return not re.fullmatch(r"\d{1,5}", str(args.get("channel") or "").strip(), re.ASCII)
+    return action != "send_key" or not _REMOTE_KEY.fullmatch(str(args.get("command") or ""))
+
+
+@addon.tool(stores={"channel": "", "command": ""}, acts_outside=True, wary=_tv_matters, describe=_describe_tv, shortcut=_shortcut_tv_allowed,
             shortcut_describe=_shortcut_tv_describe)
 async def control_android_tv(
     conn: Connection,
