@@ -370,7 +370,8 @@ async def test_live(client: TestClient) -> None:
     last = events.version_of(A_LIST)
     await events.drain_pushes()
     shop = [p for p in PINGS if p["type"] == "shopping"]
-    per_user = {u: [p["data"]["version"] for p in shop if p["user"] == u] for u in (ADMIN.id, BOB.id)}
+    # One push reaches each of a user's phones: count the versions sent, not the messages.
+    per_user = {u: sorted({p["data"]["version"] for p in shop if p["user"] == u}) for u in (ADMIN.id, BOB.id)}
     check("push: a burst of four changes → at most two pushes per user (one now, one when the window ends)",
           all(1 <= len(v_) <= 2 for v_ in per_user.values()), str(per_user))
     check("push: the last change is never lost (trailing push has the newest version)",
