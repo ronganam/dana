@@ -265,8 +265,25 @@
     return bits.join(" · ") || "Nothing open";
   }
 
+  /** The conversation's earlier messages: those the notification itself doesn't say (the server cuts long ones with "…"). */
+  function earlier(n, chat) {
+    const own = String(n.text || "");
+    const out = [...(chat || [])];
+    while (out.length && own.includes(out[out.length - 1].text.replace(/[…\s]+$/, ""))) out.pop();
+    return out;
+  }
+
+  /** What the reply field shows. `r`: {draft (the server's block), typed (undefined: untouched), picked, writing, failed}. */
+  function replyView(r) {
+    const options = ((r.draft && r.draft.options) || []).filter((o) => o && o.text);
+    const own = options[r.picked || 0] ? options[r.picked || 0].text : "";
+    const text = r.typed === undefined ? own : r.typed;
+    return { text, options: options.length > 1 ? options : [], more: r.writing ? "Dana is writing a reply…" : options.length ? "Write another" : "Suggest a reply" };
+  }
+
   globalThis.DanaInboxCore = {
     VIEWS, viewId, hue, nameHue, initials, appName, rowText, parts, timeLabel, whenLabel, dateLabel,
     sections, byApp, order, kicker, suggText, LOOP_VIEWS, ago, loopSections, loopLine, loopKicker,
+    earlier, replyView,
   };
 })();

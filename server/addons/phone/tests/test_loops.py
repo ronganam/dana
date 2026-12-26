@@ -255,7 +255,7 @@ async def test_call_loops() -> None:
 async def test_actions_api(client: TestClient) -> None:
     await notify(ANN, title="Dor Example", sender="Dor Example", text="Did you see the plans?", hours_ago=3)
     with get_db_connection() as conn:  # with a prepared answer (addons/phone/drafts.py; test_drafts.py)
-        conn.execute("UPDATE phone_loops SET channel = 'whatsapp', chat_id = '972500000011@c.us', message_id = '3EB0', draft_for = '3EB0', "
+        conn.execute("UPDATE phone_loops SET source = 'chat', channel = 'whatsapp', chat_id = '972500000011@c.us', message_id = '3EB0', draft_for = '3EB0', "
                      "draft_at = ?, draft = ? WHERE user_id = ? AND who = 'Dor Example' AND state = 'open'",
                      (clock.now().isoformat(), json.dumps({"id": "d1", "to": "Dor Example", "missing": ["what you think of the kitchen"], "note": "Tomorrow: 17:00–18:30 Parents' evening", "options": [
                          {"label": "Yes", "text": "Yes, I looked at them last night. The kitchen"},

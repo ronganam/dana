@@ -15,7 +15,7 @@ from core.addons import Card, DayItem, NowContext, helpers, store
 from core.db import get_db_connection
 from core.users import User
 from addons.calendar import config as calendar_config, tools as calendar_tools
-from addons.phone import loops_hooks, parties, suggestions as phone_suggestions
+from addons.phone import drafts, loops, loops_hooks, parties, replies, suggestions as phone_suggestions
 from addons.phone.addon import addon
 from addons.phone.calls import actions as suggestion_actions
 from addons.phone.calls import store as calls_store
@@ -128,13 +128,19 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
             can_reply = api["on_phone"] and any(a.get("reply") for a in api["actions"])
             blocks = []
             chat = notif_format.chat_block(conn, n) if chatty else None
-            if chat:
+            if chat and cards.clip(chat["messages"][-1]["text"], 140) == title:  # the title says it: only what came before it
+                chat = {**chat, "label": chat["label"].replace("The chat", "Earlier", 1), "messages": chat["messages"][:-1]}
+            if chat and chat["messages"]:
                 blocks.append(chat)
             elif parts["rest"]:
                 blocks.append({"type": "text", "label": parts["who"] or n.get("app_name") or "Notification",
                                "text": cards.clip(parts["rest"], 400)})
             primary = cards.action("reply", "Reply", client=True) if can_reply else cards.action("open", "Open", client=True)
             why = notif_format.notification_why(n, rule, subject)
+            if parts["who"] and why == f"{parts['who']} is waiting for an answer":
+                why = None  # who and when are in the source, and the card is under what needs the user
+            offer = replies.offer(user, n)
+            draft, key = offer["draft"], f"notif:{n['id']}"
             out.append(Card(
                 id=f"notif:{n['id']}", kind="notification",
                 source=" · ".join(x for x in (n.get("app_name"), parts["who"], helpers.ago(posted, now)) if x),
@@ -145,11 +151,16 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
                                        if n.get("category") == "security" else NOTICE_HOURS, now),
                 extra={"notification": {"id": n["id"], "key": n.get("device_key"), "package": n["package"],
                                         "app": n.get("app_name"), "can_reply": can_reply, "on_phone": api["on_phone"],
-                                        "actions": api["actions"]}},
-                asks=[{"key": f"notif:{n['id']}", "title": f"Reply to {parts['who']}" if can_reply and parts["who"] else title,
+                                        "actions": api["actions"], **offer}},
+                asks=[{"key": f"loop:{draft['loop_id']}", "title": f"Answer {draft['to']}", "text": title, "open": "/loops",
+                       "tag": drafts.tag(draft["loop_id"]), "about": drafts.READY, "elsewhere": False,
+                       "answer": {k: draft[k] for k in ("loop_id", "to", "made_at", "options")},
+                       "acts": [{"id": key, "action": "dismiss", "label": "Dismiss"}]}
+                      if draft and draft.get("loop_id") else
+                      {"key": key, "title": f"Reply to {parts['who']}" if can_reply and parts["who"] else title,
                        "text": title if can_reply and parts["who"] else cards.clip(parts["rest"] or n.get("app_name") or "", 300),
                        "elsewhere": bool(api["on_phone"]),
-                       "acts": [{"id": f"notif:{n['id']}", "action": "dismiss", "label": "Dismiss"}]}],
+                       "acts": [{"id": key, "action": "dismiss", "label": "Dismiss"}]}],
             ))
     return out
 
@@ -465,6 +476,8 @@ async def act_quiet(user: User, ref: str, action: str, args: Dict[str, Any],
 @addon.now_action("notif")
 async def act_notification(user: User, nid: str, action: str, args: Dict[str, Any],
                            now: datetime.datetime) -> Dict[str, Any]:
+    if action in drafts.ACTIONS:  # the prepared answer of its question, shown on this card
+        return await drafts.act(user, action, args, now)
     with get_db_connection() as conn:
         row = conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone()
     if not row:
@@ -475,8 +488,12 @@ async def act_notification(user: User, nid: str, action: str, args: Dict[str, An
     if action == "dismiss":
         snap = notification_shade.snapshot(user, [nid])
         res = notification_shade.set_status(user, [nid], "dismissed")
-        return cards.result("Dismissed", undo.record(
-            "Dismissed notification", lambda: notification_shade.restore(user, snap), source="now.dismiss"),
+        back = loops.dismiss_with(user, [nid], now)
+
+        def _undismiss():
+            notification_shade.restore(user, snap)
+            back()
+        return cards.result("Dismissed", undo.record("Dismissed notification", _undismiss, source="now.dismiss"),
             device_keys=res["device_keys"])
     if action == "snooze" or (action == "schedule" and str(args.get("slot") or "").isdigit()):
         until = cards.until_from(args, now)
@@ -506,10 +523,12 @@ async def act_notification(user: User, nid: str, action: str, args: Dict[str, An
             raise cards.ActError(str(e))
         snap = notification_shade.snapshot(user, [nid])
         notification_shade.set_status(user, [nid], "archived", reason="reminder")
+        back = loops.dismiss_with(user, [nid], now)
         msg = now_screen.set_message(trig, now)
 
         def _undo():
             suggestion_actions.undo_created_task(user, task_id)
             notification_shade.restore(user, snap)
+            back()
         return cards.result(msg, undo.record(msg, _undo, source="now.schedule"), task_id=task_id)
     raise cards.ActError(f"'{action}' isn't an action for a notification")

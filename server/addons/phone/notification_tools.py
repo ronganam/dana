@@ -10,6 +10,7 @@ from core.undoable import safe_record
 from core.users import User
 from core.addons import Connection, Connector, shown_to_app
 from core.text_guard import HIDDEN
+from addons.phone import loops
 from addons.phone.addon import addon
 from addons.phone.notifications import shade, store, summary as ns
 from addons.phone.notifications.values import BUCKETS
@@ -143,7 +144,7 @@ def _resnooze(user: User, groups: dict) -> None:
             shade.snooze(user, ids, until)
 
 
-def _record_dismiss_undo(user: User, ids: list, before: dict) -> None:
+def _record_dismiss_undo(user: User, ids: list, before: dict, questions_back) -> None:
     def _undo():
         now = _snapshot(user, ids)
         # Only the ones still dismissed: one restored or archived since is left alone.
@@ -157,6 +158,7 @@ def _record_dismiss_undo(user: User, ids: list, before: dict) -> None:
             if until:
                 groups.setdefault(until, []).append(i)
         _resnooze(user, groups)
+        questions_back()
 
     safe_record(f"Dismissed {len(ids)} notification(s)", _undo, "dismiss_notifications")
 
@@ -203,7 +205,7 @@ async def dismiss_notifications(conn: Connection, notification_ids: str = "", bu
     result = shade.set_status(user, ids, "dismissed", reason="dana")
     was_active = [i for i, r in before.items() if r["status"] == "active"]
     if result["updated"] and was_active:
-        _record_dismiss_undo(user, was_active, before)
+        _record_dismiss_undo(user, was_active, before, loops.dismiss_with(user, was_active))
     missed = f" ({len(ids) - result['updated']} not found: take ids from list_notifications)" if result["updated"] < len(ids) else ""
     return f"Dismissed {result['updated']} notification(s){missed}."
 

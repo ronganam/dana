@@ -8,11 +8,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.data.notifications.NotificationSettings
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
+import io.github.ronganam.dana.ui.components.rememberCopyText
 import io.github.ronganam.dana.ui.screens.notifications.InboxActions
 import io.github.ronganam.dana.ui.screens.notifications.InboxDetail
 import io.github.ronganam.dana.ui.screens.notifications.InboxListPane
 import io.github.ronganam.dana.ui.screens.notifications.InboxModel
 import io.github.ronganam.dana.ui.screens.notifications.InboxNothingPicked
+import io.github.ronganam.dana.ui.screens.notifications.InboxReplies
+import io.github.ronganam.dana.ui.screens.now.DraftHandlers
 import io.github.ronganam.dana.ui.screens.notifications.InboxState
 import io.github.ronganam.dana.ui.shell.Destination
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
@@ -51,6 +54,7 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
     val access by nc.accessGranted.collectAsState()
     val apps by nc.apps.collectAsState()
     val loose by nc.loose.collectAsState()
+    val around by nc.around.collectAsState()
     val choices by oc.choices.collectAsState()
     val pick by shell.notifItem.collectAsState()
     val loopsOpen by shell.notifLoopsOpen.collectAsState()
@@ -87,12 +91,14 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
     val all = items + snoozed + history
     val picked = pick?.let { p -> all.firstOrNull { it.id == p.id } ?: loose[p.id] }
 
+    LaunchedEffect(picked?.id) { picked?.id?.let(nc::loadAround) }
     // Opened from elsewhere (search, Money) and in no list: load it.
     LaunchedEffect(pick?.id, picked == null, loadedOnce) {
         val id = pick?.id ?: return@LaunchedEffect
         if (picked == null && loadedOnce && pick?.auto == false) nc.loadOne(id)
     }
-    val actions = remember(viewModel, addons) {
+    val copyText = rememberCopyText()
+    val actions = remember(viewModel, addons, copyText) {
         fun ask(n: PhoneNotification) = shell.openThread(ThreadContext("notification", n.id, InboxModel.rowText(n).title))
         InboxActions(
             refresh = { nc.fetch(); oc.fetch(); if ("phone" in addons) viewModel.loopsController.fetch() },
@@ -109,7 +115,11 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
             },
             reply = { n, text ->
                 val err = PhoneNotificationActions.reply(context, n.key, text)
-                if (err == null) nc.replied(n) else oc.notice(err)
+                if (err == null) nc.replied(n, text) else oc.notice(err)
+            },
+            copyAndOpen = { n, text ->
+                copyText(text)
+                if (!PhoneNotificationActions.open(context, n.key, n.packageName)) oc.notice("Copied. Couldn't open ${InboxModel.appName(n)}")
             },
             press = { n, title ->
                 val err = PhoneNotificationActions.press(context, n.key, title)
@@ -132,6 +142,22 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
             answerOffer = { s, yes -> oc.answer(s, yes) },
             letThrough = { q -> oc.letThrough(q) },
             setAlertKind = { a, st -> oc.setAlertKind(a, st) }
+        )
+    }
+
+    // The same suggested replies and typed words as on the Day.
+    val now = viewModel.nowController
+    val replies = remember(viewModel) {
+        InboxReplies(
+            DraftHandlers(
+                edit = now.replies::edit,
+                type = { _, d, text -> now.replies.type(d, text) },
+                choose = { _, d, i -> now.replies.choose(d, i) },
+                send = now.replies::send,
+                another = now.replies::another,
+                find = { d -> shell.openThread(draftContext(d)) }
+            ),
+            now.suggested::of, now.suggested::want
         )
     }
 
@@ -181,7 +207,9 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
                     suggestions = suggestions,
                     busySuggestions = busy,
                     onBack = if (wide) null else ({ shell.clearPick(Place.MESSAGES) }),
-                    actions = actions
+                    actions = actions,
+                    around = around[n.id],
+                    replies = replies
                 )
                 else -> InboxNothingPicked(view, empty = loadedOnce && order.isEmpty())
             }

@@ -55,6 +55,7 @@
     loading: false,
     loadedOnce: false,
     actions: {},         // notification id → {state, text}
+    replies: {},         // notification id → what its page shows around it {why, chat, suggest, draft} and the reply being written {typed, picked, writing, failed}
     choices: null,
   };
 
@@ -439,11 +440,12 @@
   function current() { return S.items.find((n) => n.id === S.openId) || null; }
 
   /** What the notification is, in words: "Needs you · Urgent · Group chat · Alerted on your phone". */
-  function statusLine(n) {
+  function statusLine(n, why) {
     const bits = [{ needs_you: "Needs you", dismiss: "Dana suggests clearing it", normal: "Can wait" }[n.bucket] || ""];
-    if (n.priority === "urgent") bits.push("Urgent");
+    if (why) bits.push(why);   // says more than its priority and kind
+    else if (n.priority === "urgent") bits.push("Urgent");
     else if (n.priority === "important") bits.push("Important");
-    if (n.category) bits.push(n.category.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
+    if (n.category && !why) bits.push(n.category.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
     if (n.is_group) bits.push("Group chat");
     if (n.escalated) bits.push("Alerted on your phone");
     if (n.snoozed_until) bits.push(`Snoozed until ${when(n.snoozed_until)}`);
@@ -455,6 +457,9 @@
   function renderDetail() {
     const n = current();
     $.root.classList.toggle("detail-open", !!n);
+    const typing = document.activeElement && $.detail.contains(document.activeElement) ? document.activeElement : null;
+    const at = typing && typing.name === "text" ? { id: typing.closest("[data-id]")?.dataset.id, from: typing.selectionStart, to: typing.selectionEnd } : null;
+    const spot = typing && A.draft.spot(typing);
     if (!n) {
       const c = S.counts;
       $.detail.innerHTML = `<div class="ibx-pick"><p class="dn-empty center">${c.active ? `Pick a notification to see all of it.` : "Nothing to show."}
@@ -463,9 +468,12 @@
     }
     const sug = pendingSuggs(n);
     const sig = n.signals || {};
-    const rule = ruleFor(n.package);
+    const r = S.replies[n.id] || (S.replies[n.id] = {});
+    if (!r.loaded) { r.loaded = true; loadAround(n.id); }
+    const reply = isActiveView() ? replyHtml(n, r) : "";
+    const before = C().earlier(n, r.chat);
     const acts = isActiveView()
-      ? `<button type="button" class="btn-primary" data-act="dismiss"><i data-lucide="check"></i>Done</button>
+      ? `<button type="button" class="${reply ? "btn-tonal" : "btn-primary"}" data-act="dismiss"><i data-lucide="check"></i>Done</button>
          <button type="button" class="btn-tonal" data-act="snooze"><i data-lucide="clock"></i>Snooze</button>
          <button type="button" class="btn-text" data-act="ask"><i data-lucide="sparkles"></i>Ask Dana</button>`
       : S.view === "snoozed"
@@ -479,51 +487,92 @@
         <button type="button" class="icon-btn ibx-close" data-act="close" title="Back" aria-label="Back to the list"><i data-lucide="arrow-left"></i></button>
         ${avatar(n.package, appName(n))}
         <div class="ibx-dwho"><div class="ibx-dapp">${esc(appName(n))}</div><div class="ibx-dsub">${[who(n), when(n.posted_at)].filter(Boolean).map(bdi).join(" · ")}</div></div>
-        ${canWatch() ? overflow(n.title || appName(n), "detail-menu") : ""}
+        ${overflow(n.title || appName(n), "detail-menu")}
       </header>
       ${n.title ? `<h2 class="ibx-dtitle" dir="auto">${esc(n.title)}</h2>` : ""}
-      <p class="ibx-dstatus">${esc(statusLine(n))}</p>
+      <p class="ibx-dstatus">${esc(statusLine(n, r.why))}</p>
+      ${before.length ? `<div class="now-chat" aria-label="Earlier">${before.map((m) => `<div class="now-msg${m.mine ? " mine" : ""}" dir="auto">${m.who ? `<span class="now-who">${esc(m.who)}</span>` : ""}<span>${esc(m.text)}</span></div>`).join("")}</div>` : ""}
       ${n.task && n.task.title ? `<p class="ibx-note">On your reminders: ${bdi(n.task.title)}</p>` : ""}
       ${n.text ? `<div class="ibx-body" dir="auto">${esc(n.text)}</div>` : ""}
       ${n.sub_text ? `<p class="ibx-note" dir="auto">${esc(n.sub_text)}</p>` : ""}
       ${n.transcript ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Voice note</h3></div><div class="ibx-body ibx-quote" dir="auto">${esc(n.transcript)}</div></section>` : ""}
-      <div class="ibx-btns ibx-dacts">${acts}</div>
-      ${phoneHtml(n)}
+      ${reply}
+      <div class="ibx-btns ibx-dacts">${acts}${phoneButtons(n)}</div>
+      ${phoneStatus(n)}
       ${sug.length ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Dana suggests</h3></div><div class="dn-group">${sug.map(suggHtml).join("")}</div></section>` : ""}
-      <section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Notifications from ${bdi(appName(n))}</h3></div>
-        <div class="dn-group" role="radiogroup" aria-label="Notifications from ${esc(appName(n))}">${RULES.map((r) => `<button type="button" class="dn-item ibx-rule" role="radio" aria-checked="${r.id === rule}" data-act="rule" data-rule="${r.id}">
-          <span class="dn-item-text"><span class="dn-item-title">${esc(r.label)}</span><span class="dn-item-sub">${esc(r.hint)}</span></span>
-          <span class="dn-item-trail ibx-radio" aria-hidden="true"></span></button>`).join("")}</div>
-      </section>
       ${sigs.length ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Why Dana sorted it this way</h3></div><div class="ibx-signals">
         ${sigs.map(([k, v]) => { const p = Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 100); return `<span>${esc(k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()))}</span><span class="ibx-meter" role="img" aria-label="${p > 66 ? "Strong" : p > 33 ? "Some" : "Weak"}"><i style="width:${p}%"></i></span>`; }).join("")}
       </div></section>` : ""}
     </article>`;
     icons();
+    const field = at && at.id === n.id && $.detail.querySelector("[name=text]");
+    if (field) { field.focus({ preventScroll: true }); field.setSelectionRange(at.from, at.to); }
+    else if (spot) A.draft.focus(spot);
   }
 
-  function phoneHtml(n) {
+  /** The reply, right under the message: the one Dana suggests (its two answers, Write another), whole and ready to change.
+   *  One Dana can send in its chat is the shared block (static/app-draft.js); any other goes out by the phone's own Reply button. */
+  function replyHtml(n, r) {
+    if (r.draft && r.draft.loop_id) return `<div class="ibx-answer">${A.draft.html(r.draft)}</div>`;
+    const button = n.on_phone ? (n.actions || []).find((a) => a.reply) : null;
+    const copy = !button && r.draft;   // gone from the phone's shade: nothing can carry it, so it is copied
+    const more = (label) => (r.suggest ? `<button type="button" class="btn-text" data-act="reply-more"${r.writing ? " disabled" : ""}>${label}</button>` : "");
+    const failed = r.failed ? `<p class="dn-draft-err" role="alert">${esc(r.failed)}</p>` : "";
+    const v = C().replyView(r);
+    if (!button && !copy) return r.suggest ? `<div class="ibx-answer">${failed}${more(v.more)}</div>` : "";
+    const busy = S.actions[n.id]?.state === "pending" ? " disabled" : "";
+    const label = `Your reply to ${who(n) || appName(n)}`;
+    return `<form class="ibx-answer dn-draft" data-act="${copy ? "reply-copy" : "reply"}" data-action="${esc(button ? button.title : "")}" data-id="${esc(n.id)}">
+      ${v.options.length ? `<div class="dn-seg" role="group" aria-label="Which answer">${v.options.map((o, i) =>
+        `<button type="button" class="dn-seg-btn" data-act="reply-pick" data-i="${i}" aria-pressed="${i === (r.picked || 0)}"><span dir="auto">${esc(o.label)}</span></button>`).join("")}</div>` : ""}
+      <textarea class="form-control" name="text" dir="auto" rows="2" maxlength="2000" placeholder="Write a reply" aria-label="${esc(label)}"${busy}>${esc(v.text)}</textarea>
+      ${r.draft && (r.draft.missing || []).length ? `<p class="dn-draft-missing">You need to add: <bdi>${r.draft.missing.map(esc).join("</bdi>, <bdi>")}</bdi></p>` : ""}
+      ${failed}
+      <div class="dn-draft-acts"><button class="dn-pill solid" type="submit"${busy || (v.text.trim() ? "" : " disabled")}>${copy ? "Copy" : "Send"}</button>${more(v.more)}</div>
+    </form>`;
+  }
+
+  /** What the phone can do with it from here: open it, press the app's own buttons. */
+  function phoneButtons(n) {
+    if (!n.on_phone) return "";
+    const busy = S.actions[n.id]?.state === "pending" ? "disabled" : "";
+    return `<button type="button" class="btn-tonal" data-act="phone" data-action="open" ${busy}><i data-lucide="smartphone"></i>Open on phone</button>
+      ${(n.actions || []).filter((a) => !a.reply).map((a) => `<button type="button" class="btn-tonal" data-act="phone" data-action="${esc(a.title)}" ${busy} dir="auto">${esc(a.title)}</button>`).join("")}`;
+  }
+
+  function phoneStatus(n) {
     const st = S.actions[n.id];
-    const status = st ? `<p class="ibx-status ${st.state === "done" ? "ok" : st.state === "pending" ? "" : "err"}" role="${st.state === "failed" ? "alert" : "status"}">${esc(st.text)}</p>` : "";
-    const head = `<div class="dn-section-head"><h3 class="dn-section-title">On your phone</h3></div>`;
-    if (!n.on_phone) {
-      return `<section class="dn-section">${head}<p class="dn-support">${n.status === "active" && n.snoozed_until ? "Snoozed on the phone: wake it to use its buttons." : "No longer in the phone's notification shade, so its buttons can't be pressed from here."}</p>${status}</section>`;
-    }
-    const acts = n.actions || [];
-    const replies = acts.filter((a) => a.reply);
-    const buttons = acts.filter((a) => !a.reply);
-    const busy = st && st.state === "pending";
-    return `<section class="dn-section">${head}
-      <div class="ibx-phone">
-        <div class="ibx-btns">
-          <button type="button" class="btn-tonal" data-act="phone" data-action="open" ${busy ? "disabled" : ""}><i data-lucide="smartphone"></i>Open on phone</button>
-          ${buttons.map((a) => `<button type="button" class="btn-tonal" data-act="phone" data-action="${esc(a.title)}" ${busy ? "disabled" : ""} dir="auto">${esc(a.title)}</button>`).join("")}
-        </div>
-        ${replies.map((a) => `<form class="ibx-reply" data-act="reply" data-action="${esc(a.title)}">
-          <input class="dn-input" name="text" dir="auto" placeholder="${esc(a.title)} as you…" maxlength="2000" autocomplete="off" aria-label="${esc(a.title)}" ${busy ? "disabled" : ""}>
-          <button class="btn-primary" type="submit" ${busy ? "disabled" : ""}><i data-lucide="send"></i>Send</button></form>`).join("")}
-        ${status || (acts.length ? "" : '<p class="dn-support">No buttons on this one. Open shows it on your phone (unlock to see it).</p>')}
-      </div></section>`;
+    return st ? `<p class="ibx-status ${st.state === "done" ? "ok" : st.state === "pending" ? "" : "err"}" role="${st.state === "failed" ? "alert" : "status"}">${esc(st.text)}</p>` : "";
+  }
+
+  /** What the page of `id` shows around it; one person who waits gets a reply suggested as it opens. */
+  async function loadAround(id) {
+    let d;
+    try { d = await api(`/api/notifications/${encodeURIComponent(id)}`); } catch (_) { return; }   // the message itself is there
+    const r = S.replies[id] = { ...S.replies[id], why: d.why, chat: d.chat || [], suggest: d.suggest || "" };
+    if (d.draft && !r.writing) r.draft = d.draft;
+    if (S.openId === id) renderDetail();
+    if (r.suggest === "auto" && !r.draft && !r.asked) suggest(id, false);
+  }
+
+  async function suggest(id, byTap) {
+    const r = S.replies[id] || (S.replies[id] = {});
+    if (r.writing) return;
+    Object.assign(r, { writing: true, asked: true, failed: "" });
+    if (S.openId === id) renderDetail();
+    try {
+      const out = await api(`/api/notifications/${encodeURIComponent(id)}/reply-draft`, { body: byTap && r.draft ? { another: true } : {} });
+      // What the user wrote meanwhile stays; asked for by hand, the new one takes its place.
+      Object.assign(r, { draft: out.block, picked: 0 }, byTap || !(r.typed || "").trim() ? { typed: undefined } : {});
+    } catch (e) { if (byTap) r.failed = e.message; }
+    r.writing = false;
+    if (S.openId === id) renderDetail();
+  }
+
+  function ruleMenu(anchor, n) {
+    const now = ruleFor(n.package);
+    A.menu(anchor, RULES.map((r) => ({ label: r.label, icon: r.id === now ? "circle-check" : "circle", hint: r.id === now ? "Now" : "", onSelect: () => r.id !== now && setRule(n.package, r.id) })),
+      { label: `Notifications from ${appName(n)}` });
   }
 
   // ---------- actions ----------
@@ -537,9 +586,10 @@
     el?.setAttribute("aria-selected", "true");
     el?.scrollIntoView({ block: "nearest" });
     markCursor();
+    if (S.replies[id]) S.replies[id].loaded = false;   // opened again: read again
     renderDetail();
     if (focusList) $.list.focus({ preventScroll: true });
-    if (id && !S.apps) loadApps().then(() => S.openId === id && renderDetail());
+    if (id && !S.apps) loadApps();
   }
 
   function removeLocal(ids) {
@@ -652,6 +702,7 @@
     S.actions[n.id] = req?.status === "done" ? { state: "done", text: done }
       : req?.status === "expired" ? { state: "failed", text: "Couldn't do it: your phone didn't answer. Is it online, with Dana running?" }
         : { state: "failed", text: `Couldn't do it on your phone${req?.error ? `: ${req.error}` : "."}` };
+    if (req?.status === "done" && text) { delete S.replies[n.id]; setTimeout(() => delete S.actions[n.id], 3000); }
     if (S.openId === n.id) renderDetail();
     if (req?.status === "done") setTimeout(() => load({ quiet: true }), 2500);
   }
@@ -859,19 +910,31 @@
     if (act === "unsnooze") return snooze([n.id], { clear: true });
     if (act === "snooze") return snoozeMenu(b, [n.id]);
     if (act === "ask") return askDana("notification", n.id);
-    if (act === "detail-menu") return A.menu(b, [{ label: "Watch for more like this", icon: "eye", onSelect: () => watchThis(n) }], { label: "More" });
-    if (act === "rule") return setRule(n.package, b.dataset.rule);
+    if (act === "detail-menu") return A.menu(b, [{ label: `Notifications from ${appName(n)}…`, icon: "bell", onSelect: () => ruleMenu(b, n) },
+      ...(canWatch() ? [{ label: "Watch for more like this", icon: "eye", onSelect: () => watchThis(n) }] : [])], { label: "More" });
+    if (act === "reply-more") return suggest(n.id, true);
+    if (act === "reply-pick") { const r = S.replies[n.id]; r.picked = Number(b.dataset.i); r.typed = undefined; return renderDetail(); }
     if (act === "phone") return phoneAction(n, b.dataset.action);
   }
 
   function onDetailSubmit(e) {
-    const f = e.target.closest("form[data-act=reply]");
+    const f = e.target.closest("form.ibx-answer");
     if (!f) return;
     e.preventDefault();
     const n = current();
-    const text = f.querySelector("input").value.trim();
+    const text = f.querySelector("[name=text]").value.trim();
     if (!n || !text) return;
+    if (f.dataset.act === "reply-copy") {
+      return navigator.clipboard.writeText(text).then(() => toast("Copied"), () => toast("Couldn't copy it: select the text and copy it yourself", null, true));
+    }
     phoneAction(n, f.dataset.action, text);
+  }
+
+  function onDetailInput(e) {
+    if (e.target.name !== "text" || !S.openId) return;
+    const r = S.replies[S.openId] || (S.replies[S.openId] = {});
+    r.typed = e.target.value;
+    e.target.form.querySelector("[type=submit]").disabled = !e.target.value.trim();
   }
 
   function onBulkClick(e) {
@@ -980,6 +1043,13 @@
     $.root.addEventListener("pointerdown", () => $.root.classList.remove("kbd"));
     $.detail.addEventListener("click", onDetailClick);
     $.detail.addEventListener("submit", onDetailSubmit);
+    $.detail.addEventListener("input", onDetailInput);
+    // A prepared answer Dana sends in the chat itself (static/app-draft.js) was sent, or changed.
+    document.addEventListener("dana:draft", (e) => {
+      if (!S.visible) return;
+      if (e.detail.message) toast(e.detail.message);
+      load({ quiet: true });
+    });
     $.bulk.addEventListener("click", onBulkClick);
     document.getElementById("ibx-more")?.addEventListener("click", (e) => headerMenu(e.currentTarget));
     document.getElementById("ibx-board")?.addEventListener("click", () => A.open("board"));

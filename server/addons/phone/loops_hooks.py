@@ -16,7 +16,7 @@ its actions, the briefing's and the weekly review's sections and the tick.
 from __future__ import annotations
 
 import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from core import cards, clock, now as now_screen, undo
 from core.addons import BriefingContext, Card, NowContext, Section, helpers, isolate, minutes
@@ -75,11 +75,22 @@ def _first(found: List[Dict[str, Any]], now: datetime.datetime) -> List[Dict[str
 def shown(user: User, ctx: NowContext, direction: str) -> List[Dict[str, Any]]:
     """``user``'s open loops of one direction on the day. While they have the card hidden: what is new since they hid it
     (it came, its answer got ready, or it became due after that), since that may be told to them."""
-    found = loops.list_loops(user, "open", direction, now=ctx.now)
+    own = with_own_card(user, ctx.now)
+    found = [l for l in loops.list_loops(user, "open", direction, now=ctx.now) if l["id"] not in own]
     if SECTION_ID in ctx.hidden:
         since = cards.parse_local((ctx.hidden[SECTION_ID] or {}).get("created_at"))
         found = [l for l in found if since and _news_at(l, ctx.now) > since]
     return _first(found, ctx.now)
+
+
+def with_own_card(user: User, now: datetime.datetime) -> Set[str]:
+    """The questions whose message is a card of its own on the day (addons/phone/now_cards.py), or put off as one: one
+    message is one thing there, and that card has its reply."""
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT l.id FROM phone_loops l JOIN notifications n ON n.id = l.source_id AND n.user_id = l.user_id "
+                            "WHERE l.user_id = ? AND l.state = 'open' AND l.source = 'notification' AND l.direction = 'waiting_on_me' "
+                            "AND l.show_at <= ? AND n.status = 'active' AND n.bucket = 'needs_you'", (user.id, loops._utc(now))).fetchall()
+    return {r["id"] for r in rows}
 
 
 def _news_at(loop: Dict[str, Any], now: datetime.datetime) -> datetime.datetime:
@@ -144,6 +155,7 @@ def section_card(user: User, ctx: NowContext) -> Optional[Card]:
     if not mine and not theirs:
         return None
     c = loops.counts(user, now)
+    c["waiting_on_me"] -= len(with_own_card(user, now))
     if mine:
         who = [l["who"] for l in mine]
         title = f"{len(mine)} waiting on you" if len(mine) > 1 else f"Waiting on you: {_names(who)}" if any(who) else "Waiting on you"
@@ -246,8 +258,13 @@ async def still_waits(user: User, key: str, data: Dict[str, Any]) -> bool:
 
 @addon.on("phone.loop.closed")
 async def loop_closed(user: User, data: Dict[str, Any]) -> None:
-    """Answered, done or put aside, anywhere: the notification that offered an answer goes."""
+    """Answered, done or put aside, anywhere: the notification that offered an answer goes; answered, their message too."""
     await drafts.clear(user, str(data["loop_id"]))
+    if data.get("closed_by") == "reply":
+        with get_db_connection() as conn:
+            row = loops._row(conn, user, str(data["loop_id"]))
+        if row is not None:
+            drafts.settle_notification(user, row)
 
 
 @addon.job(every=minutes(1), delay=30, timeout=900)

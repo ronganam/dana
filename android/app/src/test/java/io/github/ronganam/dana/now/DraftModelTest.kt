@@ -7,6 +7,7 @@ import io.github.ronganam.dana.ui.screens.now.DraftBusy
 import io.github.ronganam.dana.ui.screens.now.DraftEdit
 import io.github.ronganam.dana.ui.screens.now.DraftModel
 import io.github.ronganam.dana.ui.screens.now.NowModel
+import io.github.ronganam.dana.ui.screens.now.ReplyModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +50,23 @@ class DraftModelTest {
         val odd = card("""[{"type":"draft","to":"Noa","options":[{"label":"Yes","text":"Hi"}]},{"type":"draft","loop_id":"l1","options":[{"label":"Yes","text":" "}]}]""")
         assertTrue(NowModel.drafts(odd).isEmpty())
         assertTrue(odd.blocks.all { it is NowBlock.Unknown })
+    }
+
+    @Test
+    fun `a reply to a notification is kept by it, and is never put over the user's own words`() {
+        val b = NowApi.parse("""{"items":[{"id":"notif:n1","kind":"notification","title":"Hi","blocks":[],"notification":{"id":"n1","package":"p","suggest":"auto",
+            "draft":{"type":"draft","notification_id":"n1","to":"Maya","app":"Pics","options":[{"label":"Reply","text":"Sure"}]}}}]}""").items.single().notification!!
+        assertEquals("auto", b.suggest)
+        val d = b.draft!!
+        assertEquals("notif:n1", d.key)
+        assertEquals("l1", served.key)
+        assertTrue(ReplyModel.showsDraft(d, own = "", focused = false, chosen = false))
+        assertFalse(ReplyModel.showsDraft(d, own = "Mine", focused = false, chosen = false))
+        assertFalse(ReplyModel.showsDraft(d, own = "", focused = true, chosen = false))
+        assertTrue(ReplyModel.showsDraft(d, own = "Mine", focused = true, chosen = true))
+        // Gone from the shade its own button can't send it; an answer to a loop goes in its chat.
+        assertFalse("gone from the shade: copied, not sent", ReplyModel.canSend(d, null))
+        assertTrue("Dana sends it in its chat", ReplyModel.canSend(served, null))
     }
 
     @Test

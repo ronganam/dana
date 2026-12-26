@@ -30,26 +30,26 @@ class DraftsController(
     /** The card's own words changed on the server. */
     private val onMoved: () -> Unit
 ) {
-    /** By loop. Snapshot state, so a text field sees its own typing at once. */
+    /** By the answer's key (its loop, or its notification). Snapshot state, so a text field sees its own typing at once. */
     private val edits = mutableStateMapOf<String, DraftEdit>()
 
-    fun edit(loopId: String): DraftEdit? = edits[loopId]
+    fun edit(key: String): DraftEdit? = edits[key]
 
     /** The account changed: forget the previous user's words. */
     fun forget() = edits.clear()
 
     fun type(served: NowBlock.Draft, text: String) {
-        val e = edits[served.loopId]
-        if (e?.busy == null) edits[served.loopId] = DraftModel.typed(served, e, text)
+        val e = edits[served.key]
+        if (e?.busy == null) edits[served.key] = DraftModel.typed(served, e, text)
     }
 
     fun choose(served: NowBlock.Draft, index: Int) {
-        val e = edits[served.loopId]
-        if (e?.busy == null) edits[served.loopId] = DraftModel.chose(served, e, index)
+        val e = edits[served.key]
+        if (e?.busy == null) edits[served.key] = DraftModel.chose(served, e, index)
     }
 
     fun send(cardId: String, served: NowBlock.Draft) {
-        val before = edits[served.loopId]
+        val before = edits[served.key]
         if (!DraftModel.canSend(served, before)) return
         val text = DraftModel.text(served, before).trim()
         val madeAt = DraftModel.block(served, before).madeAt
@@ -58,11 +58,13 @@ class DraftsController(
 
     /** "Write another". What the user had typed comes back with Undo. */
     fun another(cardId: String, served: NowBlock.Draft) {
-        if (edits[served.loopId]?.busy == null) ask(cardId, served, DraftBusy.WRITING) { ctx.api.now.redraft(cardId, served.loopId) }
+        if (edits[served.key]?.busy == null) ask(cardId, served, DraftBusy.WRITING) {
+            if (served.loopId.isBlank()) ctx.api.notifications.replyDraft(served.notificationId, another = true) else ctx.api.now.redraft(cardId, served.loopId)
+        }
     }
 
     private fun ask(cardId: String, served: NowBlock.Draft, busy: DraftBusy, call: suspend () -> DraftAnswer) {
-        val loop = served.loopId
+        val loop = served.key
         val before = edits[loop]
         edits[loop] = DraftModel.started(served, before, busy)
         ctx.scope.launch {

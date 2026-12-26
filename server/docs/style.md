@@ -84,7 +84,7 @@ is on again (nothing reads it meanwhile), and the page says so beside "Forget ev
 
 ## Writing
 
-`registry.provider("write_as_user", user)` → `async def f(user, DraftAsk) -> Draft | None`. One call without tools
+`registry.provider("write_as_user", user)` → `async def f(user, DraftAsk) -> Draft | None`. `channel` is WhatsApp, Telegram or Gmail, or any other app's name with its `register` (`chat`, `group`, `mail`). One call without tools
 (`style_draft`, balanced; the budget holds it unless the user started it) sees the card, the counts, the examples, the
 thread, and `own`: the user's latest messages **in that same chat**, never another's (nor Dana's drafts they sent),
 given by the caller and not kept. The thread, the names and the facts are framed as others' text. A chat with nothing learned uses what was learned

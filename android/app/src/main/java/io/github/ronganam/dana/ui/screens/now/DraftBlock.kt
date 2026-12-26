@@ -26,6 +26,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,14 +51,19 @@ import io.github.ronganam.dana.ui.theme.circuitColors
 
 /** What a prepared answer's block does (`DraftsController`); [edit] is read while composing. */
 class DraftHandlers(
-    val edit: (loopId: String) -> DraftEdit? = { null },
+    val edit: (key: String) -> DraftEdit? = { null },
     val type: (cardId: String, NowBlock.Draft, String) -> Unit = { _, _, _ -> },
     val choose: (cardId: String, NowBlock.Draft, Int) -> Unit = { _, _, _ -> },
     val send: (cardId: String, NowBlock.Draft) -> Unit = { _, _ -> },
     val another: (cardId: String, NowBlock.Draft) -> Unit = { _, _ -> },
     /** The chat about the question, where Dana looks for what is missing. */
-    val find: (NowBlock.Draft) -> Unit = {}
-)
+    val find: (NowBlock.Draft) -> Unit = {},
+    /** The filled button's words when it isn't "Send" ("Copy and open Slack"). */
+    val sendWords: String? = null
+) {
+    /** The same with another way to send. */
+    fun sending(words: String? = null, send: (cardId: String, NowBlock.Draft) -> Unit) = DraftHandlers(edit, type, choose, send, another, find, words)
+}
 
 /**
  * An answer Dana prepared, in the words that will go out: to whom and in
@@ -69,7 +75,7 @@ class DraftHandlers(
 @Composable
 fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, open: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
-    val edit = handlers.edit(served.loopId)
+    val edit = handlers.edit(served.key)
     val block = DraftModel.block(served, edit)
     // The button's own padding goes outside the text edge, so its words line up with the other lines.
     if (!open) Box(modifier.offset(x = (-12).dp)) { TextAction(isolatedParts(DraftModel.foldedWords(block)), c.accent, onClick = onOpen) }
@@ -82,7 +88,9 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         )
         if (block.options.size > 1) OptionSwitch(block, chosen, enabled = busy == null) { handlers.choose(cardId, served, it) }
-        DraftField(DraftModel.text(served, edit), block, enabled = busy == null) { handlers.type(cardId, served, it) }
+        ReplyField(
+            DraftModel.text(served, edit), spoken = "Your answer to ${isolate(block.to)}", placeholder = "Write your answer", enabled = busy == null
+        ) { handlers.type(cardId, served, it) }
         if (block.note.isNotBlank()) Text(
             block.note, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = c.inkSoft,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
@@ -104,8 +112,8 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
         ) {
             // While it works the button's own words say so.
             FilledAction(
-                if (busy == DraftBusy.SENDING) "Sending…" else "Send", enabled = DraftModel.canSend(served, edit),
-                spoken = DraftModel.sendLabel(block).takeIf { busy != DraftBusy.SENDING }
+                if (busy == DraftBusy.SENDING) "Sending…" else handlers.sendWords ?: "Send", enabled = DraftModel.canSend(served, edit),
+                spoken = DraftModel.sendLabel(block).takeIf { busy != DraftBusy.SENDING && handlers.sendWords == null }
             ) { handlers.send(cardId, served) }
             TextAction(
                 if (busy == DraftBusy.WRITING) "Writing another…" else "Write another", c.accent, enabled = busy == null,
@@ -163,10 +171,13 @@ fun TheirWords(text: String, modifier: Modifier = Modifier) {
 
 /** The text that goes out: in its own direction, as tall as it is up to twelve lines, then it scrolls. */
 @Composable
-private fun DraftField(text: String, block: NowBlock.Draft, enabled: Boolean, onChange: (String) -> Unit) {
+internal fun ReplyField(
+    text: String, spoken: String, placeholder: String, enabled: Boolean, onFocus: (Boolean) -> Unit = {}, onChange: (String) -> Unit
+) {
     val c = circuitColors
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    LaunchedEffect(focused) { onFocus(focused) }
     val shape = RoundedCornerShape(16.dp)
     BasicTextField(
         value = text,
@@ -178,13 +189,13 @@ private fun DraftField(text: String, block: NowBlock.Draft, enabled: Boolean, on
         maxLines = 12,
         interactionSource = source,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Your answer to ${isolate(block.to)}" },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = spoken },
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .border(1.dp, if (focused) c.accent else MaterialTheme.colorScheme.outline, shape).padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                if (text.isEmpty()) Text("Write your answer", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
+                if (text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
                 // The field fills its box, so Hebrew starts at the right.
                 Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
             }

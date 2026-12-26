@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NowItem
-import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.ui.components.ContentTitle
 import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.OverflowMenu
@@ -73,7 +72,10 @@ import io.github.ronganam.dana.ui.screens.now.ItemLead
 import io.github.ronganam.dana.ui.screens.now.NowHandlers
 import io.github.ronganam.dana.ui.screens.now.NowModel
 import io.github.ronganam.dana.ui.screens.now.titleLines
-import io.github.ronganam.dana.ui.screens.now.ReplyBox
+import io.github.ronganam.dana.ui.screens.now.ReplyArea
+import io.github.ronganam.dana.ui.screens.now.ReplyHandlers
+import io.github.ronganam.dana.ui.screens.now.ReplyTarget
+import io.github.ronganam.dana.ui.screens.now.answersHere
 import io.github.ronganam.dana.ui.screens.now.TextAction
 import io.github.ronganam.dana.ui.screens.now.isDecide
 import io.github.ronganam.dana.ui.theme.Motion
@@ -117,7 +119,7 @@ fun DayCard(
     }
 }
 
-/** Closed: the lead and the title on one line; who and when come when it opens (a screen reader hears them now). */
+/** Closed: the lead and the title on one line, under a message who wrote it; the rest comes when it opens. */
 @Composable
 private fun ClosedLine(item: NowItem, holds: List<String>, onToggle: (() -> Unit)?) {
     val c = circuitColors
@@ -130,7 +132,7 @@ private fun ClosedLine(item: NowItem, holds: List<String>, onToggle: (() -> Unit
         ItemLead(item)
         Spacer(Modifier.width(12.dp))
         ContentTitle(
-            item.title, supporting = holds.joinToString(" · ").ifBlank { null },
+            item.title, supporting = holds.joinToString(" · ").ifBlank { NowModel.writer(item) },
             titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
             supportingStyle = MaterialTheme.typography.bodyMedium, titleLines = titleLines(), supportingLines = 2,
             titleColor = c.ink, supportingColor = c.inkSoft, modifier = Modifier.weight(1f)
@@ -142,7 +144,8 @@ private fun ClosedLine(item: NowItem, holds: List<String>, onToggle: (() -> Unit
 /**
  * Everything a card says: the whole title, where it came from and why, the
  * evidence (an approval's exact words, whole), the choices, an answer Dana
- * prepared ([DraftBlock]: the words that go out, whole), the reply box,
+ * prepared ([DraftBlock]: the words that go out, whole), the reply to a
+ * notification ([ReplyArea]),
  * then its buttons: the one filled verb, up to two text ones, the rest under
  * ⋯ with "Fewer like this" and "Ask Dana about this".
  */
@@ -154,6 +157,10 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
     val actions = remember(item) { NowModel.rowActions(item) }
     // A prepared answer's Send is the card's one filled button; the card's own primary is then a text one.
     val drafts = remember(item) { NowModel.drafts(item) }
+    // A notification: its reply is the area under its words, so opening its app is a plain button beside the others.
+    val note = item.notification
+    val target = remember(item) { note?.let { ReplyTarget(it.id, it.key, it.suggest, it.draft, it.app.orEmpty()) } }
+    val replies = target != null && answersHere(target, handlers.suggested(target.id))
     val overflow = if (drafts.isEmpty()) actions.overflow else listOfNotNull(actions.primary) + actions.overflow
     val shown = overflow.take(if (drafts.isEmpty()) 2 else 3)
     val rest = overflow.drop(shown.size)
@@ -181,6 +188,7 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
         OverflowMenu(
             rest.map { a -> MenuEntry(a.label) { handlers.perform(item, a, a === actions.primary) } } +
                 listOfNotNull(
+                    MenuEntry("Show in Messages") { handlers.details(item) }.takeIf { note != null },
                     MenuEntry("Fewer like this") { handlers.fewer(item) }.takeIf { NowModel.canFewer(item) },
                     MenuEntry("Ask Dana about this") { handlers.ask(item) }
                 ),
@@ -191,7 +199,7 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
     var openDraft by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
     val openLoop = DraftModel.openOne(drafts, openDraft, handlers.drafts.edit)
     val answer: @Composable (NowBlock.Draft) -> Unit = { d ->
-        key(d.loopId) { DraftBlock(item.id, d, handlers.drafts, open = d.loopId == openLoop, onOpen = { openDraft = d.loopId }) }
+        key(d.key) { DraftBlock(item.id, d, handlers.drafts, open = d.key == openLoop, onOpen = { openDraft = d.key }) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         // Evidence that only repeats the title (a one-message chat bubble) is left out.
@@ -209,17 +217,21 @@ private fun CardBody(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, on
         NowModel.choiceBlocks(item).firstNotNullOfOrNull { b -> b.options.getOrNull(NowModel.chosenIndex(b, draft))?.message }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp))
         }
-        ReplyBox(item, handlers)
+        if (target != null) ReplyArea(target, remember(handlers, item) { ReplyHandlers(handlers.drafts, handlers.suggested, handlers.want, { handlers.reply(item, it) }, { handlers.copy(item, it) }) })
     }
-    // The reply box is the reply: its button only opens the app when there is no box.
-    val replies = remember(item) { PhoneNotificationActions.replyButton(item.notification?.key) != null }
-    val primary = actions.primary?.takeIf { drafts.isEmpty() }?.takeUnless { it.client && it.action == "reply" && replies }
+    val openApp = note?.let { NowAction("open", "Open ${it.app?.ifBlank { null } ?: "it"}", client = true) }
+    val primary = when {
+        drafts.isNotEmpty() || replies -> null
+        openApp != null && actions.primary?.client == true -> openApp
+        else -> actions.primary
+    }
     if (primary != null || shown.isNotEmpty()) FlowRow(
         Modifier.fillMaxWidth().padding(start = if (primary != null) 12.dp else 4.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
         primary?.let { p -> FilledAction(NowModel.primaryLabel(item, p, draft)) { handlers.perform(item, p, true) } }
+        if (openApp != null && primary == null) TextAction(openApp.label, c.accent) { handlers.perform(item, openApp, false) }
         shown.forEach { a ->
             val own = a === actions.primary
             TextAction(if (own) NowModel.primaryLabel(item, a, draft) else a.label, if (approval) c.warm else c.accent) { handlers.perform(item, a, own) }

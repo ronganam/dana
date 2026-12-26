@@ -58,7 +58,7 @@ import json
 import logging
 import os
 import uuid
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from core import clock, events, speak, undo
 from core.db import get_db_connection
@@ -318,11 +318,11 @@ def open_loop(user: User, *, direction: str, source: str, source_id: str, source
             if generic and not same["generic"]:
                 title = same["title"]
             # scoped: same came from _open_like (user_id = ?)
-            conn.execute("UPDATE phone_loops SET title = ?, generic = ?, detail = ?, deadline = COALESCE(?, deadline), "
+            conn.execute("UPDATE phone_loops SET title = ?, generic = ?, detail = ?, source_id = ?, deadline = COALESCE(?, deadline), "
                          "count = count + ?, channel = ?, chat_id = COALESCE(NULLIF(?, ''), chat_id), "
                          "sent_at = CASE WHEN message_id = ? THEN sent_at END, message_id = ?, updated_at = ? WHERE id = ?",
                          (_clip(title, 200), 1 if generic and same["generic"] else 0, _clip(detail) or same["detail"],
-                          deadline, 1 if fold else 0, chat["channel"], chat["chat_id"], chat["message_id"],
+                          source_id if source == same["source"] else same["source_id"], deadline, 1 if fold else 0, chat["channel"], chat["chat_id"], chat["message_id"],
                           chat["message_id"], stamp, same["id"]))
             conn.commit()
             return same["id"]
@@ -562,6 +562,44 @@ def close_one(user: User, loop_id: str, closed_by: str, now: Optional[datetime.d
     if done and row and row["shown_at"]:
         _emit(user, "phone.loop.closed", row)
     return bool(done)
+
+
+def answered(user: User, n: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> None:
+    """``user`` answered the notification ``n`` with its own button: the questions of that person's chat close."""
+    now = _now(now)
+    if not n["is_group"] and n["sender"]:
+        close_matching(user, _chat_party(user, n), direction="waiting_on_me", closed_by="reply", after=now, sources=CHAT_SOURCES, now=now)
+    for row in _of_notifications(user, [n["id"]]):
+        close_one(user, row["id"], "reply", now)
+
+
+def _of_notifications(user: User, ids: Sequence[str]) -> List[Dict[str, Any]]:
+    """``user``'s open (or snoozed) questions that came with these notifications."""
+    if not ids:
+        return []
+    with get_db_connection() as conn:
+        rows = conn.execute(f"SELECT * FROM phone_loops WHERE user_id = ? AND direction = 'waiting_on_me' AND state IN ('open', 'snoozed') "
+                            f"AND source IN ({','.join('?' * len(CHAT_SOURCES))}) AND source_id IN (SELECT value FROM json_each(?))",
+                            (user.id, *CHAT_SOURCES, json.dumps(list(ids)))).fetchall()
+    return [dict(r) for r in rows]
+
+
+def dismiss_with(user: User, ids: Sequence[str], now: Optional[datetime.datetime] = None) -> Callable[[], None]:
+    """``user`` dismissed these notifications: the questions they opened go with them. Returns what brings those back."""
+    stamp, rows = _utc(_now(now)), _of_notifications(user, ids)
+    with get_db_connection() as conn:
+        for r in rows:
+            conn.execute("UPDATE phone_loops SET state = 'dismissed', closed_by = 'you', closed_at = ?, snoozed_until = NULL, "
+                         "proposal = '', updated_at = ? WHERE id = ? AND user_id = ?", (stamp, stamp, r["id"], user.id))
+        conn.commit()
+    for r in rows:
+        if r["shown_at"]:
+            _emit(user, "phone.loop.closed", {**r, "state": "dismissed", "closed_by": "you"})
+
+    def back() -> None:
+        for r in rows:
+            _restore_fields(user, r["id"], r)
+    return back
 
 
 def propose_matching(user: User, who: Party, reason: str, *, after: datetime.datetime, direction: str = "waiting_on_them",

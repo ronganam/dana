@@ -57,10 +57,13 @@ internal data class NowNotificationWire(
     val app: OptString = null,
     val canReply: Boolean = false,
     val onPhone: Boolean = false,
-    val actions: LenientList<NowButtonWire> = emptyList()
+    val actions: LenientList<NowButtonWire> = emptyList(),
+    val suggest: OptString = null,
+    val draft: NowBlockWire? = null
 ) {
     fun toModel(): NowNotification? = id?.let {
-        NowNotification(it, key, packageName, app, canReply, onPhone, actions.mapNotNull { a -> a.title?.let { t -> NowNotificationButton(t, a.reply) } })
+        NowNotification(it, key, packageName, app, canReply, onPhone, actions.mapNotNull { a -> a.title?.let { t -> NowNotificationButton(t, a.reply) } },
+            suggest.orEmpty(), draft?.toDraft())
     }
 }
 
@@ -98,6 +101,7 @@ internal data class NowBlockWire(
     val key: String = "",
     val options: LenientList<BlockOptionWire> = emptyList(),
     val loopId: OptString = null,
+    val notificationId: OptString = null,
     val to: OptString = null,
     val app: OptString = null,
     val missing: TextList = emptyList(),
@@ -118,12 +122,13 @@ internal data class NowBlockWire(
         else -> NowBlock.Unknown(type, label)
     }
 
-    /** A prepared answer; null without the loop it answers or without a text. */
+    /** A prepared answer; null without the loop (or the notification) it answers or without a text. */
     fun toDraft(): NowBlock.Draft? {
         val texts = options.mapNotNull { o -> o.text?.takeIf { it.isNotBlank() }?.let { NowBlock.Draft.Option(o.label.trim(), it) } }
-        val loop = loopId?.takeIf { it.isNotBlank() } ?: return null
-        return if (type != "draft" || texts.isEmpty()) null
-        else NowBlock.Draft(label, loop, to.orEmpty(), app.orEmpty(), texts, missing.filter { it.isNotBlank() }, madeAt, note?.trim().orEmpty())
+        val loop = loopId.orEmpty()
+        val notification = notificationId.orEmpty()
+        return if (type != "draft" || texts.isEmpty() || (loop.isBlank() && notification.isBlank())) null
+        else NowBlock.Draft(label, loop, to.orEmpty(), app.orEmpty(), texts, missing.filter { it.isNotBlank() }, madeAt, note?.trim().orEmpty(), notification)
     }
 }
 

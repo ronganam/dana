@@ -342,6 +342,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         moneyController.forget()
         loopsController.forget()
         nowController.replies.forget()
+        nowController.suggested.forget()
         projectsController.forget()
         addonScreensController.forget()
         syncToWear()

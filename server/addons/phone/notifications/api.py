@@ -13,10 +13,10 @@ import logging
 
 from aiohttp import web
 
-from core import clock, undo
+from core import cards, clock, undo
 from core.db import get_db_connection
 from core.same_origin import json_body
-from addons.phone import config as phone_config, suggestions as phone_suggestions
+from addons.phone import config as phone_config, loops, replies, suggestions as phone_suggestions
 from addons.phone.access import phone_user
 from addons.phone.calls import actions as suggestion_actions
 from addons.phone.notifications import (
@@ -24,6 +24,7 @@ from addons.phone.notifications import (
     buckets as notification_buckets,
     digest as notification_digest,
     escalation as notification_escalation,
+    format as notification_format,
     ingest as notification_ingest,
     overview as notification_overview,
     processing as notification_processing,
@@ -77,11 +78,53 @@ async def notifications_list_api(request: web.Request) -> web.Response:
 
 
 async def notification_detail_api(request: web.Request) -> web.Response:
-    """GET /api/notifications/{id}"""
-    n = notification_store.get_notification(phone_user(request), request.match_info["id"])
+    """GET /api/notifications/{id}: the Inbox row, with ``why`` it needs them, ``chat`` (the last messages of its
+    conversation, when there are more than its own), ``suggest`` and ``draft`` (addons/phone/replies.py)"""
+    user, nid = phone_user(request), request.match_info["id"]
+    n = notification_store.get_notification(user, nid)
     if not n:
         return web.json_response({"error": "Notification not found"}, status=404)
-    return web.json_response(n)
+    return web.json_response({**n, **await asyncio.to_thread(_around, user, nid)})
+
+
+def _around(user, nid: str) -> dict:
+    with get_db_connection() as conn:
+        row = dict(conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone())
+        rule, subject = notification_format.rule_subject(conn, row)
+        chat = notification_format.chat_block(conn, row)
+    return {"why": notification_format.notification_why(row, rule, subject) if row["bucket"] == "needs_you" else None,
+            "chat": chat["messages"] if chat and len(chat["messages"]) > 1 else [], **replies.offer(user, row)}
+
+
+async def notification_reply_draft_api(request: web.Request) -> web.Response:
+    """POST /api/notifications/{id}/reply-draft {another?: true} → {ok, block}: a reply the user could send, in their own
+    style (addons/phone/replies.py). Nothing is sent."""
+    user = phone_user(request)
+    try:
+        data = await json_body(request)
+    except Exception:
+        data = {}
+    try:
+        block = await replies.suggest(user, request.match_info["id"], isinstance(data, dict) and data.get("another") is True)
+    except cards.ActError as e:
+        return web.json_response({"ok": False, "error": str(e), "code": e.code}, status=e.status)
+    return web.json_response({"ok": True, "block": block})
+
+
+async def notification_replied_api(request: web.Request) -> web.Response:
+    """POST /api/notifications/{id}/replied {text} → {ok, device_keys}: the phone sent the user's reply with the
+    notification's own button."""
+    user = phone_user(request)
+    try:
+        data = await json_body(request)
+    except Exception:
+        data = {}
+    text = data.get("text") if isinstance(data, dict) else ""
+    try:
+        keys = replies.replied(user, request.match_info["id"], text if isinstance(text, str) else "")
+    except LookupError as e:
+        return web.json_response({"error": str(e)}, status=404)
+    return web.json_response({"ok": True, "device_keys": keys})
 
 
 async def notifications_status_api(request: web.Request) -> web.Response:
@@ -113,8 +156,12 @@ async def notifications_status_api(request: web.Request) -> web.Response:
                 suggestion_actions.dismiss_suggestion(user, s["id"])
                 dismissed_sugg.append(s["id"])
     if result["updated"]:
+        back = loops.dismiss_with(user, ids) if status == "dismissed" else None
+
         def _undo():
             notification_shade.restore(user, snap)
+            if back:
+                back()
             if dismissed_sugg:
                 with get_db_connection() as conn:
                     for sid in dismissed_sugg:
@@ -368,6 +415,8 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/notifications/requests/{rid}", notification_request_api)
     app.router.add_post("/api/notifications/requests/{rid}/result", notification_request_result_api)
     app.router.add_post("/api/notifications/{id}/act", notification_act_api)
+    app.router.add_post("/api/notifications/{id}/reply-draft", notification_reply_draft_api)
+    app.router.add_post("/api/notifications/{id}/replied", notification_replied_api)
     app.router.add_post("/api/notifications/rules", notifications_rule_api)
     app.router.add_get("/api/notifications/digest", notifications_digest_api)
     app.router.add_get("/api/notifications/{id}", notification_detail_api)

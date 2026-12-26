@@ -7,21 +7,16 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -29,15 +24,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowItem
-import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.ui.components.ContentTitle
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.hues
@@ -59,11 +51,17 @@ class NowHandlers(
     val ask: (NowItem) -> Unit,
     /** Send a reply to a notification item through the shade. */
     val reply: (NowItem, String) -> Unit,
+    /** Copy a reply that nothing here can send, and open the notification's app. */
+    val copy: (NowItem, String) -> Unit = { _, _ -> },
     val choice: (NowItem, key: String, index: Int) -> Unit,
     val check: (NowItem, key: String, index: Int) -> Unit,
     /** "Fewer like this": one card of this kind at a time (listed in Settings → Hidden cards, with Show all). */
     val fewer: (NowItem) -> Unit = {},
-    val drafts: DraftHandlers = DraftHandlers()
+    val drafts: DraftHandlers = DraftHandlers(),
+    val suggested: (notificationId: String) -> SuggestedReply? = { null },
+    val want: (notificationId: String, byTap: Boolean) -> Unit = { _, _ -> },
+    /** A notification's own page, in Messages. */
+    val details: (NowItem) -> Unit = {}
 )
 
 /** Whether a kind is something that waits on the owner (warm lead). */
@@ -246,59 +244,5 @@ internal fun TextAction(text: String, color: Color, enabled: Boolean = true, spo
             maxLines = titleLines(),
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-/**
- * Reply to a notification item right here, through its own reply button in
- * the shade: the app's quick replies (if it offers any), a field, Send.
- * Shown only while the notification can still be answered from the phone.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ReplyBox(item: NowItem, handlers: NowHandlers) {
-    val c = circuitColors
-    val n = item.notification
-    val key = n?.key
-    // Read live: what the shade can do now (the server's can_reply may be minutes old).
-    val button = remember(key, item) { if (n == null) null else PhoneNotificationActions.replyButton(key) }
-    val quick = remember(key, item) { if (button == null) emptyList() else PhoneNotificationActions.quickReplies(key) }
-    var text by rememberSaveable(item.id) { mutableStateOf("") }
-    if (n != null && button != null) {
-        Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-            if (quick.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                quick.forEach { q -> TextAction(q, c.accent) { text = q } }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink, textDirection = TextDirection.Content),
-                    cursorBrush = SolidColor(c.accent),
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) { handlers.reply(item, text.trim()); text = "" } }),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        Box(
-                            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 20.dp, vertical = 14.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (text.isEmpty()) Text("Write a reply", style = MaterialTheme.typography.bodyLarge, color = c.mute)
-                            // The field fills its box, so typed Hebrew starts at the right.
-                            Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
-                        }
-                    }
-                )
-                if (text.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    FilledAction("Send") {
-                        handlers.reply(item, text.trim())
-                        text = ""
-                    }
-                }
-            }
-        }
     }
 }

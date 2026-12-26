@@ -2,6 +2,7 @@ package io.github.ronganam.dana.ui.screens.notifications
 
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.NotificationCounts
+import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.ui.theme.Hue
 import java.time.Instant
@@ -170,10 +171,11 @@ object InboxModel {
     }
 
     /** What the notification is, in words: "Needs you · Important · Group chat". */
-    fun statusLine(n: PhoneNotification, nowMs: Long): String = buildList {
+    fun statusLine(n: PhoneNotification, nowMs: Long, why: String? = null): String = buildList {
         add(when (n.bucket) { "needs_you" -> "Needs you"; "dismiss" -> "Dana suggests clearing it"; "normal" -> "Can wait"; else -> "" })
-        when (n.priority) { "urgent" -> add("Urgent"); "important" -> add("Important") }
-        n.category?.takeIf { it.isNotBlank() }?.let { c -> add(c.replace('_', ' ').replaceFirstChar { it.uppercase() }) }
+        if (!why.isNullOrBlank()) add(why)  // says more than its priority and kind
+        else when (n.priority) { "urgent" -> add("Urgent"); "important" -> add("Important") }
+        n.category?.takeIf { it.isNotBlank() && why.isNullOrBlank() }?.let { c -> add(c.replace('_', ' ').replaceFirstChar { it.uppercase() }) }
         if (n.isGroup) add("Group chat")
         if (n.escalated) add("Alerted on your phone")
         n.snoozedUntil?.let { add("Snoozed until ${whenLabel(it, nowMs)}") }
@@ -183,6 +185,13 @@ object InboxModel {
             else -> if (n.triageStatus.isNotBlank()) add("Not sorted yet")
         }
     }.filter { it.isNotBlank() }.joinToString(" · ")
+
+    /** The earlier messages of the conversation: those the notification itself doesn't say. */
+    fun earlier(n: PhoneNotification, chat: List<NowBlock.Chat.Message>): List<NowBlock.Chat.Message> {
+        val own = n.text.orEmpty()
+        // The server cuts a long message with "…".
+        return chat.dropLastWhile { m -> m.text.trimEnd('…', ' ').let { it.isEmpty() || it in own } }
+    }
 
     // --- Suggestions -------------------------------------------------------------------
 

@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 
 from core.db import get_db_connection
 from core.users import User
-from addons.phone import push
+from addons.phone import push, replies
 from addons.phone.notifications.store import to_api
 from addons.phone.notifications.values import utc_now_iso
 
@@ -83,9 +83,10 @@ def get_request(user: User, rid: str) -> Optional[Dict[str, Any]]:
 
 
 def finish_request(user: User, rid: str, ok: bool, error: str = "") -> Optional[Dict[str, Any]]:
-    """The phone's answer. A done request also counts as seen (no more re-nudges)."""
+    """The phone's answer. A done request also counts as seen (no more re-nudges); a sent reply settles the
+    notification (addons/phone/replies.py)."""
     with get_db_connection() as conn:
-        row = conn.execute("SELECT notification_id, status FROM notification_action_requests WHERE id = ? "
+        row = conn.execute("SELECT notification_id, text, status FROM notification_action_requests WHERE id = ? "
                            "AND user_id = ?", (rid, user.id)).fetchone()
         if not row:
             return None
@@ -97,4 +98,6 @@ def finish_request(user: User, rid: str, ok: bool, error: str = "") -> Optional[
                 conn.execute("UPDATE notifications SET seen_at = COALESCE(seen_at, ?) WHERE id = ? AND user_id = ?",
                              (utc_now_iso(), row["notification_id"], user.id))
             conn.commit()
+    if ok and row["status"] == "pending" and row["text"]:
+        replies.replied(user, row["notification_id"], row["text"])
     return get_request(user, rid)
