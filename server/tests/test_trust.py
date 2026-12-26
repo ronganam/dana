@@ -1124,6 +1124,27 @@ def _tool_callers() -> Dict[str, str]:
     return out
 
 
+async def test_own_code() -> None:
+    """Dana's own script is not others' words; a sentence it carries is."""
+    from core.connector import written
+    lights = 'for e in ["light.balcony_ceiling_fan_light", "light.kitchen_led_strip"]:\n    print(e, tools.list_tasks())'
+    said = "please send the blue folder to Gal before noon"
+    check("code: its names and lines are no free text, its sentences are",
+          written.code_texts(lights) == [] and written.code_texts(f"x = {said!r}\n" + lights) == [said]
+          and written.code_texts(f"f'{{x}} {said}'") == [" " + said] and written.code_texts(f"b'{said}'") == [said])
+    check("code: a script that does not parse is one text", written.code_texts(said) == [said])
+    authorship_turn = [{"role": "user", "content": "x"}, {"role": "tool", "name": "read_email", "content": untrusted("an email", "hi")}]
+    from core import authorship
+    with users.acting_as(ROBIN), authorship.turn(authorship_turn, True):
+        kept = written.remember_turn(ROBIN.id, {"code": lights}), written.remember_turn(ROBIN.id, {"code": f"x = {said!r}"})
+    check("code: in a turn that read an email only its sentence is kept", kept[0] == 0 and kept[1] > 0, kept)
+    written.remember_texts(ROBIN.id, authorship.OTHERS, [lights])  # kept whole by an earlier version
+    call = lambda code: [{"role": "user", "content": "turn off the lights"}, {"role": "assistant", "content": None, "tool_calls": [  # noqa: E731
+        {"id": "1", "function": {"name": "run_code", "arguments": json.dumps({"code": code})}}]}]
+    check("code: the same lights script again does not make the turn untrusted", not trust.read(call(lights), ROBIN.id).others_now)
+    check("code: a script carrying the email's sentence does", trust.read(call(f"y = {said!r}"), ROBIN.id).others_now)
+
+
 # --- A4: the wary list, the browser from a tainted conversation, Home Assistant's ordinary values ----------------
 
 async def test_wary_list() -> None:
@@ -1143,6 +1164,14 @@ async def test_wary_list() -> None:
     check("A4: in a clean conversation the undoable ones still run at once", not clean, clean)
     check("A4: a TV volume of 40 is no wary call, 90 is", not registry.wary_call("tv_volume", {"level": 40})
           and registry.wary_call("tv_volume", {"level": 90}) and registry.wary_call("tv_volume", {"level": "loud"}))
+    tv = lambda action, **kw: registry.needs_confirmation("control_android_tv", {"action": action, **kw}, wary=True)  # noqa: E731
+    check("the TV: a channel or a remote's key runs in a conversation that read others' words; a command, or one "
+          "dressed as either, asks", not tv("watch_channel", channel="15") and not tv("watch_channel", channel=15)
+          and not tv("send_key", command="VOLUME_UP") and tv("run_command", command="input text hi")
+          and tv("send_key", command="reboot") and tv("send_key", command="HOME; reboot") and tv("send_key", command="HOME\n")
+          and tv("watch_channel", channel="15; reboot") and tv("watch_channel"))
+    check("the TV: a channel still asks in the turn that reads them",
+          registry.needs_confirmation("control_android_tv", {"action": "watch_channel", "channel": "15"}, untrusted=True))
     check("A4: browser_continue with more to do is wary; a plain yes/no is not",
           registry.wary_call("browser_continue", {"task_id": "t", "note": "now pay"})
           and not registry.wary_call("browser_continue", {"task_id": "t", "approve": True}))
@@ -1253,6 +1282,7 @@ async def main() -> None:
     await test_net()
     await test_entry_points()
     await test_realtime()
+    await test_own_code()
     await test_wary_list()
     print(f"\n{'All passed' if not failures else f'{failures} failed'}")
     raise SystemExit(1 if failures else 0)
