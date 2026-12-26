@@ -15,6 +15,7 @@ import io.github.ronganam.dana.wear.MainActivity
 import io.github.ronganam.dana.wear.complications.InboxComplicationService
 import io.github.ronganam.dana.wear.complications.ShoppingComplicationService
 import io.github.ronganam.dana.wear.complications.WaitingComplicationService
+import io.github.ronganam.dana.wear.face.FaceComplicationService
 import io.github.ronganam.dana.wear.live.WatchWaiting
 import io.github.ronganam.dana.wear.shopping.WatchShopping
 import io.github.ronganam.dana.wear.tiles.ShoppingTileService
@@ -158,5 +159,6 @@ object SnapshotStore {
                 ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, cls)).requestUpdateAll()
             }.onFailure { Log.d("SnapshotStore", "Complication update request failed: ${it.message}") }
         }
+        FaceComplicationService.refresh(context)
     }
 }

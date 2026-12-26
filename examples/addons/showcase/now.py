@@ -11,7 +11,7 @@ import datetime
 from typing import Any, Dict, List, Optional
 
 from core import cards, clock
-from core.addons import (BriefingContext, Card, Check, ContextRequest, DayItem, Field, Fix, Hit, NowContext, Section,
+from core.addons import (BriefingContext, Card, Check, ContextRequest, DayItem, Field, Fix, Glance, Hit, NowContext, Section,
                          WidgetContext)
 from core.addons.helpers import match_score
 from core.users import User
@@ -50,6 +50,18 @@ def watering_time(user: User, ctx: NowContext) -> List[DayItem]:
     hour = int(store_settings(user).get("remind_hour") or 9)
     return [DayItem(title=f"Water {len(due)} plant{'s' if len(due) > 1 else ''}", kind="plant",
                     at=ctx.now.replace(hour=hour, minute=0, second=0, microsecond=0))]
+# --- end ---
+
+
+# --- reference: glance ---
+@addon.glance
+def next_watering(user: User, ctx: NowContext) -> List[Glance]:
+    """The coming waterings, one line on the watch face."""
+    hour = int(store_settings(user).get("remind_hour") or 9)
+    first = ctx.now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    days = (first + datetime.timedelta(days=n) for n in range(3))
+    return [Glance(title=f"{at:%H:%M}", text="water the plants", at=at, icon="sprout") for at in days
+            if at > ctx.now and store.plants(user)]
 # --- end ---
 
 

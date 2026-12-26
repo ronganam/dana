@@ -8,6 +8,7 @@ import io.github.ronganam.dana.data.models.FewerKind
 import io.github.ronganam.dana.data.models.HiddenCard
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowBlock
+import io.github.ronganam.dana.data.models.NowGlance
 import io.github.ronganam.dana.data.models.NowHidden
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowNotification
@@ -212,7 +213,8 @@ internal data class NowPayloadWire(
     val setup: LenientList<NowItemWire> = emptyList(),
     val home: HomeWire? = null,
     val held: LenientList<io.github.ronganam.dana.data.connector.HeldItemWire> = emptyList(),
-    val line: TodayLineWire? = null
+    val line: TodayLineWire? = null,
+    val glances: LenientList<NowGlance> = emptyList()
 ) {
     fun toModel() = NowPayload(
         now = now, lede = lede, items = items.mapNotNull { it.toModel() }, quiet = quiet.mapNotNull { it.toModel() },
@@ -222,7 +224,8 @@ internal data class NowPayloadWire(
         dayToday = day?.today.orEmpty().filter { it.title.isNotBlank() }.map { it.toModel() },
         home = home?.toModel(),
         held = held.mapNotNull { it.toModel() },
-        line = line?.toModel()
+        line = line?.toModel(),
+        glances = glances.filter { it.title.isNotBlank() && it.at.isNotBlank() }
     )
 }
 

@@ -45,6 +45,7 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("now_action", ("now_action",), ""),
     ("day_items", ("day_items",), ""),
     ("day_past", ("day_past",), ""),
+    ("glance", ("glance",), ""),
     ("still_true", ("says",), ""),
     ("briefing", ("briefing",), ""),
     ("review", (), "review_action"),
@@ -71,7 +72,7 @@ CALLBACKS: Tuple[Tuple[str, str], ...] = (
     ("prompt_section", "prompt_section"), ("blocked", "blocked"), ("on_change", ""), ("on_credentials_change", ""),
 )
 # The types hooks get and return (core/addons/hooks.py).
-RESULT_TYPES = (hook_types.Card, hook_types.DayItem, hook_types.NowContext, hook_types.BriefingContext,
+RESULT_TYPES = (hook_types.Card, hook_types.DayItem, hook_types.Glance, hook_types.NowContext, hook_types.BriefingContext,
                 hook_types.Section, hook_types.Hit, hook_types.Check, hook_types.Fix, hook_types.ContextRequest,
                 hook_types.Approval, hook_types.Connector,
                 hook_types.WidgetContext, hook_types.HmacSignature, hook_types.SharedSecret, hook_types.UrlToken,
@@ -267,7 +268,7 @@ def render() -> str:
             out.append(example(key, found))
     out.append("## Hooks\n")
     out.append("Declared with a decorator on the `addon` object, in any module the loader imports. Composer "
-               "hooks (`now_cards`, `day_items`, `day_past`, `review`, `search`, `selfcheck`, `context*`) are plain functions; "
+               "hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; "
                "jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, "
                "`provide`, "
                "`widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across "

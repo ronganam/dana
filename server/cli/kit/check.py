@@ -41,7 +41,7 @@ LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"})
 URL = re.compile(r"\b(?:https?|wss?)://([A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9])")
 MIGRATION_FILE = re.compile(r"^m(\d{4})_(\w+)$")
 # Calls whose string arguments are words for people, not addresses the code calls.
-WORDS_CALLS = frozenset({"Need", "PromptPart", "Field", "Approval", "Nav", "Card", "Check", "Section", "Hit", "DayItem"})
+WORDS_CALLS = frozenset({"Need", "PromptPart", "Field", "Approval", "Nav", "Card", "Check", "Section", "Hit", "DayItem", "Glance"})
 PROBE_TIMEOUT = 180
 
 

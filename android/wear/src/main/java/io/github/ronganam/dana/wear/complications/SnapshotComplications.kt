@@ -7,6 +7,7 @@ import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.data.NoDataComplicationData
 import androidx.wear.watchface.complications.data.PlainComplicationText
+import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
@@ -33,8 +34,9 @@ abstract class SnapshotCountComplication(
 ) : SuspendingComplicationDataSourceService() {
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData {
-        if (request.complicationType != ComplicationType.SHORT_TEXT) return NoDataComplicationData()
         val shown = SnapshotStore.load(applicationContext)?.let(count)
+        if (request.complicationType == ComplicationType.RANGED_VALUE) return ranged(shown?.let(::value)?.toIntOrNull() ?: 0)
+        if (request.complicationType != ComplicationType.SHORT_TEXT) return NoDataComplicationData()
         return build(if (shown != null) value(shown) else "--")
     }
 
@@ -45,20 +47,30 @@ abstract class SnapshotCountComplication(
     protected open fun tapIntent(): Intent =
         Intent(applicationContext, opens).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    override fun getPreviewData(type: ComplicationType): ComplicationData? =
-        if (type == ComplicationType.SHORT_TEXT) build(preview) else null
+    override fun getPreviewData(type: ComplicationType): ComplicationData? = when (type) {
+        ComplicationType.SHORT_TEXT -> build(preview)
+        ComplicationType.RANGED_VALUE -> ranged(preview.toInt())
+        else -> null
+    }
+
+    private fun tap(): PendingIntent = PendingIntent.getActivity(
+        applicationContext, key.hashCode(),
+        tapIntent(),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /** The count as a number too: the Dana face draws nothing for 0. */
+    private fun ranged(count: Int): RangedValueComplicationData =
+        RangedValueComplicationData.Builder(
+            count.coerceIn(0, 99).toFloat(), 0f, 99f, PlainComplicationText.Builder("${getString(labelRes)}: $count").build()
+        ).setText(PlainComplicationText.Builder(count.toString()).build()).setTapAction(tap()).build()
 
     private fun build(value: String): ShortTextComplicationData {
         val label = getString(labelRes)
-        val tap = PendingIntent.getActivity(
-            applicationContext, key.hashCode(),
-            tapIntent(),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         return ShortTextComplicationData.Builder(
             text = PlainComplicationText.Builder(value).build(),
             contentDescription = PlainComplicationText.Builder("$label: $value").build()
-        ).setTitle(PlainComplicationText.Builder(label).build()).setTapAction(tap).build()
+        ).setTitle(PlainComplicationText.Builder(label).build()).setTapAction(tap()).build()
     }
 }
 

@@ -71,7 +71,7 @@ DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # Composer hooks: their functions are plain (not async): composers call them in
 # a worker thread, next to their own database reads. ``FLEX_HOOKS`` accept either
 # sync or async functions (e.g. ``briefing`` sections that fetch weather, or ``provide``).
-SYNC_HOOKS = ("now_cards", "day_items", "day_past", "review", "search", "selfcheck", "context", "context_card",
+SYNC_HOOKS = ("now_cards", "day_items", "day_past", "glance", "review", "search", "selfcheck", "context", "context_card",
               "context_block", "demo")
 FLEX_HOOKS = ("briefing", "provide", "widget", "screen")
 # Hooks declared for a key (a card prefix, a section key, a check key, an item
@@ -953,6 +953,12 @@ class Addon:
         (``{id, action, label}``, done by ``@addon.now_action``); ``answers``: several of those;
         ``open``: the path inside Dana it opens."""
         return self._hook("day_past")(func)
+
+    def glance(self, func: F) -> F:
+        """``def f(user, ctx: NowContext) -> list[Glance]``: short lines to keep at hand on the watch face,
+        soonest first, the next train and the ones after it (docs/day.md, "Glances"). Only read what is already
+        known: a job fetches."""
+        return self._hook("glance")(func)
 
     def still_true(self, name: str) -> Callable[[F], F]:
         """``async def f(user, key, data) -> bool``: whether the thing of its kind ``name``

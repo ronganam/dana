@@ -180,6 +180,8 @@ data class DanaSnapshot(
     /** Everything that needs the owner ([WatchLivePart.needs]). */
     val needs: List<WatchNeed>? = null,
     @SerialName("live_rev") val liveRev: String = "",
+    /** What the watch face shows; null from an older phone. */
+    val agenda: WatchAgenda? = null,
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
@@ -196,6 +198,9 @@ data class DanaSnapshot(
         approvals = approvals.take(WatchLivePart.MAX_APPROVALS),
         day = day?.take(WatchLivePart.MAX_DAY),
         needs = needs?.take(WatchLivePart.MAX_NEEDS),
+        agenda = agenda?.let {
+            WatchAgenda(it.events.take(WatchAgenda.MAX_EVENTS), it.reminders.take(WatchAgenda.MAX_REMINDERS), it.glances.take(WatchAgenda.MAX_GLANCES))
+        },
     )
 
     /** This snapshot with [part] as its live part (its [liveRev] with it). */

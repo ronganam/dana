@@ -60,6 +60,10 @@ Most reminders are made without a time. `someday.count` is how many have no mome
 
 - `@addon.day_items`: what comes (a time, or a moment's slot); `@addon.day_past`: what happened since `ctx.since`; `Card(can_wait=…, asks_until=…)`: how long a card asks. `docs/addon-reference.md`.
 
+## Glances
+
+`GET /api/now` also carries **`glances`**: short lines add-ons keep at hand for a place with room for one, today the bottom of the watch face (`../../android/docs/watch-face.md`). `[{source, title, text, note, icon, at}]`, soonest first, at most 12 of an add-on; each is shown until its `at`, so a watch out of reach goes on to the next one by itself. An add-on gives them with `@addon.glance` (`Glance`, `addon-reference.md`), from what it already knows: a job fetches, the hook only reads.
+
 ## On screen
 
 The same parts, names and order on every surface; the tokens and components are `docs/design.md`'s.
