@@ -24,8 +24,16 @@ CHAT_KINDS = {"@g.us": "group", "@newsletter": "channel", "@broadcast": "broadca
 
 
 def chat_id(payload: Mapping[str, Any]) -> str:
-    """The chat a message is in: the recipient for one the user sent, else its sender (a group's id in a group)."""
-    return str((payload.get("to") if payload.get("fromMe") else payload.get("from")) or "").strip()
+    """The chat a message is in: the recipient for one the user sent, else its sender (a group's id in a group). WAHA's
+    NOWEB engine leaves ``to`` empty in the user's own 1:1 messages: the chat is then in the message's key, and in its
+    id (``true_<chat>_<key>``)."""
+    if not payload.get("fromMe"):
+        return str(payload.get("from") or "").strip()
+    key = (payload.get("_data") or {}).get("key")
+    mid = payload.get("id")
+    parts = mid.split("_") if isinstance(mid, str) else []
+    return str(payload.get("to") or (key.get("remoteJid") if isinstance(key, Mapping) else "")
+               or (parts[1] if len(parts) > 2 and "@" in parts[1] else "")).strip()
 
 
 def phone_chat_id(jid: str, payload: Mapping[str, Any]) -> str:

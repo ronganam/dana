@@ -146,6 +146,10 @@ Docs/knowledge.md → Sections, decisions and files.
                "hasMedia": true, "media": {"url": "…", "mimetype": "audio/ogg; codecs=opus"}, "_data": {…}}}
   ```
 
+  In the user's own 1:1 messages NOWEB leaves `to` empty and puts the chat in
+  `from`: `event_types.chat_id` reads the chat from `_data.key.remoteJid`, else
+  from the message's id (`true_<chat>_<key>`).
+
   The event goes to the one connection whose stored account matches `me.id`
   (compared by the number before `@` and any `:device` suffix; `route()`
   returns at most one connection). When none matches, the accounts of
