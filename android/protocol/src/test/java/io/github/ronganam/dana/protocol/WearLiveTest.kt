@@ -33,6 +33,11 @@ class WearLiveTest {
         assertEquals(listOf(prompt, train), read.live)
         assertEquals(listOf(approval), read.approvals)
         assertEquals("Planning", read.day!!.single().title)
+        assertNull("the phone knows no list yet", read.needs)
+        val listed = part.copy(needs = listOf(WatchNeed("task:1", "Water the plants", "", listOf(WatchNeedAct("task:1", "done", "Done")))))
+        assertNotEquals("a new list is sent", part.rev, listed.rev)
+        assertNotEquals("also an empty one", part.rev, part.copy(needs = emptyList()).rev)
+        assertEquals(listed.needs, DanaSnapshot.decode(snapshot.withLive(listed).forWatch().encode())!!.needs)
         assertTrue(snapshot.encode().contains("\"needs_you\":true"))
         assertTrue(snapshot.encode().contains("\"call_id\":\"call_7\""))
     }

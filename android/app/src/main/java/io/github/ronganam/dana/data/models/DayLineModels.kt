@@ -20,8 +20,18 @@ data class TodayLine(
     val tomorrow: LineTomorrow?,
     val someday: LineSomeday?,
     /** False when the calendar could not be read. */
-    val calendarOk: Boolean
+    val calendarOk: Boolean,
+    /** What needs the user, one per thing: the list every device shows (server docs/shade.md). Null from an older server. */
+    val needs: List<LineNeed>? = null,
+    /** What is good to know and not seen yet; null when there is nothing. */
+    val know: LineKnow? = null
 )
+
+/** One thing that needs the user: [card] is its Now card, null for a live activity; [acts] settle it (`POST /api/now/act`). */
+data class LineNeed(val key: String, val title: String, val card: String?, val text: String = "", val acts: List<PastEntry.Act> = emptyList())
+
+/** Good to know: [count] things with their [ids], the newest [titles] first, and the page with all of them ([open]). */
+data class LineKnow(val count: Int, val ids: List<String>, val titles: List<String>, val open: String)
 
 /** The ids of the cards (in `held` and `items`) that ask now, in order, and of those that can wait. */
 data class LineQueue(val first: List<String> = emptyList(), val rest: List<String> = emptyList())

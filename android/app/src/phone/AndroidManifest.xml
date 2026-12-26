@@ -188,7 +188,12 @@
             android:name=".push.SayReceiver"
             android:exported="false" />
 
-        <!-- An answer Dana prepared, sent from "… is waiting for your answer": Yes, No, Write (push/ReadyAnswers.kt) -->
+        <!-- A button on something that needs the user, and what a swipe settles (push/Shade.kt) -->
+        <receiver
+            android:name=".push.ShadeReceiver"
+            android:exported="false" />
+
+        <!-- An answer Dana prepared, sent from "Answer …": Yes, No, Write (push/ReadyAnswers.kt) -->
         <receiver
             android:name=".push.AnswerReceiver"
             android:exported="false" />

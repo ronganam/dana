@@ -43,7 +43,12 @@ data class Conversation(
      * takes no reply), and there is no conversation to open: it waits on Now.
      */
     val held: Boolean = false,
-)
+    /** While its question is open: what it is in the list of what needs the user, and when the server asked ([NeedRef]). */
+    val need: String = "",
+    val needAt: Long = 0,
+) {
+    val needRef: NeedRef? get() = need.takeIf { it.isNotEmpty() }?.let { NeedRef(it, needAt) }
+}
 
 /** What a notification action does. */
 enum class ConvActionKind { REPLY, MARK_READ, APPROVE, DENY, OPEN }
@@ -134,7 +139,7 @@ object ConversationModel {
     }
 
     /** [conv] after the push [r]; null when [r] is already shown (a redelivered event). */
-    fun onReply(conv: Conversation?, r: DanaReply, now: Long): Conversation? {
+    fun onReply(conv: Conversation?, r: DanaReply, now: Long, need: NeedRef? = null): Conversation? {
         val base = conv ?: Conversation(r.sessionId)
         if (r.messageId.isNotEmpty() && base.messages.any { it.id == r.messageId && !it.fromUser }) return null
         var lines = base.messages
@@ -148,6 +153,7 @@ object ConversationModel {
             callId = r.callId, approvalOpen = open, approveHere = open && r.approveOffered && fitsNotification(r),
             yes = r.card?.yes?.trim().orEmpty(), no = r.card?.no?.trim().orEmpty(),
             open = r.open.trim(), held = r.isHeld || HeldCalls.isSession(r.sessionId),
+            need = need?.key.orEmpty(), needAt = need?.at ?: 0L,
         )
     }
 
@@ -181,16 +187,16 @@ object ConversationModel {
     fun onLocal(conv: Conversation?, sessionId: String, text: String, now: Long, keepAnswer: Boolean = false): Conversation {
         val base = conv ?: Conversation(sessionId)
         val next = base.copy(messages = (base.messages + ConvMessage(text, false, now)).takeLast(MAX_MESSAGES))
-        return if (keepAnswer) next else next.copy(kind = "answer", approvalOpen = false, callId = "")
+        return if (keepAnswer) next else next.copy(kind = "answer", approvalOpen = false, callId = "", need = "")
     }
 
     /** The user replied [text]: shown at once as their line; an open approval is then declined by the server. */
     fun onUserReply(conv: Conversation, text: String, now: Long): Conversation =
-        conv.copy(messages = (conv.messages + ConvMessage(text.trim(), true, now)).takeLast(MAX_MESSAGES), approvalOpen = false, callId = "")
+        conv.copy(messages = (conv.messages + ConvMessage(text.trim(), true, now)).takeLast(MAX_MESSAGES), approvalOpen = false, callId = "", need = "")
 
     /** Approve / Deny was sent: the user's line says which, and the buttons go. */
     fun onAnswered(conv: Conversation, label: String, now: Long): Conversation =
-        conv.copy(messages = (conv.messages + ConvMessage(label, true, now)).takeLast(MAX_MESSAGES), approvalOpen = false)
+        conv.copy(messages = (conv.messages + ConvMessage(label, true, now)).takeLast(MAX_MESSAGES), approvalOpen = false, need = "")
 
     /**
      * The actions to offer: Reply (voice / typed, Auto's REPLY; never on a held call, which takes

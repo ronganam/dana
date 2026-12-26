@@ -172,7 +172,7 @@ def _notify_invite(user: User, list_id: str) -> None:
     except RuntimeError:
         return
     loop.create_task(notify.push_notify(user, "Shopping list", f"{owner.name} shared their shopping list with you",
-                                        tag=f"shopping-invite-{list_id}"))
+                                        tag=f"shopping-invite-{list_id}", about="shopping.shared", label="A list shared with you"))
 
 
 sharing.register(sharing.ItemType(name=ITEM_TYPE, addon=ADDON, label="shopping list", owner_of=owner_of,

@@ -892,7 +892,8 @@ async def test_callers() -> None:
     got = pings_since(n)
     check("task reminder: pushed only to its user's phone", [p["token"] for p in got] == ["tok-b"]
           and got[0]["type"] == "reminder", got)
-    one = {"task_id": "t-r1", "task_title": "Water the plants", "priority": "medium", "trigger_type": "car_enter"}
+    one = {"task_id": "t-r1", "task_title": "Water the plants", "priority": "medium", "trigger_type": "car_enter",
+           "lane": "need", "need": "task:t-r1"}
     check("task reminder: one alone is the fields it always had plus `reminders` of one",
           events_of(BOB.id)[-1]["data"] == {**one, "reminders": [one]}, events_of(BOB.id)[-1])
     n = len(SEEN["pings"])

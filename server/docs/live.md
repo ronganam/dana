@@ -49,6 +49,7 @@ A hook returns an `Activity` (update it), `live.END` (end it) or None (leave it)
 | `selected` | the choice to start on ("" = the first) |
 | `open` | where a tap goes: an `https://` address, or a Dana path starting with `/` naming a screen (`/<page id>` of an add-on, or a core screen such as `/now`) |
 | `alert` | a key; an update alerts (sound, heads-up) only the first time each non-empty value is seen |
+| `needs` | it asks the user something (a permission prompt): it counts among what needs them (`docs/shade.md`), as the kind `<addon>.asks` |
 | `ends_at` | it expires by itself then (Dana ends it; the phone times it out) |
 | `refresh_at` | when `live_refresh` should run next (not sent to clients) |
 
@@ -61,7 +62,7 @@ Times are aware datetimes (`core.clock.now()` based). Anything else, or more tha
 - **Expiry**: an activity whose `ends_at` passed is ended (quietly: no `live_action`).
 - **Selection**: the user's choice is stored on the activity and survives updates whose choices still have that key; otherwise it falls back to the activity's `selected`, else the first choice.
 - **Stop**: the user's Stop (or a `stop` action, or dismissing the notification) ends it, then `live_action` gets `"stop"`.
-- **Finals**: an activity ended with a `Final` stays listed (ended) for 10 minutes so the phone can show the final; one ended without is gone from the list at once. Dismissing a final is pushed at once so the other clients drop it too.
+- **Finals**: an activity ended with a `Final` stays listed (ended) for 10 minutes so every client can show it; the phone tells it only as good to know (`docs/shade.md`; not at all with `Final(told=True)`: the add-on tells the user itself how it ended), and a client that lists live activities shows the final; one ended without is gone from the list at once. Dismissing a final is pushed at once so the other clients drop it too.
 - **`rev` always rises**: an ended activity's row stays, hidden, for a day (`GONE_KEEP`), so a `start` under the same key carries on its `rev` rather than starting at 1 again.
 
 ## Answering a coding agent

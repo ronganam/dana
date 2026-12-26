@@ -124,12 +124,13 @@ internal fun NowRowLayout(
                 else Modifier
             )
             .heightIn(min = if (dense) 56.dp else 72.dp)
-            .padding(start = 16.dp, end = if (trailing != null) 12.dp else 16.dp, top = if (dense) 6.dp else 12.dp, bottom = if (dense) 6.dp else 12.dp),
+            // In the day's block every row stands on the edge of its cards (ui/screens/day/DayCard.kt).
+            .padding(start = if (dense) 12.dp else 16.dp, end = if (trailing != null) 12.dp else 16.dp, top = if (dense) 6.dp else 12.dp, bottom = if (dense) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null) {
             Box(Modifier.width(leadWidth).heightIn(min = LEAD), contentAlignment = if (leadWidth == LEAD) Alignment.Center else Alignment.CenterStart) { leading() }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(if (dense) 12.dp else 16.dp))
         }
         Column(Modifier.weight(1f)) {
             ContentTitle(

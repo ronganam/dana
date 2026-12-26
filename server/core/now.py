@@ -26,7 +26,7 @@ import os
 import time
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from core import (approval_text, briefing, budget, cards, checks, clock, day, followup, live, now_hidden, undo, users,
+from core import (approval_text, briefing, budget, cards, checks, clock, day, followup, live, now_hidden, shade, undo, users,
                   wake, weekly_review, zones)
 from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
@@ -179,8 +179,9 @@ def _event_start(e: Dict[str, Any]) -> Optional[datetime.datetime]:
 # Core items: approvals, checks, weekly review
 # ---------------------------------------------------------------------------
 
-def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
-    """The chat of ``user`` waiting for an answer (approvals are in the conversation core).
+def _approval_items(now: datetime.datetime, user: User, failed: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """The chat of ``user`` waiting for an answer (approvals are in the conversation core). ``failed`` as in
+    :func:`_hook_cards`.
 
     An approval's ``title`` is its card's title (core/approval_text.py: names what it acts on),
     ``card`` the whole card (question, body, facts, the buttons' ``yes`` / ``no`` words) and
@@ -192,8 +193,12 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
                 "SELECT session_id, pending_approval, title, updated_at FROM sessions "
                 "WHERE user_id = ? AND pending_approval IS NOT NULL "
                 "ORDER BY (session_id = 'main') DESC, updated_at DESC LIMIT 20", (user_id,)).fetchall()
-    except Exception:
+    except Exception as e:
+        logger.warning(f"The approvals of user {user_id} could not be read: {e}")
+        if failed is not None:
+            failed.append("approvals")
         return []
+    out: List[Dict[str, Any]] = []
     for r in rows:
         at = parse_time(r["updated_at"])
         if at and (now - at).total_seconds() > APPROVAL_MAX_HOURS * 3600:
@@ -220,7 +225,7 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
             title = cards.clip(card["title"], 160)
             label = "Review"
             blocks = _card_blocks(card)
-        return [{
+        out.append({
             "id": f"approval:{sid}", "kind": "approval",
             "source": f"Chat · {r['title'] or 'Dana'}" + (f" · {ago(at, now)}" if at else ""),
             "title": title,
@@ -233,8 +238,8 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
             "schedulable": False,
             "ref": {"type": "thread", "id": sid},
             "blocks": blocks,
-        }]
-    return []
+        })
+    return out
 
 
 def _card_blocks(card: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -287,9 +292,10 @@ def snooze_options(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
     return opts
 
 
-def _hook_cards(user: User, ctx: NowContext, addons: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
+def _hook_cards(user: User, ctx: NowContext, addons: Optional[Set[str]] = None,
+                failed: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """The cards of every ``@addon.now_cards`` of an addon ``user`` has (of ``addons`` only, when
-    given), ordered by ``order=``."""
+    given), ordered by ``order=``. ``failed`` gets the names of those that could not be read."""
     out: List[Dict[str, Any]] = []
     for hook in sorted(registry.hooks("now_cards", user), key=lambda h: h.option("order", 50)):
         if addons is not None and hook.addon not in addons:
@@ -298,6 +304,8 @@ def _hook_cards(user: User, ctx: NowContext, addons: Optional[Set[str]] = None) 
             out += [c.to_json() for c in hook.func(user, ctx) or []]
         except Exception as e:
             logger.warning(f"Now cards of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+            if failed is not None:
+                failed.append(hook.addon)
     return out
 
 
@@ -589,13 +597,18 @@ async def _home(user: User) -> Optional[Dict[str, Any]]:
         return None
 
 
-async def build(user: User) -> Dict[str, Any]:
+async def build(user: User, fresh: bool = False) -> Dict[str, Any]:
     """The Now screen for ``user``: only their items, from the addons they have connected.
 
     Concurrent calls for the same user share one computation (a client opening
     several screens at once asks several times in the same second); each caller
     gets its own copy. The shared build runs as its own task, so a caller that
-    goes away does not cancel it for the others."""
+    goes away does not cancel it for the others. ``fresh``: a build of the
+    caller's own, begun now and shared with nobody (the state sent to the
+    devices after a change: never of the moment before it, and never handed to a
+    client that asks right after its own action)."""
+    if fresh:
+        return await _build(user)
     task = _building.get(user.id)
     if task is None or task.done():
         task = asyncio.get_running_loop().create_task(_build(user))
@@ -616,8 +629,10 @@ async def _build(user: User) -> Dict[str, Any]:
 
         def compose() -> Dict[str, Any]:
             today: List[Dict[str, Any]] = []
-            items = [i for i in _approval_items(now, user) if i["id"] not in hidden]
-            items += _hook_cards(user, ctx)
+            failed: List[str] = []
+            items = [i for i in _approval_items(now, user, failed) if i["id"] not in hidden]
+            items += shade.note_cards(user, now)
+            items += _hook_cards(user, ctx, failed=failed)
             items += _budget_items(user, now, hidden)
             checked = _check_items(user, now, hidden)
             items += [c for c in checked if c["kind"] != "check"]
@@ -633,7 +648,7 @@ async def _build(user: User) -> Dict[str, Any]:
             held = held_items(now, user)
             return {
                 "now": now.isoformat(timespec="seconds"),
-                "line": day.line(user, now, items=items, held=held, events=near, ctx=ctx),
+                "line": day.line(user, now, items=items, held=held, events=near, ctx=ctx, partial=bool(failed)),
                 **({"home": home} if home is not None else {}),
                 "lede": _lede(user, now, events, weather, items),
                 "briefing": briefing_row(user, now),
@@ -769,15 +784,29 @@ async def act(user: User, item_id: str, action: str, args: Optional[Dict[str, An
     kind, _, ref = (item_id or "").partition(":")
     if not ref:
         raise cards.ActError("id must look like '<kind>:<id>'")
-    with users.acting_as(user):
-        handler = {"check": _act_check, "review": _act_review, "approval": _act_approval,
-                   "budget": _act_budget}.get(kind)
-        if handler:
-            return await handler(user, ref, action, args, clock.now())
-        hook = registry.hook_for("now_action", kind, user)  # NotConnected → 403 not_connected
-        if hook is None:
-            raise cards.ActError(f"unknown kind '{kind}'")
-        return await hook.func(user, ref, action, args, clock.now())
+    try:
+        with users.acting_as(user):
+            handler = {"check": _act_check, "review": _act_review, "approval": _act_approval,
+                       "budget": _act_budget, shade.CARD: _act_note}.get(kind)
+            if handler:
+                return await handler(user, ref, action, args, clock.now())
+            hook = registry.hook_for("now_action", kind, user)  # NotConnected → 403 not_connected
+            if hook is None:
+                raise cards.ActError(f"unknown kind '{kind}'")
+            return await hook.func(user, ref, action, args, clock.now())
+    finally:
+        shade.touch(user)  # what it settled goes from the devices too
+
+
+async def _act_note(user, ref, action, args, now):
+    """"Got it" on something Dana told them that asks for nothing else (core/shade.py)."""
+    if action != "done":
+        raise cards.ActError(f"'{action}' isn't an action here")
+    ref, _, told = ref.partition("@")
+    told = told or str(args.get("rev") or "")
+    if not shade.done(user, ref, rev=int(told) if told.isdigit() else 0):
+        raise cards.ActError("This is already done, or there is something newer.", 409)
+    return cards.result("Got it", undo.record("Got it", lambda: shade.done(user, ref, back=True), source="now.note"))
 
 
 async def _act_approval(user, ref, action, args, now):

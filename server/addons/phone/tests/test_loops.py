@@ -22,12 +22,12 @@ testenv.isolate("loops_test")
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from core import clock, db, events, notify as core_notify, now as now_mod, signal_history, speak, speak_store, undo, users, wake  # noqa: E402
+from core import clock, db, events, notify as core_notify, now as now_mod, now_hidden, signal_history, speak, speak_store, undo, users, wake  # noqa: E402
 from core.addons import BriefingContext, NowContext, registry, store  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.people import store as people_store  # noqa: E402
-from addons.phone import api as phone_api, event_types, hooks as phone_hooks, loops, loops_api, loops_hooks  # noqa: E402,F401
+from addons.phone import api as phone_api, event_types, hooks as phone_hooks, loops, loops_api, loops_hooks, now_cards as phone_cards, parties  # noqa: E402,F401
 from addons.phone.calls import actions as suggestion_actions, context as call_context, suggest  # noqa: E402
 from addons.phone.notifications import ingest, judges, processing  # noqa: E402
 
@@ -206,6 +206,12 @@ async def test_missed_calls() -> None:
     check("a call with Noa closes the missed-call loop (closed_by call)",
           res["closed"] == 1 and loops.get_loop(ANN, loop["id"])["closed_by"] == "call", res)
     check("Bob's loop is untouched by Ann's call", loops.list_loops(BOB)[0]["state"] == "open")
+    def cards_of_calls() -> list:
+        return [c for c in phone_cards.notification_cards(BOB, NowContext(now=clock.now(), hidden={})) if "missed call" in str(c).lower()]
+    check("a missed call whose caller is known is told by its loop alone", cards_of_calls() == [], cards_of_calls())
+    await notify(BOB, title="3 missed calls", text="", package="com.example.dialer", app="Phone",
+                 category="missed_call", hours_ago=0.1)
+    check("one that only says how many called has a card of its own", len(cards_of_calls()) == 1, cards_of_calls())
 
 
 async def test_call_loops() -> None:
@@ -263,7 +269,7 @@ async def test_actions_api(client: TestClient) -> None:
     check("GET /api/loops: the number to call back on, the WhatsApp chat's or the person's own",
           phones.get("Dor Example", "").replace("-", "").endswith("500000011")
           and phones.get("Noa Example", "").replace("-", "").endswith("500000301"), phones)
-    card = loops_hooks.section_card(ANN, clock.now())
+    card = loops_hooks.section_card(ANN, NowContext(now=clock.now(), hidden={}))
     now_card = card.to_json() if card else None
     r = await client.get("/api/loops?direction=waiting_on_them", headers=auth(ANN))
     body = await r.json()
@@ -358,6 +364,18 @@ async def test_now_briefing_review() -> None:
         res = await now_mod.act(ANN, "loops:open", "snooze", {})
         hidden = await now_mod.build(ANN)
     check("Now: snooze hides the section", all(i["id"] != "loops:open" for i in hidden["items"]), res)
+    later = clock.now() + datetime.timedelta(minutes=5)
+    new = loops.open_loop(ANN, direction="waiting_on_them", source="call", source_id="late", source_key="call:late",
+                          who=parties.party(ANN, "Dan"), title="Dan sends the plan", opened_at=clock.now() - datetime.timedelta(days=2),
+                          deadline=later.isoformat(timespec="minutes"), show_after=datetime.timedelta(0))
+    new_id = new if isinstance(new, str) else new["id"]
+    ctx = NowContext(now=clock.now(), hidden=now_hidden.active(ANN))
+    check("Now: hidden, and nothing new since: still hidden", loops_hooks.loops_now(ANN, ctx) == [])
+    ctx = NowContext(now=later + datetime.timedelta(minutes=1), hidden=now_hidden.active(ANN))
+    back = [c.to_json() for c in loops_hooks.loops_now(ANN, ctx)]
+    check("Now: what became due since they hid it asks for them, what others owe them too",
+          len(back) == 1 and [a["key"] for a in back[0]["asks"]] == [f"loop:{new_id}"], back)
+    loops.act(ANN, new_id, "dismiss")
 
     sec = loops_hooks.briefing_loops(ANN, BriefingContext(now=now))
     check("briefing: who waits on Ann and what she waits for", sec.data["waiting_on_me"] + sec.data["waiting_on_them"] >= 1

@@ -22,6 +22,9 @@ class DayContractTest {
         assertEquals("2026-12-15", line.day)
         assertEquals(listOf("notif:n-gal", "task:t-fired"), line.queue.first)
         assertEquals(listOf("notif:n-ha"), line.queue.rest)
+        assertEquals(listOf("notif:n-gal" to "Reply to Gal", "task:t-fired" to "Send the signed form"), line.needs?.map { it.key to it.title })
+        assertEquals(listOf("task:t-fired" to "done"), line.needs?.last()?.acts?.map { it.id to it.action })
+        assertNull("nothing new to know", line.know)
         assertNull(line.briefing)
         assertEquals(7, line.earlier.count)
         assertEquals("Dana did 2 things, noticed 2, you finished 1, 1 call, 1 event", line.earlier.summary)
@@ -64,6 +67,9 @@ class DayContractTest {
         val bare = NowApi.parse("""{"line": {}}""").line!!
         assertTrue(bare.queue.first.isEmpty() && bare.ahead.isEmpty() && bare.earlier.entries.isEmpty())
         assertNull(bare.tomorrow)
+        assertNull("an older server has no list", bare.needs)
+        val know = NowApi.parse("""{"line": {"know": {"count": 3, "ids": ["a", "b", "c"], "open": "/screens/x/y", "lines": [{"title": "Arrived at Work"}, {}]}}}""").line!!.know!!
+        assertEquals(listOf(3, listOf("Arrived at Work"), "/screens/x/y"), listOf(know.count, know.titles, know.open))
         val odd = NowApi.parse(
             """{"line": {"day": null, "queue": null, "briefing": {"edition": "evening", "headline": "A quiet evening", "points": 1}, "earlier": null,
                "happening": null, "ahead": [{"key": "x", "items": [{"kind": "event"}]}, {"items": [{"title": "Lunch", "someday_new": 1}], "time": "13:00"}],

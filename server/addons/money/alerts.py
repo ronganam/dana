@@ -167,7 +167,7 @@ def candidates(book: dashboard.Book, today: datetime.date, *, forecast: Optional
         out.append(Notice(f"unusual:{t['id']}", "unusual", u["title"], u["why"][:1].upper() + u["why"][1:] + ".",
                           {"transaction_id": t["id"], "amount": _major(t["amount"]), "counterparty": t["merchant"],
                            "account": t["account_label"], "reason": u["reason"], "why": u["why"],
-                           "typical": _major(u.get("typical"))}))
+                           "typical": _major(u.get("typical")), "card": f"money:{t['id']}"}))
     pay = plan.salary(book)
     if pay is not None:
         expected = dashboard.bank_day(datetime.date.fromisoformat(pay["next_date"]))

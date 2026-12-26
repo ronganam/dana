@@ -321,13 +321,13 @@ def _activity(t: Task) -> live.Activity:
     if t.status == NEEDS_APPROVAL and t.pending:
         pid = t.pending["id"]
         return live.Activity(title=f"Needs you · {t.pending['action']}"[:120], text=t.pending.get("detail", "")[:240],
-                             context=context, icon="globe", tone="warn", chip="Allow?", open="/browser",
+                             context=context, icon="globe", tone="warn", needs=True, chip="Allow?", open="/browser",
                              alert=f"approval:{pid}",
                              actions=(live.Action(f"allow.{pid}", "Allow"), live.Action(f"deny.{pid}", "Deny"),
                                       live.Action("stop", "Stop", kind="stop")))
     if t.status == NEEDS_USER and t.pending:
         return live.Activity(title=f"Needs you · {t.pending['reason']}"[:120], text="Open the browser, then Continue",
-                             context=context, icon="globe", tone="warn", chip="You", open="/browser",
+                             context=context, icon="globe", tone="warn", needs=True, chip="You", open="/browser",
                              alert=f"user:{t.id}:{len(t.steps)}",
                              actions=(live.Action("continue", "Continue"), live.Action("stop", "Stop", kind="stop")))
     title = f"Browsing · {host}" if host else "Browsing"
@@ -348,7 +348,7 @@ async def _live_now(user: User, t: Task) -> None:
             tone = {DONE: "good", FAILED: "bad", STOPPED: "muted"}[t.status]
             title = {DONE: "Done", FAILED: "Couldn't finish", STOPPED: "Stopped"}[t.status]
             await live.end(user, addon, key, live.Final(f"{title} · {t.text[:80]}", text=t.result[:240], tone=tone,
-                                                        open="/browser"))
+                                                        open="/browser", told=True))  # :func:`_tell`
         elif live.get(user, addon, key) is None:
             await live.start(user, addon, key, _activity(t))
         else:
@@ -372,11 +372,16 @@ async def _tell(t: Task) -> None:
         text = f"🌐 Couldn't finish: {t.text}\n{t.result}"
     else:
         return
+    asks = t.status in (NEEDS_APPROVAL, NEEDS_USER, FAILED)
+    # While it waits, its live activity is what asks; that it failed is told once here.
+    card = f"live:{addon.name}:task-{t.id}" if t.status in (NEEDS_APPROVAL, NEEDS_USER) else ""
     try:
         title, _, body = text.partition("\n")
         await notify.send(user, notify.Message(text=text[:3500], kind="browser", data={
             "task_id": t.id, "status": t.status, "title": title[:120], "text": (body or title)[:300],
-            "open": "/browser"}))
+            "open": "/browser", "tag": f"browser-{t.id}"},
+            about="browser.asks" if asks else "browser.done", lane="need" if asks else "know",
+            label="The browser needs you" if asks else "A browser task ended", card=card))
     except Exception:
         logger.warning(f"browser task {t.id}: notice failed", exc_info=True)
 
@@ -654,7 +659,8 @@ async def _tell_unstarted(user: User, q: Queued) -> None:
     try:
         await notify.send(user, notify.Message(text=f"🌐 Couldn't start: {q.text}\n{q.error}"[:3500], kind="browser",
                                                data={"task_id": "", "status": FAILED, "open": "/browser",
-                                                     "title": f"Couldn't start: {q.text}"[:120], "text": q.error}))
+                                                     "title": f"Couldn't start: {q.text}"[:120], "text": q.error},
+                                               about="browser.asks", label="The browser needs you", lane="need"))
     except Exception:
         logger.warning("browser: notice of a task that never started failed", exc_info=True)
 

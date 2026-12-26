@@ -50,7 +50,9 @@
       "reply"
     ],
     "action_token": "tok_example",
-    "token_expires_at": "2026-12-05T20:00:00+00:00"
+    "token_expires_at": "2026-12-05T20:00:00+00:00",
+    "lane": "need",
+    "need": "approval:main"
   },
   "held": {
     "kind": "approval",
@@ -91,6 +93,8 @@
     "expires_at": "2026-12-05T08:10:00+00:00",
     "open": "/",
     "created_at": "2026-12-05T08:00:00+00:00",
+    "lane": "need",
+    "need": "held:bf65af542e164bb3a6b09ccb0a9ee78d",
     "action_token": "tok_example",
     "token_expires_at": "2026-12-05T20:00:00+00:00"
   },

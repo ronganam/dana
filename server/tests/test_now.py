@@ -449,12 +449,15 @@ async def main():
 
         # --- GET /api/now -------------------------------------------------------------
         real_hook_cards, composed = now_mod._hook_cards, []
-        now_mod._hook_cards = lambda user, ctx: composed.append(1) or real_hook_cards(user, ctx)
+        now_mod._hook_cards = lambda user, ctx, **kw: composed.append(1) or real_hook_cards(user, ctx, **kw)
         same = await asyncio.gather(get_now(), get_now(), get_now())
         check("now: identical requests at once share one build", len(composed) == 1
               and same[0] == same[1] == same[2], len(composed))
         await get_now()
         check("now: a later request builds again", len(composed) == 2, len(composed))
+        composed.clear()
+        await asyncio.gather(get_now(), now_mod.build(OWNER, fresh=True), now_mod.build(OWNER, fresh=True))
+        check("now: a fresh build (the state sent after a change) is its caller's own", len(composed) == 3, len(composed))
         now_mod._hook_cards = real_hook_cards
         a, b = await asyncio.gather(now_mod.build(OWNER), now_mod.build(OWNER))
         check("now: each caller of a shared build gets its own copy",

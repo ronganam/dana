@@ -46,7 +46,7 @@ async def announce_suggestions(user: User, call_id: str, contact: str, when: dat
         text=f"{len(ids)} suggestion{'s' if len(ids) != 1 else ''} to look at", why="Dana read the call's recording",
         until=when + datetime.timedelta(hours=SUGGESTION_POPUP_MAX_AGE_HOURS), link="/calls", data={"call_id": call_id},
         message=notify.Message(kind="suggestions", data={"ids": ids, "source_type": "call", "source_id": call_id,
-                                                         "heading": heading})))
+                                                         "heading": heading}, card=f"call:{call_id}")))
     logger.info(f"Suggestion pop-up for call {call_id}: {len(ids)} suggestion(s), {decision.state}")
     return decision.state == speak.SAID
 

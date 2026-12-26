@@ -108,6 +108,8 @@ data class LiveActivity(
     val selected: String = "",
     val open: String = "",
     val alert: String = "",
+    /** It waits for the user: one of the things that need them (server docs/shade.md). */
+    val needs: Boolean = false,
     val endsAt: String = "",
     val ended: Boolean = false,
     val final: LiveFinal? = null,

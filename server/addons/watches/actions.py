@@ -120,18 +120,23 @@ async def notify_action(user: User, watch: Dict[str, Any], action: Dict[str, Any
     """Tell the user (a reminder full screen on the phone, anything else as a notification); ``{field}`` in the
     text is the triggering event's value (:func:`fill`)."""
     text = fill(str(action.get("text") or watch["title"]).strip(), event)
+    # Where this watch's messages show (docs/shade.md): each watch is a kind of its own.
+    lane = {"about": f"watch.{watch['id']}", "label": f"Watch: {watch['title']}",
+            "lane": "need" if action.get("urgency") == "now" or watch["kind"] == "reminder" else "know"}
     if watch["kind"] == "reminder":
         data = notify.reminder_data([{
             "task_id": str(watch.get("task_id") or ""), "task_title": watch["spec"].get("task_title") or text,
             "priority": "high" if action.get("urgency") == "now" else "medium", "trigger_type": "watch",
             "watch_id": watch["id"], "text": text}])
-        message = notify.Message(f"🔔 {text}", kind="reminder", data=data)
+        message = notify.Message(f"🔔 {text}", kind="reminder", data={**data, "tag": f"watch-{watch['id']}"}, **lane,
+                                 ref=f"task:{watch['task_id']}" if watch.get("task_id") else "")
     else:
         why = f"\n{S.summary(event.type, event.data)}" if event is not None else ""
         message = notify.Message(f"👀 {watch['title']}\n{text}{why}", kind="notify",
                                  data={"title": watch["title"][:200], "text": (text + why)[:4000],
                                        "tag": f"watch-{watch['id']}",
-                                       "channel": "messages" if action.get("urgency") == "now" else "updates"})
+                                       "channel": "messages" if action.get("urgency") == "now" else "updates",
+                                       "open": "/watching"}, **lane)
     sent = await notify.send(user, message)
     if any(sent.values()):
         return result("notify", DONE, ", ".join(k for k, v in sent.items() if v))
@@ -155,7 +160,7 @@ async def say_action(user: User, watch: Dict[str, Any], action: Dict[str, Any], 
     decision = await speak.say(user, speak.Say(
         watch["say_kind"], key=str(d.get("key") or event.id), title=str(d.get("title") or watch["title"]),
         text=fill(str(action.get("text") or "").strip(), event), why=f"The watch “{watch['title']}” noticed it",
-        by=_aware(d.get("by")), link=str(d.get("open") or ""),
+        by=_aware(d.get("by")), link=str(d.get("open") or ""), card=str(d.get("card") or ""),
         data={k: v[:600] if isinstance(v, str) else v for k, v in d.items()}))
     return {**result("notify", SKIPPED if decision.state == speak.DROPPED else DONE, decision.reason), "said": True}
 
@@ -657,7 +662,8 @@ async def _pause_orphan(user: User, watch: Dict[str, Any], event_type: str = "")
                 + (f"{event_type} is outside its connected app" if event_type else "its connected app is not usable"))
     await notify.send(user, notify.Message(f"👀 {text}", kind="notify",
                                            data={"title": watch["title"][:200], "text": text,
-                                                 "tag": f"watch-{watch['id']}", "channel": "updates"}))
+                                                 "tag": f"watch-{watch['id']}", "channel": "updates"},
+                                           about="watches.paused", label="A watch was paused", lane="need"))
 
 
 async def run_all(user: User, watch: Dict[str, Any], actions: List[Dict[str, Any]], event: Optional[S.Event],

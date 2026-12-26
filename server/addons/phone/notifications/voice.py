@@ -23,7 +23,7 @@ import logging
 import time
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from core import clock
+from core import clock, shade
 from core.db import get_db_connection
 from core.users import User
 from addons.phone import push
@@ -83,8 +83,11 @@ async def on_message(user: User, data: Mapping[str, Any]) -> Optional[str]:
         waiting = [p for p in _pending.get(user.id, []) if time.monotonic() - p["at"] < PENDING_SECONDS]
         waiting.append({"message_id": message_id, "chat": chat, "transcript": transcript, "at": time.monotonic()})
         _pending[user.id] = waiting
-    await push.notify(user, f"🎙️ {chat or 'WhatsApp voice'}", transcript, tag=f"wa_voice_{message_id}",
-                      channel="messages", wait_while_asleep=True)
+    title, tag = f"🎙️ {chat or 'WhatsApp voice'}", f"wa_voice_{message_id}"
+    to = shade.route(user, about="phone.voice", label="What a voice message says", hours=12,
+                     data={"title": title, "text": transcript, "tag": tag})
+    if to.lane != shade.OFF:
+        await push.notify(user, title, transcript, tag=tag, channel="messages", wait_while_asleep=True, lane=to.lane, need=to.need)
     return nid
 
 

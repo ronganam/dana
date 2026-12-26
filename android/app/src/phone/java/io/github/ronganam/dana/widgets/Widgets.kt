@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.widgets
 
+import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.theme.AccentDark
 import io.github.ronganam.dana.ui.theme.AccentLight
 import io.github.ronganam.dana.ui.theme.DanaHues
@@ -61,6 +62,9 @@ import io.github.ronganam.dana.EXTRA_OPEN_PERSON_ID
 import io.github.ronganam.dana.EXTRA_OPEN_SCREEN
 import io.github.ronganam.dana.MainActivity
 import io.github.ronganam.dana.data.sync.TaskActionQueue
+import io.github.ronganam.dana.data.wear.WatchLiveBridge
+import io.github.ronganam.dana.push.ShadeAct
+import io.github.ronganam.dana.push.ShadeWorker
 import androidx.core.net.toUri
 
 // ---- The app's tokens (day / night) and hues: surfaces, ink, the violet accent ----
@@ -125,7 +129,8 @@ internal fun Tap(label: String, action: androidx.glance.action.Action, color: Gl
 }
 
 internal val KeyId = ActionParameters.Key<String>("id")
-private val KeyFlag = ActionParameters.Key<String>("flag")
+private val KeyNeed = ActionParameters.Key<String>("need")
+private val KeyAct = ActionParameters.Key<String>("act")
 
 // =====================================================================
 // Ask Dana — a search-bar-like strip
@@ -167,22 +172,22 @@ class TodayWidget : GlanceAppWidget() {
                     s.briefingHeadline?.let { h ->
                         item {
                             Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(actionStartActivity(screen(context, "briefing")))) {
-                                Text(h, style = style(W.ink, 15, bold = true), maxLines = 2)
-                                s.briefingPoints.take(2).forEach { Text(it, style = style(W.inkSoft, 14), maxLines = 2) }
+                                Text(isolate(h), style = style(W.ink, 15, bold = true), maxLines = 2)
+                                s.briefingPoints.take(2).forEach { Text(isolate(it), style = style(W.inkSoft, 14), maxLines = 2) }
                             }
                         }
                     }
                     items(s.events) { (time, title) ->
                         Row(GlanceModifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(time, style = style(W.events, 14, bold = true), modifier = GlanceModifier.width(60.dp))
-                            Text(title, style = style(W.ink, 14), maxLines = 1)
+                            Text(isolate(title), style = style(W.ink, 14), maxLines = 1)
                         }
                     }
                     if (s.events.isNotEmpty() && s.tasks.isNotEmpty()) item { Spacer(GlanceModifier.height(4.dp)) }
                     items(s.tasks) { (tid, title, due) ->
                         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Tap("○", actionRunCallback<CompleteTaskAction>(actionParametersOf(KeyId to tid)), W.mute)
-                            Text(title, style = style(W.ink, 14), maxLines = 1, modifier = GlanceModifier.defaultWeight()
+                            Text(isolate(title), style = style(W.ink, 14), maxLines = 1, modifier = GlanceModifier.defaultWeight()
                                 .clickable(actionStartActivity(screen(context, "tasks"))))
                             if (due.isNotEmpty()) Text(due, style = style(if (due == "overdue") W.danger else W.inkSoft, 13, bold = due == "overdue"))
                         }
@@ -207,25 +212,32 @@ class CompleteTaskAction : ActionCallback {
 }
 
 // =====================================================================
-// Waiting on you — pending suggestions with accept / dismiss
+// Needs you — the one list of what needs the owner, each with its button
 // =====================================================================
 
 class WaitingWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-        val s = WidgetSnapshot.load(context)
+        val needs = WidgetSnapshot.load(context).needs
+        val day = openApp(context)
         Card {
             Column(GlanceModifier.fillMaxSize()) {
-                Header("Waiting on you", if (s.suggestionCount > 0) "${s.suggestionCount}" else "", W.accent, screen(context, "waiting"))
-                if (s.suggestions.isEmpty()) Muted("Nothing to decide right now.")
+                Header("Needs you", if (needs.isNotEmpty()) "${needs.size}" else "", W.warm, day)
+                if (needs.isEmpty()) Muted("Nothing needs you right now.")
                 LazyColumn(GlanceModifier.fillMaxSize()) {
-                    items(s.suggestions) { (sid, title, source) ->
+                    items(needs) { n ->
                         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(screen(context, if (source == "notification") "inbox" else "waiting")))) {
-                                Text(title.ifBlank { "Suggestion" }, style = style(W.ink, 14), maxLines = 2)
-                                Text(if (source == "notification") "From a notification" else "From a call", style = style(W.inkSoft, 13))
+                            Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(day))) {
+                                Text(isolate(n.title), style = style(W.ink, 14), maxLines = 2)
+                                if (n.text.isNotBlank()) Text(isolate(n.text), style = style(W.inkSoft, 13), maxLines = 1)
                             }
-                            Tap("✓", actionRunCallback<SuggestionAction>(actionParametersOf(KeyId to sid, KeyFlag to "accept")), W.accent)
-                            Tap("✕", actionRunCallback<SuggestionAction>(actionParametersOf(KeyId to sid, KeyFlag to "dismiss")), W.mute)
+                            n.acts.firstOrNull()?.let { a ->
+                                Box(
+                                    GlanceModifier.height(48.dp).padding(start = 12.dp).clickable(
+                                        actionRunCallback<NeedAction>(actionParametersOf(KeyNeed to n.key, KeyId to a.id, KeyAct to a.action))
+                                    ),
+                                    contentAlignment = Alignment.Center,
+                                ) { Text(a.label, style = style(W.accent, 14, bold = true), maxLines = 1) }
+                            }
                         }
                     }
                 }
@@ -234,16 +246,12 @@ class WaitingWidget : GlanceAppWidget() {
     }
 }
 
-class SuggestionAction : ActionCallback {
+class NeedAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val id = parameters[KeyId] ?: return
-        val accept = parameters[KeyFlag] == "accept"
-        Snapshot.removeSuggestion(context, id)
+        val act = ShadeAct(parameters[KeyId] ?: return, parameters[KeyAct] ?: return)
+        parameters[KeyNeed]?.let { WatchLiveBridge.dropNeed(context, it) }
         WaitingWidget().updateAll(context)
-        runCatching {
-            val api = ServerConfig.load(context).api()
-            if (accept) api.calls.accept(id) else api.calls.dismiss(id)
-        }.onFailure { Log.w("Widgets", "Suggestion action failed", it) }
+        ShadeWorker.now(context, act)
         WidgetRefreshWorker.refreshNow(context)
     }
 }
@@ -306,7 +314,7 @@ class InboxWidget : GlanceAppWidget() {
                 }
                 Spacer(GlanceModifier.height(4.dp))
                 if (s.inboxPoints.isEmpty()) Muted(if (s.inboxActive == 0) "All clear." else "")
-                s.inboxPoints.forEach { Text(it, style = style(W.inkSoft, 14), maxLines = 2, modifier = GlanceModifier.padding(bottom = 2.dp)) }
+                s.inboxPoints.forEach { Text(isolate(it), style = style(W.inkSoft, 14), maxLines = 2, modifier = GlanceModifier.padding(bottom = 2.dp)) }
             }
         }
     }
@@ -319,14 +327,6 @@ private object Snapshot {
     fun removeTask(context: Context, id: String) {
         val o = WidgetSnapshot.stored(context)
         WidgetSnapshot.save(context, o.copy(tasks = o.tasks.filter { it.id != id }), commit = true)
-    }
-
-    @Synchronized
-    fun removeSuggestion(context: Context, id: String) {
-        val o = WidgetSnapshot.stored(context)
-        val kept = o.suggestions.filter { it.id != id }
-        val count = if (kept.size < o.suggestions.size) (o.suggestionCount - 1).coerceAtLeast(0) else o.suggestionCount
-        WidgetSnapshot.save(context, o.copy(suggestions = kept, suggestionCount = count), commit = true)
     }
 }
 

@@ -46,10 +46,12 @@ internal fun AssistantNow(controller: NowController, onOpen: () -> Unit, modifie
     val updatedAt by controller.updatedAt.collectAsState()
     val context = LocalContext.current
     val locked = remember { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
-    val block = remember(payload, updatedAt) {
+    val hidden by controller.hidden.collectAsState()
+    val block = remember(payload, updatedAt, hidden) {
         payload?.takeIf { System.currentTimeMillis() - (updatedAt ?: 0) < FRESH_MS }?.let { p ->
             val line = DayModel.line(p, LocalTime.now())
-            DayModel.sheet(line, DayModel.cards(line, emptyList(), p.items, p.quiet))
+            val items = p.items.filter { it.id !in hidden }
+            DayModel.sheet(line, DayModel.needs(line, DayModel.cards(line, emptyList(), items, p.quiet), hidden))
         }
     }
     if (block != null && !locked) SheetNowBlock(block, onOpen, modifier)

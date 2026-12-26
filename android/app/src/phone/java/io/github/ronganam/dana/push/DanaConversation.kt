@@ -46,12 +46,12 @@ object DanaConversation {
 
     /** The `dana_reply` push: append Dana's line to the session's conversation and alert. */
     @Suppress("RedundantSuspendModifier")
-    suspend fun show(context: Context, data: JsonObject) {
+    suspend fun show(context: Context, data: JsonObject, at: Long) {
         val reply = FollowupApi.parseReply(data) ?: return
         val now = System.currentTimeMillis()
         var changed = false
         val conv = ConversationStore.update(context, reply.sessionId) { old ->
-            ConversationModel.onReply(old, reply, now)?.also { changed = true } ?: old
+            ConversationModel.onReply(old, reply, now, NeedRef.from(data, at))?.also { changed = true } ?: old
         } ?: return
         if (changed) post(context, conv, alert = ConversationModel.alerts(reply))
     }
@@ -79,6 +79,11 @@ object DanaConversation {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_TAG + sessionId, 1)
     }
 
+    /** The question of the conversation shown under [tag] was answered elsewhere: its notification is gone, it starts over. */
+    fun settled(context: Context, tag: String?) {
+        if (tag != null && tag.startsWith(NOTIFICATION_TAG)) clear(context, tag.removePrefix(NOTIFICATION_TAG))
+    }
+
     private fun post(context: Context, conv: Conversation, alert: Boolean, carIntent: PendingIntent? = null) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.channel_conversation), NotificationManager.IMPORTANCE_HIGH)
@@ -90,7 +95,8 @@ object DanaConversation {
         pushShortcut(context, dana)
 
         val builder = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_stat_dana)
+            .setColor(Shade.COLOR)
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setShortcutId(SHORTCUT_ID)
@@ -110,6 +116,8 @@ object DanaConversation {
                     .setImportance(if (alert) NotificationManagerCompat.IMPORTANCE_HIGH else NotificationManagerCompat.IMPORTANCE_LOW)
                     .build()
             )
+        // What it asks is one of the things that need the user, until it is answered (it stays a conversation, outside their group).
+        conv.needRef?.let { builder.addExtras(Shade.extras(it)) }
         val actions = ConversationModel.actions(conv)
         val built = actions.map { it to action(context, conv, it) }
         for ((a, action) in built) {
@@ -119,6 +127,7 @@ object DanaConversation {
         if (conv.approvalOpen) builder.extend(NotificationCompat.WearableExtender()
             .addActions(built.filter { (a, _) -> a.visible && a.onWatch }.map { it.second }))
         try {
+            conv.needRef?.let { Shade.claim(context, it, NOTIFICATION_TAG + conv.sessionId, 1) }
             nm.notify(NOTIFICATION_TAG + conv.sessionId, 1, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "No notification permission", e)

@@ -166,7 +166,13 @@ async def test_alerts(client: TestClient) -> None:
         for _ in range(escalation.STOP_AFTER):
             add_row(ANN, "com.example.work", category="work", escalated_ago_min=120)
         add_row(ANN, "com.example.work", category="work", escalated_ago_min=120, seen=True)
-        nid = add_row(ANN, "com.example.work", category="work")
+        nid = add_row(ANN, "com.example.work", category="work", triage={"from_person": 0.2})
+        before = len(sent)
+        check("takes over: a bot in a work channel never opens the alert screen, however urgent",
+              not await escalation.escalate(ANN, row(nid)) and len(sent) == before and not row(nid)["escalated_at"])
+        for name, extra in (("the app is marked important", {"rule": "important"}), ("a person wrote it", {"from_person": 0.9})):
+            nid = add_row(ANN, "com.example.work", category="work", triage={"from_person": 0.2, **extra})
+            check(f"takes over: {name} → it does", escalation.takes_over(ANN, row(nid)))
         check("track record: one seen among the ignored → keeps alerting", await escalation.escalate(ANN, row(nid))
               and sent[-1][1] == "alert" and row(nid)["escalated_at"])
 
@@ -289,10 +295,12 @@ async def test_voice(client: TestClient) -> None:
 
     sent: List[Any] = []
 
-    async def fake_notify(user, title, text, tag="", channel="messages", wait_while_asleep=False):
+    async def fake_notify(user, title, text, tag="", channel="messages", wait_while_asleep=False, lane="", need=""):
         sent.append((user.id, title, text, tag, wait_while_asleep))
+        lanes.append((lane, need))
         return True
 
+    lanes: List[Any] = []
     nid = phone_note("v1", "Gal")
     with patch.object(push, "notify", fake_notify):
         got = await voice.on_message(ANN, {"message_id": "m1", "chat": "Gal", "transcript": "Running late, start without me",
@@ -302,6 +310,7 @@ async def test_voice(client: TestClient) -> None:
     check("voice: the transcript lands on the voice note's Inbox row (the API lists it)",
           got == nid and row(nid)["transcript"] == "Running late, start without me"
           and item.get("transcript") == "Running late, start without me", item)
+    check("voice: good to know, no sound", lanes == [("know", "")], lanes)
     check("voice: one phone notification, tagged by the message, waiting while Ann sleeps",
           sent == [(ANN.id, "🎙️ Gal", "Running late, start without me", "wa_voice_m1", True)], sent)
     with patch.object(push, "notify", fake_notify):

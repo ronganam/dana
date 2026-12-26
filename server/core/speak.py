@@ -26,7 +26,7 @@ import logging
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core import briefing, clock, notify, routine, signal_history, speak_store, users, wake, wake_window, webpush, zones
+from core import briefing, clock, notify, routine, shade, signal_history, speak_store, users, wake, wake_window, webpush, zones
 from core.addons import registry
 from core.addons.hooks import MOMENT, NEVER, NOW, QUIET as LEVEL_QUIET, SayKind, one_line
 from core.cards import clip
@@ -70,7 +70,7 @@ class Say:
     ``why``: how Dana knows, for the page. ``by``: the last moment it still helps; ``until``: when it stops being
     worth anything (both aware). ``link``: a path inside Dana it opens. ``data``: what the kind's
     ``@addon.still_true`` needs. ``message``: a ready message for a kind with a push of its own; without one it is
-    a plain notification."""
+    a plain notification. ``card``: the id of the Now card that is about the same thing (docs/shade.md)."""
     kind: str
     key: str
     title: str
@@ -81,6 +81,7 @@ class Say:
     link: str = ""
     data: Dict[str, Any] = field(default_factory=dict)
     message: Optional[notify.Message] = None
+    card: str = ""
 
 
 @dataclass(frozen=True)
@@ -245,7 +246,8 @@ async def say(user: User, s: Say) -> Decision:
             return d
         now = speak_store.stamp(conn, user, now)
         say_id = speak_store.add(
-            conn, user, kind=s.kind, key=s.key, title=s.title, text=s.text, why=s.why, link=s.link, data=dict(s.data),
+            conn, user, kind=s.kind, key=s.key, title=s.title, text=s.text, why=s.why, link=s.link,
+            data={**s.data, **({CARD: s.card} if s.card else {})},
             message=asdict(s.message) if s.message is not None and d.state != DROPPED else None, state=d.state,
             reason=d.reason, moment=d.moment, by=s.by, until=s.until, now=now, replace=dropped)
         row = speak_store.get(conn, user, say_id)
@@ -266,30 +268,52 @@ def told(user: User, kind: str, about: str) -> bool:
 UNREACHED = "Dana could not reach you, so it is only shown"
 
 
+# Where a thing's Now card is kept with it (``says.data``).
+CARD = "now_card"
+
+
+def _lane(row: Row) -> Dict[str, Any]:
+    """Where a thing shows (core/shade.py): its kind, the kind's words, and whether it asks for the user."""
+    k = _declared(row["kind"])
+    return {"about": row["kind"], "label": k.label, "lane": shade.NEED if k.needs else shade.KNOW}
+
+
 def message_of(row: Row) -> notify.Message:
     """The message of one thing: its own when the kind made one, else a plain notification; with ``say``, the
     answers it offers, in its data."""
     offer = {"id": row["id"], "answers": [dict(a) for a in ANSWERS]}
     if row["message"]:
         ready = notify.Message(**row["message"])
-        return replace(ready, data={**ready.data, "say": offer})
+        return replace(ready, data={**ready.data, "say": offer}, **_lane(row))
     data = {"title": row["title"], "text": row["text"], "tag": f"say-{row['id']}", "channel": "messages", "say": offer}
     if row["link"]:
         data["open"] = row["link"]
-    return notify.Message(text="\n".join(x for x in (row["title"], row["text"]) if x), kind="notify", data=data)
+    return notify.Message(text="\n".join(x for x in (row["title"], row["text"]) if x), kind="notify", data=data,
+                          card=str(row["data"].get(CARD) or ""), **_lane(row))
 
 
-def bundle_of(rows: Sequence[Row]) -> notify.Message:
-    """One message for several things (opened, it shows the day, where each has its answers)."""
+def bundle_of(user: User, rows: Sequence[Row]) -> Optional[notify.Message]:
+    """One message for several things (opened, it shows the day, where each has its answers). ``items``: each as its own
+    notification, in its lane: an app that knows lanes shows those, with one sound. None when the user keeps all of
+    them off their notifications."""
+    items = []
+    for m in (message_of(r) for r in rows):
+        to = shade.route(user, about=m.about, label=m.label, lane=m.lane, data=m.data, card=m.card)
+        if to.lane != shade.OFF:
+            items.append({**m.data, **to.mark()})
+    if not items:
+        return None
     title, text = f"{len(rows)} things", "\n".join(f"• {r['title']}" for r in rows)
     return notify.Message(text=f"{title}:\n{text}", kind="notify",
-                          data={"title": title, "text": text, "tag": f"say-{rows[0]['id']}", "channel": "messages"})
+                          data={"title": title, "text": text, "tag": f"say-{rows[0]['id']}", "channel": "messages",
+                                "lane": shade.NEED if any(i["lane"] == shade.NEED for i in items) else shade.KNOW, "items": items})
 
 
 async def _deliver(user: User, rows: Sequence[Row], now: datetime.datetime) -> bool:
     """Send what was just marked as said, as one message; what reached nobody is only shown."""
     try:
-        reached = any((await notify.send(user, message_of(rows[0]) if len(rows) == 1 else bundle_of(rows))).values())
+        message = message_of(rows[0]) if len(rows) == 1 else bundle_of(user, rows)
+        reached = message is None or any((await notify.send(user, message)).values())
     except Exception as e:
         logger.error(f"Saying {len(rows)} thing(s) to user {user.id} failed: {e}", exc_info=True)
         reached = False

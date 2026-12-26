@@ -22,7 +22,7 @@ addon = Addon(
     llm_jobs={extract.READ: LlmJob("fast", "Finding bookings and orders in messages", background=True),
               extract.SAME: LlmJob("fast", "Matching messages about one booking", background=True)},
     says=(SayKind("mismatch", "Something doesn't add up", "moment"),
-          SayKind("cancel_by", "Free cancellation is about to end", "now"),
+          SayKind("cancel_by", "Free cancellation is about to end", "now", needs=True),
           SayKind("late", "A refund or a delivery is late", "moment"),
           SayKind("expires", "Something runs out or renews soon", "quiet")),
     on_change=store.turned_off,

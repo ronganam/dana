@@ -18,13 +18,18 @@ from __future__ import annotations
 import datetime
 from typing import Any, Dict, List, Optional
 
-from core import cards, now as now_screen, undo
+from core import cards, clock, now as now_screen, undo
 from core.addons import BriefingContext, Card, NowContext, Section, helpers, isolate, minutes
+from core.db import get_db_connection
+from core.text import norm_name
 from core.users import User
 from addons.phone import drafts, loops
 from addons.phone.addon import addon
 
-NOW_MAX = 5
+NOW_MAX = 8
+DUE = "phone.loop_due"
+# A person's question or call asks for the user this long after it came; then it can wait, with the others.
+ASKS_HOURS = 24
 REVIEW_DAYS = 3
 SECTION_ID = "loops:open"
 
@@ -60,24 +65,92 @@ def _due(loop: Dict[str, Any], now: datetime.datetime) -> bool:
     return bool(loop.get("deadline")) and str(loop["deadline"])[:10] <= now.date().isoformat()
 
 
-def on_card(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
-    """What waits on ``user`` as the card shows it: at most :data:`NOW_MAX`, those with an answer to send first."""
-    return sorted(loops.list_loops(user, "open", "waiting_on_me", now=now), key=lambda l: not l["draft"])[:NOW_MAX]
+def _first(found: List[Dict[str, Any]], now: datetime.datetime) -> List[Dict[str, Any]]:
+    """As the card shows them: those with an answer to send first, then those that ask; all of these, and others up to
+    :data:`NOW_MAX`."""
+    found = sorted(found, key=lambda l: (not l["draft"], not asks(l, now)))
+    return found[:max(NOW_MAX, sum(1 for l in found if asks(l, now)))]
 
 
-def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
-    """The Now section of ``user``'s open loops (None when none is open)."""
-    mine, theirs = on_card(user, now), loops.list_loops(user, "open", "waiting_on_them", limit=NOW_MAX, now=now)
+def shown(user: User, ctx: NowContext, direction: str) -> List[Dict[str, Any]]:
+    """``user``'s open loops of one direction on the day. While they have the card hidden: what is new since they hid it
+    (it came, its answer got ready, or it became due after that), since that may be told to them."""
+    found = loops.list_loops(user, "open", direction, now=ctx.now)
+    if SECTION_ID in ctx.hidden:
+        since = cards.parse_local((ctx.hidden[SECTION_ID] or {}).get("created_at"))
+        found = [l for l in found if since and _news_at(l, ctx.now) > since]
+    return _first(found, ctx.now)
+
+
+def _news_at(loop: Dict[str, Any], now: datetime.datetime) -> datetime.datetime:
+    """When a loop last became something to look at."""
+    due = loops.deadline_moment(loop.get("deadline") or "")
+    draft = cards.parse_local(loop["draft"]["made_at"]) if loop["draft"] else None
+    opened = cards.parse_local(loop.get("opened_at"))
+    return max([t for t in (opened, draft, due) if t is not None and t <= now], default=datetime.datetime.min.replace(tzinfo=now.tzinfo))
+
+
+def asks(loop: Dict[str, Any], now: datetime.datetime) -> bool:
+    """Whether a loop asks for the user now: an answer is ready, it is due, it looks done, or somebody just waits."""
+    opened = cards.parse_local(loop.get("opened_at"))
+    if loop["draft"] or loop.get("proposal"):
+        return True
+    if loop["direction"] != "waiting_on_me":  # what somebody else owes: on the day it is due and the next
+        return _due(loop, now) and str(loop["deadline"])[:10] >= (now.date() - datetime.timedelta(days=1)).isoformat()
+    return _due(loop, now) or bool(loop["source"] != "call" and opened and now - opened < datetime.timedelta(hours=ASKS_HOURS))
+
+
+def _on_phone(user: User) -> List[Dict[str, Any]]:
+    """The apps' own notifications that are on the user's phone now."""
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT id, sender, title, text FROM notifications WHERE user_id = ? AND status = 'active' "
+                            "AND removed_at IS NULL AND device_key IS NOT NULL AND posted_at >= ?",
+                            (user.id, (clock.now() - datetime.timedelta(days=2)).isoformat(timespec="seconds"))).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _ask(loop: Dict[str, Any], now: datetime.datetime, there: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """One loop as a thing that needs the user (docs/shade.md): what to do in its title, their words under it."""
+    who, draft = loop["who"], loop["draft"]
+    day = str(loop["deadline"] or "")[:10]
+    due = "" if not _due(loop, now) else "Due today" if day == now.date().isoformat() else f"Was due {helpers.fmt_date(day)}"
+    opened = cards.parse_local(loop.get("opened_at"))
+    calls = f"{loop['count']} missed calls" if loop.get("count", 1) > 1 else "Missed call"
+    called = " · ".join(x for x in (calls, loop["app"], helpers.when_phrase(opened, now) if opened else "") if x)
+    out: Dict[str, Any] = {
+        "key": f"loop:{loop['id']}", "title": loop["title"], "open": "/loops", "tag": drafts.tag(loop["id"]),
+        "text": " · ".join(x for x in (due, called if loop["source"] == "missed_call" else loop["detail"]) if x),
+        "acts": [{"id": f"loop:{loop['id']}", "action": "done", "label": "Done"}]}
+    # Each by its own kind (addon.py ``says``), which the user may keep out of "Needs you".
+    out["about"] = drafts.READY if draft else DUE
+    if draft:
+        out.update(title=f"Answer {draft['to']}", answer={"loop_id": loop["id"], "to": draft["to"], "made_at": draft["made_at"],
+                                                          "options": draft["options"]})
+    elif loop.get("proposal"):
+        out.update(title=f"Done? {loop['title']}", text=loop["proposal"])
+    elif loop["source"] == "missed_call" and loop["phone"]:
+        out["phone"] = loop["phone"]
+    # The app's own notification says it already, with its own Reply: no second one beside it.
+    name = norm_name(who)
+    out["elsewhere"] = not draft and any(n["id"] == loop["source_id"] or name and name in (norm_name(n["sender"]), norm_name(n["title"]))
+                                         for n in there)
+    return out
+
+
+def section_card(user: User, ctx: NowContext) -> Optional[Card]:
+    """The Now section of ``user``'s open loops (None when there is none to show)."""
+    now = ctx.now
+    mine, theirs = shown(user, ctx, "waiting_on_me"), shown(user, ctx, "waiting_on_them")
     if not mine and not theirs:
         return None
     c = loops.counts(user, now)
     if mine:
         who = [l["who"] for l in mine]
-        title = f"Waiting on you: {_names(who)}" if any(who) else "Waiting on you"
+        title = f"{len(mine)} waiting on you" if len(mine) > 1 else f"Waiting on you: {_names(who)}" if any(who) else "Waiting on you"
     else:
         title = f"Waiting on {_names([l['who'] for l in theirs])}"
     ready = sum(1 for l in mine if l["draft"])
-    why = [f"{c['waiting_on_me']} waiting on you" if c["waiting_on_me"] else "",
+    why = [f"{c['waiting_on_me']} waiting on you" if c["waiting_on_me"] and not (len(mine) == c["waiting_on_me"] > 1) else "",
            f"{ready} answer{'s' if ready != 1 else ''} ready" if ready else "",
            f"{c['waiting_on_them']} waiting on others" if c["waiting_on_them"] else "",
            f"{c['proposals']} may be done" if c["proposals"] else ""]
@@ -88,21 +161,21 @@ def section_card(user: User, now: datetime.datetime) -> Optional[Card]:
     if theirs:
         blocks.append({"type": "checks", "label": "Waiting on them", "key": "them",
                        "options": [_option(l, now) for l in theirs]})
+    there = _on_phone(user)
+    asking = [_ask(l, now, there) for l in mine + theirs if asks(l, now)]
     return Card(id=SECTION_ID, kind="loops", source="Open loops", title=title,
                 why=" · ".join(w for w in why if w) or None,
                 primary=cards.action("done", "Mark done"),
                 secondary=[cards.action("snooze", "Tomorrow"), cards.action("open", "All loops", client=True)],
-                # It asks when something is due, looks done or has an answer to send; else it is one of those that can wait.
-                can_wait=not (c["proposals"] or ready or any(_due(l, now) for l in mine)),
+                # It asks while one of them does (:func:`asks`); else it is one of those that can wait.
+                can_wait=not asking, asks=asking,
                 schedulable=False, ref={"type": "loops", "id": "open"}, blocks=blocks,
                 extra={"counts": c})
 
 
 @addon.now_cards(order=25)
 def loops_now(user: User, ctx: NowContext) -> List[Card]:
-    if SECTION_ID in ctx.hidden:
-        return []
-    card = section_card(user, ctx.now)
+    card = section_card(user, ctx)
     return [card] if card else []
 
 

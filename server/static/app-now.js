@@ -3,11 +3,11 @@
  * The screen the app opens on, from GET /api/now (server/docs/now.md; a core composer, so the shell names it): one
  * line through the user's day (server/docs/day.md, "On screen"; docs/design.md, "The line"), always in this order:
  * the header (Today, the date, the server's lede), **Earlier** folded (what happened, each entry with its Undo or
- * "Not done"), the **Now** block at the current time (the briefing row, what is happening, the live activities of
- * static/app-live.js, the jobs Dana is on, then the queue: approvals answered in place: the question naming the
+ * "Not done"), the **Now** block at the current time (how many things need the user, then each: a live
+ * activity that asks (static/app-live.js), the queue: approvals answered in place: the question naming the
  * target, the exact words, the filled yes and the text no; a connected app's held calls among them, answered on
  * POST /api/connector/held/{id}; the first other card open with its buttons, the rest one line each, opening in
- * place; "N can wait" with what waits and the quiet suggestions; the home controls), what is **ahead**,
+ * place; then the briefing row, what is happening, what runs, "N good to know"; "N can wait" with what waits and the quiet suggestions; the home controls), what is **ahead**,
  * **Tomorrow** folded, and the reminders without a time. Acting is optimistic, with Undo.
  *
  * Refreshed when it opens, when the window comes back, and every minute while it is on screen (never in the
@@ -161,12 +161,16 @@ function nowFrame() {
                 <span class="day-time" id="day-clock"></span><span class="day-node" aria-hidden="true"></span>
                 <h2 class="day-now-title" id="day-now-h">Now</h2>
                 <div class="day-block">
+                    <div class="now-needs" id="now-needs" hidden>
+                        <h3 class="now-needs-h" id="now-needs-n" aria-live="polite"></h3>
+                        <div class="now-approvals" id="now-approvals" hidden></div>
+                        <div class="now-list" id="now-list" hidden></div>
+                    </div>
+                    <p class="now-calm" id="now-calm" hidden></p>
                     <div class="now-brief" id="now-brief" hidden></div>
                     <div class="day-happening" id="day-happening" hidden></div>
                     <section class="now-live" id="now-live" aria-labelledby="now-live-h" hidden></section>
-                    <div class="now-approvals" id="now-approvals" hidden></div>
-                    <div class="now-list" id="now-list" hidden></div>
-                    <p class="now-calm" id="now-calm" hidden></p>
+                    <div class="now-know" id="now-know" hidden></div>
                     <section class="now-wait" id="now-wait" aria-label="Can wait" hidden>
                         <button type="button" class="day-fold" id="now-wait-toggle" data-fold="wait" aria-expanded="false" aria-controls="now-wait-body">
                             <span id="now-wait-n"></span><i data-lucide="chevron-down" aria-hidden="true"></i></button>
@@ -400,7 +404,7 @@ function drawJobs() {
     if (had) window.Dana.motion.flash(el.querySelector(".now-jobs-list"));
 }
 
-/** The briefing row, first in the Now block: opens the full-screen briefing (static/briefing.js). */
+/** The briefing row: opens the full-screen briefing (static/briefing.js). */
 function drawBriefRow(row) {
     const el = nowEl("now-brief");
     if (!el) return;
@@ -429,7 +433,7 @@ function paintStale() {
 const cardDomId = (id) => "now-c-" + String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
 
 // A row's glyph by its kind (an addon's own kind gets the neutral dot).
-const NOW_GLYPHS = { approval: "list-checks", suggestion: "lightbulb", reminder: "bell", money: "wallet", check: "wrench",
+const NOW_GLYPHS = { note: "bell", approval: "list-checks", suggestion: "lightbulb", reminder: "bell", money: "wallet", check: "wrench",
                      reconnect: "plug-zap", review: "calendar-check", loops: "messages-square", budget: "piggy-bank",
                      notification: "message-circle", job: "briefcase", someday: "calendar-clock" };
 
@@ -566,9 +570,11 @@ function cardEl(item) {
     el.setAttribute("aria-labelledby", `${dom}-t`);
     el.style.setProperty("--hue", `var(--${C.hueOf(item)})`);
     const title = `<span class="now-title" id="${dom}-t" dir="auto">${escapeHtml(item.title || "")}</span>`;
+    const holds = open ? "" : C.holds(nowState.data, item.id);
+    const words = holds ? `<span class="now-head-text">${title}<span class="now-qsrc" dir="auto">${escapeHtml(holds)}</span></span>` : title;
     // The head opens and folds the card in place; one that is always whole has plain text.
     const head = cardFixed(item) ? `<h3 class="now-card-head">${markHtml(item)}${title}</h3>`
-        : `<h3><button type="button" class="now-card-head" data-toggle aria-expanded="${open}"${open ? ` aria-controls="${dom}-body"` : ""}>${markHtml(item)}${title}`
+        : `<h3><button type="button" class="now-card-head" data-toggle aria-expanded="${open}"${open ? ` aria-controls="${dom}-body"` : ""}>${markHtml(item)}${words}`
             + `<i data-lucide="chevron-down" class="now-card-chev" aria-hidden="true"></i></button></h3>`;
     if (!open) { el.innerHTML = head; return el; }
     const err = nowState.errors[item.id];
@@ -632,7 +638,14 @@ function drawCards(rec, first) {
 function paintQueue() {
     const C = window.DanaNow;
     for (const id of ["now-approvals", "now-list"]) nowEl(id).hidden = !nowEl(id).children.length;
-    const calm = nowState.data ? C.calmLine(nowState.items.filter(i => !nowState.rest.has(i.id))) : "";
+    const needs = nowState.data ? C.needsOf(nowState.data, new Set([...nowState.pending, ...liveState.gone])) : [];
+    const asks = nowState.items.filter(i => !nowState.rest.has(i.id));
+    window.Dana.motion.number(nowEl("now-needs-n"), C.needLine(needs.length));
+    nowEl("now-needs-n").hidden = !needs.length;
+    nowEl("now-needs").hidden = !needs.length && !asks.length;
+    placeLive(needs);
+    drawKnow(C.knowRow(nowState.data));
+    const calm = nowState.data ? C.calmLine([...asks, ...needs]) : "";
     nowEl("now-calm").textContent = calm;
     nowEl("now-calm").hidden = !calm;
     const d = nowState.data || {};
@@ -644,6 +657,42 @@ function paintQueue() {
     nowEl("now-wait").hidden = !text;
     nowEl("now-wait-toggle").setAttribute("aria-expanded", String(open));
     nowEl("now-wait-body").hidden = !open;
+}
+
+/** The live activities: under the heading while one of them asks, else under what is happening. */
+function placeLive(needs) {
+    const live = nowEl("now-live");
+    const asks = needs.some(n => String(n.key).startsWith("live:"));
+    if (asks === (live.parentElement.id === "now-needs")) return;
+    if (live.contains(document.activeElement)) return;   // moving it would drop the focus: at the next refresh
+    if (asks) nowEl("now-needs-n").after(live); else nowEl("day-happening").after(live);
+}
+
+/** What Dana told quietly since the user last looked: one row, gone once opened. */
+function drawKnow(row) {
+    const el = nowEl("now-know");
+    el.hidden = !row;
+    const key = JSON.stringify(row);
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    if (!row) { el.innerHTML = ""; return; }
+    el.innerHTML = `<button type="button" class="dn-item now-know-row">
+        <span class="dn-item-lead round" aria-hidden="true"><i data-lucide="info"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">${escapeHtml(row.title)}</span><span class="dn-item-sub" dir="auto">${escapeHtml(row.sub)}</span></span></button>`;
+    el.querySelector("button").addEventListener("click", async () => {
+        openPath(row.open);
+        await nowRequest("POST", "/api/shade/seen", { ids: row.ids });
+        refreshNow();
+    });
+    refreshIcons();
+}
+
+/** Opens a path inside Dana ("/loops", "/chat/main"). */
+function openPath(path) {
+    const to = window.DanaLive ? window.DanaLive.openTarget(path) : null;
+    if (!to) return;
+    if (to.type === "url") window.open(to.url, "_blank", "noopener");
+    else openScreen(to.id, to.arg);
 }
 
 /** Puts `fresh` in the place of the card `old`; the focus stays on the same control. */
@@ -718,6 +767,12 @@ async function nowClient(item, action) {
     if (t.type === "screen" || t.type === "page") { openScreen(t.id, t.arg ?? null); return; }
     if (t.type === "connect") { window.DanaAddons?.openAddon(t.addon); return; }
     if (t.type === "url") { window.open(t.url, "_blank", "noopener"); return; }
+    if (t.type === "path") {
+        openPath(t.path);
+        await nowRequest("POST", "/api/now/act", { id: item.id, action: "done" });
+        refreshNow();
+        return;
+    }
     if (t.type === "context") openContext(t.kind, t.id);
 }
 
@@ -1066,8 +1121,7 @@ function toggleFold(name) {
         }
         const path = t.closest("[data-path]");
         if (path) {
-            const to = window.DanaLive ? window.DanaLive.openTarget(path.dataset.path) : null;
-            if (to && to.type === "screen") openScreen(to.id, to.arg);
+            openPath(path.dataset.path);
             return;
         }
         const ref = t.closest("[data-ref-type]");

@@ -18,7 +18,7 @@ import io.github.ronganam.dana.wear.R
  * session waiting on the owner. One silent, local-only ongoing notification
  * (channel `dana_live`), replaced as the soonest one changes, cancelled when
  * nothing is live; it times out at the activity's end by itself. A tap opens
- * Live, or Waiting on you when it needs the owner.
+ * Live, or Needs you when it needs the owner.
  */
 object LiveOngoing {
     private const val TAG = "LiveOngoing"

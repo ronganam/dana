@@ -55,14 +55,18 @@ data class ReadyAnswer(val loopId: String, val to: String, val madeAt: String, v
             val o = event["answer"] as? JsonObject ?: return null
             val loop = o.text("loop_id")?.takeIf { it.isNotBlank() } ?: return null
             val madeAt = o.text("made_at")?.takeIf { it.isNotBlank() } ?: return null
-            val all = (o["options"] as? JsonArray).orEmpty().mapNotNull { x ->
-                val words = (x as? JsonObject)?.text("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                Option(x.text("label").orEmpty(), words)
-            }
+            val all = optionsOf(event)
             val shown = all.size <= MAX_OPTIONS && all.all { text.contains(it.text) } &&
                 text.lines().sumOf { maxOf(1, (it.length + LINE_CHARS - 1) / LINE_CHARS) } <= LINES
             return ReadyAnswer(loop, o.text("to").orEmpty(), madeAt, if (shown) all else emptyList())
         }
+
+        /** The whole answers an event has, shown or not. */
+        fun optionsOf(event: JsonObject): List<Option> =
+            ((event["answer"] as? JsonObject)?.get("options") as? JsonArray).orEmpty().mapNotNull { x ->
+                val words = (x as? JsonObject)?.text("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                Option(x.text("label").orEmpty(), words)
+            }
 
         /** The button of [option]: "Yes", "No", or "Send" for the only one. */
         fun button(option: Option, send: String): String = option.label.takeIf { it.isNotBlank() && it != ONLY } ?: send
@@ -136,7 +140,7 @@ class AnswerWorker(appContext: Context, params: WorkerParameters) : CoroutineWor
 }
 
 /**
- * A button on "… is waiting for your answer": Yes / No / Send (the text on the notification) or Write (the user's own
+ * A button on "Answer …": Yes / No / Send (the text on the notification) or Write (the user's own
  * words). Each needs the phone unlocked. The notification goes at once and [AnswerWorker] sends.
  */
 class AnswerReceiver : BroadcastReceiver() {
@@ -155,6 +159,7 @@ class AnswerReceiver : BroadcastReceiver() {
             return
         }
         (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(tag, 1)
+        Shade.drop(app, "loop:$loopId")
         intent.getStringExtra(EXTRA_SAY)?.let { SayAnswers.opened(app, it) }
         AnswerWorker.start(app, loopId, text, own = shown == null, madeAt = intent.data?.getQueryParameter("made").orEmpty(), to = to, tag = tag)
     }

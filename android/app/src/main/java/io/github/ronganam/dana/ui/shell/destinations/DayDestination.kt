@@ -19,8 +19,10 @@ import io.github.ronganam.dana.ui.screens.day.DayState
 import io.github.ronganam.dana.ui.screens.day.EventSheet
 import io.github.ronganam.dana.ui.viewmodels.FullPage
 import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.data.network.text
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.push.LiveActivities
+import io.github.ronganam.dana.push.ShadeWorker
 import io.github.ronganam.dana.ui.screens.now.DraftHandlers
 import io.github.ronganam.dana.ui.screens.now.HomeControlsPage
 import io.github.ronganam.dana.ui.screens.now.HomeDetailSheet
@@ -124,13 +126,16 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         if (line == null || p == null) null
         else DayModel.cards(line, held, p.items.filter { it.id !in hidden }, p.quiet.filter { it.id !in hidden })
     }
+    val live = remember(liveList) { NowLive.rows(liveList) }
+    val needs = remember(line, cards, hidden, held, live) {
+        if (line == null || cards == null) 0 else DayModel.needs(line, cards, hidden, held, live.filter { it.waiting }.map { it.title }).size
+    }
     // A job whose card asks in the queue is not said twice.
     val jobs = remember(jobsList, cards) {
         val asked = cards?.let { it.approvals + it.cards }.orEmpty().mapNotNull { i -> i.ref?.takeIf { it.type == "job" }?.id }.toSet()
         io.github.ronganam.dana.data.jobs.nowJobs(jobsList, asked)
     }
     val someday = remember(line, hidden) { line?.let { DayModel.someday(it, hidden) } }
-    val live = remember(liveList) { NowLive.rows(liveList) }
     val homeState = rememberHomeState(viewModel)
     val home = homeState.home
 
@@ -220,6 +225,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
     val state = DayState(
         line = line,
         cards = cards,
+        needs = needs,
         someday = someday,
         lede = payload?.lede,
         live = live,
@@ -244,6 +250,10 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
             undo = { e -> nc.undoEntry(e) },
             answer = { a -> nc.answerEntry(a) },
             openPath = { path -> shell.fromDay(item = false) { openPath(viewModel, path) } },
+            openKnow = { know ->
+                ShadeWorker.seen(context, know.ids.toTypedArray())
+                shell.fromDay(item = false) { openPath(viewModel, know.open) }
+            },
             quietAct = { q, a -> nc.actQuiet(q, a) },
             home = homeState.handlers,
             allHome = { shell.selectNow(HOME_PICK) },
@@ -313,6 +323,11 @@ private fun perform(viewModel: MainViewModel, item: NowItem, action: NowAction, 
     }
     when (action.action) {
         "open" -> openClient(item)
+        // Something Dana told that leads somewhere: opened, it is handled.
+        "go" -> {
+            viewModel.nowController.act(item, NowAction("done", action.label), isPrimary = false)
+            action.args.text("path")?.let { path -> shell.fromDay(item = false) { openPath(viewModel, path) } }
+        }
         // Reply happens in the reply box of the open row; without one (gone from the shade) open the app.
         "reply" -> if (PhoneNotificationActions.replyButton(item.notification?.key) != null) shell.selectNow(item.id) else openClient(item)
         else -> {

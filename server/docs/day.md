@@ -9,6 +9,7 @@ No model call: a line is plain reads (about 50 ms on a real year of data), built
 ```json
 {"day": "2026-12-15",
  "queue": {"first": ["notif:…", "task:…"], "rest": ["review:…"]},
+ "needs": {"count": 2, "items": [{"key": "notif:…", "card": "notif:…", "title": "Reply to Gal", …}]}, "know": {"count": 1, "ids": ["…"], "open": "/screens/essentials/told", "lines": [{"title": "…"}]},
  "briefing": {"edition": "morning", "date": "2026-12-15", "headline": "…", "points": 4},
  "earlier": {"count": 5, "summary": "Dana did 2 things, 1 call", "entries": [Entry]},
  "happening": [LineItem],
@@ -25,7 +26,7 @@ A client that does not know `line` keeps working: every older key of the payload
 
 ### The queue
 
-`first` are the ids of the cards (in `held` and `items`) that ask **now**, in order; `rest` those that can wait. A card asks unless its add-on made it `can_wait` or its `asks_until` passed (`Card`, `docs/writing-an-addon.md`). At most five ask at once (`QUEUE_MAX`); an approval always does. How long things ask:
+`first` are the ids of the cards (in `held` and `items`) that ask **now**, in order; `rest` those that can wait. A card asks unless its add-on made it `can_wait` or its `asks_until` passed (`Card`, `docs/writing-an-addon.md`). Everything that asks is in `first`: the number is the same as in the notifications (`docs/shade.md`). How long things ask:
 
 | | Asks for |
 |---|---|
@@ -34,7 +35,7 @@ A client that does not know `line` keeps working: every older key of the payload
 | A person's message that can be answered | 24 h |
 | A security notice · any other app's notice | 12 h · 3 h |
 | A call's suggestion | 12 h |
-| Open loops | only while one is due, looks done or has an answer ready to send |
+| Open loops | only while one is due, looks done or has an answer ready to send; what others owe, on its day and the next |
 | The weekly review, savings, the model budget, watch offers, people proposals | never: they wait |
 
 Nothing expires for good: what stopped asking is in `rest`, under "can wait". A task Dana closed herself is not a question: it is an entry of `earlier` with "Not done".
@@ -65,7 +66,7 @@ The same parts, names and order on every surface; the tokens and components are 
 
 1. **Header**: "Today", the date of `day`, the server's `lede`.
 2. **Earlier**: one folded row on the line, its summary; opened, the entries with their note and Undo / "Not done".
-3. **Now**: the one raised block on the line, at the current time. In it, in this order: the briefing row; what is `happening`; the live activities (what waits for the user first, two at most, then "N more going on", which never hides one that waits); the queue: approvals whole, the first other card open with its buttons, the rest of `first` one line each, opening in place; **"N can wait"**, opening `rest` and the payload's `quiet`; the jobs Dana is on (not one whose card asks above); the home controls as one compact row. What asks is never pushed down by what only runs. Nothing asks: one plain sentence, "Nothing needs you right now."
+3. **Now**: the one raised block on the line, at the current time. In it, in this order: **"N things need you"** (`needs`, the same number as in the phone's notifications and on the watch: `docs/shade.md`) over what does: the live activities that ask, approvals whole, the first other card open with its buttons, the rest of `first` one line each, opening in place; the briefing row; what is `happening`; the live activities that only run (two at most, then "N more going on"); **"N good to know"** (`know`), one row that opens them and is gone once opened; **"N can wait"**, opening `rest` and the payload's `quiet`; the jobs Dana is on (not one whose card asks above); the home controls as one compact row. What asks is never pushed down by what only runs. Nothing asks: one plain sentence, "Nothing needs you right now."
 4. **Ahead**: the points on the line. A timed one: its time. A moment: its label, "about 18:45" when said, its items under it. What Dana will do says so ("Dana"). `anytime` comes first as "Today, no set time".
 5. **Tomorrow**: folded with `first`, open when `open`. 
 6. **Someday**: the suggestion as a card, then "N reminders without a time", opening Reminders.

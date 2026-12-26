@@ -1,6 +1,5 @@
 package io.github.ronganam.dana.push
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -28,7 +27,6 @@ object PairAgain {
     private const val TAG = "PairAgain"
     private const val KEY_NEEDED = "pair_again_needed"
     private const val KEY_NOTIFIED = "pair_again_notified"
-    private const val CHANNEL = "dana_important"
     private const val NOTIFICATION_ID = 0x5041
 
     /** What is remembered: whether pairing again is needed and whether the notification was shown. */
@@ -78,14 +76,11 @@ object PairAgain {
 
     private fun show(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.channel_important),
-            NotificationManager.IMPORTANCE_HIGH))
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(EXTRA_OPEN_SCREEN, "settings")
         val text = context.getString(R.string.pair_again_text)
-        val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+        val notification = Shade.builder(context)
             .setContentTitle(context.getString(R.string.pair_again_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

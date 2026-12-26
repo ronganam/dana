@@ -370,6 +370,8 @@ line and in the next briefing). The user can change it, also to never. Every kin
 `per_day`: the kind is counted by itself, not among the day's messages, up to this many a day until the user
 chooses another number, and each is a message of its own (never "3 things", nor a line of the briefing): for what
 is acted on from its notification. `counted` names that number for the user ("Prepared answers").
+`needs`: it asks the user to do something, so its message comes under "Needs you", with a sound; else it is
+good to know: shown without one, with the others (docs/shade.md; the user can change it).
 
 | Field | Type | Default |
 |---|---|---|
@@ -379,6 +381,7 @@ is acted on from its notification. `counted` names that number for the user ("Pr
 | `own_entry` | bool | `False` |
 | `per_day` | int | `0` |
 | `counted` | str | `''` |
+| `needs` | bool | `False` |
 
 ## Functions on the manifest
 
@@ -1286,6 +1289,8 @@ to omit the key from the payload; `extra` adds top-level keys.
 | `extra` | dict of str → any | `{}` |
 | `can_wait` | bool | `False` |
 | `asks_until` | datetime or None | `None` |
+| `about` | str | `''` |
+| `asks` | list of dict of str → any | `[]` |
 
 ### DayItem
 
@@ -1554,7 +1559,9 @@ What a live activity shows (server/docs/live.md, "The activity").
 `selected` is a choice key ("" = the first); `open` an https URL or a
 Dana path ("/israel_rail"); `alert` a key: an update alerts only the
 first time each non-empty value is seen; `ends_at`: it expires by
-itself; `refresh_at`: when the addon's `live_refresh` should run next.
+itself; `refresh_at`: when the addon's `live_refresh` should run next;
+`needs`: it waits for the user now, so it is one of the things that need
+them (docs/shade.md).
 
 | Field | Type | Default |
 |---|---|---|
@@ -1574,6 +1581,7 @@ itself; `refresh_at`: when the addon's `live_refresh` should run next.
 | `alert` | str | `''` |
 | `ends_at` | datetime or None | `None` |
 | `refresh_at` | datetime or None | `None` |
+| `needs` | bool | `False` |
 
 ### live.Countdown
 
@@ -1644,7 +1652,8 @@ actions are ignored).
 
 ### live.Final
 
-What an ended activity leaves behind for a few minutes ("Arrived").
+What an ended activity leaves behind for a few minutes ("Arrived"). `told`: the add-on tells the user itself how
+it ended, so it is no notification of its own.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1652,6 +1661,7 @@ What an ended activity leaves behind for a few minutes ("Arrived").
 | `text` | str | `''` |
 | `tone` | str | `'neutral'` |
 | `open` | str | `''` |
+| `told` | bool | `False` |
 
 ### live.Current
 
@@ -1841,7 +1851,7 @@ One thing to tell `user` unasked. `kind`: `<addon>.<name>` of a declared
 `why`: how Dana knows, for the page. `by`: the last moment it still helps; `until`: when it stops being
 worth anything (both aware). `link`: a path inside Dana it opens. `data`: what the kind's
 `@addon.still_true` needs. `message`: a ready message for a kind with a push of its own; without one it is
-a plain notification.
+a plain notification. `card`: the id of the Now card that is about the same thing (docs/shade.md).
 
 | Field | Type | Default |
 |---|---|---|
@@ -1855,6 +1865,7 @@ a plain notification.
 | `link` | str | `''` |
 | `data` | dict of str → any | `{}` |
 | `message` | Message or None | `None` |
+| `card` | str | `''` |
 
 ### speak.Decision
 
@@ -2575,6 +2586,9 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     },
     "counted": {
      "type": "string"
+    },
+    "needs": {
+     "type": "boolean"
     }
    },
    "required": [

@@ -334,7 +334,7 @@ async def popup_waits() -> None:
         conn.commit()
     signal_history.remember(BOB, "car", "leave", now - datetime.timedelta(minutes=1), source="test")
     await speak.tick(BOB)
-    sent = SEEN["pushes"][n:]
+    sent = [p for p in SEEN["pushes"][n:] if p["kind"] != "shade"]
     check("pop-up: while driving it waits; as the drive ends the review opens, but not for what was answered meanwhile",
           held == [("held", "drive")] * 2 and [(p["kind"], p["data"]["ids"]) for p in sent] == [("suggestions", ["s-drive-kept"])]
           and state("drive-answered")[0] == "dropped", (held, sent))
@@ -345,7 +345,7 @@ async def popup_waits() -> None:
     finally:
         wake.presence = awake
     check("pop-up: nothing for a call too long ago; asleep, it waits for the morning",
-          state("old")[0] == "dropped" and state("night") == ("held", "morning") and len(SEEN["pushes"]) == n + 1,
+          state("old")[0] == "dropped" and state("night") == ("held", "morning") and len([p for p in SEEN["pushes"][n:] if p["kind"] != "shade"]) == 1,
           (state("old"), state("night")))
     with get_db_connection() as conn:  # the next tests count their own
         conn.execute("DELETE FROM call_suggestions WHERE user_id = ? AND id LIKE 's-%'", (BOB.id,))
@@ -408,9 +408,10 @@ async def test_upload_and_processing(client: TestClient) -> None:
     check("pop-up: each owner's phone gets only their own call's suggestions",
           sorted((p["user"], p["data"]["source_id"]) for p in pops) == sorted([(ADMIN.id, a["id"]), (BOB.id, b["id"])])
           and all(set(p["data"]["ids"]) <= {s["id"] for s in (sa if p["user"] == ADMIN.id else sb)} for p in pops), pops)
-    n = len(SEEN["pushes"])
+    n = len(pops)
     check("pop-up: announcing another user's call for Bob sends nothing",
-          not await popups.announce_suggestions(BOB, a["id"], "x", clock.now()) and len(SEEN["pushes"]) == n)
+          not await popups.announce_suggestions(BOB, a["id"], "x", clock.now())
+          and len([p for p in SEEN["pushes"] if p["kind"] == "suggestions"]) == n)
     await popup_waits()
 
     check("people: Bob's call is linked to Bob's person, the first admin's call (same number) is not",

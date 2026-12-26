@@ -154,9 +154,9 @@ class TodayTileService : TileService() {
 }
 
 /**
- * Waiting on you: approvals and permission prompts first (tap to read the
- * exact command and answer in [LiveActivity]), then pending suggestions with
- * Accept / Dismiss ([io.github.ronganam.dana.wear.cards.SuggestionActionActivity]).
+ * Needs you: how many things, and the first of them (tap to read it all and
+ * answer in [LiveActivity]). From a phone that sends no list: the pending
+ * suggestions with Accept / Dismiss ([io.github.ronganam.dana.wear.cards.SuggestionActionActivity]).
  */
 class WaitingTileService : TileService() {
 
@@ -192,7 +192,7 @@ class WaitingTileService : TileService() {
     private fun build(s: DanaSnapshot?): LayoutElementBuilders.LayoutElement {
         val now = System.currentTimeMillis()
         val waiting = WaitingModel.waiting(s, now, WatchWaiting.answers.value)
-        val suggestionCount = s?.suggestionCount ?: 0
+        val suggestionCount = s?.suggestionCount?.takeIf { s.needs == null } ?: 0
         val total = waiting.size + suggestionCount
         val openWaiting = DanaTile.launch(
             "io.github.ronganam.dana.wear.live.LiveActivity",
@@ -216,7 +216,7 @@ class WaitingTileService : TileService() {
             return DanaTile.screen(col.build(), openWaiting)
         }
 
-        val top = s?.suggestions?.firstOrNull()
+        val top = s?.suggestions?.firstOrNull()?.takeIf { s.needs == null }
         if (top == null) {
             col.addContent(DanaTile.text(getString(if (s == null) R.string.open_dana_on_phone else R.string.tile_nothing_waiting), COLOR_INK_SOFT, TILE_LINE_SP, lines = 2))
             return DanaTile.screen(col.build(), openWaiting)

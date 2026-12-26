@@ -24,18 +24,22 @@ data class RingingReminder(
     val triggerType: String = "time",
     val text: String? = null,
     val watchId: String? = null,
+    /** What it is in the list of what needs the user (`task:<id>`; server docs/shade.md). */
+    val need: String? = null,
+    /** Where it belongs: "need" rings, "know" is only in the quiet notification; null from an older server. */
+    val lane: String? = null,
 ) {
     companion object {
         /**
          * The reminders of one `reminder` event, in the server's order: its
          * `reminders`, or the event's own fields when the server sends none.
-         * Entries without a task id are left out.
+         * Entries without a task id are left out, and those that are only good to know.
          */
         fun fromEvent(data: JsonObject): List<RingingReminder> {
             val listed = (data["reminders"] as? JsonArray).orEmpty()
                 .mapNotNull { runCatching { ApiJson.decodeFromJsonElement<RingingReminder>(it) }.getOrNull() }
             val all = listed.ifEmpty { listOfNotNull(runCatching { ApiJson.decodeFromJsonElement<RingingReminder>(data) }.getOrNull()) }
-            return all.filter { it.taskId.isNotBlank() }.distinctBy { it.taskId }
+            return all.filter { it.taskId.isNotBlank() && it.lane != "know" }.distinctBy { it.taskId }
         }
 
         /** A list of reminders as one string (an intent extra). */

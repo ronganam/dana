@@ -187,7 +187,7 @@ async def main() -> None:
                   and "UNTRUSTED_TEXT" in looked[0][1] and "Noa: Are you free tomorrow at 5?" in looked[0][1] and f"Robin: hello!" in looked[0][1] and NOA in looked[0][1], looked)
             check("the writer gets what may be told, and nothing of what is for the user alone", ask and ask.facts == (busy.say,), ask and ask.facts)
             check("the same question is not written for again", await show(ROBIN) == 0 and len(asked) == 1)
-            card = loops_hooks.section_card(ROBIN, clock.now()).to_json()
+            card = loops_hooks.section_card(ROBIN, NowContext(now=clock.now(), hidden={})).to_json()
             option = card["blocks"][0]["options"][0]
             check("the card's option carries the block and the message it answers; the card asks", option["detail"] == "Are you free tomorrow at 5?"
                   and {k: v for k, v in option["draft"].items() if k != "made_at"} == {
@@ -484,7 +484,7 @@ async def main() -> None:
                       and "Dentist" not in repr(asked), (block, asked))
                 check("it is of use until the end of the day they ask about", said and said[0].by == loops.last_moment(answer["by"]), said)
                 data = said[0].message.data if said else {}
-                check("the user is told once, with the texts that a tap sends and nothing else", len(said) == 1 and said[0].title == "Noa is waiting for your answer"
+                check("the user is told once, with the texts that a tap sends and nothing else", len(said) == 1 and said[0].title == "Answer Noa"
                       and data.get("answer") == {"loop_id": loop, "to": "Noa", "made_at": block["made_at"], "options": block["options"]}
                       and "Dentist with Tom" in data["text"] and "Yes: Yes, see you there" in data["text"], data)
                 pushed_as = {**data, "tag": "answer-l1", "answer": {**data["answer"], "loop_id": "l1", "made_at": "2026-12-05T11:30:00+00:00"}} if data else {}
@@ -606,12 +606,12 @@ async def main() -> None:
             # --- Many, and one that is due ------------------------------------------------------
             reset(a)
             a.history = [msg("1", "Are you there?", 3 * HOUR)]
-            for n in range(6):
-                ask_loop(ROBIN, str(n), f"Are you there number {n}?", who=f"Friend {n}", hours=9 - n, source="phone", package="org.telegram", app_name="Telegram", chat="")
+            for n in range(9):
+                ask_loop(ROBIN, str(n), f"Are you there number {n}?", who=f"Friend {n}", hours=12 - n, source="phone", package="org.telegram", app_name="Telegram", chat="")
             loop = ask_loop(ROBIN, "1", "Are you there?")
             await show(ROBIN)
-            check("the question with an answer is on the card, also with many older ones", loops_hooks.on_card(ROBIN, clock.now())[0]["id"] == loop
-                  and len(loops_hooks.on_card(ROBIN, clock.now())) == loops_hooks.NOW_MAX)
+            check("the question with an answer is on the card, also with many older ones", loops_hooks.shown(ROBIN, NowContext(now=clock.now(), hidden={}), "waiting_on_me")[0]["id"] == loop
+                  and len(loops_hooks.shown(ROBIN, NowContext(now=clock.now(), hidden={}), "waiting_on_me")) == 9 > loops_hooks.NOW_MAX, [(l["title"], l["opened_at"]) for l in loops_hooks.shown(ROBIN, NowContext(now=clock.now(), hidden={}), "waiting_on_me")])
             for wrote in (True, False):
                 reset(a)
                 a.history = [msg("1", "Can you send it today?", 3 * HOUR)]

@@ -3,7 +3,9 @@
 :func:`line` arranges what the Now screen already gathered (``core/now.py`` calls it and sends it as the payload's
 ``line``) and what the add-ons tell about the day (``@addon.day_items`` ahead, ``@addon.day_past`` behind) into:
 
-- ``queue``: which cards ask for the user now (:data:`QUEUE_MAX` at most; approvals always) and which can wait;
+- ``queue``: which cards ask for the user now, and which can wait;
+- ``needs``: the same, one entry per thing, with its count: what every device shows as "Needs you", and ``know``: what
+  is good to know and not seen yet (core/shade.py);
 - ``earlier``: what happened since the day began, by Dana and by the user;
 - ``happening``: the events going on now;
 - ``ahead``: the points still to come, at their time, and the moments ("When you leave Work") where the user's own
@@ -22,7 +24,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from core import action_log, briefing, cards, routine, zones
+from core import action_log, briefing, cards, routine, shade, zones
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import parse_time
 from core.db import get_db_connection
@@ -30,7 +32,6 @@ from core.users import User
 
 logger = logging.getLogger(__name__)
 
-QUEUE_MAX = 5
 EARLIER_MAX = 60
 TOMORROW_MAX = 8
 # Tomorrow opens by itself from this hour (before it, only when nothing is left today).
@@ -49,12 +50,13 @@ def bounds(now: datetime.datetime) -> Tuple[datetime.datetime, datetime.datetime
 # --- The queue ------------------------------------------------------------------------------------------
 
 def queue(items: List[Dict[str, Any]], held: List[Dict[str, Any]], now: datetime.datetime,
-          told: Optional[Set[str]] = None) -> Dict[str, Any]:
+          told: Optional[Set[str]] = None, put_away: Optional[Set[str]] = None) -> Dict[str, Any]:
     """``{first, rest}``: the ids of the cards that ask now, in order, and of those that can wait.
 
-    A card asks unless its add-on says it can wait (``can_wait``) or its moment passed (``asks_until``). At most
-    :data:`QUEUE_MAX` ask at once; an approval always does (something waits on the answer). ``told``: the cards the
-    day so far already tells (with their way back)."""
+    A card asks unless its add-on says it can wait (``can_wait``) or its moment passed (``asks_until``). All that ask do: what is
+    counted and notified is what the day shows (core/shade.py). ``told``: the cards the day so far already tells (with
+    their way back). ``put_away``: the kinds the user keeps out of "Needs you"
+    (core/shade.py), whose cards wait."""
     asking: List[Dict[str, Any]] = []
     rest: List[Dict[str, Any]] = []
     # A broken connection waits for the people and the things of the day.
@@ -62,20 +64,9 @@ def queue(items: List[Dict[str, Any]], held: List[Dict[str, Any]], now: datetime
         if item["id"] in (told or ()):
             continue
         until = cards.parse_local(item.get("asks_until"))
-        waits = bool(item.get("can_wait")) or (until is not None and until <= now)
+        waits = bool(item.get("can_wait")) or (until is not None and until <= now) or shade.waits(item, put_away or ())
         (rest if waits else asking).append(item)
-    room = max(0, QUEUE_MAX - sum(1 for i in asking if i.get("kind") == "approval"))
-    first: List[str] = []
-    over: List[str] = []
-    for item in asking:
-        if item.get("kind") == "approval":
-            first.append(item["id"])
-        elif room > 0:
-            first.append(item["id"])
-            room -= 1
-        else:
-            over.append(item["id"])
-    return {"first": first, "rest": over + [i["id"] for i in rest]}
+    return {"first": [i["id"] for i in asking], "rest": [i["id"] for i in rest]}
 
 
 # --- Behind -----------------------------------------------------------------------------------------------
@@ -417,12 +408,14 @@ def _briefing(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
 
 
 def line(user: User, now: datetime.datetime, *, items: List[Dict[str, Any]], held: List[Dict[str, Any]],
-         events: Optional[List[Dict[str, Any]]], ctx: NowContext) -> Dict[str, Any]:
+         events: Optional[List[Dict[str, Any]]], ctx: NowContext, partial: bool = False) -> Dict[str, Any]:
     """The day line of ``user`` (the payload's ``line``, docs/day.md). ``events``: their calendar from yesterday to
-    the day after tomorrow, None when it could not be read (``calendar`` false)."""
+    the day after tomorrow, None when it could not be read (``calendar`` false). ``partial``: some of the cards could
+    not be read, so a device takes nothing away for it."""
     near = events or []
     so_far = earlier(user, now, near, ctx)
-    order = queue(items, held, now, {str(x["act"].get("id")) for x in so_far["entries"] if x.get("act")})
+    order = queue(items, held, now, {str(x["act"].get("id")) for x in so_far["entries"] if x.get("act")}, shade.put_away(user))
+    asking = shade.needs(user, [*held, *items], order["first"])
     asked = {f"task:{i['id'].partition(':')[2]}" for i in items if str(i.get("id") or "").startswith("task:")}
     hook = registry.provider("day_someday", user)
     someday: Optional[Dict[str, Any]] = None
@@ -431,6 +424,7 @@ def line(user: User, now: datetime.datetime, *, items: List[Dict[str, Any]], hel
             someday = hook.func(user, now, ctx.hidden, len(order["first"]))
         except Exception as e:
             logger.warning(f"Someday of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
-    return {"day": routine.day_of(now).isoformat(), "queue": order, "briefing": _briefing(user, now),
+    return {"day": routine.day_of(now).isoformat(), "queue": order,
+            "needs": {"count": len(asking), "items": asking, **({"partial": True} if partial else {})}, "know": shade.known(user), "briefing": _briefing(user, now),
             "earlier": so_far, **ahead(user, now, near, ctx, asked), "someday": someday,
             "calendar": events is not None}

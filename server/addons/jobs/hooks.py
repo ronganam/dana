@@ -24,7 +24,7 @@ from addons.jobs.addon import addon
 logger = logging.getLogger(__name__)
 
 TICK = datetime.timedelta(seconds=30)
-MAX_NOW = 5
+MAX_NOW = 12
 
 
 @addon.job(every=TICK)
@@ -57,7 +57,7 @@ def now_card(user: User, job: Dict[str, Any]) -> Optional[Card]:
     return Card(id=f"job:{job['id']}", kind="job", source=source,
                 title=cards.clip(job["ask"] or "Dana needs you for this job", 160), why=job["state"] or "",
                 primary=cards.action("answer", "Answer", client=True), secondary=[open_job], schedulable=False,
-                ref=ref)
+                ref=ref, about="jobs.waiting")
 
 
 @addon.now_cards(order=15)

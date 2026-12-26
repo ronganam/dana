@@ -82,13 +82,14 @@ def _set_state(conn: sqlite3.Connection, user: User, slot: str, value: str) -> N
 
 
 async def send_digest(user: User, since_iso: str) -> bool:
-    """Send ``user``'s digest since ``since_iso`` to them (Telegram) and their phone."""
+    """Send ``user``'s digest since ``since_iso`` to them (Telegram) and their phone (an app that knows lanes shows none:
+    what needs them is there by itself, docs/shade.md)."""
     d = build_digest(user, since_iso)
     if not d or (d["needs_you"] == 0 and d["pending_suggestions"] == 0 and d["suggested_dismiss"] < 5):
         return False
     await notify(user, "🔔 Notifications digest\n\n" + d["text"])
     await push.notify(user, "🔔 Notifications digest", d["text"], tag="dana_digest", channel="digest",
-                      wait_while_asleep=True)
+                      wait_while_asleep=True, lane="off")
     return True
 
 

@@ -449,7 +449,7 @@ def _shown_text(asked: str, block: Mapping[str, Any]) -> str:
 async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key: str, due: str = "") -> Optional[speak.Decision]:
     """Say that somebody waits, with the answer there is and its buttons. ``due``: said first, at the question's deadline."""
     loop_id, d = row["id"], cards.loads(row["draft"], {})
-    title = f"{helpers.one_line(block['to'])} is waiting for your answer"
+    title = f"Answer {helpers.one_line(block['to'])}"
     text = _shown_text(f"{due}: {row['detail']}" if due else row["detail"], block)
     data = {"title": title, "text": text, "tag": tag(loop_id), "channel": "messages", "open": "/loops"}
     # Also with something missing: the text is then what one says for now (style/compose.py), never one with a gap.
@@ -460,7 +460,7 @@ async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key
         READY, key=key, title=title, text=row["detail"],
         why=f"Asked on {block['app']} at {asked.astimezone(clock.get_timezone()).strftime('%H:%M')}, not answered since",
         by=by, link="/loops", data={"id": loop_id, "made_at": block["made_at"]},
-        message=notify.Message(text=f"{title}\n{text}", kind="notify", data=data)))
+        card=f"loop:{loop_id}", message=notify.Message(text=f"{title}\n{text}", kind="notify", data=data, card=f"loop:{loop_id}")))
 
 
 async def still_waits(user: User, loop_id: str, made_at: str) -> bool:

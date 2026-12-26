@@ -117,7 +117,8 @@ def matter_cards(user: User, ctx: NowContext) -> List[Card]:
         out.append(Card(f"matter:{f['id']}", "matter", "Matters", cards.clip(f["title"], 160), why=f["text"],
                         primary=cards.action("fix", f["fix"]["label"]), secondary=[cards.action("fine", "Leave it")],
                         schedulable=False, can_wait=by is None or by - ctx.now > datetime.timedelta(days=1),
-                        ref={"type": "matter", "id": f["matter_id"]}))
+                        ref={"type": "matter", "id": f["matter_id"]},
+                        about=f"{store.ADDON}.{CANCEL_BY}" if f["kind"] == CANCEL_BY else ""))
     return out[:MAX_CARDS]
 
 

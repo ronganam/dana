@@ -64,6 +64,22 @@ check("the header: Today, the date of the line's day (it turns at 04:00), the se
 check("the header leaves out a lede that only says what the Now block says", N.header({ lede: "Nothing needs you right now." }).lede === "");
 check("the calm line only when nothing asks", N.calmLine([]) === "Nothing needs you right now." && N.calmLine([{ id: "a" }]) === "");
 
+// --- What needs the user, what is good to know (server/docs/shade.md) ---------------------------------
+const FIX = JSON.parse(fs.readFileSync(path.join(here, "fixtures/day_web.json"), "utf8"));
+check("what needs the user is the server's one list", eq(N.needsOf(FIX).map(n => n.title), ["Reply to Gal", "Send the signed form"]));
+check("without what was just answered here: a card with its asks, a live activity",
+      eq(N.needsOf(FIX, new Set(["task:t-fired"])).map(n => n.key), ["notif:n-gal"])
+      && N.needsOf({ line: { needs: { items: [{ key: "loop:1", card: "loops" }, { key: "loop:2", card: "loops" }, { key: "live:a", live: "a" }] } } }, ["loops", "a"]).length === 0);
+check("from an older server: the cards that ask", eq(N.needsOf({ items: [{ id: "a", title: "A" }, { id: "b", title: "B" }], line: { queue: { first: ["a"], rest: ["b"] } } }).map(n => n.key), ["a"]));
+check("a card about several things says each under its line, one about one thing nothing", N.holds({ line: { needs: { items: [
+  { key: "loop:1", card: "loops:open", title: "Reply to Maya" }, { key: "loop:2", card: "loops:open", title: "Call back Gal" }, { key: "task:1", card: "task:1", title: "Water the plants" }] } } }, "loops:open")
+  === "Reply to Maya · Call back Gal" && N.holds({ line: { needs: { items: [{ key: "task:1", card: "task:1", title: "x" }] } } }, "task:1") === "" && N.holds({}, "a") === "");
+check("the heading counts them, in the phone's words", N.needLine(1) === "1 thing needs you" && N.needLine(3) === "3 things need you" && N.needLine(0) === "");
+check("good to know: one row, none when nothing is new",
+      eq(N.knowRow({ line: { know: { count: 2, ids: ["k1", "k2"], open: "/screens/essentials/told", lines: [{ title: "Arrived at Work" }, { title: "Tests pass" }] } } }),
+         { title: "2 good to know", sub: "Arrived at Work · Tests pass", ids: ["k1", "k2"], open: "/screens/essentials/told" })
+      && N.knowRow(FIX) === null && N.knowRow({}) === null);
+
 // --- The line (the server's fixture) -------------------------------------------------------------------
 const LINE = JSON.parse(fs.readFileSync(path.join(here, "fixtures/day_web.json"), "utf8")).line;
 const v = N.lineView({ line: LINE }, 0);
@@ -224,6 +240,8 @@ check("checks: the user's own ticks", eq(N.actBody(REVIEW, REVIEW.primary, { che
 
 const opens = (type) => ({ task: "tasks", call: "calls" }[type] || null);
 const target = (item, action, expanded) => plain(N.clientTarget(item, action, { expanded, opens }));
+check("something Dana told that leads somewhere: its path", eq(target({ id: "note:1" }, { action: "go", args: { path: "/loops" } }), { type: "path", path: "/loops" })
+      && target({ id: "note:1" }, { action: "go" }).type === "none");
 check("reply cannot be done on the web", target({ id: "notif:1", ref: { type: "notification" } }, { action: "reply", client: true }).type === "reply"
       && N.canDo({ action: "reply", client: true }) === false && N.canDo({ action: "dismiss" }) === true);
 check("an approval's open goes to its thread", eq(target({ ref: { type: "thread", id: "main" } }, { action: "open", client: true }), { type: "session", id: "main" }));

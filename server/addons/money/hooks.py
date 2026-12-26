@@ -36,7 +36,7 @@ from addons.money.addon import addon
 
 logger = logging.getLogger(__name__)
 
-MAX_MONEY = 3
+MAX_MONEY = 6
 MONEY_DAYS = 3
 MAX_SAVINGS = 2
 SAVINGS_DUE_DAYS = 14
@@ -97,7 +97,7 @@ def unusual_cards(user: User, now: datetime.datetime, hidden: Dict[str, Any]) ->
             title=u["title"], why=u["why"][:1].upper() + u["why"][1:],
             primary=cards.action("choose", "It's expected"),
             secondary=[cards.action("open", "Ask Dana", client=True)], schedulable=False,
-            ref={"type": "transaction", "id": t["id"]},
+            ref={"type": "transaction", "id": t["id"]}, about="money.unusual",
             blocks=[{"type": "facts", "label": "Charge", "items": facts}, choice_block(t)],
         ))
     return out[:MAX_MONEY]

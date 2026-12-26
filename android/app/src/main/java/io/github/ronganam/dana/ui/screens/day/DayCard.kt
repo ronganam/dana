@@ -98,6 +98,8 @@ fun DayCard(
     open: Boolean,
     handlers: NowHandlers,
     modifier: Modifier = Modifier,
+    /** What a card about several things asks, one by one: said under its closed line, so the count over the cards adds up. */
+    holds: List<String> = emptyList(),
     onToggle: (() -> Unit)? = null
 ) {
     val c = circuitColors
@@ -109,7 +111,7 @@ fun DayCard(
     Swipeable(item, handlers, surface, modifier) {
         CompositionLocalProvider(LocalNodeSurface provides surface) {
             Column(Modifier.fillMaxWidth().animateContentSize(Motion.base())) {
-                if (open) CardBody(item, draft, handlers, onToggle) else ClosedLine(item, onToggle)
+                if (open) CardBody(item, draft, handlers, onToggle) else ClosedLine(item, holds, onToggle)
             }
         }
     }
@@ -117,7 +119,7 @@ fun DayCard(
 
 /** Closed: the lead and the title on one line; who and when come when it opens (a screen reader hears them now). */
 @Composable
-private fun ClosedLine(item: NowItem, onToggle: (() -> Unit)?) {
+private fun ClosedLine(item: NowItem, holds: List<String>, onToggle: (() -> Unit)?) {
     val c = circuitColors
     Row(
         Modifier.fillMaxWidth()
@@ -127,13 +129,11 @@ private fun ClosedLine(item: NowItem, onToggle: (() -> Unit)?) {
     ) {
         ItemLead(item)
         Spacer(Modifier.width(12.dp))
-        Text(
-            item.title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content, textAlign = contentEdge(item.title)),
-            color = c.ink,
-            maxLines = titleLines(),
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+        ContentTitle(
+            item.title, supporting = holds.joinToString(" · ").ifBlank { null },
+            titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+            supportingStyle = MaterialTheme.typography.bodyMedium, titleLines = titleLines(), supportingLines = 2,
+            titleColor = c.ink, supportingColor = c.inkSoft, modifier = Modifier.weight(1f)
         )
         Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = c.inkSoft, modifier = Modifier.padding(start = 8.dp).size(24.dp))
     }

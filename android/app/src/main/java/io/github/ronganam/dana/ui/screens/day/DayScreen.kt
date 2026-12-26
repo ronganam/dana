@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -52,7 +53,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
@@ -69,6 +72,7 @@ import io.github.ronganam.dana.data.jobs.JobTone
 import io.github.ronganam.dana.data.jobs.NowJobs
 import io.github.ronganam.dana.data.models.HomeControls
 import io.github.ronganam.dana.data.models.HomeTile
+import io.github.ronganam.dana.data.models.LineKnow
 import io.github.ronganam.dana.data.models.LineSomeday
 import io.github.ronganam.dana.data.models.LineTomorrow
 import io.github.ronganam.dana.data.models.NowAction
@@ -111,6 +115,8 @@ import java.time.format.DateTimeFormatter
 class DayState(
     val line: TodayLine?,
     val cards: DayCards?,
+    /** How many things need the owner: the same number as in the shade and on the watch. */
+    val needs: Int,
     val someday: LineSomeday?,
     val lede: String?,
     /** Running live activities (waiting first). */
@@ -150,6 +156,8 @@ class DayActions(
     val answer: (PastEntry.Act) -> Unit = {},
     /** A path inside Dana an entry leads to ("/money"). */
     val openPath: (String) -> Unit = {},
+    /** The things good to know, opened: seen from now on. */
+    val openKnow: (LineKnow) -> Unit = {},
     val quietAct: (QuietEntry, NowAction) -> Unit = { _, _ -> },
     val home: HomeHandlers? = null,
     /** Every pinned home control (a page). */
@@ -297,8 +305,9 @@ private fun Noticed(e: PastEntry, state: DayState, actions: DayActions) {
 
 /**
  * Now: the current time on the line and the day's one raised block, in the
- * fixed order: the briefing, what is happening, what is live, the cards that
- * ask, what can wait, the jobs, the home controls.
+ * fixed order: what needs the owner (how many, then each with its buttons),
+ * the briefing, what is happening, what runs, what is good to know, what can
+ * wait, the jobs, the home controls.
  */
 @Composable
 private fun NowPart(state: DayState, handlers: NowHandlers, live: LiveHandlers, actions: DayActions, modifier: Modifier = Modifier) {
@@ -318,15 +327,41 @@ private fun NowPart(state: DayState, handlers: NowHandlers, live: LiveHandlers, 
             val cards = state.cards
             if (line == null || cards == null) BlockSentence(if (state.failed) "Can't reach Dana. Pull to try again." else "Looking…")
             else {
+                val waiting = state.live.filter { it.waiting }
+                if (state.needs == 0 && cards.asks == 0 && waiting.isEmpty()) BlockSentence("Nothing needs you right now.")
+                else {
+                    if (state.needs > 0) NeedsHeading(state.needs)
+                    waiting.forEach { r -> key("l" + r.id) { LiveWaitingRow(r, live) } }
+                    Queue(cards, state, handlers, actions)
+                }
                 GoingOn(line, state, live, actions)
-                Queue(cards, state, handlers, actions)
-                if (cards.asks == 0 && state.live.none { it.waiting }) BlockSentence("Nothing needs you right now.")
+                line.know?.let { GoodToKnow(it, actions) }
                 if (cards.waits > 0) CanWait(cards, state, handlers, actions)
                 state.jobs?.let { Jobs(it, actions) }
                 state.home?.takeIf { it.pinned.isNotEmpty() }?.let { h -> actions.home?.let { HomeRow(h, it, actions.allHome) } }
             }
         }
     }
+}
+
+/** "3 things need you", over what does: the first words of the block, so a glance is enough. */
+@Composable
+private fun NeedsHeading(count: Int) {
+    Text(
+        DayModel.needWords(count), style = MaterialTheme.typography.titleMedium, color = circuitColors.warm,
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)
+            .semantics { heading(); liveRegion = LiveRegionMode.Polite }
+    )
+}
+
+/** What Dana told quietly since the owner last looked: one row, gone once opened. */
+@Composable
+private fun GoodToKnow(know: LineKnow, actions: DayActions) {
+    NowRowLayout(
+        title = "${know.count} good to know", supporting = know.titles.joinToString(" · ").ifBlank { null },
+        leading = { IconCircle(Icons.Outlined.Info, circuitColors.inkSoft) },
+        onClickLabel = "See them", onClick = { actions.openKnow(know) }, dense = true
+    )
 }
 
 @Composable
@@ -337,7 +372,7 @@ private fun BlockSentence(text: String) {
     )
 }
 
-/** The briefing's row, what is happening and the live activities (one waiting for an OK first; past two, "N more going on"). */
+/** The briefing's row, what is happening and what only runs (past two, "N more going on"). */
 @Composable
 private fun GoingOn(line: TodayLine, state: DayState, live: LiveHandlers, actions: DayActions) {
     val c = circuitColors
@@ -358,10 +393,9 @@ private fun GoingOn(line: TodayLine, state: DayState, live: LiveHandlers, action
         }
     }
     var all by rememberSaveable { mutableStateOf(false) }
-    val (first, more) = NowLive.strip(state.live)
-    (if (all) state.live else first).forEach { r ->
-        key("l" + r.id) { if (r.waiting) LiveWaitingRow(r, live) else LiveRow(r, live) }
-    }
+    val running = state.live.filterNot { it.waiting }
+    val (first, more) = NowLive.strip(running)
+    (if (all) running else first).forEach { r -> key("l" + r.id) { LiveRow(r, live) } }
     if (more > 0) Box(Modifier.padding(start = 4.dp)) { TextAction(if (all) "Show fewer" else "$more more going on", c.accent) { all = !all } }
 }
 
@@ -407,7 +441,7 @@ private fun Queue(cards: DayCards, state: DayState, handlers: NowHandlers, actio
         key(item.id) {
             DayCard(
                 item, state.drafts[item.id], open = item.id == first || item.id == state.openId, handlers,
-                Modifier.riseIn(item.id in fresh),
+                Modifier.riseIn(item.id in fresh), holds = DayModel.holds(state.line, item.id),
                 onToggle = if (item.id == first) null else ({ handlers.open(item) })
             )
         }

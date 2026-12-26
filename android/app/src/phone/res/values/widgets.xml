@@ -4,8 +4,8 @@
     <string name="widget_ask_desc">Tap to talk or type to Dana</string>
     <string name="widget_today">Today</string>
     <string name="widget_today_desc">Morning briefing, next events and what\'s due — tick tasks off</string>
-    <string name="widget_waiting">Waiting on you</string>
-    <string name="widget_waiting_desc">Suggestions from calls and notifications — accept or dismiss</string>
+    <string name="widget_waiting">Needs you</string>
+    <string name="widget_waiting_desc">What needs you now, the same list as in your notifications</string>
     <string name="widget_people">People</string>
     <string name="widget_people_desc">Your pinned people — open their page or call</string>
     <string name="widget_inbox">Messages</string>

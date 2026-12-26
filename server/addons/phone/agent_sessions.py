@@ -434,7 +434,7 @@ def permission_activity(entry: Dict[str, Any], req: agent_permissions.Request) -
     context = _cut_left(f"{where} · {req.cwd}" if req.cwd else where, live.MAX_CONTEXT)
     return live.Activity(
         title=_line(f"Needs you · {_title(entry)}", live.MAX_TITLE), text=text, context=context, icon="bot",
-        tone="warn", chip="Allow?", countdown=live.Countdown(req.deadline_at, "Time to answer"),
+        tone="warn", needs=True, chip="Allow?", countdown=live.Countdown(req.deadline_at, "Time to answer"),
         actions=tuple(live.Action(f"{a}.{req.id}", labels[a]) for a in answers), open=entry["open_url"],
         alert=f"permission:{req.id}", ends_at=req.deadline_at + datetime.timedelta(seconds=30))
 
@@ -472,7 +472,7 @@ def activity_of(entry: Dict[str, Any]) -> live.Activity:
         title=_line(f"Needs you · {_title(entry)}" if waiting else _title(entry), live.MAX_TITLE),
         text=_line(" · ".join(p for p in parts if p), live.MAX_TEXT),
         context=_line(" · ".join(p for p in (AGENT_NAMES[entry["agent"]], entry["project"]) if p), live.MAX_CONTEXT),
-        icon="bot", tone="warn" if waiting else "neutral", since=_when(entry["started_at"]),
+        icon="bot", tone="warn" if waiting else "neutral", needs=waiting, since=_when(entry["started_at"]),
         chip=chip if len(chip) <= live.MAX_CHIP else "", progress=_progress(entry, waiting),
         actions=(live.Action("stop", "Hide", kind="stop"),), open=entry["open_url"],
         alert=f"waiting:{entry['rev']}" if waiting else "",

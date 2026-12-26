@@ -1007,6 +1007,8 @@ button.day-item:focus-visible, .day-fold:focus-visible, .now-card-head:focus-vis
 .day-block .dn-item:hover, .day-block .lv-card.can-open:hover { background: rgb(var(--ink-rgb) / .05); }
 .day-happening { padding: 6px 8px; }
 .day-happening .day-item { margin: 0; padding: 8px; }
+.now-needs-h { margin: 0; padding: 16px 16px 4px; font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--warm); }
+.now-needs > .now-live { padding-bottom: 4px; }
 .now-calm { padding: 20px; font-size: 18px; line-height: 1.45; color: var(--ink); }
 .now-approvals { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
 .now-card.now-approval { display: block; padding: 0; outline: none; border-radius: var(--r-16); }
@@ -1025,6 +1027,8 @@ button.day-item:focus-visible, .day-fold:focus-visible, .now-card-head:focus-vis
 .now-card-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 16px; text-align: start; color: var(--ink); border-radius: var(--r-12); transition: var(--t-state); }
 button.now-card-head:hover { background: rgb(var(--ink-rgb) / .05); }
 .now-card-head .now-title { flex: 1; min-width: 0; }
+.now-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.now-head-text > * { text-align: start; }
 .now-card.folded .now-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .now-card.open .now-card-head { align-items: flex-start; padding-top: 12px; }
 .now-card.open .now-card-head .now-title { padding-top: 5px; }
@@ -1041,7 +1045,7 @@ button.now-card-head:hover { background: rgb(var(--ink-rgb) / .05); }
   background: rgb(var(--hue-rgb, var(--accent-rgb)) / var(--tint-a)); color: var(--hue, var(--accent)); position: relative; overflow: hidden;
 }
 .now-lead svg { width: 20px; height: 20px; }
-/* The briefing row, first in the block: opens the full-screen briefing (static/briefing.js, moments.css). */
+/* The briefing row: opens the full-screen briefing (static/briefing.js, moments.css). */
 .now-brief .now-brief-row { min-height: 72px; }
 .now-brief .now-brief-lead { background: var(--accent-tint); color: var(--accent); }
 .now-lead.small { width: 32px; height: 32px; border-radius: var(--r-8); }

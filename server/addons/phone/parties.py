@@ -12,10 +12,12 @@ come from any dialer or chat app's notification in Android's standard
 ``missed_call`` category; which of its title and text names the caller differs
 by app (one shows "Missed call" over the name, another the name over "Missed
 voice call"), so :func:`missed_caller` takes the field that is a number or a
-known person, else the one that is not the app's repeated label.
+known person, else the one that is not the app's repeated label; one that counts
+several calls names the callers in its other field (:func:`missed_callers`).
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional
@@ -157,8 +159,40 @@ def _labels(conn: sqlite3.Connection, user: User, package: str) -> List[str]:
     return [v for v, n in seen.items() if n >= 2]
 
 
+# What a missed call's notification says around the name: how many calls ("4 missed calls", then the callers in the
+# other field), "Missed voice call from Noa", and the bare label. English and Hebrew, as the phone's apps write them.
+_COUNT = re.compile(r"^\d+\s+(?:missed\b.*\bcalls?|unanswered\b.*|שיחות\b.*)$", re.I)
+_FROM = re.compile(r"^(?:\d+\s+)?(?:missed\s+(?:\w+\s+){0,2}calls?\s+from\s+|שיח(?:ה|ות)\s.*?שלא\s+נענ(?:תה|ו)\s+(?:מאת\s+|מ[-־]?\s*))(.+)$", re.I)
+_LABEL = re.compile(r"^(?:missed\s+(?:\w+\s+){0,2}calls?|שיחה\s.*?שלא\s+נענתה)$", re.I)
+_MARKS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_AND = re.compile(r"\s*,\s*|\s+and\s+|\s+&\s+")
+MAX_CALLERS = 5
+
+
+def _plain(value: Any) -> str:
+    return " ".join(_MARKS.sub("", str(value or "")).split())
+
+
+def missed_callers(user: User, n: Mapping[str, Any]) -> List[Party]:
+    """The callers of ``user``'s missed-call notification ``n``: one that counts several calls names them all."""
+    fields = {k: _plain(n.get(k)) for k in ("sender", "title", "text")}
+    counted = any(_COUNT.match(fields[k]) for k in ("title", "text"))
+    out: List[Party] = []
+    names = [f for k, f in fields.items() if k != "sender" and f and not _COUNT.match(f) and not _LABEL.match(f)]
+    if counted and not fields["sender"] and names:
+        for name in [x for x in _AND.split(names[0]) if x][:MAX_CALLERS]:
+            p = party(user, _FROM.sub(r"\1", name))
+            if p and not any(same({"person_id": o.person_id, "phone": o.phone, "who_key": o.who_key}, p) for o in out):
+                out.append(p)
+        return out
+    if counted and not names and not fields["sender"]:
+        return []  # it says how many called, not who
+    p = missed_caller(user, {**n, **{k: "" if _COUNT.match(f) else _FROM.sub(r"\1", f) for k, f in fields.items()}})
+    return [p] if p else []
+
+
 def missed_caller(user: User, n: Mapping[str, Any]) -> Party:
-    """The caller of ``user``'s missed-call notification ``n``."""
+    """The one caller of ``user``'s missed-call notification ``n``."""
     fields = [f for f in ((n.get("sender") or "").strip(), (n.get("title") or "").strip(),
                           (n.get("text") or "").strip()) if f]
     for f in fields:

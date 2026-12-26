@@ -399,12 +399,11 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
     if parties.is_missed_call(n):
         if decision.get("bucket") == "dismiss" or not _fresh(when, now):
             return None
-        who = parties.missed_caller(user, n)
-        if not who:
-            return None
-        return open_loop(user, direction="waiting_on_me", source="missed_call", source_id=n["id"],
-                         source_key=f"missed:{n['id']}", who=who, title=f"Call back {who.who}", app=n.get("app_name") or "",
-                         detail="", opened_at=when, merge=("missed_call",), fold=True, now=now)
+        opened = [open_loop(user, direction="waiting_on_me", source="missed_call", source_id=n["id"],
+                            source_key=f"missed:{n['id']}" + (f":{i}" if i else ""), who=who, title=f"Call back {who.who}",
+                            app=n.get("app_name") or "", detail="", opened_at=when, merge=("missed_call",), fold=True, now=now)
+                  for i, who in enumerate(parties.missed_callers(user, n))]
+        return next((x for x in opened if x), None)
     if n.get("is_group") or not (n.get("sender") or "").strip():
         return None
     s = decision.get("signals") or {}
@@ -793,7 +792,7 @@ async def _say_due(user: User, row: Mapping[str, Any]) -> None:
     head = "Waiting on you" if row["direction"] == "waiting_on_me" else f"Waiting on {row['who']}"
     due = "due now" if len(row["deadline"]) > 10 else "due today"
     await speak.say(user, speak.Say(
-        "phone.loop_due", key=f"{row['id']}:{row['deadline']}", title=row["title"], text=f"{head}, {due}",
+        "phone.loop_due", card=f"loop:{row['id']}", key=f"{row['id']}:{row['deadline']}", title=row["title"], text=f"{head}, {due}",
         why=FROM.get(row["source"], ""), by=last_moment(row["deadline"]), link="/loops", data={"id": row["id"]}))
 
 

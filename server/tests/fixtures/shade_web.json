@@ -1,0 +1,80 @@
+{
+ "at": "2030-01-01T10:00:00+00:00",
+ "count": 5,
+ "needs": [
+  {
+   "key": "task:7",
+   "card": "task:7",
+   "title": "Water the plants",
+   "text": "Due 10:00",
+   "open": "/",
+   "tag": "reminder-7",
+   "acts": [
+    {
+     "id": "task:7",
+     "action": "done",
+     "label": "Done"
+    }
+   ]
+  },
+  {
+   "key": "loop:3",
+   "card": "loops",
+   "title": "Answer Maya",
+   "text": "Are you coming on Friday?",
+   "open": "/",
+   "tag": "answer-3"
+  },
+  {
+   "key": "loop:4",
+   "card": "loops",
+   "title": "Call back Gal",
+   "text": "Missed call at 09:40",
+   "open": "/",
+   "phone": "+10000000000"
+  },
+  {
+   "key": "note:abc",
+   "card": "note:abc",
+   "title": "Your train changed platform",
+   "text": "The 17:59 leaves from platform 3",
+   "open": "/",
+   "tag": "watch-1",
+   "rev": 2,
+   "acts": [
+    {
+     "id": "note:abc@2",
+     "action": "done",
+     "label": "Got it"
+    }
+   ]
+  },
+  {
+   "key": "notif:n1",
+   "card": "notif:n1",
+   "title": "Reply to Noa",
+   "text": "Chat",
+   "open": "/",
+   "elsewhere": true
+  }
+ ],
+ "know": {
+  "count": 2,
+  "ids": [
+   "k1",
+   "k2"
+  ],
+  "open": "/screens/essentials/told",
+  "lines": [
+   {
+    "title": "Arrived at Work",
+    "text": ""
+   },
+   {
+    "title": "Coding session finished",
+    "text": "Tests pass",
+    "open": "/"
+   }
+  ]
+ }
+}

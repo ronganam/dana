@@ -64,9 +64,9 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
                               "Push notifications from Dana on your phone"),
                     reconnect_fix=Fix.screen("devices", "Open Devices"),
                     events=PHONE_EVENTS,
-                    says=(SayKind("answer_ready", "Someone waits for your answer", level="now", per_day=10, counted="Prepared answers"),
-                          SayKind("loop_due", "An answer or promise is due", level="now"),
-                          SayKind("call_suggestions", "Suggestions from a call that ended", level="now")),
+                    says=(SayKind("answer_ready", "Someone waits for your answer", level="now", per_day=10, counted="Prepared answers", needs=True),
+                          SayKind("loop_due", "An answer, a call or a promise is due", level="now", needs=True),
+                          SayKind("call_suggestions", "Suggestions from a call that ended", level="now", needs=True)),
                     prompt_parts=(
                         PromptPart("tools", "call/voice memo history", rank=60),
                         PromptPart("read_examples", "searching calls", rank=20),

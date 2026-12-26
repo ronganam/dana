@@ -8,6 +8,8 @@ notification, ``NOTIFICATION_ALERT_STYLE``), at most
 alert again at ``NOTIFICATION_RENUDGE_MINUTES`` while the user hasn't seen it,
 once per user with ``phone``. Never escalated:
 
+- a bot, a channel or a work tool in a chat, however urgent it sounds (:func:`takes_over`): it stays the app's own
+  notification. A person who needs the user, and what is missed within minutes (the door, an alarm), take the screen;
 - what the phone already rings: an alarm, a call, a reminder or calendar
   event (Android's notification category, :data:`RINGS`);
 - a **kind** (app + the triage's category) whose alerts the user keeps
@@ -97,6 +99,27 @@ def wakes_for(n: Dict[str, Any]) -> bool:
         return float(tri.get("urgent_request") or 0) >= triage.YES and float(tri.get("from_person") or 0) >= triage.YES
     except (TypeError, ValueError):
         return False
+
+
+# Where people and bots write alike: only a person takes the screen from there.
+CHATS = ("work", "personal_message")
+
+
+def takes_over(user: User, n: Dict[str, Any]) -> bool:
+    """Whether an urgent ``n`` may take ``user``'s whole screen: always from an app in ``NOTIFICATION_URGENT_APPS`` or one
+    they marked important or ``alert``; from a chat or a work tool only when a person wrote it, or when they asked for
+    this kind's alerts ("Alert again")."""
+    tri = _tri(n)
+    if n.get("package") in URGENT_APPS or tri.get("rule") in ("alert", "important"):
+        return True
+    try:
+        if (n.get("category") or "other") not in CHATS or float(tri.get("from_person") or 0) >= triage.YES:
+            return True
+    except (TypeError, ValueError):
+        pass
+    with get_db_connection() as conn:
+        chosen = _kind_row(conn, user, *_kind(n))
+    return bool(chosen and chosen["state"] == "alerting")
 
 
 def _kind(n: Dict[str, Any]) -> tuple:
@@ -210,9 +233,9 @@ def set_kind(user: User, package: str, category: str, state: str) -> Dict[str, A
 async def escalate(user: User, n: Dict[str, Any]) -> bool:
     """Push ``user``'s urgent notification (or one from an "alert" app) to
     their phone's full-screen alert once (rate limited per user), unless the
-    phone already rings for it, its kind is stopped, or they are asleep and it
-    can't wait (:func:`wakes_for`)."""
-    if not ESCALATE or n.get("escalated_at") or rings(n):
+    phone already rings for it, it is a bot in a chat (:func:`takes_over`), its kind is stopped, or they are asleep and
+    it can't wait (:func:`wakes_for`)."""
+    if not ESCALATE or n.get("escalated_at") or rings(n) or not takes_over(user, n):
         return False
     if not kind_allowed(user, n):
         return False

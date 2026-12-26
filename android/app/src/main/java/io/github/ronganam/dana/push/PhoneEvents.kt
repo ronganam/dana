@@ -1,7 +1,6 @@
 package io.github.ronganam.dana.push
 
 import io.github.ronganam.dana.data.network.ServerConfig
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -50,7 +49,7 @@ object PhoneEvents {
     private const val REFRESH_MS = 7L * 24 * 3600 * 1000
     private val lock = Mutex()
     /** Events that change what Now / Notifications show (they refresh when one arrives). */
-    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "weekly_review", "context_card", "browser", "notify_clear")
+    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "weekly_review", "context_card", "browser", "notify_clear", "shade")
 
     private fun configured(context: Context): Boolean = ServerConfig.load(context).isConfigured
 
@@ -125,8 +124,13 @@ object PhoneEvents {
         ServerConfig.prefs(context).edit { if (problem == null) remove(KEY_PROBLEM) else putString(KEY_PROBLEM, problem) }
     }
 
-    /** Fetch and show everything newer than the last handled event. */
+    /** Fetch and show everything newer than the last handled event, then what an expired one would have said ([Shade.sync]). */
     suspend fun catchUp(context: Context) {
+        fetch(context)
+        if (configured(context) && ServerConfig.prefs(context).contains(KEY_SEQ)) Shade.sync(context)
+    }
+
+    private suspend fun fetch(context: Context) {
         if (!configured(context)) return
         val prefs = ServerConfig.prefs(context)
         if (!prefs.contains(KEY_SEQ)) return  // not registered yet
@@ -162,7 +166,7 @@ object PhoneEvents {
                 }
                 for (ev in events) {
                     try {
-                        dispatch(context, ev.type, ev.data)
+                        dispatch(context, ev.type, ev.data, ShadeState.millis(ev.createdAt).takeIf { it > 0 } ?: System.currentTimeMillis())
                     } catch (e: Exception) {
                         Log.e(TAG, "Event ${ev.seq} (${ev.type}) failed", e)
                     }
@@ -173,48 +177,57 @@ object PhoneEvents {
         }
     }
 
-    private suspend fun dispatch(context: Context, type: String, d: JsonObject) {
+    /** [at]: when the server made the event (epoch ms). */
+    private suspend fun dispatch(context: Context, type: String, d: JsonObject, at: Long) {
         fun s(k: String) = d.text(k)?.takeIf { it.isNotBlank() }
         Log.i(TAG, "Event: $type")
-        val say = if (type == "notify") Say.from(d) else null
-        if (type in REFRESHING || say != null) io.github.ronganam.dana.data.sync.LiveRefresh.ping(type)
+        val lane = Lane.of(d)
+        val need = NeedRef.from(d, at)
+        // Good to know: the one quiet notification has it (the `shade` event); here only what the app keeps of it.
+        val shown = lane != Lane.KNOW
+        if (type in REFRESHING || type == "notify" && (lane != Lane.NONE || Say.from(d) != null)) io.github.ronganam.dana.data.sync.LiveRefresh.ping(type)
         when (type) {
             "alert" -> NotificationAlertReceiver.Alert.from(d)?.let { NotificationAlertReceiver.show(context, it) }
             "suggestions" -> {
                 val ids = (d["ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                if (ids.isNotEmpty()) {
-                    SuggestionsReceiver.show(context, ids, s("heading"), "${s("source_type")}:${s("source_id") ?: ids.first()}")
+                if (ids.isNotEmpty() && shown) {
+                    SuggestionsReceiver.show(context, ids, s("heading"), "${s("source_type")}:${s("source_id") ?: ids.first()}", need = need)
                 }
             }
             // Every reminder that rang at that moment: on the car's screen while driving, else on the one reminder screen.
-            "reminder" -> io.github.ronganam.dana.RingingReminder.fromEvent(d).let { if (!CarReminders.show(context, it)) ReminderReceiver.show(context, it) }
+            "reminder" -> io.github.ronganam.dana.RingingReminder.fromEvent(d).let { if (!CarReminders.show(context, it, at)) ReminderReceiver.show(context, it, at) }
             "reminder_clear" -> s("task_id")?.let { ReminderReceiver.clear(context, it) }
             "notification_action" -> s("request_id")?.let { NotificationActionReceiver.handle(context, it) }
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
-            "notify" -> notify(context, s("title") ?: "Dana", s("text").orEmpty(), s("tag"), s("channel") ?: "messages", say = say, open = s("open"),
-                answer = ReadyAnswer.from(d, s("text").orEmpty()))
+            // Several things at once are one notification each, with one sound.
+            "notify" -> ShadePlan.messages(d).forEachIndexed { i, m -> message(context, m, at, alert = i == 0) }
             // What it was about is settled (the question was answered somewhere).
             "notify_clear" -> s("tag")?.let { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(it, 1) }
             // A browser task ended (server docs/browser.md): a notification opening the Browser screen. One that asks
             // or needs the user is already alerting as its Live Update, so it only refreshes.
-            "browser" -> if (s("status") == "done" || s("status") == "failed") notify(
-                context, s("title") ?: "Dana · Browser", s("text").orEmpty(),
-                "browser-" + (s("task_id") ?: "task"), "messages", openScreen = "browser"
-            )
+            "browser" -> if (shown && (s("status") == "done" || s("status") == "failed")) {
+                val title = s("title") ?: context.getString(R.string.browser)
+                val tag = "browser-" + (s("task_id") ?: "task")
+                if (need != null) Shade.need(context, need, title, s("text").orEmpty(), tag, "/browser", alert = true)
+                else plain(context, title, s("text").orEmpty(), tag, "/browser")
+            }
+            // What the user's notifications should be, whole: what needs them and what is good to know.
+            "shade" -> ShadeState.from(d)?.let { Shade.apply(context, it) }
             // The shopping list changed (silent): refresh the cache, the widget and the watch.
             "shopping" -> s("list_id")?.let { io.github.ronganam.dana.data.shopping.ShoppingSync.onPush(context, it, d.long("version") ?: 0L) }
-            "briefing" -> io.github.ronganam.dana.DanaCards.showBriefing(context, PeopleApi.briefing(d))
+            "briefing" -> io.github.ronganam.dana.DanaCards.showBriefing(context, PeopleApi.briefing(d), shown, need)
             "context_card" -> (d["card"] as? JsonObject)?.let { card ->
                 io.github.ronganam.dana.DanaCards.showMeetingCard(
-                    context, PeopleApi.card(card), s("event_title").orEmpty(), d.long("minutes")?.toInt() ?: 0
+                    context, PeopleApi.card(card), s("event_title").orEmpty(), d.long("minutes")?.toInt() ?: 0, shown, need
                 )
             }
-            "weekly_review" -> io.github.ronganam.dana.DanaCards.showReviewReady(
+            "weekly_review" -> if (shown) io.github.ronganam.dana.DanaCards.showReviewReady(
                 context,
                 s("headline") ?: "Weekly review",
                 d.long("items")?.toInt() ?: 0,
-                (d["summary"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
+                (d["summary"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() },
+                need
             )
             // The user's zones changed: the geofences and the zone names follow.
             "zones_changed" -> {
@@ -224,59 +237,49 @@ object PhoneEvents {
             // Live activities (every add-on's, the whole list each time): Live Updates.
             "live" -> LiveActivities.show(context, d)
             // Dana's answer nobody saw (approval, pick, error too): the "Dana" conversation notification.
-            "dana_reply" -> DanaConversation.show(context, d)
+            "dana_reply" -> DanaConversation.show(context, d, at)
             else -> Log.w(TAG, "Unknown event type $type (newer server?)")
         }
     }
 
-    private val channels = mapOf(
-        "messages" to Triple("dana_messages", R.string.channel_messages, NotificationManager.IMPORTANCE_HIGH),
-        "important" to Triple("dana_important", R.string.channel_important, NotificationManager.IMPORTANCE_HIGH),
-        "digest" to Triple("dana_digest", R.string.channel_digest, NotificationManager.IMPORTANCE_DEFAULT),
-    )
-
     /** An answer that was not sent, or may not have been: why, in the place of its notification; a tap shows the question. */
-    internal fun notSent(context: Context, title: String, words: String, tag: String?) =
-        notify(context, title, words, tag, "messages", open = "/loops")
+    internal fun notSent(context: Context, title: String, words: String, tag: String?) = plain(context, title, words, tag, "/loops")
 
     /**
-     * A plain notification from the server (voice transcripts, the digest, …). A tap opens [openScreen],
-     * or the path inside Dana [open] names, else the app as it is. Something Dana said unasked ([say])
-     * has its answers as buttons ([SayReceiver]), and a tap on it counts as opened. With an [answer] to send,
-     * that has the buttons ([AnswerReceiver]).
+     * One message of a `notify` event: something that needs the user ([Shade.need]), or one an older server put in no
+     * group (a code to type in, too). A tap opens the path inside Dana it names, else the app; something Dana said unasked
+     * ([Say]) counts as opened then. With an answer to send, that has the buttons ([AnswerReceiver]).
      */
-    private fun notify(
-        context: Context, title: String, text: String, tag: String?, channel: String,
-        openScreen: String? = null, say: Say? = null, open: String? = null, answer: ReadyAnswer? = null
-    ) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val (id, name, importance) = channels[channel] ?: channels.getValue("messages")
-        nm.createNotificationChannel(NotificationChannel(id, context.getString(name), importance))
-        // "Robin shared their shopping list with you" opens Shopping (in Library).
-        val screen = openScreen ?: "shopping".takeIf { tag?.startsWith("shopping-invite-") == true }
-        // Several things Dana said at once ("say-…" without answers) are on the day.
-        val target = screen?.let { LiveActivities.Open.Screen(it) } ?: LiveActivities.inApp(open)
-            ?: LiveActivities.Open.Screen("now").takeIf { open != null || say != null || tag?.startsWith(Say.TAG) == true }
-        val tap = if (target != null) LiveActivities.openIntent(context, target) else context.packageManager.getLaunchIntentForPackage(context.packageName)
+    private fun message(context: Context, d: JsonObject, at: Long, alert: Boolean) {
+        fun s(k: String) = d.text(k)?.takeIf { it.isNotBlank() }
+        val say = Say.from(d)
+        val text = s("text").orEmpty()
+        val answer = ReadyAnswer.from(d, text)
+        val need = NeedRef.from(d, at)
+        // "Robin shared their shopping list with you" opens Shopping; several things Dana said at once are on the day.
+        val open = s("open") ?: when {
+            s("tag")?.startsWith("shopping-invite-") == true -> "/shopping"
+            say != null || s("tag")?.startsWith(Say.TAG) == true -> "/"
+            else -> ""
+        }
+        if (need != null) Shade.need(context, need, s("title") ?: "Dana", text, s("tag"), open, alert, answer, say?.id, phone = s("phone").orEmpty())
+        else plain(context, s("title") ?: "Dana", text, s("tag"), open, say, answer)
+    }
+
+    /** A notification that is about nothing on the user's list. Same tag = replace (a redelivered one doesn't stack). */
+    private fun plain(context: Context, title: String, text: String, tag: String?, open: String, say: Say? = null, answer: ReadyAnswer? = null) {
+        val tap = LiveActivities.inApp(open)?.let { LiveActivities.openIntent(context, it) }
+            ?: context.packageManager.getLaunchIntentForPackage(context.packageName)
         if (say != null) tap?.putExtra(EXTRA_SAY_OPENED, say.id)
-        val builder = NotificationCompat.Builder(context, id)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
+        val number = if (tag != null) 1 else (title + text).hashCode()
+        val builder = Shade.builder(context).setContentTitle(title).setAutoCancel(true)
+        if (text.isNotBlank()) builder.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
         if (tap != null) {
             builder.setContentIntent(PendingIntent.getActivity(context, (tag ?: title).hashCode(), tap,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         }
-        val number = if (tag != null) 1 else (title + text).hashCode()
         if (answer != null) AnswerReceiver.addTo(builder, context, answer, tag, say?.id)
         else say?.answers?.forEach { a -> builder.addAction(0, a.label, SayReceiver.intent(context, say.id, a.answer, tag, number)) }
-        try {
-            // Same tag = replace (a redelivered transcript doesn't stack).
-            nm.notify(tag, number, builder.build())
-        } catch (e: SecurityException) {
-            Log.w(TAG, "No notification permission", e)
-        }
+        Shade.post(context, tag, number, builder.build(), null)
     }
 }

@@ -124,9 +124,8 @@ class SnoozeReturnWorker(appContext: Context, params: WorkerParameters) : Corout
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val n = NotificationCompat.Builder(ctx, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("⏰ $app")
+        val n = io.github.ronganam.dana.push.Shade.builder(ctx, CHANNEL)
+            .setContentTitle(app)
             .setContentText(title ?: "Snoozed notification is back")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(open)

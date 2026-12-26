@@ -66,7 +66,8 @@ def once(app: apps.App, key: str) -> bool:
 def message(text: str, tag: str) -> notify.Message:
     """A notice as every channel takes it: Telegram's text, the phone's ``notify`` event, opening the page."""
     return notify.Message(text=text, kind="notify", data={"title": "Dana", "text": text, "tag": tag,
-                                                          "channel": "messages", "open": PAGE})
+                                                          "channel": "messages", "open": PAGE},
+                          about="connected_apps", label="What a connected app did", lane="need")
 
 
 def send(user: User, text: str, tag: str) -> None:

@@ -5,13 +5,15 @@ import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.protocol.WatchLiveAction
+import io.github.ronganam.dana.protocol.WatchNeed
+import io.github.ronganam.dana.protocol.WatchNeedAct
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pure rules of the watch's Live and Waiting on you screens, Ongoing Activity, tile and complication. */
+/** Pure rules of the watch's Live and Needs you screens, Ongoing Activity, tile and complication. */
 class WaitingModelTest {
     private val now = 10_000_000L
 
@@ -169,5 +171,25 @@ class WaitingModelTest {
         assertEquals("0:00", WaitingModel.elapsed(now, now))
         assertEquals("3:15", WaitingModel.elapsed(now - 195_000L, now))
         assertEquals("2 h 10", WaitingModel.elapsed(now - 7_800_000L, now))
+    }
+
+    @Test
+    fun theListIsThePhonesEachThingOnce() {
+        val snap = DanaSnapshot(
+            live = listOf(train, prompt), approvals = listOf(approval),
+            needs = listOf(
+                WatchNeed("task:1", "Water the plants", "Due 10:00", listOf(WatchNeedAct("task:1", "done", "Done"))),
+                WatchNeed(approval.id, approval.title), WatchNeed("live:" + prompt.id, prompt.title), WatchNeed("loop:2", "Answer Maya"),
+            )
+        )
+        assertEquals(listOf(approval.title, prompt.title, "Water the plants", "Answer Maya"), WaitingModel.waiting(snap, now).map { it.title })
+        assertEquals("the server's own count", 4, WaitingModel.count(snap, now))
+        val plants = WaitingModel.waiting(snap, now)[2]
+        val done = WaitingModel.buttons(plants, "Approve", "Deny").single()
+        assertEquals("Done" to WatchAnswer(WatchAnswer.NEED, "task:1", "done"), done.label to done.answer)
+        // Answered here: it and its place in the count go at once, until the phone's next list.
+        val answers = mapOf(plants.key to AnswerState.Done(now), "live:" + prompt.id to AnswerState.Done(now))
+        assertEquals(2, WaitingModel.count(snap, now, answers))
+        assertTrue(WaitingModel.buttons(WaitingModel.waiting(snap, now)[3], "Approve", "Deny").isEmpty())
     }
 }

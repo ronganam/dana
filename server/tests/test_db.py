@@ -280,6 +280,8 @@ def test_convert_9_0():
     expected["now_hidden"] = [r + ("None", "None", "None") for r in expected.get("now_hidden", [])]
     for table in ("says", "say_kinds", "say_settings", "say_numbers"):
         expected[table] = []  # core m0024: nothing said unasked yet
+    for table in ("shade_notes", "shade_kinds"):
+        expected[table] = []  # core m0027: nothing told in lanes yet
     expected["standing"] = []  # core m0025: nothing asked for by a watch yet
     for table in ("job_offers", "job_offer_pause"):
         expected[table] = []  # jobs m0002: no task offered yet

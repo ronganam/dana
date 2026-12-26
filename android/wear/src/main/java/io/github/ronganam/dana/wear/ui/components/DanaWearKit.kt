@@ -268,6 +268,18 @@ fun ApprovalCard(title: String, why: String = "", bodyLabel: String = "", body: 
     }
 }
 
+/** Something that needs the owner: what to do, and what about it. */
+@Composable
+fun NeedCard(title: String, text: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(DanaWear.WarmSurface).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(title, style = DanaType.Title.copy(textDirection = TextDirection.Content), color = DanaWear.Ink)
+        if (text.isNotBlank()) Text(text, style = DanaType.Supporting.copy(textDirection = TextDirection.Content), color = DanaWear.InkSoft)
+    }
+}
+
 /**
  * A step Dana took, as one line: running / done in soft ink, failed as "Couldn't …" in the error colour with why
  * under it. Never a past-tense success verb on a failure.

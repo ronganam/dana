@@ -724,7 +724,7 @@ async def test_alerts() -> None:
           and got["unusual"].key == "unusual:t1"
           and got["unusual"].event_data() == {"transaction_id": "t1", "amount": -1500.0, "counterparty": "Shop",
                                               "account": "Card 8763", "reason": "large",
-                                              "why": "about 14× the usual ₪105.00 there", "typical": 105.0,
+                                              "why": "about 14× the usual ₪105.00 there", "typical": 105.0, "card": "money:t1",
                                               "title": "₪1,500.00 at Shop",
                                               "text": "About 14× the usual ₪105.00 there.",
                                               "key": "unusual:t1", "by": "", "open": "/money"}

@@ -22,6 +22,9 @@ object DanaWidgets {
      */
     fun pairingChanged(context: Context) = WidgetRefreshWorker.reset(context.applicationContext)
 
+    /** What needs the owner changed: redraw its widget. */
+    fun needsChanged(context: Context) = WidgetRefreshWorker.needsChanged(context.applicationContext)
+
     /** The shopping list the phone shows changed: redraw the Shopping widget, update the watch. */
     fun shoppingChanged(context: Context) = ShoppingWidgetSync.changed(context.applicationContext)
 }

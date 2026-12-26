@@ -70,7 +70,7 @@ class ShoppingComplicationService : SnapshotCountComplication({ it.shoppingCount
     override fun value(count: Int): String = WatchShopping.toBuy(applicationContext).toString()
 }
 
-/** Approvals and permission prompts waiting for the owner; a tap opens Waiting on you. */
+/** How many things need the owner (the phone's own count); a tap opens Needs you. */
 class WaitingComplicationService : SnapshotCountComplication(
     { WaitingModel.count(it, System.currentTimeMillis()) },
     "waiting_count",

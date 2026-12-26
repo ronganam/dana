@@ -94,6 +94,34 @@
   /** The calm sentence when nothing asks now (`first`: the cards on screen that ask), else "". */
   const calmLine = (first) => ((first || []).length ? "" : CALM);
 
+  /** What needs the user now, the list every device shows (`line.needs`, server/docs/shade.md), without the cards
+   *  and live activities just answered here (`gone`: ids). From an older server: the cards that ask. */
+  function needsOf(payload, gone) {
+    const l = payload && payload.line;
+    const out = gone instanceof Set ? gone : new Set(gone || []);
+    const list = l && l.needs && Array.isArray(l.needs.items) ? l.needs.items
+      : queueOf(payload || {}).first.map(c => ({ key: c.id, card: c.id, title: c.title }));
+    return list.filter(n => n && n.key && !out.has(n.card || n.live));
+  }
+
+  /** What the card `id` asks, one by one, when it is about several things: said under its folded line. */
+  function holds(payload, id) {
+    const l = payload && payload.line;
+    const own = (l && l.needs && Array.isArray(l.needs.items) ? l.needs.items : []).filter(n => n && n.card === id && n.title);
+    return own.length > 1 ? own.map(n => String(n.title)).join(" · ") : "";
+  }
+
+  /** The heading over them: "3 things need you"; "" when nothing does. */
+  const needLine = (n) => (n > 0 ? (n === 1 ? "1 thing needs you" : `${n} things need you`) : "");
+
+  /** The row of what is good to know: {title, sub, ids, open}, or null when nothing is new. */
+  function knowRow(payload) {
+    const k = payload && payload.line && payload.line.know;
+    if (!k || !(Number(k.count) > 0)) return null;
+    return { title: `${Number(k.count)} good to know`, sub: (Array.isArray(k.lines) ? k.lines : []).map(x => x && x.title).filter(Boolean).join(" · "),
+             ids: (Array.isArray(k.ids) ? k.ids : []).map(String), open: String(k.open || "") };
+  }
+
   /** The cards of Now's queue: a connected app's calls waiting for the user (`held`: approval cards of their
    *  own key, server/docs/now.md "Held calls") first, then `items`. */
   function needsItems(payload) {
@@ -472,6 +500,7 @@
    *    {type: "expand"}; a page that opens the ref's type (`opens(type)` → page id) → {type: "page", id, arg};
    *    else blocks to fold back → {type: "expand"}; else {type: "none"}. A self-check's card (ref
    *    `check`) opens Settings → Needs attention once its blocks are unfolded: {type: "screen", id: "attention", arg}.
+   *  - `go` (something Dana told: docs/shade.md) → {type: "path", path}: a path inside Dana, and the card is done.
    *  - a check's fix (server/docs/now.md, "Fixes"): `connect` → {type: "connect", addon} (the addon's connect
    *    flow on the Addons page); `screen` → {type: "screen", id}; `url` → {type: "url", url} (https only, else
    *    {type: "none"}). */
@@ -482,6 +511,8 @@
     if (name === "reply") return { type: "reply" };
     if (name === "connect") return args.addon ? { type: "connect", addon: String(args.addon) } : { type: "none" };
     if (name === "screen") return args.screen ? { type: "screen", id: String(args.screen) } : { type: "none" };
+    // Something Dana told that leads somewhere: opened, it is handled.
+    if (name === "go") return args.path ? { type: "path", path: String(args.path) } : { type: "none" };
     if (name === "url") return /^https:\/\//.test(String(args.url || "")) ? { type: "url", url: String(args.url) } : { type: "none" };
     const ref = (item && item.ref) || {};
     if (ref.type === "thread" && ref.id) return { type: "session", id: String(ref.id) };
@@ -595,7 +626,7 @@
   const isRtl = (s) => /[֐-׿؀-ۿיִ-﷿ﹰ-﻿]/.test(String(s || ""));
 
   globalThis.DanaNow = {
-    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, dayRef, header, calmLine,
+    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, dayRef, header, calmLine, needsOf, needLine, holds, knowRow,
     needsItems, queueOf, isApproval, lineView, refTarget, waitLine, autoOpen, heldRequest, heldOutcome, approvalOf, jobApprovalOf, jobsView, nextRows,
     tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
     draftsOf, chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo, sideActs,

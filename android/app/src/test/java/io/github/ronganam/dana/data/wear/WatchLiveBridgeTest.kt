@@ -6,7 +6,13 @@ import io.github.ronganam.dana.data.models.LiveCountdown
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.LiveApi
 import io.github.ronganam.dana.data.network.NowApi
+import io.github.ronganam.dana.data.network.ApiJson
+import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchLiveAction
+import io.github.ronganam.dana.protocol.WatchLivePart
+import io.github.ronganam.dana.protocol.WatchNeed
+import io.github.ronganam.dana.push.ShadeState
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -129,5 +135,23 @@ class WatchLiveBridgeTest {
         assertEquals("Already answered, or Dana is still working.", WatchLiveBridge.refusal(ApiException(409, "gone")))
         assertEquals("That isn't waiting any more.", WatchLiveBridge.refusal(ApiException(400, "unknown_action")))
         assertEquals("That didn't work.", WatchLiveBridge.refusal(IllegalStateException()))
+    }
+
+    @Test fun theWatchGetsTheServersListOfWhatNeedsTheOwner() {
+        val state = ShadeState.from(ApiJson.parseToJsonElement(javaClass.classLoader!!.getResource("shade_web.json")!!.readText()) as JsonObject)!!
+        val needs = WatchLiveBridge.needsOf(state)
+        assertEquals(state.count, needs.size)
+        assertEquals("done", needs[0].acts.single().action)
+        val day = NowApi.parse(javaClass.classLoader!!.getResource("day_web.json")!!.readText())
+        assertEquals(listOf("notif:n-gal", "task:t-fired"), WatchLiveBridge.needsOf(day)!!.map { it.key })
+        assertNull("an older server", WatchLiveBridge.needsOf(NowApi.parse("""{"line": {}}""")))
+    }
+
+    @Test fun anApprovalOffTheListGoesAndANewOneIsReadForItsWords() {
+        val part = WatchLivePart(approvals = listOf(WatchApproval("approval:a"), WatchApproval("held:b")))
+        val kept = WatchLiveBridge.withNeeds(part, listOf(WatchNeed("held:b", "Add an event"), WatchNeed("task:1", "Water the plants")))
+        assertEquals(listOf("held:b"), kept.approvals.map { it.id })
+        assertFalse(WatchLiveBridge.lacksApproval(kept))
+        assertTrue(WatchLiveBridge.lacksApproval(WatchLiveBridge.withNeeds(kept, listOf(WatchNeed("held:b"), WatchNeed("approval:c")))))
     }
 }
