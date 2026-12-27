@@ -14,6 +14,8 @@ data class WatchAgenda(
     val events: List<AgendaEvent> = emptyList(),
     val reminders: List<AgendaReminder> = emptyList(),
     val glances: List<AgendaGlance> = emptyList(),
+    /** When the phone began the server read these reminders come from (its clock); 0 from an older phone. A read that failed leaves it. */
+    @SerialName("read_at") val readAt: Long = 0,
 ) {
     companion object {
         const val MAX_EVENTS = 24

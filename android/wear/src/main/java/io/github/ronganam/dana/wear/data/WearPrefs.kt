@@ -51,10 +51,7 @@ class WearPrefs(context: Context) {
         }
         set(value) = prefs.edit().putString("chat_session_id", value).apply()
 
-    var cachedEvents: String
-        get() = prefs.getString("cached_events", "[]") ?: "[]"
-        set(value) = prefs.edit().putString("cached_events", value).apply()
-
+    /** The Reminders screen's last list ([WearTaskItem]s), shown until the phone answers. */
     var cachedTasks: String
         get() = prefs.getString("cached_tasks", "[]") ?: "[]"
         set(value) = prefs.edit().putString("cached_tasks", value).apply()

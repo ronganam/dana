@@ -10,6 +10,11 @@ object WearPaths {
 
     /** Phone → watch: server, thread and cached tile data ([WearConfig]). */
     const val CONFIG = "/dana_config"
+    /**
+     * Phone → watch: the last [SNAPSHOT] as a data item ([DanaSnapshot]'s bytes). A message is lost while the
+     * watch is out of reach; this one the Data Layer delivers when it is back.
+     */
+    const val SNAPSHOT_ITEM = "/dana_snapshot"
     /** Watch → phone: the watch app's version ([WearVersion]). */
     const val VERSION = "/dana/version"
 
@@ -56,6 +61,11 @@ object WearPaths {
 
     private const val RESPONSE_PREFIX = "/response"
 
+    /** Phone → watch: the server has a reminder action made on the watch ([ReminderTaken]). */
+    const val REMINDER_TAKEN = "/wear/dana_reminder_taken"
+    /** What the phone app advertises: the watch hears when it is back in reach. */
+    const val PHONE_CAPABILITY = "dana_phone"
+
     /** Where the phone answers a request sent on [request]. */
     fun response(request: String): String = RESPONSE_PREFIX + request
 
@@ -78,9 +88,15 @@ object WearPaths {
     const val REMINDER_ALARM = "/wear/reminder_alarm"
     /** The reminder was handled on the phone: stop ringing ([ReminderHandled]). */
     const val REMINDER_HANDLED_ON_PHONE = "/wear/reminder_dismiss"
+    /** A live activity's alert that must not be missed: buzz and show it ([WatchAlert]). */
+    const val ALERT = "/wear/dana_alert"
+    /** That alert was answered on the phone, or is over ([WatchAlert], only its id). */
+    const val ALERT_DONE = "/wear/dana_alert_done"
 
     // --- Watch → phone notices ---
 
     /** The reminder was handled on the watch: stop ringing ([ReminderHandled]). */
     const val REMINDER_HANDLED_ON_WATCH = "/reminder_dismiss"
+    /** "Got it" on the watch: the phone's alert stops too ([WatchAlert], only its id). */
+    const val ALERT_HANDLED_ON_WATCH = "/live_alert_done"
 }

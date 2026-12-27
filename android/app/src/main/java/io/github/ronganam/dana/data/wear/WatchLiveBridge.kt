@@ -274,6 +274,10 @@ object WatchLiveBridge {
         if (lacksApproval(next)) DanaWidgets.refresh(context) else DanaWidgets.needsChanged(context)
     }
 
+    /** How long ago the day the watch shows was read from the server, in ms. */
+    fun snapshotAge(context: Context): Long =
+        System.currentTimeMillis() - (DanaSnapshot.decode(prefs(context).getString(KEY_SNAPSHOT, null))?.agenda?.readAt ?: 0L)
+
     /** What needs the owner, as last heard; null when never. */
     fun needs(context: Context): List<WatchNeed>? = part(context).needs
 

@@ -20,16 +20,19 @@ import java.time.ZonedDateTime
  */
 object WatchAgendas {
 
-    /** The events of the coming days that haven't ended. */
+    /** Today's events, those that ended too (the ruler shows the whole day), and the coming days'. */
     fun events(events: List<CalendarEvent>, now: ZonedDateTime): List<AgendaEvent> {
-        val from = now.toInstant().toEpochMilli()
+        val at = now.toInstant().toEpochMilli()
+        val from = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
         val until = now.toLocalDate().plusDays(WatchAgenda.DAYS).atStartOfDay(now.zone).toInstant().toEpochMilli()
-        return events.mapNotNull { e ->
+        val (over, ahead) = events.mapNotNull { e ->
             val start = ms(e.start, now.zone) ?: return@mapNotNull null
             val end = ms(e.end, now.zone)?.takeIf { it >= start } ?: start
             AgendaEvent(e.title.take(WatchAgenda.MAX_TITLE), start, end, e.allDay, e.location.orEmpty().lineSequence().first().take(WatchAgenda.MAX_TITLE))
                 .takeIf { end > from && start < until }
-        }.distinctBy { Triple(it.title, it.start, it.end) }.sortedBy { it.start }.take(WatchAgenda.MAX_EVENTS)
+        }.distinctBy { Triple(it.title, it.start, it.end) }.sortedBy { it.start }.partition { it.end <= at }
+        // What is over never takes the place of what is ahead.
+        return over.takeLast((WatchAgenda.MAX_EVENTS - ahead.size).coerceAtLeast(0)) + ahead.take(WatchAgenda.MAX_EVENTS)
     }
 
     /**

@@ -49,7 +49,7 @@ A hook returns an `Activity` (update it), `live.END` (end it) or None (leave it)
 | `selected` | the choice to start on ("" = the first) |
 | `open` | where a tap goes: an `https://` address, or a Dana path starting with `/` naming a screen (`/<page id>` of an add-on, or a core screen such as `/now`) |
 | `alert` | a key; an update alerts (sound, heads-up) only the first time each non-empty value is seen |
-| `insist` | this `alert` must not be missed ("Get off next"): the phone shows it over the lock screen and buzzes until **Got it**, or until the countdown is over (at most 3 minutes) |
+| `insist` | this `alert` must not be missed ("Get off next"): the phone shows it over the lock screen and buzzes until **Got it**, or until the countdown is over (at most 3 minutes); a connected watch does the same, and Got it on either stops both |
 | `needs` | it asks the user something (a permission prompt): it counts among what needs them (`docs/shade.md`), as the kind `<addon>.asks` |
 | `ends_at` | it expires by itself then (Dana ends it; the phone times it out) |
 | `refresh_at` | when `live_refresh` should run next (not sent to clients) |

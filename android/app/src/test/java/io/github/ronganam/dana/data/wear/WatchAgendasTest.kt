@@ -25,9 +25,10 @@ class WatchAgendasTest {
             e("Trip", "2026-12-15", "2026-12-17", allDay = true),
             e("Far", "2026-12-28T09:00:00+02:00", "2026-12-28T10:00:00+02:00"),
         ), now)
-        assertEquals(listOf("Trip", "On", "Tomorrow"), out.map { it.title })
-        assertEquals(ms("2026-12-15T13:30:00"), out[1].start)
-        assertTrue(out[0].allDay)
+        // What is over today is still on the ruler of the day.
+        assertEquals(listOf("Over", "Trip", "On", "Tomorrow"), out.map { it.title })
+        assertEquals(ms("2026-12-15T13:30:00"), out[2].start)
+        assertTrue(out[1].allDay)
     }
 
     @Test

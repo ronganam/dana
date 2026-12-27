@@ -22,6 +22,13 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
 import io.github.ronganam.dana.wear.R
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import io.github.ronganam.dana.wear.cards.SnapshotStore
+import io.github.ronganam.dana.wear.day.DayActivity
+import io.github.ronganam.dana.wear.face.FaceModel
+import io.github.ronganam.dana.wear.tasks.TasksActivity
+import java.time.ZoneId
 import io.github.ronganam.dana.wear.live.LiveActivity
 import io.github.ronganam.dana.wear.live.WaitingModel
 import io.github.ronganam.dana.wear.live.WatchWaiting
@@ -34,8 +41,8 @@ import io.github.ronganam.dana.wear.ui.theme.DanaInsets
 import io.github.ronganam.dana.wear.ui.theme.DanaWear
 
 /**
- * The menu beside the main screen: what waits on you first when something does (warm), Conversations (every
- * conversation from any device, warm when one needs you), the thread, Live, Shopping, Settings. Rows in tonal pills with the accent icon; colour only where something needs you.
+ * The menu beside the main screen: what waits on you (warm) and what is live while there is any, then the places by
+ * how often a wrist needs them: Today, Reminders, Shopping, the conversations and the thread, Settings. Rows in tonal pills with the accent icon; colour only where something needs you.
  */
 @OptIn(ExperimentalWearFoundationApi::class)
 @Composable
@@ -55,6 +62,10 @@ fun SideMenuScreen(
     val now = System.currentTimeMillis()
     val waitingCount = WaitingModel.count(snapshot, now, answers)
     val soonestLive = WaitingModel.soonest(snapshot, now, answers)
+    val agenda by remember { SnapshotStore.agenda(context) }.collectAsState()
+    val next = remember(agenda, active) {
+        agenda?.let { FaceModel(it, ZoneId.systemDefault()).next(System.currentTimeMillis()) }?.let { listOf(it.detail, it.title).filter(String::isNotBlank).joinToString(" · ") }
+    }
 
     Scaffold(
         timeText = { TimeText() },
@@ -73,14 +84,53 @@ fun SideMenuScreen(
         ) {
             item { ScreenHeader(stringResource(R.string.app_name)) }
 
-            item {
+            // What waits on you comes first while something does; else it isn't in the way.
+            if (waitingCount > 0) item {
                 MenuRow(
                     title = stringResource(R.string.label_waiting),
                     icon = Icons.Default.Notifications,
                     onClick = { context.startActivity(LiveActivity.intent(context, LiveActivity.WAITING)) },
-                    supporting = if (waitingCount > 0) pluralStringResource(R.plurals.waiting_count, waitingCount, waitingCount) else null,
+                    supporting = pluralStringResource(R.plurals.waiting_count, waitingCount, waitingCount),
                     supportingColor = DanaWear.Warm,
-                    iconTint = if (waitingCount > 0) DanaWear.Warm else DanaWear.Accent
+                    iconTint = DanaWear.Warm
+                )
+            }
+
+            // On right now (a train, a session): only while something is.
+            soonestLive?.let { live ->
+                item {
+                    MenuRow(
+                        title = live.title,
+                        icon = Icons.Default.PlayArrow,
+                        onClick = { context.startActivity(LiveActivity.intent(context, LiveActivity.LIVE)) },
+                        supporting = stringResource(R.string.live_title)
+                    )
+                }
+            }
+
+            item {
+                MenuRow(
+                    title = stringResource(R.string.label_today),
+                    icon = Icons.Default.DateRange,
+                    onClick = { context.startActivity(DayActivity.intent(context)) },
+                    supporting = next
+                )
+            }
+
+            item {
+                MenuRow(
+                    title = stringResource(R.string.label_tasks),
+                    icon = Icons.Default.CheckCircle,
+                    onClick = { context.startActivity(Intent(context, TasksActivity::class.java)) }
+                )
+            }
+
+            item {
+                MenuRow(
+                    title = stringResource(R.string.label_shopping),
+                    icon = Icons.Default.ShoppingCart,
+                    onClick = { context.startActivity(Intent(context, ShoppingActivity::class.java)) },
+                    supporting = snapshot?.shoppingCount?.takeIf { it > 0 }?.let { stringResource(R.string.menu_to_buy, it) }
                 )
             }
 
@@ -117,23 +167,6 @@ fun SideMenuScreen(
                         viewModel.startNewChat()
                         onSessionSelected()
                     }
-                )
-            }
-
-            item {
-                MenuRow(
-                    title = stringResource(R.string.live_title),
-                    icon = Icons.Default.PlayArrow,
-                    onClick = { context.startActivity(LiveActivity.intent(context, LiveActivity.LIVE)) },
-                    supporting = soonestLive?.title
-                )
-            }
-
-            item {
-                MenuRow(
-                    title = stringResource(R.string.label_shopping),
-                    icon = Icons.Default.ShoppingCart,
-                    onClick = { context.startActivity(Intent(context, ShoppingActivity::class.java)) }
                 )
             }
 

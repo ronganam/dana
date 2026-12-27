@@ -182,6 +182,8 @@ data class DanaSnapshot(
     @SerialName("live_rev") val liveRev: String = "",
     /** What the watch face shows; null from an older phone. */
     val agenda: WatchAgenda? = null,
+    /** When the phone sent it: it comes twice (a message, then a data item), and the older of two is dropped. */
+    @SerialName("sent_at") val sentAt: Long = 0,
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
@@ -199,12 +201,19 @@ data class DanaSnapshot(
         day = day?.take(WatchLivePart.MAX_DAY),
         needs = needs?.take(WatchLivePart.MAX_NEEDS),
         agenda = agenda?.let {
-            WatchAgenda(it.events.take(WatchAgenda.MAX_EVENTS), it.reminders.take(WatchAgenda.MAX_REMINDERS), it.glances.take(WatchAgenda.MAX_GLANCES))
+            WatchAgenda(it.events.take(WatchAgenda.MAX_EVENTS), it.reminders.take(WatchAgenda.MAX_REMINDERS), it.glances.take(WatchAgenda.MAX_GLANCES), it.readAt)
         },
     )
 
     /** This snapshot with [part] as its live part (its [liveRev] with it). */
     fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, day = part.day, needs = part.needs, liveRev = part.rev)
+
+    /**
+     * Whether it takes the place of [had]: not one the watch already has, or one overtaken on the way. A clock
+     * set back on the phone ([had] from the future) doesn't hold it off.
+     */
+    fun replaces(had: DanaSnapshot?, nowMs: Long): Boolean =
+        had == null || sentAt == 0L || sentAt > had.sentAt || had.sentAt > nowMs + 60_000L
 
     companion object {
         /** The snapshot in [text]; null when there is none or it doesn't read. */

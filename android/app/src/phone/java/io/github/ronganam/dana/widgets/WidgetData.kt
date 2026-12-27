@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.widgets
 
+import io.github.ronganam.dana.data.sync.TaskActionQueue
 import io.github.ronganam.dana.data.network.text
 import io.github.ronganam.dana.data.network.ServerConfig
 import android.content.Context
@@ -74,6 +75,9 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
 
         suspend fun build(context: Context) = coroutineScope {
             val api = ServerConfig.load(context).api()
+            // Reminder actions that wait for the server go first, so what is read knows of them.
+            if (TaskActionQueue.pendingCount(context) > 0) safe { TaskActionQueue.flush(context) }
+            val readAt = System.currentTimeMillis()
             val briefing = async { safe { api.people.briefingToday() } }
             val tasks = async { safe { api.tasks.tasks() } }
             val sugg = async { safe { api.calls.suggestions("pending", "all") } }
@@ -143,6 +147,7 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
                 events = events.await()?.let { WatchAgendas.events(it, java.time.ZonedDateTime.now()) } ?: had.events,
                 reminders = tasks.await()?.let { WatchAgendas.reminders(it, java.time.ZonedDateTime.now()) } ?: had.reminders,
                 glances = now?.let { WatchAgendas.glances(it.glances) } ?: had.glances,
+                readAt = if (tasks.await() != null) readAt else had.readAt,
             ))
             o = o.copy(updatedAt = System.currentTimeMillis())
             WidgetSnapshot.save(context, o)

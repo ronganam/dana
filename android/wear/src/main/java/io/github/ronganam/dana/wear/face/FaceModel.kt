@@ -34,8 +34,15 @@ data class FaceNext(val kind: LineKind, val title: String, val detail: String = 
 /** A day of the agenda screen. */
 data class AgendaDay(val name: String, val events: List<AgendaEvent>)
 
-/** An event on the ring: from [start] to [end], cut to the next twelve hours. */
-data class RingArc(val start: Long, val end: Long, val lane: Int)
+/** An event on the ruler of the day: [start] and [end] as parts of it (0 its first hour, 1 its last). */
+data class HourBlock(val start: Float, val end: Float, val lane: Int)
+
+/** One thing of the Day screen: an event, a reminder with a time, or the free time between two of them. */
+sealed interface DayRow {
+    data class Event(val event: AgendaEvent, val on: Boolean) : DayRow
+    data class Reminder(val reminder: AgendaReminder, val late: Boolean) : DayRow
+    data class Free(val from: Long, val to: Long) : DayRow
+}
 
 /**
  * What the watch face shows at a moment, from the phone's [WatchAgenda] alone (docs/watch-face.md).
@@ -86,18 +93,19 @@ class FaceModel(private val agenda: WatchAgenda, private val zone: ZoneId, priva
         val today = day(now)
         val rest = timed.filter { it !== large && it.end > now }
         val (soon, later) = rest.partition { day(it.start) <= today }
-        val allDay = agenda.events.filter { it.allDay && it.start <= now && now < it.end && it.title.isNotBlank() }
+        val allDay = allDay(now)
         return soon.map { FaceLine(if (it.start <= now) LineKind.NOW else LineKind.EVENT, clock(it.start), it.title) } +
             allDay.map { FaceLine(LineKind.EVENT, "today", it.title) } +
             later.map { FaceLine(LineKind.LATER, clock(it.start), dayName(it.start, now) + " · " + it.title) }
     }
 
     /** Late first, then today's by time, then the ones waiting for a moment, then the coming days' and the rest. */
-    private fun reminders(now: Long): List<FaceLine> {
+    private fun reminders(now: Long): List<FaceLine> = ranked(now).map { it.second }
+
+    private fun ranked(now: Long): List<Pair<AgendaReminder, FaceLine>> {
         val today = day(now)
-        fun late(r: AgendaReminder) = r.at > 0 && (if (r.timed) r.at <= now else day(r.at) < today) && now - r.at < LATE_FOR
         fun rank(r: AgendaReminder) = when {
-            late(r) -> 0
+            late(r, now) -> 0
             r.at > now && r.timed && day(r.at) == today -> 1
             r.at > 0 && !r.timed && day(r.at) == today -> 2
             r.moment.isNotEmpty() -> 3
@@ -107,7 +115,7 @@ class FaceModel(private val agenda: WatchAgenda, private val zone: ZoneId, priva
         return agenda.reminders.filter { it.title.isNotBlank() }
             .sortedWith(compareBy({ rank(it) }, { if (rank(it) in 1..4) it.at else 0 }))
             .map { r ->
-                when (rank(r)) {
+                r to when (rank(r)) {
                     0 -> FaceLine(LineKind.LATE, "late", r.title)
                     1 -> FaceLine(LineKind.REMINDER, clock(r.at), r.title)
                     2 -> FaceLine(LineKind.REMINDER, "today", r.title)
@@ -127,47 +135,94 @@ class FaceModel(private val agenda: WatchAgenda, private val zone: ZoneId, priva
     /** Every glance still ahead, by its source. */
     fun glances(now: Long): Map<String, List<AgendaGlance>> = agenda.glances.filter { it.at > now && it.title.isNotBlank() }.sortedBy { it.at }.groupBy { it.source }
 
+    /** The coming events of the days after today, for the Day and the Calendar tile. */
+    fun laterDays(now: Long): List<AgendaDay> = days(now).filter { it.name != TODAY }
+
     /** The coming events under their days, all-day ones first in each. */
     fun days(now: Long): List<AgendaDay> = agenda.events.filter { it.end > now && it.title.isNotBlank() }
         .groupBy { maxOf(day(it.start), day(now)) }.toSortedMap()
         .map { (d, events) ->
             val name = when (d) {
-                day(now) -> "Today"
+                day(now) -> TODAY
                 day(now).plusDays(1) -> "Tomorrow"
                 else -> d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + d.dayOfMonth
             }
             AgendaDay(name, events.sortedWith(compareBy({ !it.allDay }, { it.start })))
         }
 
-    /** The events of the next twelve hours, for the ring; one that overlaps another runs beside it (lane 1). */
-    fun ring(now: Long): List<RingArc> {
-        val until = now + RING_SPAN
-        val out = ArrayList<RingArc>()
+    /**
+     * Today's events on the ruler from [FIRST_HOUR] to midnight; one that overlaps another runs under it (lane 1).
+     * What lies outside is cut to it. In the small hours it is the day that has begun.
+     */
+    fun hours(now: Long): List<HourBlock> {
+        val from = rulerStart(now)
+        val out = ArrayList<HourBlock>()
         for (e in timed) {
-            if (e.end <= now || e.start >= until || e.end <= e.start) continue
-            // What is on since long ago would wrap onto the hours ahead.
-            val start = maxOf(e.start, now - RING_BEHIND)
-            val end = minOf(e.end, until - RING_BEHIND)
+            val start = part(e.start, from)
+            val end = part(e.end, from)
             if (end <= start) continue
-            val beside = out.any { it.lane == 0 && it.end > start && it.start < end }
-            out += RingArc(start, end, if (beside) 1 else 0)
+            out += HourBlock(start, end, if (out.any { it.lane == 0 && it.end > start && it.start < end }) 1 else 0)
         }
         return out
     }
 
-    /** The reminders with a time in the next twelve hours, as points on the ring. */
-    fun ringPoints(now: Long): List<Long> = agenda.reminders.filter { it.timed && it.at > now && it.at < now + RING_SPAN - RING_BEHIND }.map { it.at }
+    /** Today's reminders with a time, on the same ruler. */
+    fun hourPoints(now: Long): List<Float> {
+        val from = rulerStart(now)
+        return agenda.reminders.filter { it.timed && it.at >= from && it.at < from + RULER }.map { part(it.at, from) }
+    }
+
+    /** Where [now] is on the ruler. */
+    fun hourNow(now: Long): Float = part(now, rulerStart(now))
+
+    private fun rulerStart(now: Long): Long = day(now).atTime(FIRST_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private fun part(ms: Long, from: Long): Float = ((ms - from).toFloat() / RULER).coerceIn(0f, 1f)
+
+    /** What is left of today in order, with the free time between: what is late first, then by time; no free time after the last. */
+    fun today(now: Long): List<DayRow> {
+        val today = day(now)
+        val late = agenda.reminders.filter { it.title.isNotBlank() && late(it, now) }.sortedBy { it.at }.map { DayRow.Reminder(it, true) }
+        val points = agenda.reminders.filter { it.title.isNotBlank() && it.timed && it.at > now && day(it.at) == today }
+        val events = timed.filter { it.end > now && day(it.start) <= today }
+        val out = ArrayList<DayRow>(late)
+        var busyUntil = now
+        val rows = (events.map { it.start to DayRow.Event(it, it.start <= now) } + points.map { it.at to DayRow.Reminder(it, false) }).sortedBy { it.first }
+        for ((at, row) in rows) {
+            if (at - busyUntil >= FREE_FROM) out += DayRow.Free(busyUntil, at)
+            out += row
+            busyUntil = maxOf(busyUntil, if (row is DayRow.Event) row.event.end else at)
+        }
+        return out
+    }
+
+    /** All-day events that are on now. */
+    fun allDay(now: Long): List<AgendaEvent> = agenda.events.filter { it.allDay && it.start <= now && now < it.end && it.title.isNotBlank() }
+
+    /** The reminders without a time today, as the face's lines: those that wait for a moment, then the rest. */
+    fun anytime(now: Long): List<AgendaReminder> {
+        val today = day(now)
+        return agenda.reminders.filter { it.title.isNotBlank() && !late(it, now) && (it.at == 0L || (!it.timed && day(it.at) == today)) }
+    }
+
+    /** Every reminder as a line, most pressing first, for the Reminders tile. */
+    fun reminderLines(now: Long): List<Pair<AgendaReminder, FaceLine>> = ranked(now)
+
+    private fun late(r: AgendaReminder, now: Long) = r.at > 0 && (if (r.timed) r.at <= now else day(r.at) < day(now)) && now - r.at < LATE_FOR
 
     /** The moments after [now] at which any of the above changes, soonest first, at most [MAX_CHANGES]. */
     fun changes(now: Long): List<Long> {
         val out = sortedSetOf<Long>()
-        for (e in timed) out += listOf(e.start - RING_SPAN + RING_BEHIND, e.start - COUNT_FROM, e.start - HANDOVER, e.start, e.end)
-        for (r in agenda.reminders) if (r.at > 0) out += listOf(r.at, r.at - RING_SPAN + RING_BEHIND)
+        for (e in timed) out += listOf(e.start - COUNT_FROM, e.start - HANDOVER, e.start, e.end)
+        for (r in agenda.reminders) if (r.at > 0) out += r.at
         for (g in agenda.glances) out += listOf(g.at - GLANCE_COUNT_FROM, g.at)
         // The names of the days change at midnight.
-        for (d in 1L..WatchAgenda.DAYS) out += day(now).plusDays(d).atStartOfDay(zone).toInstant().toEpochMilli()
+        out += midnights(now)
         return out.filter { it > now }.take(MAX_CHANGES)
     }
+
+    /** The coming midnights, as far as the events go. */
+    fun midnights(now: Long): List<Long> = (1L..WatchAgenda.DAYS).map { day(now).plusDays(it).atStartOfDay(zone).toInstant().toEpochMilli() }
 
     private fun day(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
 
@@ -186,11 +241,14 @@ class FaceModel(private val agenda: WatchAgenda, private val zone: ZoneId, priva
         /** The countdown shows from this long before. */
         const val COUNT_FROM = 3 * HOUR
         const val GLANCE_COUNT_FROM = HOUR
-        const val RING_SPAN = 12 * HOUR
-        /** How much of what already happened stays on the ring behind the hour. */
-        const val RING_BEHIND = HOUR / 2
+        /** The ruler of the day: from this hour to midnight. */
+        const val FIRST_HOUR = 6
+        const val RULER = (24 - FIRST_HOUR) * HOUR
+        /** Shorter than this between two things isn't free time. */
+        const val FREE_FROM = 15 * MINUTE
         /** A reminder is late for this long; after that it is one without a time. */
         const val LATE_FOR = 3 * 24 * HOUR
         const val MAX_CHANGES = 40
+        private const val TODAY = "Today"
     }
 }

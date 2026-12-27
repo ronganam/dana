@@ -19,45 +19,54 @@
   </UserConfigurations>
   <Scene backgroundColor="#ff000000">
 
-    <!-- The ring's track, and its hours: a mark at the quarters, a dot at the others. -->
-    <PartDraw x="0" y="0" width="450" height="450"><Variant mode="AMBIENT" target="alpha" value="0"/>
-      <Arc centerX="225" centerY="225" width="428" height="428" startAngle="0" endAngle="360"><Stroke color="#ff1c1726" thickness="9"/></Arc>
+    <!-- The day as a ruler, 6 to 24: its bar, the events and reminders on it (drawn by the watch app, FaceHours), what has
+         passed dimmed, a mark for now, and the hours under it. An hour is 20 units. -->
+    <PartDraw x="45" y="136" width="360" height="20"><Variant mode="AMBIENT" target="alpha" value="120"/>
+      <RoundRectangle x="0" y="0" width="360" height="20" cornerRadiusX="5" cornerRadiusY="5"><Fill color="#ff241e30"/></RoundRectangle>
     </PartDraw>
-    <PartDraw x="0" y="0" width="450" height="450"><Variant mode="AMBIENT" target="alpha" value="110"/>
-      <Line startX="225.0" startY="16.0" endX="225.0" endY="6.0"><Stroke color="#ffb9b0c9" thickness="3" cap="ROUND"/></Line>
-      <Ellipse x="330.0" y="37.7" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-      <Ellipse x="408.3" y="116.0" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-      <Line startX="434.0" startY="225.0" endX="444.0" endY="225.0"><Stroke color="#ffb9b0c9" thickness="3" cap="ROUND"/></Line>
-      <Ellipse x="408.3" y="330.0" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-      <Ellipse x="330.0" y="408.3" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-      <Line startX="225.0" startY="434.0" endX="225.0" endY="444.0"><Stroke color="#ffb9b0c9" thickness="3" cap="ROUND"/></Line>
-      <Ellipse x="116.0" y="408.3" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-      <Ellipse x="37.7" y="330.0" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-      <Line startX="16.0" startY="225.0" endX="6.0" endY="225.0"><Stroke color="#ffb9b0c9" thickness="3" cap="ROUND"/></Line>
-      <Ellipse x="37.7" y="116.0" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-      <Ellipse x="116.0" y="37.7" width="4" height="4"><Fill color="#ff6e6684"/></Ellipse>
-    </PartDraw>
-
-    <!-- The events of the next twelve hours where the hour hand will pass them, drawn by the watch app (FaceRing). -->
-    <ComplicationSlot slotId="20" displayName="slot_ring" isCustomizable="TRUE" supportedTypes="SMALL_IMAGE EMPTY" x="0" y="0" width="450" height="450">
-      <Variant mode="AMBIENT" target="alpha" value="110"/>
-      <BoundingArc centerX="225" centerY="225" width="418" height="418" thickness="32" startAngle="0" endAngle="360"/>
+    <ComplicationSlot slotId="20" displayName="slot_hours" isCustomizable="TRUE" supportedTypes="SMALL_IMAGE EMPTY" x="45" y="136" width="360" height="20">
+      <Variant mode="AMBIENT" target="alpha" value="150"/>
+      <BoundingBox x="0" y="0" width="360" height="20"/>
       <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.face.FaceRingService" primaryProviderType="SMALL_IMAGE" defaultSystemProvider="EMPTY" defaultSystemProviderType="SMALL_IMAGE"/>
       <Complication type="SMALL_IMAGE">
-        <PartImage x="0" y="0" width="450" height="450"><Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage>
+        <PartImage x="0" y="0" width="360" height="20"><Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage>
       </Complication>
       <Complication type="EMPTY"/>
     </ComplicationSlot>
 
-    <!-- Now, on the ring. -->
-    <PartDraw x="0" y="0" width="450" height="450" pivotX="0.5" pivotY="0.5">
-      <Transform target="angle" value="[HOUR_0_11] * 30 + [MINUTE] * 0.5"/>
-      <Line startX="225" startY="2" endX="225" endY="22"><Stroke color="#ff000000" thickness="13" cap="ROUND"/></Line>
-      <Line startX="225" startY="4" endX="225" endY="20"><Stroke color="[CONFIGURATION.accent.0]" thickness="6" cap="ROUND"/></Line>
+    <PartDraw x="-315" y="136" width="360" height="20">
+      <Transform target="x" value="-315 + clamp(([HOUR_0_23] * 60 + [MINUTE] - 360) / 3, 0, 360)"/>
+      <Rectangle x="0" y="0" width="360" height="20"><Fill color="#a6000000"/></Rectangle>
     </PartDraw>
+    <PartDraw x="40" y="130" width="10" height="32">
+      <Transform target="x" value="40 + clamp(([HOUR_0_23] * 60 + [MINUTE] - 360) / 3, 0, 360)"/>
+      <RoundRectangle x="0" y="2" width="10" height="28" cornerRadiusX="5" cornerRadiusY="5"><Fill color="#ff000000"/></RoundRectangle>
+      <RoundRectangle x="3" y="0" width="4" height="32" cornerRadiusX="2" cornerRadiusY="2"><Fill color="[CONFIGURATION.accent.0]"/></RoundRectangle>
+    </PartDraw>
+    <PartText x="25" y="161" width="40" height="20"><Variant mode="AMBIENT" target="alpha" value="150"/>
+      <Text align="CENTER"><Font family="sans-serif" size="17" weight="NORMAL" color="#ff8c849c">6</Font></Text>
+    </PartText>
+    <PartText x="85" y="161" width="40" height="20"><Variant mode="AMBIENT" target="alpha" value="150"/>
+      <Text align="CENTER"><Font family="sans-serif" size="17" weight="NORMAL" color="#ff8c849c">9</Font></Text>
+    </PartText>
+    <PartText x="145" y="161" width="40" height="20"><Variant mode="AMBIENT" target="alpha" value="150"/>
+      <Text align="CENTER"><Font family="sans-serif" size="17" weight="NORMAL" color="#ff8c849c">12</Font></Text>
+    </PartText>
+    <PartText x="205" y="161" width="40" height="20"><Variant mode="AMBIENT" target="alpha" value="150"/>
+      <Text align="CENTER"><Font family="sans-serif" size="17" weight="NORMAL" color="#ff8c849c">15</Font></Text>
+    </PartText>
+    <PartText x="265" y="161" width="40" height="20"><Variant mode="AMBIENT" target="alpha" value="150"/>
+      <Text align="CENTER"><Font family="sans-serif" size="17" weight="NORMAL" color="#ff8c849c">18</Font></Text>
+    </PartText>
+    <PartText x="325" y="161" width="40" height="20"><Variant mode="AMBIENT" target="alpha" value="150"/>
+      <Text align="CENTER"><Font family="sans-serif" size="17" weight="NORMAL" color="#ff8c849c">21</Font></Text>
+    </PartText>
+    <PartText x="385" y="161" width="40" height="20"><Variant mode="AMBIENT" target="alpha" value="150"/>
+      <Text align="CENTER"><Font family="sans-serif" size="17" weight="NORMAL" color="#ff8c849c">24</Font></Text>
+    </PartText>
 
     <!-- The day, with the temperature when the watch knows it; the time. -->
-    <Group name="date" x="125" y="30" width="200" height="28">
+    <Group name="date" x="125" y="24" width="200" height="28">
       <Condition>
         <Expressions><Expression name="weather">[WEATHER.IS_AVAILABLE] == 1</Expression></Expressions>
         <Compare expression="weather">
@@ -76,14 +85,14 @@
         </Default>
       </Condition>
     </Group>
-    <DigitalClock x="85" y="54" width="280" height="88">
-      <TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER" x="0" y="0" width="280" height="88">
-        <Font family="sans-serif" size="86" weight="MEDIUM" color="#fff2eef8"/>
+    <DigitalClock x="85" y="46" width="280" height="84">
+      <TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER" x="0" y="0" width="280" height="84">
+        <Font family="sans-serif" size="82" weight="MEDIUM" color="#fff2eef8"/>
       </TimeText>
     </DigitalClock>
 
     <!-- How many things need you: a badge beside the time, nothing when none do. -->
-    <ComplicationSlot slotId="21" displayName="slot_needs" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="346" y="74" width="50" height="50">
+    <ComplicationSlot slotId="21" displayName="slot_needs" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="344" y="64" width="50" height="50">
       <BoundingBox x="0" y="0" width="50" height="50"/>
       <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.complications.WaitingComplicationService" primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"/>
       <Complication type="RANGED_VALUE">
@@ -109,26 +118,26 @@
     </ComplicationSlot>
 
     <!-- What is on, or next. -->
-    <ComplicationSlot slotId="22" displayName="slot_next" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="41" y="146" width="368" height="74">
-      <BoundingRoundBox x="0" y="0" width="368" height="74" cornerRadius="26"/>
+    <ComplicationSlot slotId="22" displayName="slot_next" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="38" y="190" width="374" height="74">
+      <BoundingRoundBox x="0" y="0" width="374" height="74" cornerRadius="26"/>
       <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.face.FaceNextService" primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"/>
       <Complication type="RANGED_VALUE">
-        <PartDraw x="0" y="0" width="368" height="74"><Variant mode="AMBIENT" target="alpha" value="0"/>
-          <RoundRectangle x="0" y="0" width="368" height="74" cornerRadiusX="26" cornerRadiusY="26"><Fill color="#ff1c1726"/></RoundRectangle>
+        <PartDraw x="0" y="0" width="374" height="74"><Variant mode="AMBIENT" target="alpha" value="0"/>
+          <RoundRectangle x="0" y="0" width="374" height="74" cornerRadiusX="26" cornerRadiusY="26"><Fill color="#ff1c1726"/></RoundRectangle>
         </PartDraw>
         <Condition>
           <Expressions>
             <Expression name="empty">[COMPLICATION.RANGED_VALUE_VALUE] == 0</Expression>
           </Expressions>
           <Compare expression="empty">
-            <PartText x="20" y="19" width="328" height="36">
+            <PartText x="20" y="19" width="334" height="36">
               <Text align="CENTER" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="24" weight="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Default>
-            <PartText x="20" y="7" width="328" height="36">
+            <PartText x="20" y="7" width="334" height="36">
               <Text align="CENTER" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="28" weight="MEDIUM" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
@@ -140,28 +149,28 @@
                 <Expression name="later">[COMPLICATION.RANGED_VALUE_VALUE] == 3</Expression>
               </Expressions>
               <Compare expression="late">
-                <PartText x="20" y="41" width="328" height="27">
+                <PartText x="20" y="41" width="334" height="27">
                   <Text align="CENTER" ellipsis="TRUE" maxLines="1">
                     <Font family="sans-serif" size="20" weight="NORMAL" color="#ffffb27a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
                   </Text>
                 </PartText>
               </Compare>
               <Compare expression="reminder">
-                <PartText x="20" y="41" width="328" height="27">
+                <PartText x="20" y="41" width="334" height="27">
                   <Text align="CENTER" ellipsis="TRUE" maxLines="1">
                     <Font family="sans-serif" size="20" weight="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
                   </Text>
                 </PartText>
               </Compare>
               <Compare expression="later">
-                <PartText x="20" y="41" width="328" height="27">
+                <PartText x="20" y="41" width="334" height="27">
                   <Text align="CENTER" ellipsis="TRUE" maxLines="1">
                     <Font family="sans-serif" size="20" weight="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
                   </Text>
                 </PartText>
               </Compare>
               <Default>
-                <PartText x="20" y="41" width="328" height="27">
+                <PartText x="20" y="41" width="334" height="27">
                   <Text align="CENTER" ellipsis="TRUE" maxLines="1">
                     <Font family="sans-serif" size="20" weight="NORMAL" color="[CONFIGURATION.accent.0]"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
                   </Text>
@@ -175,9 +184,9 @@
     </ComplicationSlot>
 
     <!-- The day below it: a narrow column (when) and the title. -->
-    <ComplicationSlot slotId="23" displayName="slot_line_1" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="50" y="227" width="350" height="34">
+    <ComplicationSlot slotId="23" displayName="slot_line_1" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="42" y="271" width="358" height="34">
       <Variant mode="AMBIENT" target="alpha" value="170"/>
-      <BoundingBox x="0" y="0" width="350" height="34"/>
+      <BoundingBox x="0" y="0" width="358" height="34"/>
       <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.face.FaceLine1Service" primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"/>
       <Complication type="RANGED_VALUE">
         <Condition>
@@ -187,48 +196,48 @@
             <Expression name="later">[COMPLICATION.RANGED_VALUE_VALUE] == 3</Expression>
           </Expressions>
           <Compare expression="late">
-            <PartText x="0" y="2" width="78" height="30">
+            <PartText x="0" y="2" width="82" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ffffb27a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="90" y="2" width="260" height="30">
+            <PartText x="94" y="2" width="264" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Compare expression="reminder">
-            <PartText x="0" y="2" width="78" height="30">
+            <PartText x="0" y="2" width="82" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="90" y="2" width="260" height="30">
+            <PartText x="94" y="2" width="264" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Compare expression="later">
-            <PartText x="0" y="2" width="78" height="30">
+            <PartText x="0" y="2" width="82" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8c849c"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="90" y="2" width="260" height="30">
+            <PartText x="94" y="2" width="264" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Default>
-            <PartText x="0" y="2" width="78" height="30">
+            <PartText x="0" y="2" width="82" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8db6ff"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="90" y="2" width="260" height="30">
+            <PartText x="94" y="2" width="264" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
@@ -239,9 +248,9 @@
       <Complication type="EMPTY"/>
     </ComplicationSlot>
 
-    <ComplicationSlot slotId="24" displayName="slot_line_2" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="52" y="261" width="346" height="34">
+    <ComplicationSlot slotId="24" displayName="slot_line_2" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="50" y="305" width="342" height="34">
       <Variant mode="AMBIENT" target="alpha" value="170"/>
-      <BoundingBox x="0" y="0" width="346" height="34"/>
+      <BoundingBox x="0" y="0" width="342" height="34"/>
       <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.face.FaceLine2Service" primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"/>
       <Complication type="RANGED_VALUE">
         <Condition>
@@ -251,48 +260,48 @@
             <Expression name="later">[COMPLICATION.RANGED_VALUE_VALUE] == 3</Expression>
           </Expressions>
           <Compare expression="late">
-            <PartText x="0" y="2" width="76" height="30">
+            <PartText x="0" y="2" width="74" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ffffb27a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="88" y="2" width="258" height="30">
+            <PartText x="86" y="2" width="256" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Compare expression="reminder">
-            <PartText x="0" y="2" width="76" height="30">
+            <PartText x="0" y="2" width="74" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="88" y="2" width="258" height="30">
+            <PartText x="86" y="2" width="256" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Compare expression="later">
-            <PartText x="0" y="2" width="76" height="30">
+            <PartText x="0" y="2" width="74" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8c849c"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="88" y="2" width="258" height="30">
+            <PartText x="86" y="2" width="256" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Default>
-            <PartText x="0" y="2" width="76" height="30">
+            <PartText x="0" y="2" width="74" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8db6ff"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="88" y="2" width="258" height="30">
+            <PartText x="86" y="2" width="256" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
@@ -303,9 +312,9 @@
       <Complication type="EMPTY"/>
     </ComplicationSlot>
 
-    <ComplicationSlot slotId="25" displayName="slot_line_3" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="58" y="295" width="334" height="34">
+    <ComplicationSlot slotId="25" displayName="slot_line_3" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="66" y="339" width="310" height="34">
       <Variant mode="AMBIENT" target="alpha" value="170"/>
-      <BoundingBox x="0" y="0" width="334" height="34"/>
+      <BoundingBox x="0" y="0" width="310" height="34"/>
       <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.face.FaceLine3Service" primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"/>
       <Complication type="RANGED_VALUE">
         <Condition>
@@ -315,112 +324,48 @@
             <Expression name="later">[COMPLICATION.RANGED_VALUE_VALUE] == 3</Expression>
           </Expressions>
           <Compare expression="late">
-            <PartText x="0" y="2" width="70" height="30">
+            <PartText x="0" y="2" width="58" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ffffb27a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="82" y="2" width="252" height="30">
+            <PartText x="70" y="2" width="240" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Compare expression="reminder">
-            <PartText x="0" y="2" width="70" height="30">
+            <PartText x="0" y="2" width="58" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="82" y="2" width="252" height="30">
+            <PartText x="70" y="2" width="240" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Compare expression="later">
-            <PartText x="0" y="2" width="70" height="30">
+            <PartText x="0" y="2" width="58" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8c849c"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="82" y="2" width="252" height="30">
+            <PartText x="70" y="2" width="240" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
             </PartText>
           </Compare>
           <Default>
-            <PartText x="0" y="2" width="70" height="30">
+            <PartText x="0" y="2" width="58" height="30">
               <Text align="END" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8db6ff"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
               </Text>
             </PartText>
-            <PartText x="82" y="2" width="252" height="30">
-              <Text align="START" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
-              </Text>
-            </PartText>
-          </Default>
-        </Condition>
-      </Complication>
-      <Complication type="EMPTY"/>
-    </ComplicationSlot>
-
-    <ComplicationSlot slotId="26" displayName="slot_line_4" isCustomizable="TRUE" supportedTypes="RANGED_VALUE EMPTY" x="68" y="329" width="308" height="34">
-      <Variant mode="AMBIENT" target="alpha" value="170"/>
-      <BoundingBox x="0" y="0" width="308" height="34"/>
-      <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.face.FaceLine4Service" primaryProviderType="RANGED_VALUE" defaultSystemProvider="EMPTY" defaultSystemProviderType="RANGED_VALUE"/>
-      <Complication type="RANGED_VALUE">
-        <Condition>
-          <Expressions>
-            <Expression name="late">[COMPLICATION.RANGED_VALUE_VALUE] == 5</Expression>
-            <Expression name="reminder">[COMPLICATION.RANGED_VALUE_VALUE] == 4</Expression>
-            <Expression name="later">[COMPLICATION.RANGED_VALUE_VALUE] == 3</Expression>
-          </Expressions>
-          <Compare expression="late">
-            <PartText x="0" y="2" width="60" height="30">
-              <Text align="END" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="22" weight="NORMAL" color="#ffffb27a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
-              </Text>
-            </PartText>
-            <PartText x="72" y="2" width="236" height="30">
-              <Text align="START" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
-              </Text>
-            </PartText>
-          </Compare>
-          <Compare expression="reminder">
-            <PartText x="0" y="2" width="60" height="30">
-              <Text align="END" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="22" weight="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
-              </Text>
-            </PartText>
-            <PartText x="72" y="2" width="236" height="30">
-              <Text align="START" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
-              </Text>
-            </PartText>
-          </Compare>
-          <Compare expression="later">
-            <PartText x="0" y="2" width="60" height="30">
-              <Text align="END" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8c849c"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
-              </Text>
-            </PartText>
-            <PartText x="72" y="2" width="236" height="30">
-              <Text align="START" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="23" weight="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
-              </Text>
-            </PartText>
-          </Compare>
-          <Default>
-            <PartText x="0" y="2" width="60" height="30">
-              <Text align="END" ellipsis="TRUE" maxLines="1">
-                <Font family="sans-serif" size="22" weight="NORMAL" color="#ff8db6ff"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font>
-              </Text>
-            </PartText>
-            <PartText x="72" y="2" width="236" height="30">
+            <PartText x="70" y="2" width="240" height="30">
               <Text align="START" ellipsis="TRUE" maxLines="1">
                 <Font family="sans-serif" size="23" weight="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font>
               </Text>
@@ -432,7 +377,7 @@
     </ComplicationSlot>
 
     <!-- The next train, or anything else that fits a short line. -->
-    <ComplicationSlot slotId="27" displayName="slot_glance" isCustomizable="TRUE" supportedTypes="SHORT_TEXT LONG_TEXT RANGED_VALUE EMPTY" x="98" y="364" width="256" height="34">
+    <ComplicationSlot slotId="27" displayName="slot_glance" isCustomizable="TRUE" supportedTypes="SHORT_TEXT LONG_TEXT RANGED_VALUE EMPTY" x="98" y="373" width="256" height="34">
       <Variant mode="AMBIENT" target="alpha" value="170"/>
       <BoundingBox x="0" y="0" width="256" height="34"/>
       <DefaultProviderPolicy primaryProvider="io.github.ronganam.dana/io.github.ronganam.dana.wear.face.FaceGlanceService" primaryProviderType="SHORT_TEXT" defaultSystemProvider="EMPTY" defaultSystemProviderType="SHORT_TEXT"/>

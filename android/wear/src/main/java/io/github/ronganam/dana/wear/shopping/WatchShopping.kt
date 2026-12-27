@@ -154,7 +154,7 @@ object WatchShopping {
         val count = Shop.toBuy(after, now())
         if (count != lastCount) {
             lastCount = count
-            app?.let { SnapshotStore.refreshSurfaces(it) }
+            app?.let { SnapshotStore.shoppingChanged(it) }
         }
     }
 

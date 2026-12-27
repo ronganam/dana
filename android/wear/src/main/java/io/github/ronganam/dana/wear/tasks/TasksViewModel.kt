@@ -1,7 +1,6 @@
 package io.github.ronganam.dana.wear.tasks
 
 import io.github.ronganam.dana.protocol.SnoozeRequest
-import io.github.ronganam.dana.protocol.TaskStatusRequest
 import io.github.ronganam.dana.protocol.WearPaths
 import android.content.Context
 import android.util.Log
@@ -9,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import android.app.Application
 import androidx.annotation.StringRes
 import io.github.ronganam.dana.wear.R
+import io.github.ronganam.dana.wear.data.WearPrefs
 import androidx.lifecycle.viewModelScope
 import io.github.ronganam.dana.wear.debug.DebugSamples
 import com.google.android.gms.wearable.MessageClient
@@ -46,14 +46,19 @@ class TasksViewModel(app: Application) : AndroidViewModel(app), MessageClient.On
         appContext = context.applicationContext
         Log.d(TAG, "initialize() — registering message listener")
         Wearable.getMessageClient(appContext).addListener(this)
+        // The list as it was last read is there at once; the phone's answer takes its place.
+        val kept = WearTaskItem.decodeList(WearPrefs(appContext).cachedTasks)
+        if (kept.isNotEmpty()) showTasks(kept)
+        ReminderOutbox.flush(appContext)
         refreshTasks()
     }
 
     fun refreshTasks() {
         Log.d(TAG, "refreshTasks() — requesting phone node")
         DebugSamples.tasks(appContext)?.let { showTasks(it); return }
-        _isLoading.value = true
-        _statusText.value = str(R.string.tasks_status_loading)
+        // With a list on the screen the new one just takes its place.
+        _isLoading.value = _tasks.value.isEmpty()
+        _statusText.value = if (_tasks.value.isEmpty()) str(R.string.tasks_status_loading) else ""
         getPhoneNodeId { phoneId ->
             Log.d(TAG, "refreshTasks() — sending ${WearPaths.GET_TASKS} to $phoneId")
             Wearable.getMessageClient(appContext).sendMessage(phoneId, WearPaths.GET_TASKS, null)
@@ -69,14 +74,15 @@ class TasksViewModel(app: Application) : AndroidViewModel(app), MessageClient.On
     fun completeTask(taskId: String) {
         Log.d(TAG, "completeTask($taskId)")
         DebugSamples.removeTask(appContext, taskId)
-        val payload = TaskStatusRequest(taskId, "completed").encode()
-        getPhoneNodeId { phoneId ->
-            Wearable.getMessageClient(appContext).sendMessage(phoneId, WearPaths.UPDATE_TASK_STATUS, payload.toByteArray())
-        }
-        // Optimistically remove from list, then refresh for server confirmation
+        ReminderOutbox.complete(appContext, taskId)
+        settle(taskId)
+    }
+
+    /** Gone from the list now; read again once the phone had time to pass it on. */
+    private fun settle(taskId: String) {
         _tasks.value = _tasks.value.filter { it.id != taskId }
         viewModelScope.launch {
-            kotlinx.coroutines.delay(500)
+            kotlinx.coroutines.delay(1500)
             refreshTasks()
         }
     }
@@ -84,16 +90,8 @@ class TasksViewModel(app: Application) : AndroidViewModel(app), MessageClient.On
     fun snoozeTask(taskId: String, minutes: Int) {
         Log.d(TAG, "snoozeTask($taskId, $minutes min)")
         DebugSamples.removeTask(appContext, taskId)
-        val payload = SnoozeRequest(taskId, "time", minutes = minutes).encode()
-        getPhoneNodeId { phoneId ->
-            Wearable.getMessageClient(appContext).sendMessage(phoneId, WearPaths.SNOOZE_TASK, payload.toByteArray())
-        }
-        // Optimistically remove, then refresh
-        _tasks.value = _tasks.value.filter { it.id != taskId }
-        viewModelScope.launch {
-            kotlinx.coroutines.delay(500)
-            refreshTasks()
-        }
+        ReminderOutbox.snooze(appContext, SnoozeRequest(taskId, "time", minutes = minutes))
+        settle(taskId)
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
@@ -104,10 +102,10 @@ class TasksViewModel(app: Application) : AndroidViewModel(app), MessageClient.On
         viewModelScope.launch {
             try {
                 when (path) {
-                    WearPaths.response(WearPaths.GET_TASKS) ->
-                        showTasks(WearJson.decodeFromString(ListSerializer(WearTaskItem.serializer()), jsonString))
-                    WearPaths.response(WearPaths.UPDATE_TASK_STATUS), WearPaths.response(WearPaths.SNOOZE_TASK) -> {
-                        refreshTasks()
+                    WearPaths.response(WearPaths.GET_TASKS) -> {
+                        val items = WearJson.decodeFromString(ListSerializer(WearTaskItem.serializer()), jsonString)
+                        WearPrefs(appContext).cachedTasks = WearTaskItem.encodeList(items.filter { it.status == "needs_action" })
+                        showTasks(items)
                     }
                     WearPaths.RESPONSE_ERROR -> {
                         val error = WearReply.decode(jsonString)?.error ?: str(R.string.failed)
@@ -125,8 +123,10 @@ class TasksViewModel(app: Application) : AndroidViewModel(app), MessageClient.On
 
     private fun showTasks(items: List<WearTaskItem>) {
         fun given(v: String?) = v?.takeIf { it.isNotEmpty() && it != "null" }
+        // One done here that the phone doesn't know of yet stays off the list.
+        val hidden = ReminderOutbox.hidden(appContext)
         val list = items
-            .filter { it.status == "needs_action" }
+            .filter { it.status == "needs_action" && it.id !in hidden }
             .map {
                 WearTask(
                     id = it.id,

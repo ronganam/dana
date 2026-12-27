@@ -17,22 +17,19 @@ import io.github.ronganam.dana.wear.live.WaitingModel
 import io.github.ronganam.dana.wear.live.WatchWaiting
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import io.github.ronganam.dana.wear.R
 
 /** Small protolayout helpers shared by the Today and Waiting tiles. */
 internal object DanaTile {
     const val RESOURCES_VERSION = "1"
 
-    /** A line of text; [bold] for a title (ProtoLayout offers normal and bold without opting in). */
-    fun text(s: String, color: Int, size: Float, bold: Boolean = false, lines: Int = 1): LayoutElementBuilders.Text =
+    /** A line of text; [start]: in a column, not centred; [bold] for a title (ProtoLayout offers normal and bold without opting in). */
+    fun text(s: String, color: Int, size: Float, bold: Boolean = false, lines: Int = 1, start: Boolean = false): LayoutElementBuilders.Text =
         LayoutElementBuilders.Text.Builder()
             .setText(s)
             .setMaxLines(lines)
             .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
-            .setMultilineAlignment(LayoutElementBuilders.TEXT_ALIGN_CENTER)
+            .setMultilineAlignment(if (start) LayoutElementBuilders.TEXT_ALIGN_START else LayoutElementBuilders.TEXT_ALIGN_CENTER)
             .setFontStyle(
                 LayoutElementBuilders.FontStyle.Builder()
                     .setSize(DimensionBuilders.sp(size))
@@ -40,19 +37,6 @@ internal object DanaTile {
                     .setWeight(if (bold) LayoutElementBuilders.FONT_WEIGHT_BOLD else LayoutElementBuilders.FONT_WEIGHT_NORMAL)
                     .build()
             )
-            .build()
-
-    /**
-     * One plain line with a small dot for its kind in front (events sky, reminders amber, late warm). The dot and
-     * the text are separate elements of a row, so the dot stays at the start (chrome) whatever the text's direction
-     * (in one paragraph a Hebrew title moved the dot to the right).
-     */
-    fun dotLine(dot: Int, s: String): LayoutElementBuilders.Row =
-        LayoutElementBuilders.Row.Builder()
-            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(text("\u25CF", dot, TILE_SMALL_SP))
-            .addContent(LayoutElementBuilders.Spacer.Builder().setWidth(DimensionBuilders.dp(6f)).build())
-            .addContent(text(s, COLOR_INK, TILE_LINE_SP))
             .build()
 
     fun gap(dp: Float) = LayoutElementBuilders.Spacer.Builder().setHeight(DimensionBuilders.dp(dp)).build()
@@ -102,55 +86,6 @@ internal object DanaTile {
         .setWidth(DimensionBuilders.expand())
         .setHeight(DimensionBuilders.wrap())
         .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-}
-
-/**
- * Today: the morning briefing's headline (today's only), then the day's points:
- * what is on now, what asks, what is ahead. Fed by the phone's snapshot.
- */
-class TodayTileService : TileService() {
-
-    override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<Tile> =
-        Futures.immediateFuture(DanaTile.tile(build(SnapshotStore.load(applicationContext))))
-
-    override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
-        DanaTile.resources()
-
-    /** [snapshot]: null before the phone sent one. */
-    private fun build(snapshot: DanaSnapshot?): LayoutElementBuilders.LayoutElement {
-        val s = snapshot ?: DanaSnapshot()
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val col = DanaTile.column()
-        col.addContent(DanaTile.text(getString(R.string.tile_today), COLOR_ACCENT, TILE_TITLE_SP, bold = true))
-        col.addContent(DanaTile.gap(2f))
-
-        val headline = s.briefingHeadline?.takeIf { it.isNotBlank() && s.briefingDate == today }
-        if (headline != null) {
-            col.addContent(DanaTile.text(headline, COLOR_INK, TILE_LINE_SP, bold = true, lines = 2))
-            col.addContent(DanaTile.gap(4f))
-        }
-
-        var shown = 0
-        val points = s.day?.filter { it.shownAt(System.currentTimeMillis()) }
-        for (p in points.orEmpty().take(if (headline != null) 3 else 4)) {
-            val color = when { p.asks -> COLOR_WARM; p.kind == "event" -> COLOR_SKY; p.kind == "reminder" -> COLOR_AMBER; else -> COLOR_INK_SOFT }
-            col.addContent(DanaTile.dotLine(color, listOf(p.at, p.title).filter { it.isNotBlank() }.joinToString("  ")))
-            shown++
-        }
-        // An older phone sends no points of the day: its events and due tasks.
-        if (points == null) for (e in s.events.take(2)) {
-            col.addContent(DanaTile.dotLine(COLOR_SKY, listOf(e.time, e.title).filter { it.isNotBlank() }.joinToString("  ")))
-            shown++
-        }
-        if (points == null) for (t in s.tasks.take(if (headline != null) 2 else 3)) {
-            col.addContent(DanaTile.dotLine(if (t.due == "overdue") COLOR_WARM else COLOR_AMBER, t.title))
-            shown++
-        }
-        if (headline == null && shown == 0) {
-            col.addContent(DanaTile.text(getString(if (snapshot == null) R.string.open_dana_on_phone else R.string.tile_nothing_due), COLOR_INK_SOFT, TILE_LINE_SP, lines = 2))
-        }
-        return DanaTile.screen(col.build(), DanaTile.launch("io.github.ronganam.dana.wear.tasks.TasksActivity", "open_tasks"))
-    }
 }
 
 /**

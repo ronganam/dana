@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
 import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.cards.SnapshotStore
+import io.github.ronganam.dana.wear.day.DayActivity
 import io.github.ronganam.dana.wear.data.PhoneHandoff
 import io.github.ronganam.dana.wear.data.WearPrefs
 import io.github.ronganam.dana.wear.perf.WearPerf
@@ -139,7 +141,7 @@ fun AssistantScreen(
 
                 // Nothing said yet: the day at a glance.
                 if (idle) {
-                    item(key = "today") { TodayBlock(today, status = status.takeIf { it != ready }) }
+                    item(key = "today") { TodayBlock(today, status = status.takeIf { it != ready }, modifier = Modifier.clickable { context.startActivity(DayActivity.intent(context)) }) }
                 }
 
                 // A conversation picked from the list: its title, and the one way back to the shared thread.

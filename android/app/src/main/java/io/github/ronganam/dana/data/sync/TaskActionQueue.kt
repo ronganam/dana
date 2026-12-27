@@ -24,6 +24,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** What happened to a reminder action the user just took. */
 enum class SubmitResult {
@@ -54,6 +55,8 @@ object TaskActionQueue {
 
     private val fileLock = Any()
     private val flushMutex = Mutex()
+    /** One action of a task at a time: a Done still trying must not land after its Undo. */
+    private val taskLocks = ConcurrentHashMap<String, Mutex>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     data class Action(
@@ -85,10 +88,22 @@ object TaskActionQueue {
         Action(UUID.randomUUID().toString(), taskId, kind, payload, System.currentTimeMillis())
 
     suspend fun submit(context: Context, action: Action): SubmitResult = withContext(Dispatchers.IO) {
-        val app = context.applicationContext
+        lockOf(action.taskId).withLock { submitNow(context.applicationContext, action) }
+    }
+
+    private fun lockOf(taskId: String): Mutex = taskLocks.getOrPut(taskId) { Mutex() }
+
+    private suspend fun submitNow(app: Context, action: Action): SubmitResult {
         val code = withTimeoutOrNull(IMMEDIATE_TIMEOUT_MS) { attempt(app, action) } ?: -1
-        when {
-            code in 200..299 -> SubmitResult.SENT
+        return when {
+            code in 200..299 -> {
+                synchronized(fileLock) {
+                    val queue = read(app)
+                    val left = overtaken(queue, action)
+                    if (left != queue) write(app, left)
+                }
+                SubmitResult.SENT
+            }
             isRetryable(code) -> {
                 enqueue(app, action)
                 PendingSyncWorker.schedule(app)
@@ -121,7 +136,13 @@ object TaskActionQueue {
         if (pending.isEmpty()) return@withLock 0
         val done = mutableSetOf<String>()
         for (action in pending) {
-            val code = attempt(app, action)
+            val code = lockOf(action.taskId).withLock {
+                // Overtaken by a newer one meanwhile: it is no longer in the queue.
+                if (synchronized(fileLock) { read(app).none { it.id == action.id } }) null
+                else attempt(app, action).also { c ->
+                    if (c in 200..299 || !isRetryable(c)) synchronized(fileLock) { write(app, read(app).filter { it.id != action.id }) }
+                }
+            } ?: continue
             if (code in 200..299 || !isRetryable(code)) {
                 if (code !in 200..299) Log.w(TAG, "Dropping ${action.kind} for ${action.taskId}: HTTP $code")
                 done += action.id
@@ -176,6 +197,10 @@ object TaskActionQueue {
         }
         return queue.filter { it.taskId != action.taskId || it.kind == KIND_UPDATE } + action
     }
+
+    /** The queue once the server took [action] directly: an older done or snooze of the same task must not come after it. */
+    internal fun overtaken(queue: List<Action>, action: Action): List<Action> =
+        if (action.kind == KIND_UPDATE) queue else queue.filter { it.taskId != action.taskId || it.kind == KIND_UPDATE }
 
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
 

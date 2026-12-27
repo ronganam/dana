@@ -2,8 +2,7 @@ package io.github.ronganam.dana.wear.tasks
 
 import io.github.ronganam.dana.protocol.ReminderAlarm
 import io.github.ronganam.dana.protocol.SnoozeRequest
-import io.github.ronganam.dana.protocol.TaskStatusRequest
-import io.github.ronganam.dana.protocol.WearPaths
+import io.github.ronganam.dana.wear.tasks.ReminderOutbox
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -89,7 +88,6 @@ import io.github.ronganam.dana.wear.ui.theme.DanaInsets
 import io.github.ronganam.dana.wear.ui.theme.DanaType
 import io.github.ronganam.dana.wear.ui.theme.DanaWear
 import io.github.ronganam.dana.wear.ui.theme.DanaWearTheme
-import com.google.android.gms.wearable.Wearable
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -145,13 +143,13 @@ class WearReminderActivity : ComponentActivity() {
                     onComplete = { taskId ->
                         quiet()
                         WearReminderSync.handledOnWatch(this, taskId)
-                        sendAction(WearPaths.UPDATE_TASK_STATUS, TaskStatusRequest(taskId, "completed").encode())
+                        ReminderOutbox.complete(this, taskId)
                     },
                     onSnooze = { taskIds, option ->
                         quiet()
                         taskIds.forEach { taskId ->
                             WearReminderSync.handledOnWatch(this, taskId)
-                            sendAction(WearPaths.SNOOZE_TASK, option.request(taskId).encode())
+                            ReminderOutbox.snooze(this, option.request(taskId))
                         }
                     },
                     onDismiss = {
@@ -172,16 +170,6 @@ class WearReminderActivity : ComponentActivity() {
             WearRing.BUZZ -> buzz()
             WearRing.NONE -> Unit
         }
-    }
-
-    private fun sendAction(path: String, payload: String) {
-        val app = applicationContext
-        Wearable.getNodeClient(app).connectedNodes
-            .addOnSuccessListener { nodes ->
-                val phoneId = nodes.firstOrNull()?.id ?: return@addOnSuccessListener
-                Wearable.getMessageClient(app)
-                    .sendMessage(phoneId, path, payload.toByteArray())
-            }
     }
 
     /** The user is handling the set: the alarm stops, and later arrivals only buzz. */
@@ -229,7 +217,7 @@ class WearReminderActivity : ComponentActivity() {
     }
 }
 
-/** One snooze the watch offers; [request] is what [WearPaths.SNOOZE_TASK] sends to the phone. */
+/** One snooze the watch offers; [request] is what goes to the phone. */
 data class WearSnooze(
     val group: String,
     val label: String,
