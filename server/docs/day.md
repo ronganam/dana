@@ -80,25 +80,25 @@ What matters now, in one sentence with the scene to draw behind it: `{tone, scen
 
 ## On screen
 
-The same parts, names and order on every surface; the tokens and components are `docs/design.md`'s.
+The same parts, names and order on the phone and the web; the tokens and components are `docs/design.md`'s.
 
-1. **Header**: "Today", the date of `day`, the server's `lede`.
-2. **Earlier**: one folded row on the line, its summary; opened, the entries with their note and Undo / "Not done".
-3. **Now**: the one raised block on the line, at the current time. In it, in this order: **"N things need you"** (`needs`, the same number as in the phone's notifications and on the watch: `docs/shade.md`) over what does: the live activities that ask, approvals whole, the first other card open with its buttons, the rest of `first` one line each, opening in place; the briefing row; what is `happening`; the live activities that only run (two at most, then "N more going on"); **"N good to know"** (`know`), one row that opens them and is gone once opened; **"N can wait"**, opening `rest` and the payload's `quiet`; the jobs Dana is on (not one whose card asks above); the home controls as one compact row. What asks is never pushed down by what only runs. Nothing asks: one plain sentence, "Nothing needs you right now."
-4. **Ahead**: the points on the line. A timed one: its time. A moment: its label, "about 18:45" when said, its items under it. What Dana will do says so ("Dana"). `anytime` comes first as "Today, no set time".
-5. **Tomorrow**: folded with `first`, open when `open`. 
-6. **Someday**: the suggestion as a card, then "N reminders without a time", opening Reminders.
+1. **The sentence** (`moment`) over its scene, with the date. A tap opens what it is about. When its card was answered or its `until` passed before a refresh, the client says what comes next from the track.
+2. **What needs you**, only when something does: one row, "3 things need you", who or what, the first letters of the people. The number is the one in the phone's notifications and on the watch (`docs/shade.md`). It opens a page: approvals whole, the first other card open with its buttons, the rest one line each.
+3. **The track** (`track`): the hours, a block for what takes time, a point for what does not, free time as an area with its length and what could go in it. "Tomorrow" is written over it when `today` is false.
+4. **Quiet lines**, each only when it holds something, each opening its page: Going on (live activities and jobs that only run), Any time today (`anytime` and moments without a time), the briefing, N good to know (`know`; gone once opened), N can wait (`rest` and `quiet`), Tomorrow, Earlier (`earlier`, with Undo), Without a time (`someday`), and on the web Home (the pinned controls).
+
+**The pages** open beside the day where two panes fit (the phone unfolded, the web from 720 px of room), over it where not. With nothing picked, the second pane shows what needs you, or the next thing on the track, "Could go in your free time" and "Good to know". The page of a block says when and where, opens its `ref` and asks Dana about it; a free time's page lists reminders without a time, each with "At 14:30", which gives it that time (with Undo).
 
 Not on it: Dana's own setup (Settings says it, with its count) and the hidden cards (Settings → Hidden cards; `GET /api/now/hidden`).
 
-**Tapping** an item opens its `ref`: `task` its reminder, `event` the calendar day (or nothing), `call` the call, `watch` the watch, `shopping` the list, `transaction` its context chat, `action` the action log. Back from it returns to the Day.
+**Tapping** an item opens its `ref`: `task` its reminder, `event` the calendar day (or nothing), `call` the call, `watch` the watch, `shopping` the list, `transaction` its context chat, `action` the action log. Unfolded, the phone opens it in the second pane; Back returns to the Day.
 
 **The places** are three, on the phone and the web: **Day · Messages · Library**. Messages is the notifications and chats, first "Waiting for you" (people's messages of the last 24 hours, as its badge counts), then "Worth knowing", then everything else; its badge is `notifications.people` (people waiting for an answer, not notifications). Library lists every other screen by name, nothing removed, with Settings last. A docked field, "Ask Dana" with a microphone, is above the navigation on every place: a tap types, the microphone talks.
 
 | Surface | What it shows of the day |
 |---|---|
-| Phone, web | All of it. Wide: the places, the day, then the conversation (or the item opened) |
-| Power-button sheet | The Now block (what asks first, what is live) above the talk field, as one short block |
+| Phone, web | All of it. Wide: the day at the left, what was picked or the conversation at the right |
+| Power-button sheet | What asks first and what is live, above the talk field, as one short block |
 | Incoming call | Who, and what is open with them |
 | Watch | The current point first, then what is ahead; approvals only with their "no", as before |
 | Car | `queue.first` that can be answered, then ahead; no animation |

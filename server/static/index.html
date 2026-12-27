@@ -7,20 +7,21 @@
     <!-- PWA & Mobile Meta -->
     <meta name="theme-color" content="#14101C" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#F7F4FC" media="(prefers-color-scheme: light)">
-    <!-- Settings → Theme (app-settings.js), applied before the first paint -->
-    <script>try { var dt = localStorage.getItem("dana_theme"); if (dt === "light" || dt === "dark") document.documentElement.dataset.theme = dt; } catch (e) {}</script>
+    <!-- The theme and the day's tone before the first paint; static/app-settings.js, danaTone -->
+    <script src="/static/tone.js"></script>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Dana">
     <link rel="apple-touch-icon" href="/static/icons/icon-192x192.png">
     <link rel="icon" type="image/png" href="/static/favicon.png">
     <link rel="manifest" href="/manifest.json">
-    <!-- Self-hosted fonts (styles.css): Roboto Flex, Noto Sans Hebrew for Hebrew -->
-    <link rel="preload" href="/static/vendor/fonts/roboto-flex-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <!-- Self-hosted fonts (styles.css): Figtree, Noto Sans Hebrew for Hebrew -->
+    <link rel="preload" href="/static/vendor/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
     <!-- Stylesheet -->
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="stylesheet" href="/static/kit.css">
     <link rel="stylesheet" href="/static/review.css">
+    <link rel="stylesheet" href="/static/tones.css">
     <link rel="stylesheet" href="/static/moments.css">
     <link rel="stylesheet" href="/static/usage.css">
     <link rel="stylesheet" href="/static/attention.css">
@@ -56,6 +57,7 @@
     <script src="/static/app-now-core.js" defer></script>
     <script src="/static/moments-core.js" defer></script>
     <script src="/static/app-now.js" defer></script>
+    <script src="/static/app-day.js" defer></script>
     <script src="/static/app-live-core.js" defer></script>
     <script src="/static/app-live.js" defer></script>
     <script src="/static/notifications.js" defer></script>
@@ -256,7 +258,7 @@
                                 <button type="button" class="dn-item" data-settings-go="profile"><span class="dn-item-lead"><i data-lucide="user-round"></i></span><span class="dn-item-text"><span class="dn-item-title">Profile &amp; zones</span><span class="dn-item-sub">Languages, currency and the places reminders know</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-settings-go="notifications"><span class="dn-item-lead"><i data-lucide="bell"></i></span><span class="dn-item-text"><span class="dn-item-title">Notifications</span><span class="dn-item-sub">Where Dana's messages reach you</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-settings-go="hidden"><span class="dn-item-lead"><i data-lucide="eye-off"></i></span><span class="dn-item-text"><span class="dn-item-title">Hidden cards</span><span class="dn-item-sub">What you hid from your day, with the way back</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
-                                <button type="button" class="dn-item" data-settings-go="display"><span class="dn-item-lead"><i data-lucide="palette"></i></span><span class="dn-item-text"><span class="dn-item-title">Theme &amp; display</span><span class="dn-item-sub" id="settings-theme-now">Dark, light or the system's</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-settings-go="display"><span class="dn-item-lead"><i data-lucide="palette"></i></span><span class="dn-item-text"><span class="dn-item-title">Theme &amp; display</span><span class="dn-item-sub" id="settings-theme-now">Like the day, dark or light</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-settings-go="model"><span class="dn-item-lead"><i data-lucide="sparkles"></i></span><span class="dn-item-text"><span class="dn-item-title">Model</span><span class="dn-item-sub">What Dana thinks with, and its tools</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                             </div>
                         </section>
@@ -346,6 +348,7 @@
                         <h2 class="settings-card-title" id="settings-theme-label">Theme</h2>
                         <div class="set-group">
                             <div class="segmented-control set-seg" id="settings-theme" role="radiogroup" aria-labelledby="settings-theme-label">
+                                <button type="button" class="segmented-btn" role="radio" data-theme-choice="day"><i data-lucide="sunrise"></i>Like the day</button>
                                 <button type="button" class="segmented-btn" role="radio" data-theme-choice="system"><i data-lucide="monitor"></i>System</button>
                                 <button type="button" class="segmented-btn" role="radio" data-theme-choice="dark"><i data-lucide="moon"></i>Dark</button>
                                 <button type="button" class="segmented-btn" role="radio" data-theme-choice="light"><i data-lucide="sun"></i>Light</button>

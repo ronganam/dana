@@ -253,8 +253,7 @@ check("HTML escaping", C.esc(`<b>"x"&'`) === "&lt;b&gt;&quot;x&quot;&amp;&#39;")
     check("page: one filled button per region (New job, Start job, Approve, Choose, Save, the confirm)",
           filledPerTemplate(/class="btn-primary[^"]*"/g) <= 7 && !/btn-primary[^"]*"[^>]*>Check now/.test(js));
     const now = read("static/app-now.js");
-    check("Now: the section sits after what asks and what can wait, before Home",
-          now.indexOf('id="now-wait"') > 0 && now.indexOf('id="now-wait"') < now.indexOf('id="now-jobs"') && now.indexOf('id="now-jobs"') < now.indexOf('id="now-home"'));
+    check("Now: jobs are part of what is going on", now.indexOf('data-body="going"') > 0 && now.indexOf('data-body="going"') < now.indexOf('id="now-jobs"'));
     check("Now: Dana is on it reads GET /api/jobs only with the page that opens jobs", /panelOpening\("job"\)/.test(now) && now.includes('"/api/jobs"'));
     const styles = read("static/styles.css");
     check("styles: the server's chip tones are drawn", ["needs", "working", "ok", "done"].every((t) => styles.includes(`.dn-status[data-tone="${t}"]`)));

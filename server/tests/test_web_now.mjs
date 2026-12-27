@@ -62,7 +62,6 @@ check("the header: Today, the date of the line's day (it turns at 04:00), the se
       eq(N.header({ now: "2026-11-23T01:20:00+02:00", line: { day: "2026-11-22" }, lede: " Noa at 19:30. " }), { title: "Today", date: "Sunday, 22 November", lede: "Noa at 19:30." })
       && N.header({ now: "2026-11-22T20:00:00+02:00", lede: null }).date === "Sunday, 22 November");
 check("the header leaves out a lede that only says what the Now block says", N.header({ lede: "Nothing needs you right now." }).lede === "");
-check("the calm line only when nothing asks", N.calmLine([]) === "Nothing needs you right now." && N.calmLine([{ id: "a" }]) === "");
 
 // --- What needs the user, what is good to know (server/docs/shade.md) ---------------------------------
 const FIX = JSON.parse(fs.readFileSync(path.join(here, "fixtures/day_web.json"), "utf8"));
@@ -306,7 +305,7 @@ check("other kinds and a notification without a package keep the dot",
       && N.appIcon(notif({})) === null && N.appIcon({ kind: "notification" }) === null && N.appIcon(null) === null);
 
 // --- The shell names no addon page in the Now files ----------------------------------------------------
-const src = ["app-now-core.js", "app-now.js"].map(f => fs.readFileSync(path.join(SERVER, "static", f), "utf8")).join("\n");
+const src = ["app-now-core.js", "app-day.js", "app-now.js"].map(f => fs.readFileSync(path.join(SERVER, "static", f), "utf8")).join("\n");
 const named = ["tasks", "inbox", "calls", "calendar", "money", "people", "shopping", "projects", "memory"].filter(p => src.includes(`"${p}"`));
 check("the Now screen names no addon page (it opens pages by the ref types they declare)", !named.length, named);
 
@@ -319,8 +318,24 @@ check("briefing row: not made yet → Make it", notYet && !notYet.made && notYet
 check("briefing row: the evening edition is tomorrow's; none without the field",
       N.briefingRow({ briefing: { edition: "evening", headline: "Rain tomorrow" } }).title === "Tomorrow's briefing"
       && N.briefingRow({}) === null && N.briefingRow({ briefing: null }) === null);
-check("briefing row: the lede that only repeats its headline is left out; another lede stays",
-      N.ledeBesides("יום עמוס.", br) === "" && N.ledeBesides("Noa at 19:30.", br) === "Noa at 19:30." && N.ledeBesides("יום עמוס.", notYet) === "יום עמוס.");
+
+// --- The day to scale (docs/day.md, "Track"; Android: TrackLayoutTest.kt) ------------------------------
+const T = (h, m = 0) => `2026-12-15T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+02:00`;
+const bl = (key, start, end = null) => ({ key, title: key, kind: "event", start, end });
+const track = { today: true, from: T(8), to: T(22), blocks: [bl("a", T(9), T(9, 15)), bl("b", T(9, 15), T(9, 30)), bl("c", T(9, 30)), bl("d", T(9, 30)), bl("e", T(18), T(20))],
+                free: [{ from: T(9, 30), to: T(18), text: "8 hours free" }, { from: T(20), to: T(22), text: "2 hours free" }] };
+const lay = N.trackLayout(track, 40, 28, Date.parse(T(8, 30)));
+check("an hour is as tall in the evening as in the morning", new Set(lay.hours.slice(1).map((h, i) => Math.round(h.y - lay.hours[i].y))).size === 1
+      && Math.round(lay.rows.at(-1).bottom - lay.rows.at(-1).top) === 80 && lay.now - lay.hours[0].y === 20, lay);
+check("lines are pushed apart, points of one minute share one, free time starts under the words",
+      eq(lay.rows.map(r => r.blocks.length), [1, 1, 2, 1]) && lay.rows.every((r, i) => !i || r.line >= lay.rows[i - 1].line + 28) && lay.gaps[0].top >= lay.rows[2].line + 28);
+const soon = Date.parse(FIX.line.track.from);
+check("the server's sentence while it is true; without its card, or later, what comes next",
+      N.momentOf(FIX, soon) === FIX.line.moment && N.momentOf(FIX, Date.parse(FIX.line.moment.until) + 60000).title !== FIX.line.moment.title
+      && N.momentOf({ line: { ...FIX.line, moment: { ...FIX.line.moment, card: "c" } } }, soon, ["c"]).title === `Next at ${N.hm(FIX.line.track.blocks.find(b => b.kind === "event" && Date.parse(b.start) > soon).start)}`);
+check("a reminder put in free time: its start, the next quarter once it began, nowhere when it is over",
+      N.hm(N.placeAt(track.free[1], Date.parse(T(12)))) === "20:00" && N.hm(N.placeAt(track.free[0], Date.parse(T(12, 1)))) === "12:15" && N.placeAt(track.free[0], Date.parse(T(18))) === "");
+check("every block and every free time of the fixture has its page", [...FIX.line.track.blocks.map(b => `block:${b.key}`)].every(k => N.pageOf(FIX, k)) && N.pageOf(FIX, "block:none") === null);
 
 console.log(`\n${failures.length ? `${failures.length} check(s) failed` : "All checks passed"} (${pass} passed)`);
 process.exit(failures.length ? 1 : 0);

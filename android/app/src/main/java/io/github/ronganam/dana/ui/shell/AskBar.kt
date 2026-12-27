@@ -80,7 +80,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                     break
                 }
             }
-            // Taken: opening the conversation again later (its mic, the rail) must not bring the keyboard.
+            // Taken: opening the conversation again later (its mic) must not bring the keyboard.
             shell.askFocus = 0
         }
     }

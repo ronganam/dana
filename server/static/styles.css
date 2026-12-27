@@ -1,20 +1,20 @@
 /* ==========================================================================
    DANA — the web design system ("Circuit"; ../docs/design.md is the spec, server/docs/web-design.md how the
-   web builds it). Night violet, Roboto Flex (Noto Sans Hebrew for Hebrew), tonal groups of joined rows, one
-   violet accent, warm only for "needs you". Two themes: dark (the default) and light, the system's choice or
+   web builds it). Night violet without a tone, the day's colours with one (tones.css), Figtree (Noto Sans Hebrew for Hebrew), tonal groups of joined rows, one
+   accent, warm only for "needs you". Two themes: dark (the default) and light, the system's choice or
    Settings → Theme & display (html[data-theme]). Never hardcode a colour in a screen: use these tokens.
    ========================================================================== */
 
-/* Self-hosted fonts (static/vendor/fonts; THIRD_PARTY.md): no font CDN at runtime. Roboto Flex is a variable
-   font (weight 100–1000); Noto Sans Hebrew takes the Hebrew range, so a Hebrew title is never a fallback face. */
+/* Self-hosted fonts (static/vendor/fonts; THIRD_PARTY.md): no font CDN at runtime. Figtree is a variable
+   font (weight 300–900); Noto Sans Hebrew takes the Hebrew range, so a Hebrew title is never a fallback face. */
 @font-face {
-  font-family: 'Roboto Flex'; font-style: normal; font-weight: 100 1000; font-stretch: 100%; font-display: swap;
-  src: url('/static/vendor/fonts/roboto-flex-latin-ext.woff2') format('woff2');
+  font-family: 'Figtree'; font-style: normal; font-weight: 300 900; font-display: swap;
+  src: url('/static/vendor/fonts/figtree-latin-ext.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: 'Roboto Flex'; font-style: normal; font-weight: 100 1000; font-stretch: 100%; font-display: swap;
-  src: url('/static/vendor/fonts/roboto-flex-latin.woff2') format('woff2');
+  font-family: 'Figtree'; font-style: normal; font-weight: 300 900; font-display: swap;
+  src: url('/static/vendor/fonts/figtree-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
@@ -76,7 +76,7 @@
   --well: var(--code-well);
 
   /* Type */
-  --font-sans: 'Roboto Flex', 'Noto Sans Hebrew', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-sans: 'Figtree', 'Noto Sans Hebrew', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
   --font-code: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;   /* code and raw logs only */
   --font-inter: var(--font-sans);  /* older names: no serif, no monospace in the interface */
   --font-serif: var(--font-sans);
@@ -745,7 +745,7 @@ button.dn-item:hover, a.dn-item:hover, .dn-item[role="button"]:hover, .dn-item.c
 [dir="rtl"] .dn-item-trail > svg.lucide-chevron-right { transform: scaleX(-1); }
 /* A row's text column keeps the interface's left edge whatever the language: a Hebrew title reads right to left
    inside its line, but every row of a list shares one text edge (docs/design.md, section 4, rule 3). */
-:is(.dn-item-text, .now-body, .now-qtext, .lv-main, .now-card-head, .day-item, .day-fold-text, .day-label) > * { text-align: left; }
+:is(.dn-item-text, .now-body, .now-qtext, .lv-main, .now-card-head, .day-item) > * { text-align: left; }
 
 /* The one visible action of a row (a small tonal button; .solid = filled, approvals) and the row's "⋯" */
 .dn-pill {
@@ -937,79 +937,123 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   padding: 32px;
 }
 
-/* --- 4b. Screen: Day (static/app-now.js; server/docs/web-design.md, "Day"; docs/design.md, "The line") ---
-   One centred column: the header, then one line through the day: a time column, a node, the content. The past is
-   soft, Now is the one raised block (the briefing, what goes on, the queue, the home controls), a moment has a hollow
-   node and its label. Warm only for what needs you. */
+/* --- 4b. Screen: Day (static/app-now.js, static/app-day.js; server/docs/web-design.md, "Day"; docs/design.md, "The Day") ---
+   The scene with the moment's sentence over everything; under it the day (what needs you, the track to scale, the quiet
+   rows) and one page beside it, or over it when narrow. Warm only for what needs you. */
 .now-scroll { flex: 1; overflow-y: auto; outline: none; }
 #panel-now [hidden] { display: none !important; }
-.now-inner { max-width: 760px; margin: 0 auto; padding: 20px var(--margin) 40px; display: flex; flex-direction: column; gap: 20px; }
+#panel-now { background: var(--canvas); }
+.now-inner { min-height: 100%; display: flex; flex-direction: column; }
+.now-inner:not([data-state="ready"]) { padding: 24px var(--margin); gap: 20px; }
+.now-title-place { font-weight: 600; font-size: var(--fs-place); line-height: 1.15; letter-spacing: -0.75px; color: var(--ink); outline: none; margin: 0; }
+.now-date-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 15px; line-height: 20px; }
 
-/* The place header */
-.now-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 8px; align-items: start; }
-.now-head-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.now-title-place {
-  font-family: var(--font-sans); font-weight: 600; font-size: var(--fs-place); line-height: 1.15; letter-spacing: -0.75px;
-  color: var(--ink); outline: none; margin: 0;
-}
-.now-date-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 22px; color: var(--ink-soft); font-size: var(--fs-support); }
-.now-stale { color: var(--warm); }
-.now-head-acts { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 4px; }
-.now-lede { grid-column: 1 / -1; font-size: var(--fs-body); line-height: 1.5; color: var(--ink-soft); max-width: 60ch; text-wrap: pretty; }
+.day-hero { position: relative; flex-shrink: 0; height: 214px; overflow: hidden; background: var(--tone-sky, var(--surface-high)); color: var(--tone-on, var(--ink)); cursor: pointer; }
+.day-scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.day-hero-text { position: relative; padding: 24px 56px 0 28px; max-width: 72%; }
+.day-sentence { margin: 0; font-size: 36px; line-height: 42px; font-weight: 700; letter-spacing: -.4px; outline: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: balance; }
+.day-more-words { margin: 2px 0 0; font-size: 20px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-hero .now-refresh { position: absolute; top: 12px; inset-inline-end: 12px; color: inherit; opacity: .75; }
+.day-hero .now-refresh:hover { opacity: 1; background: rgb(255 255 255 / .2); }
+.now-stale { font-weight: 600; }
+.dana-eye { transform-box: fill-box; transform-origin: center; animation: dana-blink 5.4s infinite; }
+@keyframes dana-blink { 0%, 95%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
+@media (prefers-reduced-motion: reduce) { .dana-eye { animation: none; } }
 
-/* The line: every row is time · node · content, one hairline running through the nodes. */
-.day-line { --day-time: 52px; --day-gap: 12px; position: relative; display: flex; flex-direction: column; }
-.day-line::before {
-  content: ""; position: absolute; top: 24px; bottom: 24px; width: 2px; background: var(--hairline);
-  inset-inline-start: calc(var(--day-time) + var(--day-gap) + 6px);
-}
-.day-row { position: relative; display: grid; grid-template-columns: var(--day-time) 14px minmax(0, 1fr); column-gap: var(--day-gap); align-items: start; padding: 4px 0; }
-.day-time { padding-top: 10px; font-size: var(--fs-support); line-height: 22px; color: var(--ink-soft); font-variant-numeric: tabular-nums; text-align: end; }
-.day-node { position: relative; justify-self: center; width: 10px; height: 10px; margin-top: 16px; border-radius: var(--radius-full); background: var(--ink-soft); box-shadow: 0 0 0 4px var(--canvas); }
-.day-row.past .day-node { background: var(--outline); width: 8px; height: 8px; margin-top: 17px; }
-.day-row.failed .day-node { background: var(--error); }
-.day-row:is(.moment, .fold) .day-node { background: var(--canvas); box-shadow: inset 0 0 0 2px var(--outline), 0 0 0 4px var(--canvas); }
-.day-row.same .day-node { visibility: hidden; }
+/* The panes: equal, each scrolling by itself when both stand side by side. */
+.day-panes { flex: 1; min-height: 0; }
+.day-main { padding: 16px 16px 24px; display: flex; flex-direction: column; }
+.day-page { display: flex; flex-direction: column; min-width: 0; padding: 8px 8px 24px; }
+.now-inner[data-wide="true"] { height: 100%; }
+.now-inner[data-wide="true"] .day-panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1240px; width: 100%; margin-inline: auto; }
+.now-inner[data-wide="true"] :is(.day-main, .day-page) { overflow-y: auto; min-height: 0; }
+.now-inner[data-wide="true"] .day-page { margin: 12px 12px 12px 4px; background: var(--surface); border-radius: 28px; }
+.now-inner[data-wide="true"] .day-back { display: none; }
+.now-inner:not([data-wide="true"])[data-page="open"] :is(.day-hero, .day-main) { display: none; }
+.now-inner:not([data-wide="true"]) .day-page { padding-top: 12px; }
+
+.day-needs { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 72px; padding: 8px 12px 8px 20px; border-radius: 24px; background: var(--surface-highest); text-align: start; cursor: pointer; transition: var(--t-state); }
+.day-needs-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.day-needs-text b { font-size: 20px; line-height: 26px; font-weight: 700; }
+.day-needs-text span { font-size: 15px; line-height: 20px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+.day-needs-who { display: flex; }
+.day-needs-who span { width: 36px; height: 36px; margin-inline-start: -6px; display: grid; place-items: center; border-radius: 50%; background: var(--canvas); box-shadow: 0 0 0 2px var(--surface-highest); font-size: 15px; font-weight: 700; }
+.day-needs-who svg { width: 18px; height: 18px; color: var(--ink-soft); }
+.day-needs > svg { width: 24px; height: 24px; color: var(--accent); flex-shrink: 0; }
+.day-needs:hover { background: color-mix(in srgb, var(--surface-highest) 94%, var(--ink)); }
+
+/* The track: hours, a rail with a solid block for what takes time, wires to one line each, tinted free time. */
+.day-track-h { margin: 12px 0 0 4px; font-size: 20px; font-weight: 700; }
+.day-track { position: relative; margin-top: 12px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.day-track > * { position: absolute; }
+.dt-rail { left: 40px; top: 0; bottom: 0; width: 48px; border-radius: 24px; background: var(--surface); }
+.dt-tick { left: 61px; width: 6px; height: 2px; background: var(--mute); opacity: .4; }
+.dt-hour { left: 0; width: 30px; text-align: right; font-size: 15px; line-height: 20px; color: var(--ink-soft); }
+.dt-now { right: auto; left: 0; width: 34px; margin-top: -10px; text-align: right; font-size: 15px; line-height: 20px; font-weight: 700; color: var(--accent); }
+.dt-now::after { content: ""; position: absolute; left: 38px; top: 8.5px; width: 52px; height: 3px; border-radius: 2px; background: var(--accent); }
+.dt-block { display: grid; place-items: center; background: var(--mark, var(--accent)); color: var(--on-mark, var(--canvas)); pointer-events: none; }
+.dt-block.lead { background: var(--filled-start); color: var(--on-filled); }
+.dt-block svg { width: 20px; height: 20px; }
+.dt-wire { left: 0; top: 0; width: 102px; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--mark, var(--accent)); stroke-width: 2; stroke-linejoin: round; }
+.dt-wire.lead { stroke: var(--filled-start); }
+.dt-free { left: 98px; right: 0; padding: 0 12px; display: flex; flex-direction: column; justify-content: center; border-radius: 16px; background: var(--surface); color: var(--ink-soft); text-align: start; overflow: hidden; cursor: pointer; transition: var(--t-state); }
+.dt-free span { font-size: 20px; line-height: 26px; white-space: nowrap; }
+.dt-free small { display: flex; gap: 5px; font-size: 15px; line-height: 20px; white-space: nowrap; }
+.dt-free small span { font-size: inherit; line-height: inherit; overflow: hidden; text-overflow: ellipsis; }
+.dt-row { left: 98px; right: 0; height: 28px; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 6px; border-radius: 14px; text-align: start; cursor: pointer; transition: var(--t-state); }
+.dt-time { width: 42px; flex-shrink: 0; font-size: 15px; color: var(--ink-soft); }
+.dt-title { flex: 1; min-width: 0; font-size: 20px; font-weight: 700; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.dt-tail { flex-shrink: 0; font-size: 15px; color: var(--ink-soft); }
+:is(.dt-free, .dt-row, .day-quiet):hover { background: var(--surface-high); }
+:is(.dt-free, .dt-row, .day-quiet)[aria-current] { background: var(--surface-highest); }
+:is(.day-needs, .dt-free, .dt-row, .day-quiet):focus-visible { box-shadow: var(--focus-ring); }
+
+.day-rest { margin-top: 16px; border-radius: 24px; background: var(--surface); overflow: hidden; flex-shrink: 0; }
+.day-rest:empty { display: none; }
+.day-quiet { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 6px 16px; font-size: 15px; line-height: 20px; text-align: start; cursor: pointer; transition: var(--t-state); }
+.day-quiet:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 12px; }
+.day-quiet svg { width: 20px; height: 20px; flex-shrink: 0; margin-inline-end: 12px; color: var(--accent); }
+.day-quiet b { font-weight: 600; flex-shrink: 0; }
+.day-quiet span { flex: 1; min-width: 0; padding-inline-start: 10px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+
+/* The page */
+.day-page-head { display: flex; align-items: flex-start; gap: 4px; padding: 8px 8px 8px 12px; }
+.day-page-head div { min-width: 0; padding-top: 6px; }
+.day-page-head h2 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 500; outline: none; overflow-wrap: anywhere; }
+.day-page-head h2:focus-visible, .day-sentence:focus-visible { outline: none; box-shadow: none; }
+.day-page-head p { margin: 4px 0 0; font-size: 14px; color: var(--ink-soft); }
+.day-page-head p:empty { display: none; }
+.day-page .now-card.open, .day-page .now-approval { background: var(--surface-high); border-radius: 24px; }
+.day-page .now-list { display: flex; flex-direction: column; gap: 4px; }
+.day-fact { display: flex; gap: 14px; margin: 0; padding: 8px 12px; font-size: 20px; line-height: 26px; overflow-wrap: anywhere; }
+.day-fact svg { width: 22px; height: 22px; margin-top: 2px; flex-shrink: 0; color: var(--accent); }
+.day-page-acts { display: flex; flex-wrap: wrap; }
+.day-sec { margin: 0; padding: 16px 12px 4px; font-size: 15px; font-weight: 400; color: var(--ink-soft); }
+.day-none { margin: 0; padding: 12px; font-size: 20px; line-height: 26px; color: var(--ink-soft); }
+.day-place { flex-shrink: 0; min-height: var(--tap); }
+.day-row { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 4px; padding-inline-start: 12px; }
+.day-time { padding-top: 10px; font-size: var(--fs-support); line-height: 22px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .day-body { min-width: 0; }
 .day-item-row { display: flex; align-items: flex-start; gap: 4px; }
-.day-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; min-height: var(--tap); padding: 10px 12px; margin-inline-start: -4px; border-radius: var(--r-12); text-align: start; color: var(--ink); justify-content: center; }
-button.day-item { transition: var(--t-state); }
-button.day-item:hover, .day-fold:hover { background: rgb(var(--ink-rgb) / .05); }
-button.day-item:focus-visible, .day-fold:focus-visible, .now-card-head:focus-visible { box-shadow: var(--focus-ring); }
+.day-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; min-height: var(--tap); padding: 10px 12px; border-radius: var(--r-12); text-align: start; color: var(--ink); }
+button.day-item { cursor: pointer; transition: var(--t-state); }
+button.day-item:hover { background: rgb(var(--ink-rgb) / .06); }
+button.day-item:focus-visible { box-shadow: var(--focus-ring); }
 .day-title { font-size: var(--fs-row); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
 .day-sub { font-size: var(--fs-support); line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; }
+.day-item > * { text-align: left; }
 .day-sub.day-failed { color: var(--error); }
-.day-row.past .day-title { color: var(--ink-soft); font-weight: 400; }
-.day-row.past.fold .day-title { font-weight: 500; }
-.day-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin: 0; padding: 11px 8px 0; font-size: var(--fs-support); font-weight: 600; line-height: 20px; color: var(--ink-soft); }
-.day-about { font-weight: 400; font-variant-numeric: tabular-nums; }
-.day-label + .day-item-row > .day-item { padding-top: 6px; min-height: 38px; }
 .day-undo { flex-shrink: 0; min-height: var(--tap); }
 .day-answers { display: flex; flex-wrap: wrap; gap: 0 4px; margin-top: -6px; }
-.day-fold { display: flex; align-items: center; gap: 12px; width: calc(100% + 4px); min-height: var(--tap); padding: 10px 12px; margin-inline-start: -4px; border-radius: var(--r-12); text-align: start; color: var(--ink); transition: var(--t-state); }
-.day-fold-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.day-fold svg, .now-card-chev { width: 20px; height: 20px; flex-shrink: 0; color: var(--ink-soft); transition: transform var(--dur-fast) var(--ease-standard); }
-.day-fold[aria-expanded="true"] svg, .now-card-head[aria-expanded="true"] .now-card-chev { transform: rotate(180deg); }
-.day-more { flex-direction: row; align-items: center; justify-content: space-between; width: calc(100% + 4px); }
+.now-card-chev { width: 20px; height: 20px; flex-shrink: 0; color: var(--ink-soft); transition: transform var(--dur-fast) var(--ease-standard); }
+.now-card-head[aria-expanded="true"] .now-card-chev { transform: rotate(180deg); }
+.day-more { flex-direction: row; align-items: center; justify-content: space-between; }
 .day-more svg { width: 20px; height: 20px; color: var(--mute); flex-shrink: 0; }
-.now-cal-note { display: flex; align-items: center; gap: 8px; padding: 12px 8px; font-size: var(--fs-support); color: var(--ink-soft); }
+.now-cal-note { display: flex; align-items: center; gap: 8px; padding: 12px 8px; margin: 0; font-size: var(--fs-support); color: var(--ink-soft); }
 .now-cal-note svg { width: 16px; height: 16px; }
-#day-someday .now-list { background: var(--surface); border-radius: var(--radius-group); margin: 4px 0; }
-
-/* Now: the raised block, its parts divided by a hairline (each shows only when it holds something). */
-.day-now { padding: 8px 0; }
-.day-now .day-time { color: var(--accent); font-weight: 600; padding-top: 14px; }
-.day-now .day-node { width: 14px; height: 14px; margin-top: 18px; background: var(--accent); }
-.day-now-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.day-block { min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-radius: var(--r-24); overflow: hidden; }
-.day-block > :not([hidden]) ~ :not([hidden]) { border-top: 1px solid var(--hairline); }
-.day-block .dn-item { border-radius: 0; }
-.day-block .dn-item:hover, .day-block .lv-card.can-open:hover { background: rgb(var(--ink-rgb) / .05); }
-.day-happening { padding: 6px 8px; }
-.day-happening .day-item { margin: 0; padding: 8px; }
-.now-needs-h { margin: 0; padding: 16px 16px 4px; font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--warm); }
 .now-needs > .now-live { padding-bottom: 4px; }
-.now-calm { padding: 20px; font-size: 18px; line-height: 1.45; color: var(--ink); }
+@media (max-width: 839px) { .day-hero { height: 228px; } .day-hero-text { padding: 20px 44px 0 20px; max-width: none; } .day-sentence { font-size: 32px; line-height: 38px; } }
+
 .now-approvals { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
 .now-card.now-approval { display: block; padding: 0; outline: none; border-radius: var(--r-16); }
 .now-approval .dn-approval { border-radius: var(--r-16); }
@@ -1036,8 +1080,6 @@ button.now-card-head:hover { background: rgb(var(--ink-rgb) / .05); }
 .now-card .now-lead { width: 32px; height: 32px; border-radius: var(--r-8); }
 .now-card .now-lead svg { width: 16px; height: 16px; }
 .now-card .now-body { padding: 0 16px 10px 60px; }
-.now-wait .day-fold { width: 100%; margin: 0; padding: 0 16px; min-height: 52px; border-radius: 0; font-size: 15px; font-weight: 500; }
-.now-wait .day-fold > span { flex: 1; }
 .now-quiet-all, .lv-more { margin: 0 8px 8px; }
 /* The 40 px leading tile: the kind's glyph on its hue's tint, or a notification's app icon. */
 .now-lead {
@@ -1045,9 +1087,6 @@ button.now-card-head:hover { background: rgb(var(--ink-rgb) / .05); }
   background: rgb(var(--hue-rgb, var(--accent-rgb)) / var(--tint-a)); color: var(--hue, var(--accent)); position: relative; overflow: hidden;
 }
 .now-lead svg { width: 20px; height: 20px; }
-/* The briefing row: opens the full-screen briefing (static/briefing.js, moments.css). */
-.now-brief .now-brief-row { min-height: 72px; }
-.now-brief .now-brief-lead { background: var(--accent-tint); color: var(--accent); }
 .now-lead.small { width: 32px; height: 32px; border-radius: var(--r-8); }
 .now-lead.small svg { width: 16px; height: 16px; }
 .now-card .now-lead, .now-qrow .now-lead { background: color-mix(in srgb, var(--hue, var(--accent)) 16%, transparent); }
@@ -1276,12 +1315,6 @@ button.now-tile.on:hover:not(:disabled) .now-tile-icon { background: color-mix(i
 .now-offline { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 40px; }
 
 @media (max-width: 767px) {
-  .now-inner { padding: 12px var(--margin) 32px; gap: 16px; }
-  .day-line { --day-time: 40px; --day-gap: 10px; }
-  .day-time { font-size: 13.5px; }
-  /* The block takes the whole width, under its time and the word Now. */
-  .day-now-title { position: static; width: auto; height: auto; clip-path: none; padding: 11px 8px; margin: 0; font-size: var(--fs-row); font-weight: 600; line-height: 22px; }
-  .day-now .day-block { grid-column: 1 / -1; }
   .now-card .now-body { padding: 0 12px 8px 16px; }
   .now-approval .dn-approval { padding: 16px; column-gap: 12px; }
   .now-approval-open { margin-inline-start: 0; flex-basis: 100%; justify-content: flex-start; padding-inline: 12px; }

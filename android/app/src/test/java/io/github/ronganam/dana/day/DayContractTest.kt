@@ -108,4 +108,17 @@ class DayContractTest {
         assertEquals("Yesterday to Thursday 17 December", words("2026-12-14", "2026-12-18", allDay = true))
         assertNull(words(null))
     }
+
+    @Test
+    fun `the day to scale and its sentence`() {
+        val track = line.track!!
+        assertEquals(listOf("Planning", "1:1 with Noa", "Call the garage"), track.blocks.take(3).map { it.title })
+        assertTrue(track.today && track.blocks.first().on)
+        assertNull("a reminder takes no time", track.blocks[2].end)
+        assertEquals("When you leave Work", track.blocks[3].label)
+        val moment = line.moment!!
+        assertEquals("event" to "Room 4", moment.tone to moment.text)
+        assertTrue(track.blocks.any { it.key == moment.block })
+        assertEquals("Gal", line.needs?.first()?.who)
+    }
 }

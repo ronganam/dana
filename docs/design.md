@@ -9,8 +9,8 @@ It rests on the platform guidelines, not on taste alone: Material 3 and M3 Expre
 containment and one emphasised action made key elements up to 4x faster to find; breaking familiar patterns or
 removing labels hurt), the Android large-screen, Wear OS, TV and car quality guidelines, NN/g's heuristics, the
 Microsoft HAX guidelines for human-AI interaction, Google's conversation design (confirmations, errors), Google PAIR,
-WCAG 2.2 AA and the W3C's bidi guidance. The owner's taste sets the rest: violet, dark first, **clear structure**, and
-nothing of the generic "AI UI" look.
+WCAG 2.2 AA and the W3C's bidi guidance. The rest is a choice: one clear starting point per screen, few text sizes, colour
+and a small character to make it Dana's, **time drawn to scale**, and nothing of the generic "AI UI" look.
 
 ## 1. Principles
 
@@ -29,13 +29,20 @@ nothing of the generic "AI UI" look.
    colour, with a retry or a manual path. Never a past-tense success verb on a failure; never only a fading toast.
 7. **Two levels.** Place → item. Details of an item (steps, transcript, its settings) open inside it or in a sheet,
    not a third page.
-8. **Same thing, same name, same look, everywhere.** Day, Messages, Library; Earlier, Now, Tomorrow, Someday;
+8. **Same thing, same name, same look, everywhere.** Day, Messages, Library; Earlier, Tomorrow, Can wait, Good to know;
    Reminders, Watching, Settings. An approval is one object on the phone, the sheet, the web, the watch and the car. A navigation
    label is the screen's title.
 9. **Choices stay visible.** Anything the user dismissed, muted, targeted or told Dana not to flag stays listed
    somewhere with a way to change it.
 10. **Accessibility numbers are floors.** Touch targets 48dp (Android) / 44px for primary web controls, 24px minimum;
     text contrast 4.5:1 (3:1 large text and controls) in both themes; layouts survive 200% text.
+
+11. **One starting point.** A screen says its most important thing first, once, in the largest text on it. Everything that
+    is not needed now is one quiet line that opens (progressive disclosure), never a second thing of the same weight.
+12. **Time is drawn, not listed.** Where the day is shown, an hour has one height, so a gap, free time and a packed
+    stretch are seen without reading a clock.
+13. **Beside, not over.** Where two panes fit, what is opened stands beside the place it was opened from, and the place
+    stays. Never a trip to another screen and back.
 
 ## 2. Tokens
 
@@ -60,7 +67,28 @@ The same roles and values on every surface (Android `ui/theme/`, web `static/sty
 | Error (failed, destructive) | `#F58EB0` | `#B0365F` |
 | Done | `#7FD3A2` | `#2B7A50` |
 
-- **One accent.** Violet is Dana: live things, actions, selection, focus. **Warm only for "needs you" and late**,
+### Tones: the phone and the web follow the day
+
+The phone's and the web's colours follow what the moment is (`line.moment.tone`, `server/docs/day.md`): six tones, each
+one drawing palette and the roles above computed from it. The table's violet is what the wall tablet, the TV, the watch and
+dashboards keep, and what the web has without a tone.
+
+| Tone | When | Sky | Accent | Second (blocks) | Tint |
+|---|---|---|---|---|---|
+| `morning` | to 10:00 | `#FFCBA8` | `#A82C4E` | `#FF7F57` | `#FFE1D2` |
+| `day` | to 17:00 | `#A5DBFF` | `#1557B0` | `#FFD643` | `#D6EAFF` |
+| `evening` | to 21:00 | `#7B50E3` | `#5429D6` | `#FF9C6E` | `#E6DEFC` |
+| `weekend` | the week's free days | `#BFECCF` | `#1A7048` | `#FFD643` | `#D7F2E1` |
+| `event` | something starts or is on | `#FFDF80` | `#B13B0B` | `#FF9436` | `#FFE8C2` |
+| `night` | from 21:00 | `#1B1848` | `#6A61E0` | | |
+
+- The same tone colours every screen, so the app is one thing at any moment. The values: Android `ui/theme/Tone.kt`, web
+  `static/tones.css`; both change together.
+- **Like the day** (the default): light by day, dark at night. A user can keep it dark, light or the system's; the tone's
+  accent stays.
+- Text contrast is 4.5:1 or more in every tone, in both themes. Warm, error, done and the named hues are the same in all.
+
+- **One accent.** The tone's accent is Dana: live things, actions, selection, focus. **Warm only for "needs you" and late**,
   never decoration. Error only for failures and destructive actions. Green only where something must read as done.
 - **Named hues** (amber, sage, teal, sky, plum, rose) only for *kinds the user can learn*: a reminder list's colour,
   calendar events (sky), people's initials (hashed). Never to decorate rows or menus. Values (dark / light):
@@ -70,8 +98,9 @@ The same roles and values on every surface (Android `ui/theme/`, web `static/sty
 - **Shape**: 8 / 12 / 16 / 24 / 28 (dp or px). Groups 24 outer, 8 inner, 2 between joined rows. Buttons fully
   rounded. Sheets 28 on top.
 - **Spacing**: 16 margins on phones (24 on wide web), an 8 rhythm, 12–16 vertical padding in rows.
-- **Type**: Roboto Flex on every surface (web: self-hosted, with Noto Sans Hebrew for Hebrew; Android: the
-  downloadable font; watch: the system font). Sizes:
+- **Type**: Figtree on the phone (downloadable) and the web (self-hosted, with Noto Sans Hebrew for Hebrew); Roboto Flex on
+  the wall tablet, the TV and the dashboards; the watch, the system font. **The Day has three sizes only**: 36 / 700 the
+  sentence, 20 what is on the day, 15 everything else. Elsewhere:
 
   | Style | Size / weight | Where |
   |---|---|---|
@@ -98,8 +127,13 @@ Each surface has these, with these names, and screens use them instead of their 
   phone: the conversation button and Ask Dana). Scrolls with the content.
 - **Page header** — a 48dp back button (an arrow, never a text link) and the page title on one row; trailing at most
   two actions. Every drill-down page and every settings page uses it. One back affordance per page.
-- **The line** — a place's points in time order: a time column, a node, the content. The past is ink soft, Now is the
-  one raised block, a moment ("When you get home") has a hollow node and its label instead of a time.
+- **Dana** — the letter d with two eyes (`DanaFigure.kt`, `static/app-day.js`, the app icon: white on `#1557B0`). She is in
+  the Day's scene, on the icon and nowhere else: never beside text, never talking, never in the way. She blinks; asleep at night.
+- **The scene** — the picture behind the Day's sentence, chosen by the server (`home`, `office`, `road`, `train`, `event`, `park`,
+  `night`), flat shapes in the tone's colours, about a fifth of the screen. A tap opens what the sentence is about.
+- **The track** — the day to scale: hours at the left, a rail, a solid block for what takes time (beside each other when
+  they overlap), a dot for a point in time, a wire to one line of words each (time · title · until when). Free time of 45 minutes or
+  more is a tinted area that says how long it is and what could go in it.
 - **Docked field** — "Ask Dana" and a microphone, above the navigation; the only way in to the conversation from a
   place, always at the same spot.
 - **Section** — a section title with an optional trailing meta in words ("3", "Next at 16:30", "Late" in warm),
@@ -145,13 +179,11 @@ Most content is Hebrew; the interface is English. The rules (W3C i18n, Compose `
 
 ## 5. Per surface
 
-- **Home is the day** (`server/docs/day.md`): one line, Earlier · Now · ahead · Tomorrow · Someday, in that order on
-  every surface.
-- **Phone** (Compose, M3): bottom bar folded (Day · Messages · Library) with the docked "Ask Dana" field above it on
-  every place. Unfolded: a rail that never changes (the three places, the Conversation toggle pinned at the bottom),
-  the place drawn as rounded panes on a tinted canvas (list | detail when both fit), the conversation a pane at the
-  end only while open (its own field then stands in for the dock). Settings is a row in Library. Details:
-  `android/DESIGN.md`.
+- **Home is the day** (`server/docs/day.md`): the sentence and its scene, what needs the user, the track, then the quiet lines.
+- **Phone** (Compose, M3): the bottom bar (Day · Messages · Library) and the docked "Ask Dana" field, folded and
+  unfolded (unfolded the places stand at the left and the field beside them at the right, one bar, always there).
+  **Unfolded is two equal panes.** Left: where you are, which stays. Right: what you picked there, or the conversation. The Day with
+  nothing picked shows at the right what needs you, or what is next with what could go in the free time. Details: `android/DESIGN.md`.
 - **Assistant sheet and caller card**: the phone's components, thumb-zone, one primary voice control, one way to
   close (the scrim or ✕), the same cards as the thread.
 - **Web**: the phone's places and names. Rail ≥ 840px (with the conversation as a pane from 1200px), bottom bar

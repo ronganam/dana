@@ -5,12 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#14101C" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#F7F4FC" media="(prefers-color-scheme: light)">
-    <script>try { var dt = localStorage.getItem("dana_theme"); if (dt === "light" || dt === "dark") document.documentElement.dataset.theme = dt; } catch (e) {}</script>
+    <script src="/static/tone.js"></script>
     <title>Sign in · Dana</title>
     <link rel="icon" type="image/png" href="/static/favicon.png">
-    <link rel="preload" href="/static/vendor/fonts/roboto-flex-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/static/vendor/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
     <!-- The app's tokens and components (server/docs/web-design.md): the same look as the rest of Dana -->
     <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/tones.css">
     <style>
         html, body { height: auto; min-height: 100%; overflow: auto; }
         .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }

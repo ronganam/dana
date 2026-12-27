@@ -75,7 +75,7 @@ function liveDraw() {
     const shown = liveState.items.filter(a => !liveState.gone.has(a.id));
     const { rows, more } = L.strip(shown, liveState.picks, liveState.all);
     strip.hidden = !shown.length;
-    if (!shown.length) { strip.replaceChildren(); liveTicking(false); return; }
+    if (!shown.length) { strip.replaceChildren(); liveTicking(false); if (nowState.drawn) dayPaint(); return; }
     let listEl = strip.querySelector(".lv-list");
     const first = !listEl;
     if (first) {
@@ -126,6 +126,7 @@ function liveDraw() {
         (target && !target.disabled ? target : refocus.querySelector(".lv-act:not(:disabled)") || refocus).focus();
     }
     liveTicking(L.ticking(rows, liveState.picks));
+    if (nowState.drawn) dayPaint();
 }
 
 function liveFocusSelector(el) {

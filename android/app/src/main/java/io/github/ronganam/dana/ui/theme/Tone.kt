@@ -60,15 +60,17 @@ class ToneScheme(val material: ColorScheme, val circuit: CircuitColors)
 
 private fun lightTone(t: ToneColors): ToneScheme {
     val high = lerp(t.panel, t.tint, 0.55f)
+    // The night's indigo is made for dark: deeper on white, to be read as text.
+    val accent = if (t.accent.luminance() > 0.15f) lerp(t.accent, Color.Black, 0.2f) else t.accent
     val outline = lerp(t.soft, t.tint, 0.35f)
     val soft = lerp(t.tint, t.soft, 0.18f)
     return ToneScheme(
         lightColorScheme(
-            primary = t.accent, onPrimary = Color.White, primaryContainer = t.tint, onPrimaryContainer = t.text,
-            secondary = t.soft, onSecondary = Color.White, secondaryContainer = t.tint, onSecondaryContainer = t.accent,
+            primary = accent, onPrimary = Color.White, primaryContainer = t.tint, onPrimaryContainer = t.text,
+            secondary = t.soft, onSecondary = Color.White, secondaryContainer = t.tint, onSecondaryContainer = accent,
             tertiary = Hue.SKY.light, onTertiary = Color.White, tertiaryContainer = high, onTertiaryContainer = t.soft,
             background = Color.White, onBackground = t.text, surface = Color.White, onSurface = t.text,
-            surfaceVariant = t.panel, onSurfaceVariant = t.soft, surfaceTint = t.accent,
+            surfaceVariant = t.panel, onSurfaceVariant = t.soft, surfaceTint = accent,
             surfaceContainerLowest = Color.White, surfaceContainerLow = t.panel, surfaceContainer = t.panel,
             surfaceContainerHigh = high, surfaceContainerHighest = t.tint,
             inverseSurface = t.text, inverseOnSurface = t.panel, inversePrimary = t.sky,
@@ -76,8 +78,8 @@ private fun lightTone(t: ToneColors): ToneScheme {
             error = Hue.ROSE.light, onError = Color.White, errorContainer = Color(0xFFFFDAE3), onErrorContainer = Color(0xFF3E0018)
         ),
         CircuitColors(
-            accent = t.accent, accentFilled = t.accent, onAccentFilled = Color.White, accentTonal = t.tint, onAccentTonal = t.text,
-            indicator = t.tint, onIndicator = t.accent,
+            accent = accent, accentFilled = accent, onAccentFilled = Color.White, accentTonal = t.tint, onAccentTonal = t.text,
+            indicator = t.tint, onIndicator = accent,
             warm = WarmLight, onWarm = Color.White, warmSurface = WarmSurfaceLight, warmSurfaceHigh = WarmSurfaceHighLight,
             wire = soft, wireRaised = outline, wireDim = t.tint, node = outline, nodeDim = soft,
             ink = t.text, inkSoft = t.soft, mute = t.soft

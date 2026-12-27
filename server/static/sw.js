@@ -22,6 +22,7 @@ const SHELL = [
   "/static/styles.css",
   "/static/kit.css",
   "/static/review.css",
+  "/static/tones.css",
   "/static/moments.css",
   "/static/usage.css",
   "/static/attention.css",
@@ -50,6 +51,8 @@ const SHELL = [
   "/static/app-draft.js",
   "/static/app-now-core.js",
   "/static/app-now.js",
+  "/static/app-day.js",
+  "/static/tone.js",
   "/static/app-live-core.js",
   "/static/app-live.js",
   "/static/notifications.js",
@@ -79,8 +82,8 @@ const SHELL = [
   "/static/vendor/marked.min.js",
   "/static/vendor/purify.min.js",
   "/static/vendor/qrcode.js",
-  "/static/vendor/fonts/roboto-flex-latin.woff2",
-  "/static/vendor/fonts/roboto-flex-latin-ext.woff2",
+  "/static/vendor/fonts/figtree-latin.woff2",
+  "/static/vendor/fonts/figtree-latin-ext.woff2",
   "/static/vendor/fonts/noto-sans-hebrew.woff2",
   "/manifest.json"
 ];

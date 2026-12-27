@@ -7,7 +7,8 @@ Dana's own code is under the [GNU AGPL v3.0](LICENSE) (the example add-ons and t
 | `android/app/src/main/res/font/inter_*.ttf` | [Inter](https://github.com/rsms/inter) | SIL Open Font License 1.1 |
 | `android/*/src/main/res/font/dm_mono_regular.ttf` | [DM Mono](https://github.com/googlefonts/dm-mono) | SIL Open Font License 1.1 |
 | `android/*/src/main/res/font/instrument_serif_*.ttf` | [Instrument Serif](https://github.com/Instrument/instrument-serif) | SIL Open Font License 1.1 |
-| `server/static/vendor/fonts/roboto-flex-*.woff2` | [Roboto Flex](https://github.com/googlefonts/roboto-flex) (the web app's typeface) | SIL Open Font License 1.1 |
+| `server/static/vendor/fonts/figtree-*.woff2` | [Figtree](https://github.com/erikdkennedy/figtree) (the web app's typeface) | SIL Open Font License 1.1 |
+| `server/static/vendor/fonts/roboto-flex-*.woff2` | [Roboto Flex](https://github.com/googlefonts/roboto-flex) (the dashboards' typeface) | SIL Open Font License 1.1 |
 | `server/static/vendor/fonts/noto-sans-hebrew.woff2` | [Noto Sans Hebrew](https://github.com/notofonts/hebrew) (the web app's Hebrew) | SIL Open Font License 1.1 |
 | `server/static/vendor/lucide.min.js` | [Lucide](https://github.com/lucide-icons/lucide) icons, v0.460.0 | ISC |
 | `android/app/src/main/res/drawable/ic_live_*.xml` | [Lucide](https://github.com/lucide-icons/lucide) icons (v0.460.0), converted to Android vector drawables | ISC |

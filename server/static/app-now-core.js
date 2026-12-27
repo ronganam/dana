@@ -92,7 +92,6 @@
   }
 
   /** The calm sentence when nothing asks now (`first`: the cards on screen that ask), else "". */
-  const calmLine = (first) => ((first || []).length ? "" : CALM);
 
   /** What needs the user now, the list every device shows (`line.needs`, server/docs/shade.md), without the cards
    *  and live activities just answered here (`gone`: ids). From an older server: the cards that ask. */
@@ -311,6 +310,125 @@
         ? { text: count > 0 ? `${plural(count, "reminder", "reminders")} without a time` : "", suggestion: (s && s.suggestion) || null } : null,
       calendarNote: l.calendar === false,
     };
+  }
+
+  // ── The day to scale (docs/day.md, "Track" and "Moment"); the same rules as the phone's TrackLayout.kt ──
+
+  /** Minutes from `a` to `b` (ISO times with their offsets). */
+  const between = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 60000);
+  /** "HH:MM" as the user's clock says it (the offset is the user's own). */
+  const hm = (iso) => { const m = /T(\d{2}:\d{2})/.exec(String(iso || "")); return m ? m[1] : ""; };
+
+  const PAD = 8, POINT = 7, MIN_GAP = 12;
+
+  /** An hour's height: as much as shows the whole day in `room`, never too little to read nor so much that it is only air. */
+  const perHour = (track, room) => Math.min(68, Math.max(34, (room - PAD * 2) / (between(track.from, track.to) / 60)));
+
+  /** Where everything of the track stands, in px from its top: {height, now, hours: [{hour, y}], rows: [{key, blocks,
+   *  top, bottom, line, lane, lanes, inside}], gaps: [{free, top, bottom}]}. An hour is always as tall, so a gap is as
+   *  long as it looks. Only the words move: a line (`line`: its top, `size` tall) is never on another, it is pushed
+   *  down and a wire shows what it belongs to. The points of one minute share a line. `at`: now, in ms. */
+  function trackLayout(track, hour, size, at) {
+    const y = (iso) => PAD + Math.max(0, between(track.from, iso)) / 60 * hour;
+    const groups = [];
+    for (const b of Array.isArray(track.blocks) ? track.blocks : []) {
+      const last = groups[groups.length - 1];
+      if (!b.end && last && !last[0].end && last[0].start === b.start) last.push(b); else groups.push([b]);
+    }
+    let free = -1000;
+    const rows = groups.map((blocks) => {
+      const b = blocks[0];
+      const top = y(b.start);
+      const bottom = Math.max(b.end ? y(b.end) : top, top + POINT);
+      // A short one's words stand at its middle, a long one's at its start.
+      const line = Math.max(bottom - top < size + 14 ? (top + bottom) / 2 - size / 2 : top + 3, free, 0);
+      free = line + size;
+      return { key: String(b.key), blocks, top, bottom, line, lane: Number(b.lane) || 0, lanes: Number(b.lanes) || 1,
+               inside: !b.end && groups.some(g => g[0].end && between(g[0].start, b.start) >= 0 && between(b.start, g[0].end) > 0) };
+    });
+    const gaps = [];
+    for (const f of Array.isArray(track.free) ? track.free : []) {
+      let a = y(f.from) + 2, b = y(f.to) - 2;
+      const middle = (a + b) / 2;
+      for (const r of rows) {
+        const end = r.line + size;
+        if (r.line < b && end > a) { if (r.line + size / 2 < middle) a = Math.max(a, end + 2); else b = Math.min(b, r.line - 2); }
+      }
+      if (b - a >= MIN_GAP) gaps.push({ free: f, top: a, bottom: b });
+    }
+    const height = y(track.to) + PAD;
+    const hours = [];
+    const [h0, m0] = hm(track.from).split(":").map(Number);
+    for (let m = m0 ? 60 - m0 : 0, h = h0 + (m0 ? 1 : 0); m <= between(track.from, track.to); m += 60, h++) hours.push({ hour: h % 24, y: PAD + m / 60 * hour });
+    const now = track.today ? Math.min(height - PAD, PAD + Math.max(0, (at - Date.parse(track.from)) / 60000) / 60 * hour) : null;
+    return { height, now, hours, rows, gaps };
+  }
+
+  /** The tone of an hour, without the server's word for it. */
+  const toneAt = (h) => (h < 5 || h >= 21 ? "night" : h < 10 ? "morning" : h < 17 ? "day" : "evening");
+
+  /** The one sentence over the day: the server's while it is true (`at`: now in ms; `gone`: the cards just answered
+   *  here), else what comes next, else the day's own words: {tone, scene, title, text, block, card}. */
+  function momentOf(payload, at, gone) {
+    const l = (payload && payload.line) || {};
+    const m = l.moment;
+    const out = gone instanceof Set ? gone : new Set(gone || []);
+    if (m && (!m.until || Date.parse(m.until) > at) && !(m.card && out.has(m.card))) return m;
+    const base = { tone: (m && m.tone) || "", scene: (m && m.scene) || "" };
+    const next = l.track && l.track.today ? l.track.blocks.find(b => Date.parse(b.start) > at && ["event", "trip"].includes(b.kind)) : null;
+    if (next) return { ...base, title: `Next at ${hm(next.start)}`, text: next.title, block: next.key };
+    return { ...base, title: "Today", text: header(payload).lede.replace(/\.$/, "") };
+  }
+
+  /** Who or what waits (`needs`: needsOf's list): {names: "Gal, Send the form", letters: ["G", ""]}; no letter for
+   *  what is not from a person. */
+  function waiters(needs) {
+    const names = [...new Set(needs.map(n => String(n.who || n.title || "")).filter(Boolean))];
+    const letters = needs.map(n => { const m = /[\p{L}\p{N}]/u.exec(String(n.who || "")); return m ? m[0].toUpperCase() : ""; });
+    return { names, letters };
+  }
+
+  /** Today's things that have no time to stand at: [{item, moment}] (`moment`: what it waits for, "When you leave Work"). */
+  function untimed(view) {
+    return [...view.anytime.map(item => ({ item, moment: "" })),
+            ...view.ahead.filter(p => !p.time && !p.about).flatMap(p => p.items.filter(i => !i.dana).map(item => ({ item, moment: p.label })))];
+  }
+
+  /** "17:00 to 18:00", "About 18:15 to 19:45". */
+  const blockWhen = (b) => `${b.about ? "About " : ""}${hm(b.start)}${b.end ? ` to ${hm(b.end)}` : ""}`;
+
+  /** When a reminder put into the free time `f` would be, as ISO on the user's clock: its start, or the next quarter of
+   *  an hour once it has begun; "" when it is over. */
+  function placeAt(f, at) {
+    const from = Date.parse(f.from), soonest = at + 5 * 60000;
+    const t = from > soonest ? from : Math.ceil(soonest / 900000) * 900000;
+    if (t >= Date.parse(f.to)) return "";
+    const off = /([+-])(\d{2}):(\d{2})$/.exec(f.from);
+    const shift = off ? (off[1] === "-" ? -1 : 1) * (Number(off[2]) * 60 + Number(off[3])) : 0;
+    return new Date(t + shift * 60000).toISOString().slice(0, 16);
+  }
+
+  /** The page beside the day before anything is picked: what asks, else what is on or next, else free time. */
+  function firstPage(payload, moment, asks) {
+    if (asks) return "needs";
+    const t = payload && payload.line && payload.line.track;
+    if (!t) return "";
+    const b = t.blocks.find(x => x.key === moment.block) || t.blocks.find(x => ["event", "trip"].includes(x.kind));
+    return b ? `block:${b.key}` : t.free.length ? `free:${t.free[0].from}` : "";
+  }
+
+  /** What a page of the day shows, or null when it is gone: a `block:` with the points of its minute, a `free:` time
+   *  (which moves with the clock: the one that began within the hour after it). */
+  function pageOf(payload, page) {
+    const t = payload && payload.line && payload.line.track;
+    if (!t) return null;
+    if (page.startsWith("block:")) {
+      const b = t.blocks.find(x => `block:${x.key}` === page);
+      return b ? { blocks: b.end ? [b] : t.blocks.filter(x => !x.end && x.start === b.start) } : null;
+    }
+    const from = Date.parse(page.slice(5));
+    const f = t.free.find(x => Date.parse(x.from) === from) || t.free.find(x => Date.parse(x.from) <= from + 3600000 && Date.parse(x.to) > from);
+    return f ? { free: f } : null;
   }
 
   function olderLine(d, minutes) {
@@ -616,20 +734,15 @@
              sub: head || "Not made yet: Dana writes it in a few seconds", action: head ? "Open" : "Make it" };
   }
 
-  /** The header's lede, unless it only repeats the briefing row's headline (the row shows it). */
-  function ledeBesides(lede, row) {
-    const plain = (s) => String(s || "").trim().replace(/[.\s]+$/, "");
-    return row && row.made && plain(lede) === plain(row.sub) ? "" : String(lede || "");
-  }
-
   /** A text has right-to-left letters (Hebrew, Arabic). */
   const isRtl = (s) => /[֐-׿؀-ۿיִ-﷿ﹰ-﻿]/.test(String(s || ""));
 
   globalThis.DanaNow = {
-    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, dayRef, header, calmLine, needsOf, needLine, holds, knowRow,
+    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, dayRef, header, needsOf, needLine, holds, knowRow,
     needsItems, queueOf, isApproval, lineView, refTarget, waitLine, autoOpen, heldRequest, heldOutcome, approvalOf, jobApprovalOf, jobsView, nextRows,
     tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
     draftsOf, chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo, sideActs,
-    removeItem, restoreItem, reconcile, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
+    perHour, trackLayout, toneAt, momentOf, waiters, untimed, blockWhen, placeAt, firstPage, pageOf, hm,
+    removeItem, restoreItem, reconcile, updatedAgo, step, isRtl, appIcon, briefingRow,
   };
 })();

@@ -278,7 +278,7 @@ class ShellController(
 
     private val _fullPage = MutableStateFlow<FullPage?>(null)
     /**
-     * A page drawn over the whole shell (no rail, no bottom bar): the Morning
+     * A page drawn over the whole shell (no bottom bar): the Morning
      * page or the weekly review. ✕ / Back closes it and the place under it is
      * as it was.
      */

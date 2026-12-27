@@ -6,19 +6,15 @@
  * cards under the page header with the back arrow to the hub, each card as sections (a title, then one group:
  * zones.css, "Settings pages"); the admin screens are screens of their own.
  *
- * The theme of this browser: System (the default: the device's light or dark), Dark or
- * Light (`dana_theme`; index.html applies it before the first paint). The browser signs in with its session
+ * The theme of this browser: Like the day (the default: light, and dark at night), System, Dark or Light
+ * (static/tone.js, which applies it before the first paint). The browser signs in with its session
  * cookie (/login), so the web keeps no server address or token.
  */
 
-// Theme: html[data-theme] overrides the system's choice (styles.css, section 1).
+// Theme: html[data-theme] and html[data-tone] (static/tone.js).
 const themeChoices = document.getElementById("settings-theme");
-function readTheme() {
-    try { return localStorage.getItem("dana_theme") || "system"; } catch (_) { return "system"; }
-}
+const readTheme = () => window.danaTheme.get();
 function applyTheme(choice) {
-    if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
-    else delete document.documentElement.dataset.theme;
     themeChoices?.querySelectorAll("[data-theme-choice]").forEach(b => {
         const on = b.dataset.themeChoice === choice;
         b.classList.toggle("active", on);
@@ -30,10 +26,7 @@ function applyTheme(choice) {
 themeChoices?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-theme-choice]");
     if (!b) return;
-    try {
-        if (b.dataset.themeChoice === "system") localStorage.removeItem("dana_theme");
-        else localStorage.setItem("dana_theme", b.dataset.themeChoice);
-    } catch (_) { /* this browser keeps nothing: the choice lasts until the page reloads */ }
+    window.danaTheme.set(b.dataset.themeChoice);
     applyTheme(b.dataset.themeChoice);
 });
 
@@ -46,7 +39,7 @@ const SETTINGS_PAGES = {
     model: { title: "Model", cards: ["llm-card"] },
     backups: { title: "Backups", cards: ["backups-card"] },
 };
-const THEME_WORDS = { system: "Follows the system", dark: "Dark", light: "Light" };
+const THEME_WORDS = { day: "Like the day", system: "Follows the system", dark: "Dark", light: "Light" };
 
 /** The hub's rows that depend on who is signed in (Household, Debug, Backups) and the theme's word. */
 function paintSettingsHub() {

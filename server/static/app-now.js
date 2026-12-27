@@ -1,14 +1,14 @@
 /* The web app — the Day screen (static/app.js says how the app's scripts fit together).
  *
- * The screen the app opens on, from GET /api/now (server/docs/now.md; a core composer, so the shell names it): one
- * line through the user's day (server/docs/day.md, "On screen"; docs/design.md, "The line"), always in this order:
- * the header (Today, the date, the server's lede), **Earlier** folded (what happened, each entry with its Undo or
- * "Not done"), the **Now** block at the current time (how many things need the user, then each: a live
- * activity that asks (static/app-live.js), the queue: approvals answered in place: the question naming the
- * target, the exact words, the filled yes and the text no; a connected app's held calls among them, answered on
+ * The screen the app opens on, from GET /api/now (server/docs/now.md; a core composer, so the shell names it): the
+ * moment's sentence over its scene, what needs the user in one row, the rest of the day true to scale, a few quiet
+ * rows, and one page beside them, or over them when narrow (server/docs/day.md, "On screen"). How it is drawn is
+ * static/app-day.js; here are the reading, the cards and the acting. The pages hold: what **needs** the user (a live
+ * activity that asks (static/app-live.js), approvals answered in place: the question naming the target, the exact
+ * words, the filled yes and the text no; a connected app's held calls among them, answered on
  * POST /api/connector/held/{id}; the first other card open with its buttons, the rest one line each, opening in
- * place; then the briefing row, what is happening, what runs, "N good to know"; "N can wait" with what waits and the quiet suggestions; the home controls), what is **ahead**,
- * **Tomorrow** folded, and the reminders without a time. Acting is optimistic, with Undo.
+ * place), what **can wait** with the quiet suggestions, what is **going on**, **earlier** (each entry with its Undo or
+ * "Not done"), **tomorrow**, the reminders without a time, the home controls. Acting is optimistic, with Undo.
  *
  * Refreshed when it opens, when the window comes back, and every minute while it is on screen (never in the
  * background); a refresh redraws only what changed, keeps what was opened open and the focus where it was, and only
@@ -43,7 +43,6 @@ const nowState = {
     iconsMissing: new Set(), // app packages with no icon on the server (not asked again until a reload)
     auto: null,            // the card open by itself: the first that asks (it stays the one while it is there)
     open: new Map(),       // id → whether the user opened (true) or folded (false) that card
-    folds: {},             // "earlier" / "wait" / "tomorrow" → whether the user opened it
     hidden: null,          // GET /api/now/hidden, read when Settings shows the hidden cards
     jobs: null,            // GET /api/jobs, read with Now when the user has the page that opens jobs
     jobsPage: null,        // that page's id
@@ -118,7 +117,7 @@ async function refreshJobs() {
     else if (r && r.status === 200 && r.body && Array.isArray(r.body.jobs)) nowState.jobs = r.body;
     nowState.jobsPage = page;
     // The pages have said what they open by now: the line's items become buttons.
-    if (nowState.drawn && nowEl("now-jobs")) { drawJobs(); drawLine(); refreshIcons(); }
+    if (nowState.drawn && nowEl("now-jobs")) { drawJobs(); drawLine(); dayPaint(); }
 }
 
 function nowSkeleton() {
@@ -139,57 +138,66 @@ function nowFailedFirst() {
         <button type="button" class="btn-secondary" data-now-retry>Try again</button></div>`;
 }
 
-/** The screen's frame, drawn once; each refresh fills its parts, in the fixed order of docs/day.md. */
+/** The screen's frame, drawn once; each refresh fills its parts (static/app-day.js shows one page at a time). */
 function nowFrame() {
     const root = nowEl("now-root");
     if (root.dataset.state === "ready") return root;
     root.dataset.state = "ready";
     root.innerHTML = `
-        <header class="now-head">
-            <div class="now-head-text">
-                <h1 class="now-title-place" id="now-greet" tabindex="-1"></h1>
+        <header class="day-hero" id="day-hero">
+            <svg class="day-scene" id="day-scene" aria-hidden="true" focusable="false"></svg>
+            <div class="day-hero-text">
                 <p class="now-date-row"><span class="now-date" id="now-date"></span><span class="now-stale" id="now-stale" hidden></span></p>
+                <h1 class="day-sentence" id="now-greet" tabindex="-1" aria-live="polite"></h1>
+                <p class="day-more-words" id="now-lede" hidden></p>
             </div>
-            <div class="now-head-acts top-bar-actions">
-                <button type="button" class="icon-btn now-refresh" id="now-refresh" aria-label="Refresh" title="Refresh"><i data-lucide="rotate-cw" aria-hidden="true"></i></button>
-            </div>
-            <p class="now-lede" id="now-lede" hidden></p>
+            <button type="button" class="icon-btn now-refresh" id="now-refresh" aria-label="Refresh" title="Refresh"><i data-lucide="rotate-cw" aria-hidden="true"></i></button>
         </header>
-        <div class="day-line">
-            <section class="day-part" id="day-earlier" aria-label="Earlier" hidden></section>
-            <section class="day-row day-now" aria-labelledby="day-now-h">
-                <span class="day-time" id="day-clock"></span><span class="day-node" aria-hidden="true"></span>
-                <h2 class="day-now-title" id="day-now-h">Now</h2>
-                <div class="day-block">
-                    <div class="now-needs" id="now-needs" hidden>
-                        <h3 class="now-needs-h" id="now-needs-n" aria-live="polite"></h3>
+        <div class="day-panes">
+            <div class="day-main" id="day-main">
+                <button type="button" class="day-needs" id="day-needs" data-page="needs" hidden>
+                    <span class="day-needs-text"><b id="day-needs-t" aria-live="polite"></b><span id="day-needs-s"></span></span>
+                    <span class="day-needs-who" id="day-needs-who" aria-hidden="true"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>
+                <h2 class="day-track-h" id="day-track-h" hidden>Tomorrow</h2>
+                <section class="day-track" id="day-track" aria-label="The day" hidden></section>
+                <p class="now-cal-note" id="day-cal" hidden><i data-lucide="calendar-x" aria-hidden="true"></i>Your calendar couldn't be read.</p>
+                <section class="day-rest" id="day-rest" aria-label="The rest"></section>
+            </div>
+            <section class="day-page" id="day-page" aria-labelledby="day-page-h" hidden>
+                <header class="day-page-head" id="day-page-head">
+                    <button type="button" class="icon-btn day-back" data-day-back aria-label="Back to the day" title="Back"><i data-lucide="arrow-left" aria-hidden="true"></i></button>
+                    <div><h2 id="day-page-h" tabindex="-1"></h2><p id="day-page-s"></p></div>
+                </header>
+                <div data-body="needs">
+                    <div class="now-needs" id="now-needs">
                         <div class="now-approvals" id="now-approvals" hidden></div>
                         <div class="now-list" id="now-list" hidden></div>
                     </div>
-                    <p class="now-calm" id="now-calm" hidden></p>
-                    <div class="now-brief" id="now-brief" hidden></div>
-                    <div class="day-happening" id="day-happening" hidden></div>
+                </div>
+                <div data-body="wait">
+                    <div class="now-list" id="now-rest"></div>
+                    <div class="now-quiet-list" id="now-quiet-list"></div>
+                    <button type="button" class="btn-text now-quiet-all" id="now-quiet-all" hidden></button>
+                    <span id="now-wait-n" hidden></span>
+                </div>
+                <div data-body="going" id="day-going">
                     <section class="now-live" id="now-live" aria-labelledby="now-live-h" hidden></section>
-                    <div class="now-know" id="now-know" hidden></div>
-                    <section class="now-wait" id="now-wait" aria-label="Can wait" hidden>
-                        <button type="button" class="day-fold" id="now-wait-toggle" data-fold="wait" aria-expanded="false" aria-controls="now-wait-body">
-                            <span id="now-wait-n"></span><i data-lucide="chevron-down" aria-hidden="true"></i></button>
-                        <div id="now-wait-body" hidden>
-                            <div class="now-list" id="now-rest"></div>
-                            <div class="now-quiet-list" id="now-quiet-list"></div>
-                            <button type="button" class="btn-text now-quiet-all" id="now-quiet-all" hidden></button>
-                        </div>
-                    </section>
                     <section class="now-jobs" id="now-jobs" aria-labelledby="now-jobs-h" hidden></section>
-                    <section class="now-home" id="now-home" aria-label="Home controls" hidden>
+                </div>
+                <div data-body="earlier" id="day-earlier"></div>
+                <div data-body="tomorrow" id="day-tomorrow"></div>
+                <div data-body="anytime" id="day-anytime"></div>
+                <div data-body="someday" id="day-someday"></div>
+                <div data-body="home">
+                    <section class="now-home" id="now-home" aria-label="Home controls">
                         <p class="now-home-note" id="now-home-note" hidden></p>
                         <div class="now-tiles" id="now-tiles"></div>
                     </section>
                 </div>
+                <div data-body="own" id="day-own"></div>
+                <p class="day-none" id="day-calm">Nothing needs you right now.</p>
+                <div id="day-around"></div>
             </section>
-            <section class="day-part" id="day-ahead" aria-label="Ahead" hidden></section>
-            <section class="day-part" id="day-tomorrow" aria-label="Tomorrow" hidden></section>
-            <section class="day-part" id="day-someday" aria-label="Without a time" hidden></section>
         </div>`;
     return root;
 }
@@ -201,22 +209,10 @@ function drawNow() {
     const root = nowFrame();
     if (first) { window.Dana.motion.arrive(root); liveDraw(); }   // the live activities (static/app-live.js)
 
-    const head = C.header(d);
-    nowEl("now-greet").textContent = head.title;
-    nowEl("now-date").textContent = head.date;
-    const brief = C.briefingRow(d);
-    const lede = C.ledeBesides(head.lede, brief);
-    const ledeEl = nowEl("now-lede");
-    if (ledeEl.textContent !== lede) {
-        window.Dana.text(ledeEl, lede);
-        if (!first && lede) window.Dana.motion.flash(ledeEl);
-    }
-    ledeEl.hidden = !lede;
-    drawBriefRow(brief);
+    drawHero();
     paintStale();
 
     const minutes = C.minutesNow(d.now, nowState.fetchedAt, Date.now());
-    nowEl("day-clock").textContent = minutes === null ? "" : C.clock(minutes);
     nowState.line = C.lineView(d, minutes);
     const queue = C.queueOf(d);
     nowState.rest = new Set(queue.rest.map(c => c.id));
@@ -235,21 +231,18 @@ function drawNow() {
     const page = panelOpening("notification");
     if (page && d.notifications) setPanelBadge(nav.owners[page] || page, Number(d.notifications.people) || "");
     nowState.drawn = true;
-    refreshIcons();
+    dayPaint();
 }
 
-/** The line's points around the Now block's cards. */
+/** The pages made of the line's own words. */
 function drawLine() {
     drawEarlier();
-    drawHappening();
-    drawAhead();
     drawTomorrow();
     drawSomeday();
 }
 
 /** Fills `el` with `html` unless it already shows it; the focus stays on the control with the same data-k. */
 function nowFill(el, html) {
-    el.hidden = !html;
     if (el.dayHtml === html) return false;
     const at = el.contains(document.activeElement) ? document.activeElement.closest("[data-k]")?.dataset.k : null;
     el.innerHTML = html;
@@ -260,7 +253,7 @@ function nowFill(el, html) {
     return true;
 }
 
-// ── The line: its points ───────────────────────────────────────────────
+// ── The line: its items ────────────────────────────────────────────────
 
 /** An item of the line: the title and one supporting line, a button when something opens it (`data-ref`, or
  *  `data-path`: a path inside Dana), then `trail`. */
@@ -276,69 +269,29 @@ function lineItemHtml(it, k, trail = "") {
     return `<div class="day-item-row">${main}${trail}</div>`;
 }
 
-/** A point of the line: the time column, the node, the content. */
-const dayRow = (cls, time, body) => `<div class="day-row${cls ? ` ${cls}` : ""}"><span class="day-time">${escapeHtml(time)}</span>`
-    + `<span class="day-node" aria-hidden="true"></span><div class="day-body">${body}</div></div>`;
-
-/** A folded part's button: its words, what it holds on a second line, the chevron. */
-const foldBtn = (name, title, sub, open) => `<button type="button" class="day-fold" data-fold="${name}" data-k="fold:${name}" aria-expanded="${open}">`
-    + `<span class="day-fold-text"><span class="day-title" dir="auto">${escapeHtml(title)}</span>${sub ? `<span class="day-sub" dir="auto">${escapeHtml(sub)}</span>` : ""}</span>`
-    + `<i data-lucide="chevron-down" aria-hidden="true"></i></button>`;
+/** An item with its time before it. */
+const dayRow = (cls, time, body) => `<div class="day-row${cls ? ` ${cls}` : ""}"><span class="day-time">${escapeHtml(time)}</span><div class="day-body">${body}</div></div>`;
 
 function drawEarlier() {
     const e = nowState.line.earlier;
-    const open = Boolean(nowState.folds.earlier);
-    let html = "";
-    if (e) {
-        html = dayRow("past fold", "", foldBtn("earlier", "Earlier", e.summary, open));
-        if (open) html += e.entries.map((x, i) => {
-            if (x.answers.length) {
-                const buttons = x.answers.map((a, n) => `<button type="button" class="btn-text day-undo" data-k="answer:${i}:${n}" data-entry="${i}" data-answer="${n}" aria-label="${escapeHtml(`${a.label}: ${x.title}`)}">${escapeHtml(a.label)}</button>`).join("");
-                return dayRow("past", x.when, `${lineItemHtml(x, `earlier:${i}`)}<div class="day-answers">${buttons}</div>`);
-            }
-            const say = x.undo ? x.undo.label : x.act ? x.act.label : "";
-            const trail = say ? `<button type="button" class="btn-text day-undo" data-k="undo:${i}" data-entry="${i}" aria-label="${escapeHtml(`${say}: ${x.title}`)}">${escapeHtml(say)}</button>` : "";
-            return dayRow(`past${x.failed ? " failed" : ""}`, x.when, lineItemHtml(x, `earlier:${i}`, trail));
-        }).join("");
-    }
-    nowFill(nowEl("day-earlier"), html);
-}
-
-function drawHappening() {
-    const list = nowState.line.happening;
-    nowFill(nowEl("day-happening"), list.map((it, i) => lineItemHtml(it, `on:${i}`)).join(""));
-}
-
-function drawAhead() {
-    const v = nowState.line;
-    const items = (list, k) => list.map((it, i) => lineItemHtml(it, `${k}:${i}`)).join("");
-    let html = "";
-    if (v.anytime.length) html += dayRow("moment", "", `<h3 class="day-label">Today, no set time</h3>${items(v.anytime, "any")}`);
-    for (const p of v.ahead) {
-        html += p.label
-            ? dayRow("moment", "", `<h3 class="day-label"><span dir="auto">${escapeHtml(p.label)}</span>${p.about ? `<span class="day-about">${escapeHtml(p.about)}</span>` : ""}</h3>${items(p.items, p.key)}`)
-            : dayRow("", p.time, items(p.items, p.key));
-    }
-    if (v.calendarNote) html += dayRow("moment", "", `<p class="now-cal-note"><i data-lucide="calendar-x" aria-hidden="true"></i>Your calendar couldn't be read.</p>`);
-    nowFill(nowEl("day-ahead"), html);
+    nowFill(nowEl("day-earlier"), !e ? "" : e.entries.map((x, i) => {
+        if (x.answers.length) {
+            const buttons = x.answers.map((a, n) => `<button type="button" class="btn-text day-undo" data-k="answer:${i}:${n}" data-entry="${i}" data-answer="${n}" aria-label="${escapeHtml(`${a.label}: ${x.title}`)}">${escapeHtml(a.label)}</button>`).join("");
+            return dayRow("", x.when, `${lineItemHtml(x, `earlier:${i}`)}<div class="day-answers">${buttons}</div>`);
+        }
+        const say = x.undo ? x.undo.label : x.act ? x.act.label : "";
+        const trail = say ? `<button type="button" class="btn-text day-undo" data-k="undo:${i}" data-entry="${i}" aria-label="${escapeHtml(`${say}: ${x.title}`)}">${escapeHtml(say)}</button>` : "";
+        return dayRow("", x.when, lineItemHtml(x, `earlier:${i}`, trail));
+    }).join(""));
 }
 
 function drawTomorrow() {
     const t = nowState.line.tomorrow;
-    const open = nowState.folds.tomorrow === undefined ? Boolean(t && t.open) : nowState.folds.tomorrow;
-    let html = "";
-    if (t) {
-        html = dayRow("fold", "", foldBtn("tomorrow", "Tomorrow", open ? t.date : t.first, open));
-        // A moment's name ("When you wake up") is a label over its items, a time stands in the time column.
-        let label = "";
-        if (open) html += t.items.map((it, i) => {
-            const timed = /^\d{1,2}:\d{2}$/.test(it.when);
-            const head = !timed && it.when && it.when !== label ? `<h3 class="day-label">${escapeHtml(it.when)}</h3>` : "";
-            label = timed ? "" : it.when;
-            return dayRow(timed ? "" : head || !it.when ? "moment" : "same", timed ? it.when : "", head + lineItemHtml(it, `tomorrow:${i}`));
-        }).join("");
-    }
-    nowFill(nowEl("day-tomorrow"), html);
+    // A moment's name ("When you wake up") goes under its item, a time before it.
+    nowFill(nowEl("day-tomorrow"), !t ? "" : t.items.map((it, i) => {
+        const timed = /^\d{1,2}:\d{2}$/.test(it.when);
+        return dayRow("", timed ? it.when : "", lineItemHtml(timed ? it : { ...it, sub: [it.when, it.sub].filter(Boolean).join(" · ") }, `tomorrow:${i}`));
+    }).join(""));
 }
 
 /** The reminders without a time: today's suggestion as a card, then how many there are, opening Reminders. */
@@ -348,14 +301,13 @@ function drawSomeday() {
     const page = panelOpening("task");
     const card = nowState.someday[0];
     const key = JSON.stringify([s && s.text, card || null, card ? [nowState.errors[card.id], nowState.expanded.has(card.id)] : 0, page]);
-    el.hidden = !(s && (s.text || card));
-    if (el.hidden) { el.replaceChildren(); delete el.dataset.key; return; }
+    if (!(s && (s.text || card))) { el.replaceChildren(); delete el.dataset.key; return; }
     if (el.dataset.key === key) return;
     el.dataset.key = key;
     const text = s.text ? `<span class="day-title">${escapeHtml(s.text)}</span>` : "";
-    el.innerHTML = dayRow("moment", "", `<div class="now-list" id="now-someday"></div>`
+    el.innerHTML = `<div class="now-list" id="now-someday"></div>`
         + (!text ? "" : page ? `<button type="button" class="day-item day-more" data-ref-type="task" data-ref-id="">${text}<i data-lucide="chevron-right" aria-hidden="true"></i></button>`
-            : `<div class="day-item">${text}</div>`));
+            : `<div class="day-item">${text}</div>`);
     if (card) nowEl("now-someday").append(cardEl(card)); else nowEl("now-someday").remove();
 }
 
@@ -402,23 +354,6 @@ function drawJobs() {
         + `<span class="dn-item-trail"><i data-lucide="chevron-right" aria-hidden="true"></i></span></button>` : "";
     el.innerHTML = `<h3 class="nav-sr-only" id="now-jobs-h">Dana is on it</h3><div class="now-jobs-list">${v.rows.map(row).join("")}${more}</div>`;
     if (had) window.Dana.motion.flash(el.querySelector(".now-jobs-list"));
-}
-
-/** The briefing row: opens the full-screen briefing (static/briefing.js). */
-function drawBriefRow(row) {
-    const el = nowEl("now-brief");
-    if (!el) return;
-    el.hidden = !row;
-    if (!row) { el.innerHTML = ""; delete el.dataset.key; return; }
-    const key = JSON.stringify(row);
-    if (el.dataset.key === key) return;
-    el.dataset.key = key;
-    el.innerHTML = `<button type="button" class="dn-item now-brief-row" data-edition="${row.edition}">
-        <span class="dn-item-lead round now-brief-lead" aria-hidden="true"><i data-lucide="${row.edition === "evening" ? "moon" : "sunrise"}"></i></span>
-        <span class="dn-item-text"><span class="dn-item-title">${escapeHtml(row.title)}</span><span class="dn-item-sub" dir="auto">${escapeHtml(row.sub)}</span></span>
-        <span class="dn-item-trail"><span class="dn-pill">${escapeHtml(row.action)}</span></span></button>`;
-    el.querySelector("button").addEventListener("click", () => window.danaSwitchTab?.("briefing", row.edition));
-    refreshIcons();
 }
 
 function paintStale() {
@@ -634,57 +569,37 @@ function drawCards(rec, first) {
     paintQueue();
 }
 
-/** What shows when: the lists that hold a card, the calm sentence when nothing asks, "N can wait". */
+/** The queue's lists that hold a card, how many can wait, and where the live activities stand. */
 function paintQueue() {
     const C = window.DanaNow;
     for (const id of ["now-approvals", "now-list"]) nowEl(id).hidden = !nowEl(id).children.length;
-    const needs = nowState.data ? C.needsOf(nowState.data, new Set([...nowState.pending, ...liveState.gone])) : [];
-    const asks = nowState.items.filter(i => !nowState.rest.has(i.id));
-    window.Dana.motion.number(nowEl("now-needs-n"), C.needLine(needs.length));
-    nowEl("now-needs-n").hidden = !needs.length;
-    nowEl("now-needs").hidden = !needs.length && !asks.length;
-    placeLive(needs);
-    drawKnow(C.knowRow(nowState.data));
-    const calm = nowState.data ? C.calmLine([...asks, ...needs]) : "";
-    nowEl("now-calm").textContent = calm;
-    nowEl("now-calm").hidden = !calm;
     const d = nowState.data || {};
     const shown = nowState.quiet.length;
     const total = Math.max(shown, (Number(d.quiet_total) || 0) - ((d.quiet || []).length - shown));
-    const text = C.waitLine(nowState.items.filter(i => nowState.rest.has(i.id)), nowState.quiet, total);
-    const open = Boolean(nowState.folds.wait);
-    window.Dana.motion.number(nowEl("now-wait-n"), text);
-    nowEl("now-wait").hidden = !text;
-    nowEl("now-wait-toggle").setAttribute("aria-expanded", String(open));
-    nowEl("now-wait-body").hidden = !open;
+    nowEl("now-wait-n").textContent = C.waitLine(nowState.items.filter(i => nowState.rest.has(i.id)), nowState.quiet, total);
+    placeLive();
+    if (nowState.drawn) dayPaint();
 }
 
-/** The live activities: under the heading while one of them asks, else under what is happening. */
-function placeLive(needs) {
+/** Whether a live activity asks something now. */
+const liveAsks = () => Boolean(nowState.data) && window.DanaNow.needsOf(nowState.data, liveState.gone).some(n => String(n.key).startsWith("live:"));
+
+/** The live activities: with what needs the user while one of them asks, else with what goes on. */
+function placeLive() {
     const live = nowEl("now-live");
-    const asks = needs.some(n => String(n.key).startsWith("live:"));
+    const asks = liveAsks();
     if (asks === (live.parentElement.id === "now-needs")) return;
     if (live.contains(document.activeElement)) return;   // moving it would drop the focus: at the next refresh
-    if (asks) nowEl("now-needs-n").after(live); else nowEl("day-happening").after(live);
+    nowEl(asks ? "now-needs" : "day-going").prepend(live);
 }
 
-/** What Dana told quietly since the user last looked: one row, gone once opened. */
-function drawKnow(row) {
-    const el = nowEl("now-know");
-    el.hidden = !row;
-    const key = JSON.stringify(row);
-    if (el.dataset.key === key) return;
-    el.dataset.key = key;
-    if (!row) { el.innerHTML = ""; return; }
-    el.innerHTML = `<button type="button" class="dn-item now-know-row">
-        <span class="dn-item-lead round" aria-hidden="true"><i data-lucide="info"></i></span>
-        <span class="dn-item-text"><span class="dn-item-title">${escapeHtml(row.title)}</span><span class="dn-item-sub" dir="auto">${escapeHtml(row.sub)}</span></span></button>`;
-    el.querySelector("button").addEventListener("click", async () => {
-        openPath(row.open);
-        await nowRequest("POST", "/api/shade/seen", { ids: row.ids });
-        refreshNow();
-    });
-    refreshIcons();
+/** What Dana told quietly since the user last looked: opened, it is seen. */
+async function openKnow() {
+    const row = window.DanaNow.knowRow(nowState.data);
+    if (!row) return;
+    openPath(row.open);
+    await nowRequest("POST", "/api/shade/seen", { ids: row.ids });
+    refreshNow();
 }
 
 /** Opens a path inside Dana ("/loops", "/chat/main"). */
@@ -811,7 +726,7 @@ async function nowAct(id, which, read) {
     el?.remove();
     // The next card that asks opens by itself.
     if (list === "items") drawCards({ items: nowState.items, added: [], changed: [], removed: [id] }, false);
-    else if (list === "someday") drawSomeday();
+    else if (list === "someday") { drawSomeday(); dayPaint(); }
     else { nowEl("now-quiet-list").dayHtml = null; paintQueue(); }
     refreshIcons();
     if (hadFocus) (focusNext(neighbour) || nowEl("now-greet"))?.focus?.();
@@ -961,9 +876,9 @@ function drawHome() {
     const C = window.DanaNow;
     const sec = nowEl("now-home");
     const raw = homeRaw();
-    if (!raw) { sec.hidden = true; return; }
+    if (!raw) { sec.dataset.off = "1"; return; }
     const v = C.homeView({ ...raw, pinned: raw.pinned.map(t => homeState.overrides[t.entity_id] || t) });
-    sec.hidden = !v.show;
+    if (v.show) delete sec.dataset.off; else sec.dataset.off = "1";
     const note = nowEl("now-home-note");
     const noteText = !v.reachable && v.tiles.length ? "Home Assistant didn't answer. These are the last states Dana read." : "";
     note.textContent = noteText;
@@ -1077,14 +992,6 @@ function openRowMenu(holder, anchor) {
     if (item) cardMenu(item, anchor, holder.classList.contains("now-card") ? window.DanaNow.sideActs(item) : []);
 }
 
-/** Opens or folds Earlier, "N can wait" or Tomorrow (kept through refreshes while the app is open). */
-function toggleFold(name) {
-    const was = document.querySelector(`#now-root [data-fold="${name}"]`)?.getAttribute("aria-expanded") === "true";
-    nowState.folds[name] = !was;
-    if (name === "earlier") drawEarlier(); else if (name === "tomorrow") drawTomorrow(); else paintQueue();
-    refreshIcons();
-}
-
 // ── Events ─────────────────────────────────────────────────────────────
 
 (() => {
@@ -1108,8 +1015,20 @@ function toggleFold(name) {
         const edit = t.closest("#now-home-edit");
         if (edit) { homeEdit(edit); return; }
         if (t.closest("#now-quiet-all")) { nowDismissAllQuiet(); return; }
-        const fold = t.closest("[data-fold]");
-        if (fold) { toggleFold(fold.dataset.fold); return; }
+        if (t.closest("[data-day-back]")) { dayOpen(null); return; }
+        const place = t.closest("[data-place]");
+        if (place) { dayPlace(place); return; }
+        const ask = t.closest("[data-ask]");
+        if (ask) { dayAsk(ask.dataset.ask); return; }
+        const go = t.closest("[data-go]");
+        if (go) { if (go.dataset.go === "know") openKnow(); else window.danaSwitchTab?.("briefing", go.dataset.arg); return; }
+        const page = t.closest("[data-page]:not(#now-root)");
+        if (page) { dayOpen(page.dataset.page); return; }
+        if (t.closest("#day-hero") && dayState.moment) {
+            const about = dayState.moment.block ? `block:${dayState.moment.block}` : dayState.moment.card ? "needs" : "";
+            if (about) dayOpen(about);
+            return;
+        }
         const toggle = t.closest("[data-toggle]");
         if (toggle && holder) { toggleOpen(holder.dataset.id, toggle.getAttribute("aria-expanded") !== "true"); return; }
         if (t.closest("[data-details]") && holder) { toggleCard(holder.dataset.id); return; }
@@ -1170,7 +1089,8 @@ document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
     if (document.querySelector("#nav-more:not([hidden])")) return;
-    const cards = [...document.querySelectorAll("#now-list .now-card, #now-wait-body:not([hidden]) #now-rest .now-card")];
+    if (e.key === "Escape" && dayState.page) { e.preventDefault(); dayOpen(null); return; }
+    const cards = [...document.querySelectorAll("#now-list .now-card, #now-rest .now-card")].filter(c => c.offsetParent);
     const current = t && t.closest ? t.closest(".now-card") : null;
     const onCard = current && t === current;
     const index = current ? cards.indexOf(current) : -1;

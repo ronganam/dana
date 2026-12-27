@@ -59,7 +59,7 @@ val AccentFilledLight = Color(0xFF5F45C2)
 val AccentFilledEndDark = Color(0xFFDDB6F4)
 val AccentFilledEndLight = Color(0xFF7A3DB4)
 
-/** The bottom bar's and rail's pill indicator, and the tonal header buttons (Ask Dana). */
+/** The bottom bar's pill indicator, and the tonal header buttons (Ask Dana). */
 val IndicatorDark = DarkSurfaceHighest
 val OnIndicatorDark = Color(0xFFE6DCFF)
 val IndicatorLight = LightSurfaceHighest

@@ -1,9 +1,8 @@
 # The web design system
 
 The web UI (`static/`, the addons' `web/` pages and widgets, and the tablets' and TVs' dashboards) follows
-**`../../docs/design.md`**, Dana's one design language for every surface: a night-violet canvas (a soft
-lavender-white one in light), Roboto Flex for everything, a violet accent with a gradient for the one filled
-action of a region, a warm role for "needs you", joined rows in groups, no eyebrows. design.md wins when this page
+**`../../docs/design.md`**, Dana's one design language for every surface: the colours of the moment (six tones, light by day and
+dark at night), Figtree for everything, one accent and one filled action per region, a warm role for "needs you", joined rows in groups, no eyebrows. design.md wins when this page
 and it disagree; this page says where the web keeps each piece and which class to use.
 
 **Not this** (design.md §6, enforced by the sweep tests and review): no uppercase or letter-spaced labels
@@ -12,9 +11,11 @@ filters, no centred empty screens with big italic words.
 
 ## Tokens (`static/styles.css`, section 1)
 
-Roles, defined once for dark (the default) and again for light (`prefers-color-scheme: light`, and the user's
-choice in `html[data-theme]`, set before paint by a one-line script in every page's head from
-`localStorage.dana_theme`; Settings → Theme & display changes it). Colours with an alpha use `rgb(var(--x-rgb) / a)`.
+Roles, defined for dark and light in `styles.css` (violet, what a page has without a tone) and again per tone in
+`static/tones.css`. `static/tone.js`, the first script of every page, sets both on `<html>` before the first paint: `data-tone` (what the
+server said last, `danaTone(line.moment.tone)`, for an hour and a half; then the clock's) and `data-theme` from
+`localStorage.dana_theme` (`day`, the default: light, dark at night; `system`, `dark`, `light`; `danaTheme.set`, Settings → Theme
+& display). Never write a tone's colour in a screen: use the roles. Colours with an alpha use `rgb(var(--x-rgb) / a)`.
 
 | token | role |
 |---|---|
@@ -27,6 +28,7 @@ choice in `html[data-theme]`, set before paint by a one-line script in every pag
 | `--warm` (`--warm-rgb`), `--warm-surface`, `--warm-surface-high` | needs you, late, an approval card |
 | `--error`, `--done` | failure / destructive, done |
 | `--inverse-surface`, `--on-inverse`, `--inverse-accent` | snackbars (Undo in the inverse accent) |
+| `--tone-sky`, `-sun`, `-back`, `-front`, `-on`, `-accent`, `-eye`; `--mark` / `--on-mark` | what the Day's scene is drawn with; a block of the track |
 | `--scrim`, `--code-well`, `--focus-ring` | dialogs' scrim, code blocks, the keyboard focus ring |
 | `--sage`, `--teal`, `--sky`, `--amber`, `--plum`, `--rose` (each `-rgb`, `-tint`, `-text`) | the named hues, for categories (a calendar, a group, a kind of card) only |
 
@@ -41,7 +43,7 @@ screen keeps free at its foot: the bar and the dock), `--chat-pane-width` 400.
 
 ## Type
 
-Roboto Flex (variable, Latin and Latin-ext) and Noto Sans Hebrew, self-hosted in `static/vendor/fonts/`
+Figtree (variable, Latin and Latin-ext) and Noto Sans Hebrew, self-hosted in `static/vendor/fonts/`
 (`@font-face` at the top of `styles.css`, precached by `sw.js`, licences in `THIRD_PARTY.md`): no font CDN.
 `--font-sans` is the one face; `--font-code` (a system monospace stack) is for code, JSON and logs only. Numbers
 that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
@@ -179,43 +181,46 @@ What the Day and Chat draw the same way:
 - **Starters** (`suggestions`): three things to start an empty conversation with, from the add-ons the user has
   ("Turn off the lights" only with Home Assistant, "Remind me…" fills the composer instead of sending).
 
-## Day (`static/app-now.js`, `static/app-now-core.js`)
+## Day (`static/app-now.js`, `static/app-day.js`, `static/app-now-core.js`)
 
-The screen the app opens on (`/`, `/#now`), drawn only from `GET /api/now` (`docs/now.md`): its `line` says the order
+The screen the app opens on (`/`, `/#now`), drawn only from `GET /api/now` (`docs/now.md`): its `line` says what and in which order
 (`docs/day.md`, "On screen"), its cards render from their fields and blocks, so an addon's own cards (any `kind`) need
 nothing here. `DanaNow.lineView` resolves the line to the cards; a server without a `line` gives the same screen from
-`items`, `quiet` and `day` (`olderLine`). A phone gives the Now block the whole width; wider, everything hangs on the
-line, times at its left.
+`items`, `quiet` and `day` (`olderLine`).
 
-- **Header**: "Today", the date of `line.day` ("Updated 2 min ago" when a refresh failed), the `lede` as one plain
-  line, refresh at the end (`DanaNow.header`).
+- **Files**: `app-now-core.js` is pure (`trackLayout`, `perHour`, `momentOf`, `pageOf`, `placeAt`, …); `app-day.js` draws the scene, the
+  needs row, the track, the quiet lines and the pages of what stands on the track; `app-now.js` keeps the state, the cards and the actions.
+- **The hero** (`#day-hero`): the scene as one SVG for its width (`dayScene`: under 480, up to 700, wider), the date
+  ("Updated 2 min ago" when a refresh failed), the sentence. A tap opens the sentence's card or block.
+- **The track** (`#day-track`): positions from `DanaNow.trackLayout`, in px: an hour is 34 to 68 px, as tall as the room allows and the same all
+  day; a line of words is 28 px, pushed down when the one above is in its way, its wire bent. Tested to scale in `tests/test_web_now.mjs`.
+- **Panes**: from 720 px of room (`DAY_WIDE`, a `ResizeObserver` on the screen, so the conversation beside it counts) `data-wide` puts
+  the page beside the day, each scrolling by itself; narrower, an open page takes the day's place with a back button (Escape too),
+  and the focus returns to the row that opened it.
+- **Pages**: one `[data-body]` per quiet line (`needs`, `wait`, `going`, `earlier`, `tomorrow`, `anytime`, `someday`, `home`) and `own` for a block or a
+  free time (`trackPageHtml`); `dayOpen(page)`.
 - **A prepared answer** (`static/app-draft.js`, a `draft` block: `docs/now.md`): `DanaDraft.html(block)` draws it on
   a card and on the Open loops page (`api.draft`), shows what the user has that day and what is missing, keeps what the user typed by question whatever is redrawn around
   it, sends, and tells the host with the document's `dana:draft` event. A card that has one comes with its details
   open. While the user types in it, a refresh that did not change it leaves the card alone.
-- **Earlier** (`#day-earlier`): one folded row with the server's summary; opened, the entries with their note and
-  Undo ("Not done" on what the user finished), `POST /api/undo/{id}`.
-- **Now**, the one raised block: the briefing row, `happening`, the live activities (`static/app-live.js`,
-  `docs/live.md`: tones are the `--tone-*` tokens, only new rows rise in; `DanaLive.strip`: two, then "N more going on"), then the queue. Approvals first and whole: the shared approval
+- **Needs you**: approvals first and whole: the shared approval
   card, answered in place (`approvalOf`, `jobApprovalOf`, the held calls). Then `first`: one card open
   (`DanaNow.autoOpen`: the first that is no approval, until it is gone), the others one line each that opens in place.
-  **"N can wait"** opens `rest` and `quiet` with "Dismiss all suggestions". Then the active jobs (`docs/jobs.md`; `DanaNow.jobsView`, at most 5, then
-  "All jobs · N"; not one whose card asks). Nothing asks: "Nothing needs you right
-  now." (`calmLine`).
+  **Can wait** has `rest` and `quiet` with "Dismiss all suggestions".
+- **Going on**: the live activities (`static/app-live.js`, `docs/live.md`: tones are the `--tone-*` tokens) and the active jobs
+  (`docs/jobs.md`; `DanaNow.jobsView`, at most 5, then "All jobs · N"; not one whose card asks).
+- **Earlier**: the entries with their note and Undo ("Not done" on what the user finished), `POST /api/undo/{id}`.
 - **A card** (`cardEl`): the 32 px lead (the kind's glyph on its hue's tint, or a notification's app icon), the title;
   open: one supporting line (`source` · `why`, each part isolated), the primary as the pill, two more as text buttons
   (`sideActs`), the rest in "⋯" (Reply on phone, Show details, Fewer like this). The details (every block type of
   `docs/now.md`) open in place.
-- **Home** (`home` of the payload; `homeView`): the pinned controls as one compact row of tiles at the block's foot:
+- **Home** (`home` of the payload; `homeView`): the pinned controls as tiles on their own page:
   on = the accent container, a climate shows its temperature. A tap toggles optimistically
   (`POST /api/ha/pinned/toggle`) with a snackbar receipt (no Undo); a failure puts the tile back with "Couldn't
   switch". `reachable: false` fades every tile with one line why. "Edit": a checklist (`GET /api/ha/states`), Save
   (`PUT /api/ha/pinned`) or "Use the defaults" (`entity_ids: null`).
-- **Ahead**: "Today, no set time" (`anytime`), then the points: a time, or a moment's label with "about 18:45" and its
-  items. An item's supporting line starts with "Dana" when she does it by herself. A tap opens its `ref`
+- **An item**: its supporting line starts with "Dana" when she does it by herself. A tap opens its `ref`
   (`DanaNow.refTarget`; an `event` opens the Calendar); one that nothing opens is plain text.
-- **Tomorrow**, folded with its first item unless the server says `open`; **Someday**, the day's suggestion as a card
-  and "N reminders without a time", which opens Reminders.
 - **Not here**: Dana's own setup (Settings, with its count; a dot on Library) and the hidden cards (Settings → Hidden
   cards, `#settings/hidden`: Bring back / Show all, both with Undo).
 - **Acting**: optimistic: the row completes and collapses (`Dana.motion.complete`), the answer's `message` shows in a
@@ -425,7 +430,7 @@ An addon page gets the same helpers as `api.motion` (`docs/writing-an-addon.md`)
 ## Standalone pages
 
 `login.html`, `setup.html` and `telegram-connect.html` load `styles.css` and use its tokens and components (the Dana
-mark, a place title, `.dn-input`, one `.btn-primary`), with the same theme script. `calendar-tv.html` and the
+mark, a place title, `.dn-input`, one `.btn-primary`), with `tone.js` and `tones.css`. `calendar-tv.html` and the
 dashboard carry the dark tokens as plain values (older WebViews).
 
 ## Dashboards (`static/dashboard.css`, `static/dashboard.js`, the addons' widget scripts)
