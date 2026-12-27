@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
@@ -54,9 +55,10 @@ class KeptWidget : DayGlance() {
         Show(s.kept["$id"], KeptSetupActivity.intent(context, id))
     }
 
-    override suspend fun providePreview(context: Context, widgetCategory: Int) = provideContent {
-        androidx.compose.runtime.CompositionLocalProvider(LocalLook provides WidgetSample.state().look) { Show(WidgetSample.kept, Intent(context, KeptSetupActivity::class.java)) }
-    }
+    override val sample = DpSize(220.dp, 150.dp)
+
+    @Composable
+    override fun Preview(s: WidgetState) = androidx.compose.runtime.CompositionLocalProvider(LocalLook provides s.look) { Show(WidgetSample.kept, Intent(LocalContext.current, KeptSetupActivity::class.java)) }
 
     @Composable
     fun Show(k: Kept?, setup: Intent) {

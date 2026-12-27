@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.widgets
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
@@ -20,6 +21,8 @@ import java.time.Duration
  * home) while they matter, else the day's next. It goes on to the one after it by itself, also without a network.
  */
 class NextWidget : DayGlance() {
+    override val sample = DpSize(140.dp, 150.dp)
+
     @Composable
     override fun Draw(s: WidgetState) {
         val size = LocalSize.current

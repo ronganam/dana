@@ -50,7 +50,14 @@ class KeptSetupActivity : ComponentActivity() {
         ThemeSettings.load(applicationContext)
         WidgetStore.load(applicationContext)
         val before = WidgetStore.state.value.kept["$id"]?.ask.orEmpty()
-        setContent { DanaTheme { Sheet(before, ask = { KeptStore.ask(applicationContext, id, it) }, onClose = ::finish) } }
+        setContent {
+            DanaTheme {
+                // No Surface here to say it: words are the theme's ink, not black.
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                    Sheet(before, ask = { KeptStore.ask(applicationContext, id, it) }, onClose = ::finish)
+                }
+            }
+        }
     }
 
     companion object {

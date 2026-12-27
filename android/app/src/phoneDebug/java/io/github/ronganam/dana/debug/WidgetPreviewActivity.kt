@@ -3,6 +3,7 @@ package io.github.ronganam.dana.debug
 import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.os.Bundle
 import android.view.ViewGroup
@@ -15,6 +16,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
+import androidx.glance.appwidget.composeForPreview
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.ui.theme.ThemeMode
@@ -72,10 +74,18 @@ class WidgetPreviewActivity : Activity() {
         fun k(k: Kept, w: Int, h: Int): Pair<DpSize, @Composable () -> Unit> =
             DpSize(w.dp, h.dp) to { CompositionLocalProvider(LocalLook provides state.look) { KeptWidget().Show(k, android.content.Intent()) } }
         when (intent.getStringExtra("set")) {
+            // As the widget picker gets them (the system asks for these on Android 15 and later).
+            "picker" -> listOf(Triple(NowWidget(), 300, 150), Triple(NeedsWidget(), 300, 150), Triple(DayWidget(), 300, 150), Triple(KeptWidget(), 220, 150), Triple(NextWidget(), 140, 150)).forEach { (g, w, h) ->
+                val d = resources.displayMetrics.density
+                val box = FrameLayout(this)
+                column.addView(box, LinearLayout.LayoutParams((w * d).toInt(), (h * d).toInt()).apply { setMargins(12, 12, 12, 12) })
+                CoroutineScope(Dispatchers.Main).launch { box.addView(g.composeForPreview(this@WidgetPreviewActivity, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN).apply(this@WidgetPreviewActivity, box), ViewGroup.LayoutParams(-1, -1)) }
+            }
             "small" -> {
                 add(listOf(w(NowWidget(), 307, 68), w(NowWidget(), 156, 68)))
                 add(listOf(w(DayWidget(), 307, 68), w(NextWidget(), 156, 68)))
                 add(listOf(w(NeedsWidget(), 307, 68), w(NowWidget(), 156, 156)))
+                add(listOf(w(NowWidget(), 307, 156)))
                 add(listOf(w(NextWidget(), 307, 68), w(NextWidget(), 156, 156)))
                 add(listOf(w(DayWidget(), 230, 330), w(NeedsWidget(), 230, 244)))
             }

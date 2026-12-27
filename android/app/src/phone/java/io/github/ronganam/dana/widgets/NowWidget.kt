@@ -59,8 +59,16 @@ abstract class DayGlance : GlanceAppWidget() {
     @Composable
     fun Themed(s: WidgetState) = CompositionLocalProvider(LocalLook provides s.look) { Draw(s) }
 
+    /** How big it is in the widget picker, which gives a preview no size of its own. */
+    protected open val sample: DpSize = DpSize(300.dp, 150.dp)
+
     /** What the widget picker shows: a made-up day. */
-    override suspend fun providePreview(context: Context, widgetCategory: Int) = provideContent { Themed(WidgetSample.state()) }
+    override suspend fun providePreview(context: Context, widgetCategory: Int) = provideContent {
+        val s = WidgetSample.state()
+        CompositionLocalProvider(LocalSize provides sample, LocalShift provides WidgetSample.shift(s.now)) { Preview(s) }
+    }
+
+    @Composable protected open fun Preview(s: WidgetState) = Themed(s)
 }
 
 /**
@@ -77,11 +85,13 @@ class NowWidget : DayGlance() {
         val ink = ColorProvider(colors.onSky, colors.onSky)
         val tall = size.height >= 130.dp
         val wide = size.width >= 280.dp
+        // The scene's figures need a side of their own; four cells wide they would stand behind the words.
+        val figures = tall && size.width >= 380.dp
         Box(GlanceModifier.fillMaxSize().cornerRadius(24.dp).clickable(actionStartActivity(screen(context, m.open)))) {
-            Picture(scene(context, m, size, figures = wide && tall))
+            Picture(scene(context, m, size, figures = figures))
             Column(GlanceModifier.fillMaxSize().padding(horizontal = 18.dp, vertical = if (tall) 14.dp else 8.dp), verticalAlignment = if (tall) Alignment.Top else Alignment.CenterVertically) {
                 // A scene keeps its end of the widget free of words.
-                val room: Dp = if (tall && wide) size.width * 0.55f else if (wide && m.countTo != null) size.width - 36.dp - 116.dp else size.width - 36.dp
+                val room: Dp = if (figures) size.width * 0.55f else if (wide && m.countTo != null) size.width - 36.dp - 116.dp else size.width - 36.dp
                 val words = GlanceModifier.width(room)
                 // A long title is two smaller lines rather than one cut short.
                 val long = lineCount(context, m.title, room, if (tall) BIG else 18, bold = true) > 1
