@@ -24,6 +24,7 @@ LIST_NAME = "someday"
 CALM = 2                     # offered while at most this many cards ask
 HOURS = (9, 22)
 LATER_DAYS = 7
+FITS_MAX = 6                 # what free time is offered (`fits`, taken by core/day.py)
 MIN_AGE_DAYS = 1             # a reminder just made is not offered back at once
 WORN_SNOOZES, WORN_DAYS = 5, 60
 
@@ -69,18 +70,32 @@ def _card(user: User, t: Dict[str, Any], now: datetime.datetime) -> Card:
                 schedulable=False, ref={"type": "task", "id": t["id"]}, extra={"worn": worn})
 
 
+def _offered(user: User, pool: List[Dict[str, Any]], hidden: Dict[str, Any], now: datetime.datetime) -> List[Dict[str, Any]]:
+    """The reminders of ``pool`` Dana may bring up: the user's own, not just made, not answered lately, not parked."""
+    return [t for t in pool if user.id in (t.get("user_id"), t.get("created_by")) and f"{PREFIX}:{t['id']}" not in hidden
+            and str(t.get("list_name") or "").strip().lower() != LIST_NAME and _age_days(t, now) >= MIN_AGE_DAYS]
+
+
+def _fit(t: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:
+    """A reminder as something to do in free time (``core/day_track.py``)."""
+    out = {"title": str(t["title"]), "kind": "reminder", "ref": {"type": "task", "id": t["id"]}}
+    return {**out, "note": "Late"} if t["moment"] == "late" else out
+
+
 def overview(user: User, now: datetime.datetime, hidden: Dict[str, Any], asking: int,
              shown: Optional[set] = None) -> Optional[Dict[str, Any]]:
-    """The line's ``someday``: ``{count, late, suggestion}`` (None with none). ``asking``: how many cards ask now;
+    """The line's ``someday``: ``{count, late, suggestion}`` (None with none), with ``fits``, what could go in
+    the day's free time (core/day.py takes it out for the track). ``asking``: how many cards ask now;
     ``shown``: the reminders the queue already shows."""
     pool = [t for t in undated(user, now) if t["id"] not in (shown or set())]
     if not pool:
         return None
-    out: Dict[str, Any] = {"count": len(pool), "late": sum(1 for t in pool if t["moment"] == "late"), "suggestion": None}
+    out: Dict[str, Any] = {"count": len(pool), "late": sum(1 for t in pool if t["moment"] == "late"), "suggestion": None,
+                           "fits": [_fit(t, now) for t in sorted(_offered(user, pool, hidden, now), key=lambda t: (
+                               t["moment"] != "late", _turn(t, routine.day_of(now))))[:FITS_MAX]]}
     if asking > CALM or not HOURS[0] <= now.hour < HOURS[1] or TODAY_KEY in hidden:
         return out
-    mine = [t for t in pool if user.id in (t.get("user_id"), t.get("created_by")) and f"{PREFIX}:{t['id']}" not in hidden
-            and str(t.get("list_name") or "").strip().lower() != LIST_NAME and _age_days(t, now) >= MIN_AGE_DAYS]
+    mine = _offered(user, pool, hidden, now)
     if mine:
         out["suggestion"] = _card(user, min(mine, key=lambda t: _turn(t, routine.day_of(now))), now).to_json()
     return out

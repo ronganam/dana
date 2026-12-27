@@ -1319,7 +1319,8 @@ to omit the key from the payload; `extra` adds top-level keys.
 An item of the user's day (docs/day.md): at a time (`at`), or at a moment (`slot`): `home` (getting
 home), `wake`, `today` (no time), `place:<arrive|leave>:<zone>`, `car:<enter|leave>`, or `way_home`
 (leaving where they are for home; shown only while they are out). `fields` are extra keys of its payload:
-`{"task_id": ...}` (what it opens), `note` (a short line under it), and for what already happened
+`{"task_id": ...}` (what it opens), `note` (a short line under it), `until` (aware or ISO: when
+it ends, so it is drawn as long as it takes), and for what already happened
 (`@addon.day_past`) `by` (`dana` or `you`) and `act` (one Now action that takes it back:
 `{id, action, label}`).
 

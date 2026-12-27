@@ -242,6 +242,9 @@ def seen(user: User, ids: Iterable[str]) -> int:
 
 # --- What needs the user ----------------------------------------------------------------------
 
+HEADLINE = ("who", "at", "urgent")        # only on the day line: a device's shade has no use for them
+
+
 def waits(item: Mapping[str, Any], away: Iterable[str]) -> bool:
     """Whether the user keeps everything a card asks out of "Needs you" (``away``: :func:`put_away`): by the kind of the
     card (``about``), or of each thing it asks."""
@@ -283,7 +286,8 @@ def note_cards(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
 
 def needs(user: User, cards: Iterable[Mapping[str, Any]], first: Sequence[str]) -> List[Dict[str, Any]]:
     """What needs ``user`` now, one entry per thing: ``{key, card, title, text, open?, tag?, rev?,
-    answer?, phone?, elsewhere?, acts?}``.
+    answer?, phone?, elsewhere?, acts?, who?, at?, urgent?}`` (the last three, :data:`HEADLINE`: the person who waits for
+    an answer, since when, and whether it is urgent, for the day's one sentence, core/day_track.py).
 
     ``first``: the ids of the ``cards`` that ask (core/day.py ``queue``). ``elsewhere``: another app's own notification is
     there for it, so a device counts it and shows none of its own. ``acts``: Now actions that settle it (``POST /api/now/act``)."""
@@ -370,7 +374,7 @@ async def state(user: User) -> Dict[str, Any]:
     line = (await now_screen.build(user, fresh=True))["line"]
     needs_ = line["needs"]
     more = [n["key"] for n in needs_["items"][NEEDS_MAX:]]
-    return {"at": at, "count": needs_["count"], "needs": needs_["items"][:NEEDS_MAX], "know": line["know"],
+    return {"at": at, "count": needs_["count"], "needs": [{k: v for k, v in n.items() if k not in HEADLINE} for n in needs_["items"][:NEEDS_MAX]], "know": line["know"],
             **({"more": more} if more else {}), **({"partial": True} if needs_.get("partial") else {})}
 
 

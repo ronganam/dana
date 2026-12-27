@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from core import action_log, briefing, cards, routine, shade, zones
+from core import action_log, briefing, cards, day_track, routine, shade, zones
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import parse_time
 from core.db import connection
@@ -241,8 +241,10 @@ def _item(title: Any, kind: str, ref: Optional[Dict[str, str]], **more: Any) -> 
 
 def _event_item(e: Dict[str, Any]) -> Dict[str, Any]:
     ends = cards.parse_local(e.get("end")) if not e.get("all_day") else None
+    began = cards.parse_local(e.get("start")) if not e.get("all_day") else None
     return _item(e.get("title"), "event", {"type": "event", "id": str(e.get("id") or "")},
-                 note=cards.clip(e.get("location"), 80), until=ends.strftime("%H:%M") if ends else None)
+                 note=cards.clip(e.get("location"), 80), until=ends.strftime("%H:%M") if ends else None,
+                 start=began.isoformat(timespec="minutes") if began else None, end=ends.isoformat(timespec="minutes") if ends else None)
 
 
 def _day_items(user: User, ctx: NowContext) -> List[DayItem]:
@@ -283,7 +285,7 @@ def ahead(user: User, now: datetime.datetime, events: List[Dict[str, Any]], ctx:
             key = f"t:{at:%Y-%m-%dT%H:%M}:{n}"
             points[key] = _Point(key, at, time=at, items=[item])
         elif end <= at < after:
-            later.append((at, {**item, "time": at.strftime("%H:%M")}))
+            later.append((at, {**item, "time": at.strftime("%H:%M"), "start": at.isoformat(timespec="minutes")}))
 
     for n, e in enumerate(events):
         if e.get("all_day"):
@@ -319,7 +321,9 @@ def ahead(user: User, now: datetime.datetime, events: List[Dict[str, Any]], ctx:
         name = f"{ref['type']}:{ref['id']}" if ref else ""
         if name and name in placed:
             continue
-        item = _item(i.title, i.kind, ref, note=i.fields.get("note"), by=i.fields.get("by"))
+        ends = cards.parse_local(i.fields.get("until")) if i.fields.get("until") else None
+        item = _item(i.title, i.kind, ref, note=i.fields.get("note"), by=i.fields.get("by"),
+                     until=ends.strftime("%H:%M") if ends else None, end=ends.isoformat(timespec="minutes") if ends else None)
         slot = i.slot
         if not slot:
             if i.at is None or i.at < now or i.at >= after:
@@ -407,8 +411,31 @@ def _briefing(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _drawn(user: User, now: datetime.datetime, shown: Dict[str, Any], someday: Optional[Dict[str, Any]],
+           asking: List[Dict[str, Any]], glances: Optional[List[Dict[str, Any]]], weather: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """``{track, moment}``: the day to scale and the sentence over it (core/day_track.py)."""
+    end = bounds(now)[1]
+    places = _Places(user, now, end)
+    here, trip = places.here, None
+    if places.home and here and not places.at(places.home):
+        trip = day_track.way_home(routine.usual(places.rows, here, "leave", places.day),
+                                  routine.usual(places.rows, places.home, "arrive", places.day), shown, here, now)
+    things = [i for i in shown["anytime"] if i["kind"] != "event" and i.get("by") != "dana"] + ((someday or {}).pop("fits", None) or [])
+    drawn = day_track.track(shown, now, end, trip, things)
+    # The next train an add-on knows of, for a trip that is about to start.
+    train = next((g for g in glances or [] if str(g.get("icon", "")).startswith("train")), None)
+    words = ""
+    if train:
+        words = ", ".join(x for x in (f"Train at {train['title']}", train.get("note")) if x)
+    degrees = (weather or {}).get("temperature")
+    sky = str((weather or {}).get("condition") or "").replace("_", " ")
+    outside = f"{round(degrees)}°" + (f" and {sky}" if sky else "") if isinstance(degrees, (int, float)) else ""
+    return {"track": drawn, "moment": day_track.moment(shown, drawn, asking, now, bool(places.home) and places.at(places.home), outside, words)}
+
+
 def line(user: User, now: datetime.datetime, *, items: List[Dict[str, Any]], held: List[Dict[str, Any]],
-         events: Optional[List[Dict[str, Any]]], ctx: NowContext, partial: bool = False) -> Dict[str, Any]:
+         events: Optional[List[Dict[str, Any]]], ctx: NowContext, partial: bool = False,
+         glances: Optional[List[Dict[str, Any]]] = None, weather: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The day line of ``user`` (the payload's ``line``, docs/day.md). ``events``: their calendar from yesterday to
     the day after tomorrow, None when it could not be read (``calendar`` false). ``partial``: some of the cards could
     not be read, so a device takes nothing away for it."""
@@ -424,7 +451,8 @@ def line(user: User, now: datetime.datetime, *, items: List[Dict[str, Any]], hel
             someday = hook.func(user, now, ctx.hidden, len(order["first"]))
         except Exception as e:
             logger.warning(f"Someday of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+    shown = ahead(user, now, near, ctx, asked)
     return {"day": routine.day_of(now).isoformat(), "queue": order,
             "needs": {"count": len(asking), "items": asking, **({"partial": True} if partial else {})}, "know": shade.known(user), "briefing": _briefing(user, now),
-            "earlier": so_far, **ahead(user, now, near, ctx, asked), "someday": someday,
-            "calendar": events is not None}
+            "earlier": so_far, **shown, "someday": someday,
+            "calendar": events is not None, **_drawn(user, now, shown, someday, asking, glances, weather)}

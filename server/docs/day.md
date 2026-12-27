@@ -17,7 +17,9 @@ No model call: a line is plain reads (about 50 ms on a real year of data), built
  "anytime": [LineItem],
  "tomorrow": {"date": "2026-12-16", "count": 3, "items": [LineItem], "first": "09:30 Stand-up", "open": false},
  "someday": {"count": 18, "late": 3, "suggestion": Card},
- "calendar": true}
+ "calendar": true,
+ "track": {"date": "2026-12-15", "today": true, "from": "…T17:00+02:00", "to": "…T23:00+02:00", "blocks": [Block], "free": [Free]},
+ "moment": {"tone": "event", "scene": "event", "title": "Dentist at 17:00", "text": "Room 4", "until": "…", "block": "…"}}
 ```
 
 A client that does not know `line` keeps working: every older key of the payload is still there. A payload without `line` (an older server) is drawn from the older keys. `null`: `briefing` not made, `tomorrow` with nothing in it, `someday` with no such reminder or no tasks add-on, `suggestion` none today.
@@ -55,6 +57,18 @@ A reminder with two moments shows at the first. A moment is placed by the user's
 ### Someday
 
 Most reminders are made without a time. `someday.count` is how many have no moment (or a moment long passed); `suggestion` is one Now card a day, `someday:<task id>`, with the next natural moment for it (`addons/tasks/moments.py`): `accept` gives it that moment (with Undo, not counted as put off), `later` ("Not today") leaves it for a week, `drop` deletes it (Undo). Only while at most two cards ask, between 09:00 and 22:00; once one is answered, none until tomorrow. One that is months old or was put off five times asks "Still want it?". The user's own "Someday" list is never offered.
+
+### Track
+
+The day to scale (`core/day_track.py`), so that a client draws an hour always the same height and a gap is seen, not read. It is what is left of today until 23:00 (later when something is), or, once today is over (from 21:00 with nothing left, always from 23:00), tomorrow from 08:00 (earlier when something is) to 22:00 with `today: false`.
+
+- `Block`: `{key, title, kind, start, end?, time, until?, lane, lanes, ref?, note?, on?, about?, label?}`. With an `end` it takes time and is drawn as tall as it lasts; without, it is a point (a reminder, a watch). `lane` of `lanes`: what overlaps stands side by side. `kind: "trip"`: the way to an event (from "Leave for …" until it starts), or the **usual way home**, there only when both its ends are what most days are like and nothing on the calendar says otherwise; `about` marks a time that is usual, not set. What Dana does by herself is not on it.
+- `Free`: `{from, to, minutes, words, fits?}`: 45 minutes or more with nothing in them. `fits` are reminders without a time that could go there (late ones first; the longest free time of the waking day gets them first).
+- All-day events, `anytime`, and moments without a time are not on it: a client says them in words by it.
+
+### Moment
+
+What matters now, in one sentence with the scene to draw behind it: `{tone, scene, title, text, until?, card?, block?}`. The first that holds: an urgent message that waits; what starts, or must be left for, within half an hour; what is on; the usual way home within half an hour (with the next train, from an add-on's glance); that today is over; a person who waits for an answer (a sticker does not); a packed stretch; an empty day (with the weather); how long it is free. `tone` (`morning`, `day`, `evening`, `weekend`, `event`, `night`) is the whole app's colour, `scene` (`night`, `park`, `home`, `office`, `event`, `train`, `road`) the drawing. `until`: when it stops being true, for a client that could not refresh; `card` / `block`: what it is about, opened by a tap. No model writes it.
 
 ## From an add-on
 

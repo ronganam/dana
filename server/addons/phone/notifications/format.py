@@ -30,6 +30,14 @@ def _title_is_content(title: str, first_line: str) -> bool:
             or (words >= 3 and len(title) > len(first_line)))
 
 
+_WORDLESS = re.compile(r"\s*(sent an? |שלח(ה)? )?(sticker|gif|מדבקה)[\s.!]*", re.IGNORECASE)
+
+
+def wordless(text: str) -> bool:
+    """Whether a message says nothing that waits for an answer: a sticker, a GIF, an emoji alone."""
+    return bool(_WORDLESS.fullmatch(text)) or not re.search(r"\w", text)
+
+
 def notification_parts(n: Dict[str, Any]) -> Dict[str, str]:
     """``headline`` (what the notification says), ``who`` (sender / where it is
     from, '' when the app or the headline already says it) and ``rest`` (the

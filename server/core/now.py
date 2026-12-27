@@ -664,13 +664,15 @@ async def _build(user: User) -> Dict[str, Any]:
             counts_hook = registry.provider("notification_counts", user)
             counts = counts_hook.func(user) if counts_hook is not None else {"total": 0, "noise": 0, "needs_you": 0}
             held = held_items(now, user)
+            glances = _glances(user, ctx)
             return {
                 "now": now.isoformat(timespec="seconds"),
-                "line": day.line(user, now, items=items, held=held, events=near, ctx=ctx, partial=bool(failed)),
+                "line": day.line(user, now, items=items, held=held, events=near, ctx=ctx, partial=bool(failed),
+                                 glances=glances, weather=weather),
                 **({"home": home} if home is not None else {}),
                 "lede": _lede(user, now, events, weather, items),
                 "briefing": briefing_row(user, now),
-                "glances": _glances(user, ctx),
+                "glances": glances,
                 "items": items,
                 "held": held,
                 "setup": setup,

@@ -99,6 +99,13 @@ def _answer_is_ready(user: User, ctx: NowContext) -> Callable[[Dict[str, Any]], 
     return answered
 
 
+def _writer(n: Dict[str, Any], who: str, posted: Optional[datetime.datetime]) -> Dict[str, Any]:
+    """Who waits for an answer, since when, and whether it is urgent: what the day's headline goes by (core/day_track.py)."""
+    if not who or posted is None or notif_format.wordless(str(n.get("text") or "")):
+        return {}
+    return {"who": who, "at": posted.isoformat(timespec="seconds"), **({"urgent": True} if n.get("priority") == "urgent" else {})}
+
+
 @addon.now_cards(order=20)
 def notification_cards(user: User, ctx: NowContext) -> List[Card]:
     now = ctx.now
@@ -152,12 +159,14 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
                 extra={"notification": {"id": n["id"], "key": n.get("device_key"), "package": n["package"],
                                         "app": n.get("app_name"), "can_reply": can_reply, "on_phone": api["on_phone"],
                                         "actions": api["actions"], **offer}},
-                asks=[{"key": f"loop:{draft['loop_id']}", "title": f"Answer {draft['to']}", "text": title, "open": "/loops",
+                asks=[{**_writer(n, parts["who"] if chatty and not n.get("is_group") else "", posted),
+                       "key": f"loop:{draft['loop_id']}", "title": f"Answer {draft['to']}", "text": title, "open": "/loops",
                        "tag": drafts.tag(draft["loop_id"]), "about": drafts.READY, "elsewhere": False,
                        "answer": {k: draft[k] for k in ("loop_id", "to", "made_at", "options")},
                        "acts": [{"id": key, "action": "dismiss", "label": "Dismiss"}]}
                       if draft and draft.get("loop_id") else
-                      {"key": key, "title": f"Reply to {parts['who']}" if can_reply and parts["who"] else title,
+                      {**_writer(n, parts["who"] if can_reply else "", posted),
+                       "key": key, "title": f"Reply to {parts['who']}" if can_reply and parts["who"] else title,
                        "text": title if can_reply and parts["who"] else cards.clip(parts["rest"] or n.get("app_name") or "", 300),
                        "elsewhere": bool(api["on_phone"]),
                        "acts": [{"id": key, "action": "dismiss", "label": "Dismiss"}]}],
