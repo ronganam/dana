@@ -1,4 +1,18 @@
 {
+  "3rdparty": {
+    "extensions": {
+      "aomkpomiceanegddodoalhplgmdgncfp": {
+        "noFiltering": [
+          "aliexpress.com",
+          "aliexpress.us",
+          "alibaba.com",
+          "1688.com",
+          "taobao.com",
+          "tmall.com"
+        ]
+      }
+    }
+  },
   "PrintingEnabled": false,
   "ScreenCaptureAllowed": false,
   "PasswordManagerEnabled": false,

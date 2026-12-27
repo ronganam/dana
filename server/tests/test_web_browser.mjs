@@ -166,6 +166,8 @@ check("the fixture's mouse down, as the screen builds it",
       eq(B.mouseMessage("down", { x: 640, y: 400 }, { button: B.buttonName(0), clicks: 1, modifiers: 0 }), fx.input_messages[0]));
 check("the fixture's wheel turn (three lines down)",
       eq(B.mouseMessage("wheel", { x: 640, y: 400 }, { ...B.wheelDelta({ deltaMode: 1, deltaX: 0, deltaY: 6 }) }), fx.input_messages[1]));
+check("a finger's drag: sideways holds the button (a slider), up or down scrolls",
+      B.fingerDrag(20, 5) === "drag" && B.fingerDrag(-20, -5) === "drag" && B.fingerDrag(5, 20) === "scroll" && B.fingerDrag(10, 10) === "scroll");
 check("modifiers as CDP counts them", B.modifiers({ altKey: true }) === 1 && B.modifiers({ ctrlKey: true, shiftKey: true }) === 10
       && B.modifiers({ metaKey: true }) === 4 && B.modifiers({}) === 0);
 check("right and middle buttons", B.buttonName(2) === "right" && B.buttonName(1) === "middle" && B.buttonName(0) === "left");

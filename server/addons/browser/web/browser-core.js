@@ -207,6 +207,12 @@
     };
   }
 
+  /**
+   * What a finger's drag does, from its first `dx` / `dy`: sideways holds the mouse button ("drag": a slider,
+   * a captcha), up or down turns the wheel ("scroll").
+   */
+  function fingerDrag(dx, dy) { return Math.abs(dx) > 1.5 * Math.abs(dy) ? "drag" : "scroll"; }
+
   /** A wheel event's turn in pixels (lines count 40, pages 800). */
   function wheelDelta(e) {
     const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;
@@ -440,7 +446,7 @@
   globalThis.DanaBrowserCore = {
     ASK_MODES, askLabel, statusWords, statusLine, isActive, hostOf, sessionName, pageLabel, when,
     validPage, validSession, validTask, validProfile, validSettings, parseOverview, parseViewMessage, validInput,
-    fit, mapPoint, modifiers, buttonName, mouseMessage, wheelDelta, keyMessage, resizeMessage, addressUrl, backoff,
+    fit, mapPoint, modifiers, buttonName, mouseMessage, fingerDrag, wheelDelta, keyMessage, resizeMessage, addressUrl, backoff,
     taskOfSession, listView, pickSession, resolveArg,
     sessionRowHtml, taskRowHtml, stageLine, profileRowHtml, stepHtml, pendingHtml, askSwitchHtml, diffSteps, askField, kicker,
     profileName, esc, bdi,

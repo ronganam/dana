@@ -1,7 +1,7 @@
 /** The worker's pure parts: the key, paths, key mapping, message checks, the proxy's parsing and host
  * check, and the proxy refusing without a browser. Run: npm test */
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -230,4 +230,10 @@ test("a browser's languages, as a real one sends them", { skip: !hasPlaywright &
   const args = launchArgs({ locale: 'he-IL' }, ['/opt/extensions/ublock']);
   assert.ok(args.includes('--load-extension=/opt/extensions/ublock') && args.includes('--accept-lang=he-IL,he,en-US,en'));
   assert.ok(launchArgs({ locale: 'en-US' }, []).includes('--disable-extensions'));
+});
+
+test('the policy names the ad blocker by the id Chromium gives its folder', async () => {
+  const { extensionId } = await import('../src/sessions.js');
+  const policy = JSON.parse(await readFile(new URL('../policies/dana.json', import.meta.url), 'utf8'));
+  assert.ok(policy['3rdparty'].extensions[extensionId('/opt/extensions/ublock')].noFiltering.includes('aliexpress.com'));
 });

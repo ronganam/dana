@@ -120,6 +120,11 @@ class BrowserContractTest {
     }
 
     @Test
+    fun aFingerDragSidewaysHoldsTheButton() {
+        assertEquals(listOf(true, true, false, false), listOf(20f to 5f, -20f to -5f, 5f to 20f, 10f to 10f).map { (x, y) -> BrowserInput.isDrag(x, y) })
+    }
+
+    @Test
     fun writesTheInputMessagesAsTheFixture() {
         val wire = fixture.getValue("input_messages").jsonArray.map { it.jsonObject }
         val ours = listOf(

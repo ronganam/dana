@@ -29,10 +29,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -48,6 +51,8 @@ class BrowserGestures(
     val onTap: (x: Float, y: Float) -> Unit,
     val onLongPress: (x: Float, y: Float) -> Unit,
     val onWheel: (x: Float, y: Float, dx: Float, dy: Float) -> Unit,
+    /** A drag with the mouse button held: "down" where the finger landed, "move"s, "up". */
+    val onDrag: (action: String, x: Float, y: Float) -> Unit,
     /** A tap or long press while Dana drives (offer Take over). */
     val onAgentTap: () -> Unit
 )
@@ -55,8 +60,9 @@ class BrowserGestures(
 /**
  * The live view: the newest [frame] fit to the width (the page's CSS size
  * [page], else the frame's), pinch to zoom, two fingers to pan. While the
- * user drives ([userDrives]): tap = click, long press = right click, drag =
- * wheel; while Dana drives a tap offers Take over and a drag pans a zoomed
+ * user drives ([userDrives]): tap = click, drag up or down = wheel, drag
+ * sideways or after holding still = drag with the button held (sliders),
+ * hold and lift = right click; while Dana drives a tap offers Take over and a drag pans a zoomed
  * view. [fit] changing goes back to fit width.
  */
 @Composable
@@ -79,18 +85,20 @@ fun BrowserLiveCanvas(
     LaunchedEffect(fit) { geo = geo.fit() }
     val g by rememberUpdatedState(gestures)
     val drives by rememberUpdatedState(userDrives)
+    val haptics = LocalHapticFeedback.current
 
     Canvas(
         modifier
             .fillMaxSize()
             .onSizeChanged { view = it; onViewSize(it) }
-            .semantics { contentDescription = if (userDrives) "The page. Tap to click, drag to scroll" else "The page Dana is using" }
+            .semantics { contentDescription = if (userDrives) "The page. Tap to click, drag up or down to scroll, sideways or after holding to drag" else "The page Dana is using" }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val start = down.position
                     var multi = false
                     var lifted = false
+                    var moved = Offset.Zero
                     // Until the long-press time: a tap, a drag or a second finger.
                     val decided = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         while (true) {
@@ -98,17 +106,33 @@ fun BrowserLiveCanvas(
                             if (ev.changes.count { it.pressed } > 1) { multi = true; break }
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.first()
                             if (!ch.pressed) { lifted = true; break }
-                            if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) break
+                            moved = ch.position - start
+                            if (moved.getDistance() > viewConfiguration.touchSlop) break
                         }
                         true
                     }
                     when {
                         decided == null -> {
-                            // Held still: a right click (or the Take over offer), then wait for the finger to lift.
-                            pagePoint(geo, start)?.let { (x, y) -> if (drives) g.onLongPress(x, y) else g.onAgentTap() }
-                            do { val ev = awaitPointerEvent(); ev.changes.forEach { it.consume() } } while (ev.changes.any { it.pressed })
+                            // Held still: moving on drags, lifting is a right click (or the Take over offer).
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (!drives) pagePoint(geo, start)?.let { g.onAgentTap() }
+                            var dragged = false
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                ev.changes.forEach { it.consume() }
+                                if (ev.changes.none { it.pressed }) break
+                                val at = (ev.changes.firstOrNull { it.id == down.id } ?: continue).position
+                                if (drives && (at - start).getDistance() > viewConfiguration.touchSlop) {
+                                    dragged = true
+                                    dragFrom(start, at, { pagePoint(geo, it) }) { a, x, y -> g.onDrag(a, x, y) }
+                                    break
+                                }
+                            }
+                            if (!dragged && drives) pagePoint(geo, start)?.let { (x, y) -> g.onLongPress(x, y) }
                         }
                         lifted -> pagePoint(geo, start)?.let { (x, y) -> if (drives) g.onTap(x, y) else g.onAgentTap() }
+                        !multi && drives && BrowserInput.isDrag(moved.x, moved.y) ->
+                            dragFrom(start, start + moved, { pagePoint(geo, it) }) { a, x, y -> g.onDrag(a, x, y) }
                         else -> {
                             while (true) {
                                 val ev = awaitPointerEvent()
@@ -138,6 +162,28 @@ fun BrowserLiveCanvas(
             dstSize = IntSize(geo.shownW.roundToInt(), geo.shownH.roundToInt()),
             filterQuality = FilterQuality.Medium
         )
+    }
+}
+
+/**
+ * A drag with the mouse button held, from [start] through [now] until every finger lifts. The button always
+ * comes up again, at the last point on the page, also when the gesture is cancelled.
+ */
+private suspend fun AwaitPointerEventScope.dragFrom(
+    start: Offset, now: Offset, point: (Offset) -> Pair<Float, Float>?, send: (action: String, x: Float, y: Float) -> Unit
+) {
+    var last = point(start) ?: return
+    send("down", last.first, last.second)
+    try {
+        point(now)?.let { last = it; send("move", it.first, it.second) }
+        while (true) {
+            val ev = awaitPointerEvent()
+            ev.changes.forEach { it.consume() }
+            val ch = ev.changes.firstOrNull { it.pressed } ?: break
+            point(ch.position)?.takeIf { it != last }?.let { last = it; send("move", it.first, it.second) }
+        }
+    } finally {
+        send("up", last.first, last.second)
     }
 }
 

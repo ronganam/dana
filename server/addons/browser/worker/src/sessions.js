@@ -2,6 +2,7 @@
 // profiles/, a fresh one's under tmp/, removed when it closes), so extensions (the ad blocker) run in
 // both and both look the same to sites. Each session tracks its tabs, the dialog it waits on, its
 // downloads and how busy its pages' network is (docs/browser.md, "The worker").
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { access, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -26,7 +27,10 @@ export class HttpError extends Error {
 
 const ARGS = ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
   // A normal browser to sites: no navigator.webdriver (with it Google's reCAPTCHA never lets the user through).
-  '--disable-blink-features=AutomationControlled'];
+  '--disable-blink-features=AutomationControlled',
+  // WebGL in software: the server has no GPU, and Chromium no longer falls back by itself. Without it pages
+  // that draw with WebGL (maps) stay empty, and a browser with no WebGL at all looks wrong to sites.
+  '--enable-unsafe-swiftshader'];
 // Playwright's --enable-automation sets navigator.webdriver and the "controlled by automated software"
 // bar; its --disable-extensions would turn the ad blocker off.
 const IGNORE_ARGS = ['--enable-automation', '--disable-extensions'];
@@ -48,6 +52,15 @@ const COOKIES_EVERY = 60_000;
 export function acceptLanguages(locale) {
   const base = locale.split('-')[0];
   return [...new Set([locale, base, 'en-US', 'en'])].join(',');
+}
+
+/**
+ * The id Chromium gives an unpacked extension: from its folder's path (policies/dana.json names the ad blocker by it).
+ * @param {string} dir
+ */
+export function extensionId(dir) {
+  return createHash('sha256').update(dir).digest('hex').slice(0, 32)
+    .replace(/./g, (c) => String.fromCharCode(97 + parseInt(c, 16)));
 }
 
 /**
@@ -84,6 +97,30 @@ export function within(promise, ms, fallback) {
     promise.catch(() => fallback),
     new Promise((r) => { timer = setTimeout(() => r(fallback), ms); }),
   ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Wait until an extension follows its policy's `noFiltering` list (the ad blocker needs 2–3 s after the browser
+ * opens; a page loaded before that is still filtered). At most 6 s; at once without such a policy.
+ * @param {import('patchright-core').BrowserContext} context
+ * @param {string} id the extension's
+ */
+async function policyApplied(context, id) {
+  for (const end = Date.now() + 6_000; Date.now() < end; await sleep(100)) {
+    const worker = context.serviceWorkers().find((w) => w.url().startsWith(`chrome-extension://${id}/`));
+    const done = worker && await within(worker.evaluate(async () => {
+      const { chrome } = /** @type {any} */ (globalThis);
+      const sites = (await chrome.storage.managed.get('noFiltering')).noFiltering;
+      if (!sites?.length) return true;
+      // Its storage was cleared before the start: once it holds the list, the rules are this start's.
+      if (!(await chrome.storage.local.get('admin.noFiltering'))['admin.noFiltering']) return false;
+      const rules = await chrome.declarativeNetRequest.getDynamicRules();
+      const free = rules.filter((r) => r.action.type === 'allowAllRequests').flatMap((r) => r.condition.requestDomains ?? []);
+      return sites.every((s) => free.includes(s));
+    }), 1_000, false);
+    if (done) return;
+  }
+  log('extension policy not applied', { id });
 }
 
 /** One open browser. Emits `page` (url / title / tabs / loading may have changed), `active` (another
@@ -482,6 +519,10 @@ export class SessionManager {
       // Only this worker opens a profile (one session each): a lock left by a crash is stale.
       await Promise.all(['SingletonLock', 'SingletonSocket', 'SingletonCookie']
         .map((f) => rm(path.join(folder, f), { force: true }).catch(() => {})));
+      // The ad blocker reads its policy (policies/dana.json: the sites it leaves alone) only on its first run in
+      // a profile. It keeps nothing of the user's: start it anew, so every profile follows the policy.
+      await Promise.all(this.extensions.map((dir) => rm(
+        path.join(folder, 'Default', 'Local Extension Settings', extensionId(dir)), { recursive: true, force: true })));
       // The language comes from Chromium's own switches (launchArgs), not Playwright's locale emulation,
       // which reports a single language.
       const context = await chromium.launchPersistentContext(folder, {
@@ -496,6 +537,7 @@ export class SessionManager {
         ignoreDefaultArgs: IGNORE_ARGS,
       });
       if (profileAbs) await restoreCookies(context, profileAbs);
+      await Promise.all(this.extensions.map((dir) => policyApplied(context, extensionId(dir))));
       this.sessions.set(spec.id, session);
       await session.adopt(context);
     } catch (e) {

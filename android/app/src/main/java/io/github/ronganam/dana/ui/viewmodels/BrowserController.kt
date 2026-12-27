@@ -352,6 +352,12 @@ class BrowserController(private val ctx: ControllerContext) {
 
     fun rightClick(x: Float, y: Float) = input(BrowserInput.click(x.roundToInt(), y.roundToInt(), "right"))
 
+    /** One step of a drag with the left button held: [action] "down", "move" or "up". */
+    fun drag(action: String, x: Float, y: Float) {
+        if (!userDrives()) return
+        _view.value?.send(BrowserInput.mouse(action, x.roundToInt(), y.roundToInt(), clicks = if (action == "move") 0 else 1))
+    }
+
     /** Scroll; never offers Take over (a drag while Dana drives pans the view instead). */
     fun wheel(x: Float, y: Float, dx: Float, dy: Float) {
         if (!userDrives()) return

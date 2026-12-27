@@ -27,6 +27,9 @@ object BrowserInput {
     fun click(x: Int, y: Int, button: String = "left"): List<JsonObject> =
         listOf(mouse("down", x, y, button, clicks = 1), mouse("up", x, y, button, clicks = 1))
 
+    /** Whether a finger's drag that starts by [dx] / [dy] holds the mouse button (sideways: a slider, a captcha) instead of scrolling. */
+    fun isDrag(dx: Float, dy: Float): Boolean = kotlin.math.abs(dx) > 1.5f * kotlin.math.abs(dy)
+
     /** A scroll by [dx] / [dy] CSS pixels at a point (positive [dy] scrolls down). */
     fun wheel(x: Int, y: Int, dx: Int, dy: Int): JsonObject = mouse("wheel", x, y, "left", clicks = 0, dx = dx, dy = dy)
 

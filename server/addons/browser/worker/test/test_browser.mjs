@@ -55,6 +55,15 @@ const PAGES = {
     <script>f.addEventListener('keydown', e => { if (e.key === 'Enter') out.textContent = 'Got: ' + f.value; });</script>`,
 };
 
+// A slider in a frame of another site, as captchas have them: it says how far the held button dragged it.
+PAGES['/slider'] = `<!doctype html><title>Slider</title><body style="margin:0">
+  <iframe src="http://other.localhost:PORT/slider-frame" style="position:absolute;left:100px;top:100px;width:400px;height:100px;border:0"></iframe>`;
+PAGES['/slider-frame'] = `<!doctype html><body style="margin:0"><div id="h" style="position:absolute;left:0;top:0;width:40px;height:40px;background:#888"></div>
+  <p id="out" style="margin-top:50px">waiting</p><script>let x0 = null; const gl = document.createElement('canvas').getContext('webgl');
+  h.onmousedown = (e) => { x0 = e.clientX; };
+  onmousemove = (e) => { if (x0 !== null && e.buttons === 1) h.style.left = e.clientX - x0 + 'px'; };
+  onmouseup = () => { if (x0 !== null) out.textContent = 'slid ' + h.style.left + (gl ? ' webgl' : ' no webgl'); x0 = null; };</script>`;
+
 let site;
 let siteUrl;
 let worker;
@@ -234,6 +243,18 @@ test('the live view: frames, page messages, and input reaching the page', opts, 
   }
   assert.match(seen, /Got: שלוa/);
 
+  await act('s1', { action: 'navigate', url: `${siteUrl}/slider` });
+  await new Promise((r) => setTimeout(r, 500));
+  const mouse = (action, x) => send({ type: 'mouse', action, x, y: 120, button: 'left', clicks: action === 'move' ? 0 : 1, modifiers: 0 });
+  mouse('down', 120);
+  for (let x = 140; x <= 320; x += 20) mouse('move', x);
+  mouse('up', 320);
+  for (let i = 0; i < 30 && !/slid/.test(seen); i++) {
+    seen = JSON.stringify((await call('GET', '/sessions/s1/snapshot')).body);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.match(seen, /slid 200px webgl/);
+
   send({ type: 'resize', width: 412, height: 700 });
   await until(() => messages.some((m) => m.type === 'viewport' && m.width === 412), 'the new viewport');
   const before = frames.length;
@@ -374,5 +395,9 @@ test('an extension (the ad blocker) runs in fresh sessions too', { ...opts, skip
     ?? await context.waitForEvent('serviceworker', { timeout: 10_000 });
   assert.match(worker_.url(), /^chrome-extension:\/\//);
   assert.equal(worker.manager.get('x1').tabs.size, 1, 'no first-run tab of the extension');
+  // In the image (which has the policy) the sites it leaves alone are free from the first page on.
+  const [sites, free] = await worker_.evaluate(async () => [(await chrome.storage.managed.get('noFiltering')).noFiltering ?? [],
+    (await chrome.declarativeNetRequest.getDynamicRules()).flatMap((r) => r.condition.requestDomains ?? [])]);
+  assert.deepEqual(sites.filter((s) => !free.includes(s)), []);
   await call('DELETE', '/sessions/x1');
 });

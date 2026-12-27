@@ -356,6 +356,7 @@ private fun LiveArea(bc: BrowserController, view: BrowserLiveView?, user: Boolea
                 onTap = bc::click,
                 onLongPress = bc::rightClick,
                 onWheel = bc::wheel,
+                onDrag = bc::drag,
                 onAgentTap = bc::askToTakeOver
             ),
             onViewSize = onViewSize

@@ -671,14 +671,10 @@
       e.preventDefault();
       try { c.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
       if (e.pointerType === "touch") {
-        // A finger: a tap clicks, a drag scrolls (as the wheel), a long press is a right click.
-        P.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pt, moved: false, long: false };
-        P.touch.timer = setTimeout(() => {
-          if (!P.touch || P.touch.moved) return;
-          P.touch.long = true;
-          send(C.mouseMessage("down", P.touch.pt, { button: "right", clicks: 1 }));
-          send(C.mouseMessage("up", P.touch.pt, { button: "right", clicks: 1 }));
-        }, 550);
+        // A finger: a tap clicks, a drag up or down scrolls (as the wheel), a drag sideways or after holding
+        // still drags with the button held (sliders), holding and lifting is a right click.
+        P.touch = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, pt, last: pt, mode: "", long: false };
+        P.touch.timer = setTimeout(() => { if (P.touch && !P.touch.mode) P.touch.long = true; }, 550);
         return;
       }
       focusKeys();
@@ -689,10 +685,23 @@
     c.addEventListener("pointermove", (e) => {
       if (!userHas()) return;
       if (P.touch && e.pointerId === P.touch.id) {
-        if (!P.touch.moved && Math.hypot(e.clientX - P.touch.x0, e.clientY - P.touch.y0) < 8) return;
+        if (!P.touch.mode) {
+          const mx = e.clientX - P.touch.x0, my = e.clientY - P.touch.y0;
+          if (Math.hypot(mx, my) < 8) return;
+          clearTimeout(P.touch.timer);
+          P.touch.mode = P.touch.long ? "drag" : C.fingerDrag(mx, my);
+          if (P.touch.mode === "drag") {
+            flushMove();
+            P.down = "left";
+            send(C.mouseMessage("down", P.touch.pt, { button: "left", clicks: 1 }));
+          }
+        }
+        if (P.touch.mode === "drag") {
+          const at = pointAt(e);
+          if (at) { P.touch.last = at; queueMove(C.mouseMessage("move", at, { button: "left" })); }
+          return;
+        }
         const dx = P.touch.x - e.clientX, dy = P.touch.y - e.clientY;
-        P.touch.moved = true;
-        clearTimeout(P.touch.timer);
         const rect = c.getBoundingClientRect();
         const k = pageSize().width / (rect.width || 1);
         queueWheel(P.touch.pt, dx * k, dy * k, 0);
@@ -707,11 +716,16 @@
       if (P.touch && e.pointerId === P.touch.id) {
         const t = P.touch; P.touch = null;
         clearTimeout(t.timer);
-        if (!cancel && !t.moved && !t.long) {
-          send(C.mouseMessage("down", t.pt, { button: "left", clicks: 1 }));
-          send(C.mouseMessage("up", t.pt, { button: "left", clicks: 1 }));
+        if (!cancel && !t.mode) {
+          const button = t.long ? "right" : "left";
+          send(C.mouseMessage("down", t.pt, { button, clicks: 1 }));
+          send(C.mouseMessage("up", t.pt, { button, clicks: 1 }));
         }
         flushMove();
+        if (t.mode === "drag") {
+          P.down = null;
+          send(C.mouseMessage("up", t.last, { button: "left", clicks: 1 }));
+        }
         return;
       }
       if (!P.down) return;
