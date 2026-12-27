@@ -80,7 +80,7 @@ def _uses(user: User) -> Counter:
             trig = json.loads(r["triggers"] or "{}")
         except ValueError:
             continue
-        counts.update(k for k in ("time", "location", "car", "wake") if isinstance(trig, dict) and trig.get(k))
+        counts.update(k for k in ("time", "location", "car", "train", "wake") if isinstance(trig, dict) and trig.get(k))
     return counts
 
 

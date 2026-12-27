@@ -147,7 +147,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 from aiohttp import BodyPartReader, web
 
-from core import addon_dirs, cards, lifecycle, llm, now_hidden, user_locale, users
+from core import addon_dirs, cards, lifecycle, llm, now_hidden, signals, user_locale, users
 from core.access import CAPABILITIES
 from core.auth import request_user, requires
 from core.users import User
@@ -206,6 +206,8 @@ def me_payload(user: User) -> Dict[str, Any]:
         "kinds": addons_on,
         "languages": list(user_locale.languages(user)),
         "currency": user_locale.currency(user),
+        # The moments a reminder of theirs can wait for (core/signals.py): "train" only with an add-on that follows trains.
+        "moments": signals.moments(user),
         # What the server does with speech: "server": it can turn it into text; "live": with the words
         # while the user talks (the phone then uses it instead of its own recognizer).
         "speech": {"server": llm.transcriber() is not None, "live": llm.live_model() is not None},

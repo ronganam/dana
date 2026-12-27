@@ -264,7 +264,7 @@ object DayModel {
         if (said != null && said.until?.isAfter(now) != false && (said.card == null || said.card !in hidden)) return said
         val tone = said?.tone.orEmpty()
         val scene = said?.scene.orEmpty()
-        val next = line?.let { track(it, now) }?.takeIf { it.today }?.blocks?.firstOrNull { it.start.isAfter(now) && (it.kind == "event" || it.kind == "trip") }
+        val next = line?.let { track(it, now) }?.takeIf { it.today }?.blocks?.firstOrNull { it.start.isAfter(now) && (it.kind == "event" || it.kind == "trip" || it.kind == "train") }
         return if (next != null) DayMoment(tone, scene, "Next at ${next.start.format(CLOCK)}", next.title, block = next.key)
         else DayMoment(tone, scene, "Today", lede?.trim()?.trimEnd('.').orEmpty())
     }

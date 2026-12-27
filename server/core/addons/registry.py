@@ -641,13 +641,13 @@ def event_types(user: User) -> List[EventType]:
 
 # Core's events work for a connected app may see, and the add-on whose data each carries ("": none):
 # a place's arrival names the tasks add-on's zones; the held-call events, other apps' calls, never.
-_APP_CORE_EVENTS = {"core.signal.car": "", "core.user.woke": "", "core.signal.location": "tasks"}
+_APP_CORE_EVENTS = {"core.signal.car": "", "core.signal.train": "", "core.user.woke": "", "core.signal.location": "tasks"}
 
 
 def may_see_event(name: str) -> bool:
     """May the current work see events of type ``name``? Always for Dana's own work; for work done for a
     connected app (:func:`for_app`), an add-on's event (``<addon>.…``) when it may see that add-on
-    (:func:`may_see`), and of core's only the car, the wake-up and (with tasks) the places."""
+    (:func:`may_see`), and of core's only the car, the train, the wake-up and (with tasks) the places."""
     if _for.get() is None:
         return True
     owner = str(name or "").split(".", 1)[0]

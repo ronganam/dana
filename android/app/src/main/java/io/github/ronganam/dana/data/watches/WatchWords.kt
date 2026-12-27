@@ -151,6 +151,7 @@ fun sourceLabel(spec: WatchSpec, now: ZonedDateTime): String {
             SourceKind.Notification -> "Notifications"
             SourceKind.Place -> "Places"
             SourceKind.Car -> "Car"
+            SourceKind.Train -> "Train"
             SourceKind.Money -> "Money"
             SourceKind.Time -> "A set time"
             SourceKind.Task -> "Reminders"
@@ -365,6 +366,7 @@ private fun sourceWordsOf(t: WatchTrigger, src: String): String = when (sourceKi
         when (t.where.firstOrNull { it.field == "action" }?.value) { "leave" -> "You leave $zone"; "arrive" -> "You arrive at $zone"; else -> "You're at $zone" }
     }
     SourceKind.Car -> when (t.where.firstOrNull { it.field == "action" }?.value) { "enter" -> "You get in the car"; "leave" -> "You leave the car"; else -> "The car" }
+    SourceKind.Train -> when (t.where.firstOrNull { it.field == "action" }?.value) { "enter" -> "You are on the train"; "leave" -> "You are off the train"; else -> "The train" }
     SourceKind.Task -> if (t.eventType.orEmpty().endsWith("completed")) "A task is done" else "A task is added"
     SourceKind.Call -> "A call ends"
     SourceKind.Wake -> "You wake up"

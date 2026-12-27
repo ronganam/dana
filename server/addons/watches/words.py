@@ -14,7 +14,7 @@ OP_WORDS = {"eq": "is", "ne": "is not", "in": "is one of", "contains": "contains
             "not_contains": "doesn't contain", "gt": "is more than", "gte": "is at least", "lt": "is less than",
             "lte": "is at most", "between": "is between", "approx": "is about", "exists": "is present"}
 EVENT_WORDS = {"phone.notification.received": "Notification", "phone.email.received": "Email",
-               "phone.call.ended": "Call ended", "money.transaction.added": "Money", "core.signal.car": "Car",
+               "phone.call.ended": "Call ended", "money.transaction.added": "Money", "core.signal.car": "Car", "core.signal.train": "Train",
                "core.signal.location": "Place", "core.user.woke": "Woke up", "tasks.task.created": "Task added",
                "tasks.task.completed": "Task done", "pages.page.changed": "Web page"}
 EVERY_WORDS = {"daily": "every day", "weekdays": "on weekdays", "weekly": "every week", "monthly": "every month"}

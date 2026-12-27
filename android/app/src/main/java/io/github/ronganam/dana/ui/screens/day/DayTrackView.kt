@@ -72,6 +72,7 @@ private fun TextStyle.asWritten() = copy(textDirection = TextDirection.Content, 
 /** What stands for a kind on the track and on its page. */
 internal fun trackIcon(b: TrackBlock, train: Boolean): ImageVector = when {
     b.key == WAY_HOME -> if (train) Icons.Outlined.Train else Icons.Outlined.Home
+    b.kind == "train" -> Icons.Outlined.Train
     b.kind == "trip" || b.kind == "leave" -> Icons.Outlined.DirectionsCar
     b.kind == "shopping" -> Icons.Outlined.ShoppingCart
     b.kind == "watch" -> Icons.Outlined.Visibility

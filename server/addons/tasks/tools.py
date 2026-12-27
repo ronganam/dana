@@ -14,7 +14,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from core import answer_ui, authorship, clock, undoable, users, zones
+from core import answer_ui, authorship, clock, signals, undoable, users, zones
 from core.addons import Color, Connection, Connector, Emoji, sharing
 from core.db import connection
 from core.text import untrusted
@@ -122,9 +122,21 @@ def _trigger_words(triggers_json: Optional[str]) -> List[str]:
         out.append(f"{'leaving' if loc.get('event') == 'leave' else 'arriving at'} {loc['location']}")
     if trig.get("car"):
         out.append(f"car {trig['car']}")
+    if trig.get("train"):
+        out.append("getting off the train" if trig["train"] == "leave" else "on the train")
     if trig.get("wake"):
         out.append("on waking")
     return out
+
+
+def _no_trains(user: User, train_trigger: Optional[str]) -> str:
+    """An error for a train reminder of a user whose trains nothing follows ("" when it is fine)."""
+    if train_trigger not in (None, "", "enter", "leave"):
+        return "Error: train_trigger must be 'enter' or 'leave'."
+    if train_trigger and not signals.usable(user, "train"):
+        return ("Error: Dana can't tell when they are on a train: that needs an add-on that follows their trains. "
+                "Use a time, place, car or wake-up reminder instead.")
+    return ""
 
 
 def _bad_choice(location_event: Optional[str], car_trigger: Optional[str], priority: Optional[str]) -> str:
@@ -225,6 +237,7 @@ async def add_task(
     location_event: Literal["arrive", "leave"] = "arrive",
     time_trigger: Optional[str] = None,
     car_trigger: Optional[Literal["enter", "leave"]] = None,
+    train_trigger: Optional[Literal["enter", "leave"]] = None,
     wake_trigger: Optional[bool] = None,
     description: Optional[str] = None,
     call_id: Optional[str] = None,
@@ -242,6 +255,7 @@ async def add_task(
         location_event: 'arrive' at or 'leave' the location.
         time_trigger: When to remind, 'YYYY-MM-DD HH:MM' (compute it with get_current_time); a time already past moves to the next day.
         car_trigger: 'enter' or 'leave' the car.
+        train_trigger: 'enter' (when they are on the train) or 'leave' (when they get off it).
         wake_trigger: True to remind when the user wakes up.
         description: Details.
         call_id: The phone call it came from (from list_recent_calls / search_calls); the task is linked to it.
@@ -251,7 +265,7 @@ async def add_task(
     user = conn.user
     if not (title or "").strip():
         return "Error: the task needs a title."
-    error = _bad_choice(location_event, car_trigger, priority)
+    error = _bad_choice(location_event, car_trigger, priority) or _no_trains(user, train_trigger)
     if error:
         return error
     triggers: Dict[str, Any] = {}
@@ -263,6 +277,8 @@ async def add_task(
             triggers["time"] = _time_trigger(time_trigger)
         if car_trigger:
             triggers["car"] = car_trigger
+        if train_trigger:
+            triggers["train"] = train_trigger
         if wake_trigger:
             triggers["wake"] = True
         # Already on the list? The emoji and the group are one small model call each: ask all at once.
@@ -311,7 +327,7 @@ async def add_task(
 
 
 @addon.tool(is_write=True, describe=approvals.update_task, standing=_nobody_else_updates, connector=Connector(
-    "update_task", "Update a task", stores={"summary": "tasks.title", "description": "tasks.description", "group": "", "location": "", "item": "", "time_trigger": "", "car_trigger": "", "priority": ""}, gives="changing and completing your tasks", others_text=True, model=True,
+    "update_task", "Update a task", stores={"summary": "tasks.title", "description": "tasks.description", "group": "", "location": "", "item": "", "time_trigger": "", "car_trigger": "", "train_trigger": "", "priority": ""}, gives="changing and completing your tasks", others_text=True, model=True,
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(
@@ -322,6 +338,7 @@ async def update_task(
     location_event: Optional[Literal["arrive", "leave"]] = None,
     time_trigger: Optional[str] = None,
     car_trigger: Optional[str] = None,
+    train_trigger: Optional[str] = None,
     wake_trigger: Optional[bool] = None,
     description: Optional[str] = None,
     status: Optional[Literal["needs_action", "completed"]] = None,
@@ -338,6 +355,7 @@ async def update_task(
         location_event: 'arrive' or 'leave'.
         time_trigger: 'YYYY-MM-DD HH:MM' (compute it with get_current_time); '' removes it.
         car_trigger: 'enter' or 'leave'; '' removes it.
+        train_trigger: 'enter' (on the train) or 'leave' (off it); '' removes it.
         wake_trigger: True to remind on waking, False to stop.
         description: The new details (replaces them); '' clears them.
         status: 'completed' (done) or 'needs_action' (open again).
@@ -346,7 +364,7 @@ async def update_task(
         group: Move it to this task group by name; '' moves it to General.
     """
     user = conn.user
-    error = _bad_choice(location_event, car_trigger, priority)
+    error = _bad_choice(location_event, car_trigger, priority) or _no_trains(user, train_trigger)
     if status not in (None, "", "needs_action", "completed"):
         error = "Error: status must be 'completed' or 'needs_action'."
     if error:
@@ -377,7 +395,7 @@ async def update_task(
             triggers["location"] = {"location": service.resolve_zone(user, location).strip().lower(), "event": event}
         elif location_event and "location" in triggers:
             triggers["location"]["event"] = location_event
-        for key, value in (("time", time_trigger), ("car", car_trigger)):
+        for key, value in (("time", time_trigger), ("car", car_trigger), ("train", train_trigger)):
             if value == "":
                 triggers.pop(key, None)
             elif value:

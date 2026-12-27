@@ -1317,10 +1317,12 @@ to omit the key from the payload; `extra` adds top-level keys.
 ### DayItem
 
 An item of the user's day (docs/day.md): at a time (`at`), or at a moment (`slot`): `home` (getting
-home), `wake`, `today` (no time), `place:<arrive|leave>:<zone>`, `car:<enter|leave>`, or `way_home`
+home), `wake`, `today` (no time), `place:<arrive|leave>:<zone>`, `car:<enter|leave>`,
+`train:<enter|leave>`, or `way_home`
 (leaving where they are for home; shown only while they are out). `fields` are extra keys of its payload:
 `{"task_id": ...}` (what it opens), `note` (a short line under it), `until` (aware or ISO: when
-it ends, so it is drawn as long as it takes), and for what already happened
+it ends, so it is drawn as long as it takes, and still while it is under way), `open` (the Dana
+path its page opens: `/israel_rail`), `about` (true: they may not be in it), and for what already happened
 (`@addon.day_past`) `by` (`dana` or `you`) and `act` (one Now action that takes it back:
 `{id, action, label}`).
 
@@ -1599,7 +1601,8 @@ Dana path ("/israel_rail"); `alert` a key: an update alerts only the
 first time each non-empty value is seen; `ends_at`: it expires by
 itself; `refresh_at`: when the addon's `live_refresh` should run next;
 `needs`: it waits for the user now, so it is one of the things that need
-them (docs/shade.md).
+them (docs/shade.md); `insist`: this `alert` must not be missed (get off
+now): the phone buzzes until the user answers it or the countdown is over.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1620,6 +1623,7 @@ them (docs/shade.md).
 | `ends_at` | datetime or None | `None` |
 | `refresh_at` | datetime or None | `None` |
 | `needs` | bool | `False` |
+| `insist` | bool | `False` |
 
 ### live.Countdown
 

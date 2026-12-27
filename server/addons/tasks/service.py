@@ -203,7 +203,7 @@ def moment_of(task: Dict[str, Any], now: Optional[datetime.datetime] = None) -> 
 
     ``late``: its time passed (its only moment), or with no moment its due date
     is before today; ``today``: a time later today, or no time but due today
-    (all day); ``on_waking``: a wake trigger; ``places``: a place or the car;
+    (all day); ``on_waking``: a wake trigger; ``places``: a place, the car or a train;
     ``later``: a time (or, with no moment, a due date) after today; ``none``:
     no moment and no due date."""
     if task.get("status") not in (None, "needs_action"):
@@ -218,7 +218,7 @@ def moment_of(task: Dict[str, Any], now: Optional[datetime.datetime] = None) -> 
     trig = trig if isinstance(trig, dict) else {}
     at = _local_time(trig.get("time"), tz)
     wake = bool(trig.get("wake"))
-    place = bool(trig.get("location")) or bool(trig.get("car"))
+    place = bool(trig.get("location")) or bool(trig.get("car")) or bool(trig.get("train"))
     due = _local_time(task.get("due_date"), tz)
     if at is None and not wake and not place:
         if due is None:

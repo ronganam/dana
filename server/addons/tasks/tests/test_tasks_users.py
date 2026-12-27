@@ -56,7 +56,7 @@ from core.auth import setup_auth
 from core.db import get_db_connection
 from core.addons import registry, scheduler, store
 from addons.phone import push as phone_push
-from addons.tasks import event_types, groups, links, service, titles, triggers
+from addons.tasks import event_types, groups, links, service, titles, tools, triggers
 
 results: List[Tuple[str, bool]] = []
 
@@ -265,6 +265,19 @@ def test_triggers_per_user() -> None:
           n_admin == 0 and n_bob == 1 and [u for u, _ in sent] == [BOB.id], str(sent))
     check("transitions are recorded per user", triggers.last_transition("car", BOB) is not None
           and triggers.last_transition("car", CARL) is None)
+
+    # The train: only with an add-on that follows trains (here: none), and then like the car.
+    out = tool(BOB, "add_task", title="Call Gal", train_trigger="enter")
+    check("a train reminder nobody can ring is refused, with what to use instead", out.startswith("Error: ") and "follows their trains" in out, out)
+    with patch.object(tools.signals, "usable", lambda user, signal: signal == "train"):
+        tool(BOB, "add_task", title="Call Gal", train_trigger="enter", separate=True)
+        tool(BOB, "add_task", title="Buy bread", train_trigger="leave", separate=True)
+    sent.clear()
+    with patch.object(core_notify, "notify", fake_notify), \
+            patch.object(phone_push, "send", AsyncMock(return_value=True)):
+        on = run(fire_and_drain(BOB, "train", action="enter"))
+        off = run(fire_and_drain(BOB, "train", action="leave"))
+    check("on the train rings what waits for it, off the train the other", (on, off, len(sent)) == (1, 1, 2), (on, off, sent))
 
     # Location triggers name one of the user's own zones (core/zones.py), with or without Home Assistant.
     out = tool(BOB, "add_task", title="Milk", location="home", location_event="arrive")

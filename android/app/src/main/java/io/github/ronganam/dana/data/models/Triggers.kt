@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * A task's `triggers` (server addons/tasks): a time ("2026-11-14T18:30:00",
  * snoozes with an offset), a place (`{location, event: arrive | leave}`), the
- * car (`enter` | `leave`) and the wake signal. Empty = no trigger. Read from
+ * car and the train (`enter` | `leave`) and the wake signal. Empty = no trigger. Read from
  * an object or from its JSON text (older rows).
  */
 @Serializable(with = TriggersSerializer::class)
@@ -23,9 +23,11 @@ data class Triggers(
     val time: String? = null,
     val location: LocationTrigger? = null,
     val car: String? = null,
-    val wake: Boolean? = null
+    val wake: Boolean? = null,
+    /** Getting on or off a train the user is followed on (an add-on says when; server docs/signals.md). */
+    val train: String? = null
 ) {
-    val isEmpty: Boolean get() = time == null && location?.location == null && car == null && wake != true
+    val isEmpty: Boolean get() = time == null && location?.location == null && car == null && train == null && wake != true
 
     companion object {
         /** From any JSON value (object, its text, or nothing). */
@@ -46,9 +48,10 @@ internal data class TriggersFields(
     val time: OptString = null,
     val location: LocationTrigger? = null,
     val car: OptString = null,
-    val wake: Boolean? = null
+    val wake: Boolean? = null,
+    val train: OptString = null
 ) {
-    fun toTriggers() = Triggers(time, location, car, wake)
+    fun toTriggers() = Triggers(time, location, car, wake, train)
 }
 
 object TriggersSerializer : KSerializer<Triggers> {
@@ -60,5 +63,5 @@ object TriggersSerializer : KSerializer<Triggers> {
     }
 
     override fun serialize(encoder: Encoder, value: Triggers) =
-        TriggersFields.serializer().serialize(encoder, TriggersFields(value.time, value.location, value.car, value.wake))
+        TriggersFields.serializer().serialize(encoder, TriggersFields(value.time, value.location, value.car, value.wake, value.train))
 }

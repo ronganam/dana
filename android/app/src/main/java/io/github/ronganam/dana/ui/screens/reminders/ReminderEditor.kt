@@ -225,7 +225,9 @@ fun ReminderEditor(
         // When it reaches you: the moments, changed right here (every tap saves).
         val places by tasks.zoneItems.collectAsState()
         val zones by tasks.zones.collectAsState()
-        MomentPicker(task, places, zones, onTriggers = { tasks.setTriggers(task.id, it) }, modifier = Modifier.padding(top = 28.dp))
+        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        val train = remember { io.github.ronganam.dana.data.network.Me.cached(app)?.train == true }
+        MomentPicker(task, places, zones, onTriggers = { tasks.setTriggers(task.id, it) }, modifier = Modifier.padding(top = 28.dp), train = train)
 
         // Which list, what happened to it: one group of rows.
         val sorted = groups.sortedBy { it.sortOrder }

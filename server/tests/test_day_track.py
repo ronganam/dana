@@ -51,6 +51,23 @@ def names(track):
     return [(b["title"], b["lane"], b["lanes"]) for b in track["blocks"]]
 
 
+def test_trains():
+    ride = lambda s, e, **more: {**item("Train to work", s, e, kind="train", note="Platform 1", open="/israel_rail", **more)}  # noqa: E731
+    ahead = drawn(shown([(at(9, 18), ride(at(9, 18), at(9, 57)))]), at(9))
+    b = ahead["blocks"][0]
+    check("a train is a block from its departure to its arrival, and opens its page",
+          (b["kind"], b["time"], b["until"], b["open"]) == ("train", "09:18", "09:57", "/israel_rail"), b)
+    m = day_track.moment(shown(), ahead, [], at(9))
+    check("its departure soon is what matters", (m["title"], m["text"], m["scene"]) == ("Train at 09:18", "Platform 1", "train"), m)
+    on = drawn(shown(on=[ride(at(9, 18), at(9, 57))]), at(9, 30))
+    m = day_track.moment(shown(), on, [], at(9, 30))
+    check("on the train: still there, and when it arrives", (len(on["blocks"]), m["title"], m["text"]) == (1, "Train to work", "Arrives 09:57"), m)
+    guess = drawn(shown(on=[ride(at(9, 18), at(9, 57), about=True)]), at(9, 30))
+    check("one they may not be on is no headline", day_track.moment(shown(), guess, [], at(9, 30))["title"] != "Train to work")
+    usual = day_track.way_home(routine.Usual(at(18), True), routine.Usual(at(19), True), shown([(at(18, 27), ride(at(18, 27), at(19, 11)))]), "Work", at(12))
+    check("a train home takes the place of the usual way home", usual is None, usual)
+
+
 THINGS = [{"title": f"Thing {n}", "kind": "reminder", "ref": {"type": "task", "id": str(n)}} for n in range(5)]
 
 
@@ -112,6 +129,7 @@ def test_moment():
 
 test_track()
 test_way_home()
+test_trains()
 test_moment()
 print(f"{sum(results)}/{len(results)} checks passed")
 sys.exit(0 if all(results) else 1)

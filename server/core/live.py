@@ -144,7 +144,8 @@ class Activity:
     first time each non-empty value is seen; ``ends_at``: it expires by
     itself; ``refresh_at``: when the addon's ``live_refresh`` should run next;
     ``needs``: it waits for the user now, so it is one of the things that need
-    them (docs/shade.md)."""
+    them (docs/shade.md); ``insist``: this ``alert`` must not be missed (get off
+    now): the phone buzzes until the user answers it or the countdown is over."""
     title: str
     text: str = ""
     context: str = ""
@@ -162,6 +163,7 @@ class Activity:
     ends_at: Optional[datetime.datetime] = None
     refresh_at: Optional[datetime.datetime] = None
     needs: bool = False
+    insist: bool = False
 
 
 @dataclass(frozen=True)
@@ -408,6 +410,8 @@ def _body(a: Activity, wire: bool, selected: str) -> Dict[str, Any]:
         d["alert"] = a.alert
     if a.needs:
         d["needs"] = True
+    if a.insist:
+        d["insist"] = True
     if a.ends_at is not None:
         d["ends_at"] = _time(a.ends_at, wire)
     if not wire and a.refresh_at is not None:
@@ -445,7 +449,7 @@ def _activity_from(d: Dict[str, Any]) -> Activity:
     return _display_from(
         d, actions=tuple(Action(x["id"], x["label"], x["kind"]) for x in d.get("actions", ())),
         choices=tuple(Choice(c["key"], _display_from(c)) for c in d.get("choices", ())),
-        selected=d.get("selected", ""), alert=d.get("alert", ""), needs=bool(d.get("needs")), ends_at=_parse_time(d.get("ends_at")),
+        selected=d.get("selected", ""), alert=d.get("alert", ""), needs=bool(d.get("needs")), insist=bool(d.get("insist")), ends_at=_parse_time(d.get("ends_at")),
         refresh_at=_parse_time(d.get("refresh_at")))
 
 

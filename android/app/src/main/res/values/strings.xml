@@ -38,6 +38,9 @@
     <string name="channel_snoozed_description">A notification you snoozed in Dana is back</string>
     <string name="channel_group_live">Live</string>
     <string name="channel_live">%1$s · live</string>
+    <string name="live_alert_open">Open Dana</string>
+    <string name="channel_live_alert">Act now</string>
+    <string name="channel_live_alert_description">Board now, get off now: buzzes until you answer, on silent too</string>
     <string name="channel_live_description">Kept current while it lasts; silent</string>
     <string name="pair_again_title">Pair this phone again</string>
     <string name="pair_again_text">This phone signs in with an old token, so Dana can\'t tell which phone it is and push will stop if its address changes. On Dana\'s Devices page choose Pair a device, then here Settings → Server → Pair again.</string>

@@ -110,6 +110,18 @@
             android:taskAffinity="io.github.ronganam.dana.alert"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <!-- A live activity's alert that must not be missed: board now, get off now -->
+        <activity
+            android:name=".push.LiveAlertActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Dana"
+            android:showOnLockScreen="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="io.github.ronganam.dana.alert"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- New suggestions pop up for review (direct push) -->
         <activity
             android:name=".SuggestionsPopupActivity"
@@ -181,6 +193,9 @@
         <!-- A live activity's buttons and swipe-away (push/LiveActivities.kt) -->
         <receiver
             android:name=".push.LiveActivityReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".push.LiveAlertReceiver"
             android:exported="false" />
 
         <!-- The answers on something Dana said unasked: Useful, I knew, Less like this (push/Says.kt) -->

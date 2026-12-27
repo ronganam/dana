@@ -189,8 +189,8 @@ def clear() -> None:
 
 async def test_measured() -> None:
     names = {e.name for e in events.CORE_EVENTS if e.measured}
-    check("measured: the car, the places and waking up, of core's; nothing an add-on declares",
-          names == {"core.signal.car", "core.signal.location", "core.user.woke"} and loader.measured("core.signal.car")
+    check("measured: the car, the train, the places and waking up, of core's; nothing an add-on declares",
+          names == {"core.signal.car", "core.signal.train", "core.signal.location", "core.user.woke"} and loader.measured("core.signal.car")
           and not [e.name for e in registry.event_types(ROBIN) if e.name not in names and loader.measured(e.name)])
     drive = dict(action="enter", source="phone", late=False)
     came = dict(action="arrive", source="phone", late=False, zone="Home", target="Home")

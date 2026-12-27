@@ -6,6 +6,7 @@ Tasks support triggers stored as JSON in `tasks.triggers`:
 - `time`: ISO datetime — checked every 30s, per user (the `check_time_triggers` job in `addons/tasks/hooks.py`)
 - `location`: `{"location": "zone_name", "event": "arrive|leave"}` — the name of one of the user's zones (Dana's own, `docs/zones.md`); fired by core's `core.signal.location` event (the `location` signal: the phone's geofences, `docs/signals.md`; handled in `addons/tasks/hooks.py`)
 - `car`: `"enter"|"leave"` — fired by core's `core.signal.car` event (the phone's car detection)
+- `train`: `"enter"|"leave"` — on the train, off the train; fired by `core.signal.train`, which an add-on that follows the user's trains delivers (offered only to a user with one: `moments` of `GET /api/me`). It comes a few minutes after boarding or getting off, clear of that add-on's own "board now" / "get off next". On the day it stands at the followed train's departure or arrival
 - `wake`: `true` — fired once a day per user when they are up (`core.user.woke`: a phone unlock confirmed by screen time, a sleep session ending, or the fallback screen poll; `docs/people.md` → Wake detection); the same moment sends their morning briefing
 
 Dana's phone app is the source of the location, car and wake signals. A `core.signal.*` event marked `late` (it happened more than `SIGNAL_LATE_MINUTES`, 30, before it arrived: the phone was offline) only records the transition for the refire logic; no reminder goes out.

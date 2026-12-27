@@ -74,7 +74,7 @@ fun localMomentGroup(task: Task, now: LocalDateTime): MomentGroup {
     return when {
         at != null && !at.time.isBefore(now) && at.time.toLocalDate() == now.toLocalDate() -> MomentGroup.TODAY
         whens.any { it == RemindWhen.Wake } -> MomentGroup.WAKING
-        whens.any { it is RemindWhen.Place || it is RemindWhen.Car } -> MomentGroup.PLACES
+        whens.any { it is RemindWhen.Place || it is RemindWhen.Car || it is RemindWhen.Train } -> MomentGroup.PLACES
         at != null && at.time.isBefore(now) -> MomentGroup.LATE
         else -> MomentGroup.LATER
     }
@@ -124,6 +124,7 @@ fun momentPhrase(w: RemindWhen, now: LocalDateTime): String = when (w) {
     is RemindWhen.At -> if (w.time.toLocalDate() == now.toLocalDate()) "At ${w.time.format(HM)}" else timeLabel(w.time, now)
     is RemindWhen.Place -> (if (w.leave) "Leaving " else "Arriving at ") + zoneName(w.zone)
     is RemindWhen.Car -> if (w.leave) "Getting out of the car" else "Getting into the car"
+    is RemindWhen.Train -> if (w.leave) "Off the train" else "On the train"
     RemindWhen.Wake -> "On waking"
 }
 
@@ -165,6 +166,7 @@ fun Triggers.with(w: RemindWhen): Triggers = when (w) {
     is RemindWhen.At -> copy(time = formatTrigger(w.time))
     is RemindWhen.Place -> copy(location = LocationTrigger(w.zone, if (w.leave) "leave" else "arrive"))
     is RemindWhen.Car -> copy(car = if (w.leave) "leave" else "enter")
+    is RemindWhen.Train -> copy(train = if (w.leave) "leave" else "enter")
     RemindWhen.Wake -> copy(wake = true)
 }
 
@@ -174,6 +176,7 @@ fun Triggers.without(w: RemindWhen): Triggers = when (w) {
     is RemindWhen.At -> copy(time = null)
     is RemindWhen.Place -> copy(location = null)
     is RemindWhen.Car -> copy(car = null)
+    is RemindWhen.Train -> copy(train = null)
     RemindWhen.Wake -> copy(wake = null)
 }
 
@@ -202,6 +205,7 @@ fun snoozeSuggestion(task: Task, zones: List<String>): MomentSuggestion? {
                 MomentSuggestion(w, RemindWhen.Wake, "$moved Remind you when you wake up instead?", "Move to waking")
             } else null
             is RemindWhen.Car -> if (!w.leave) return MomentSuggestion(w, RemindWhen.Car(leave = true), "$moved Remind you when you get out of the car instead?", "Move to getting out")
+            is RemindWhen.Train -> if (!w.leave) return MomentSuggestion(w, RemindWhen.Train(leave = true), "$moved Remind you when you are off the train instead?", "Move to off the train")
             is RemindWhen.At, RemindWhen.Wake -> if (home != null && whens.none { it is RemindWhen.Place }) {
                 return MomentSuggestion(w, RemindWhen.Place(home, leave = false), "$moved Remind you when you get home instead?", "Move to arriving home")
             }
@@ -216,10 +220,10 @@ fun Triggers.applying(s: MomentSuggestion): Triggers = without(s.from).with(s.to
 
 // --- The board's places and the car ---------------------------------------------------------------
 
-/** The "Anytime" column: arriving at / leaving each saved place, then the car. */
-fun anytimeMoments(zones: List<String>): List<RemindWhen> =
+/** The "Anytime" column: arriving at / leaving each saved place, the car, then the train when Dana can tell ([train]). */
+fun anytimeMoments(zones: List<String>, train: Boolean = false): List<RemindWhen> =
     zones.distinctBy { it.lowercase() }.flatMap { listOf(RemindWhen.Place(it, false), RemindWhen.Place(it, true)) } +
-        listOf(RemindWhen.Car(false), RemindWhen.Car(true))
+        listOf(RemindWhen.Car(false), RemindWhen.Car(true)) + if (train) listOf(RemindWhen.Train(false), RemindWhen.Train(true)) else emptyList()
 
 /** The open reminders that wait for [w] (a place event or a car event). */
 fun tasksFor(w: RemindWhen, open: List<Task>): List<Task> = open.filter { t ->
@@ -235,6 +239,7 @@ fun tasksFor(w: RemindWhen, open: List<Task>): List<Task> = open.filter { t ->
 fun anytimeTitle(w: RemindWhen): String = when (w) {
     is RemindWhen.Place -> (if (w.leave) "Leave " else "Arrive at ") + zoneName(w.zone)
     is RemindWhen.Car -> if (w.leave) "Get out of the car" else "Get in the car"
+    is RemindWhen.Train -> if (w.leave) "Off the train" else "On the train"
     RemindWhen.Wake -> "On waking"
     is RemindWhen.At -> "At a time"
     RemindWhen.None -> "No moment"

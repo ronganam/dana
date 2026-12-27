@@ -66,7 +66,7 @@ def add_task(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "New reminder", "📋", title + "?", yes="Add", no="Don't add", body_label="Note", body=a.get("description"),
                     facts=[("Due", a.get("due_date")), ("Remind", _when(a.get("time_trigger"))),
                            ("Place", f"{loc} ({a.get('location_event') or 'arrive'})" if loc else ""),
-                           ("Car", a.get("car_trigger")), ("On waking", "yes" if a.get("wake_trigger") else ""),
+                           ("Car", a.get("car_trigger")), ("Train", a.get("train_trigger")), ("On waking", "yes" if a.get("wake_trigger") else ""),
                            ("Priority", a.get("priority"))])
 
 

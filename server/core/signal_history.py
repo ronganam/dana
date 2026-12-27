@@ -23,7 +23,7 @@ from core.users import User
 
 HISTORY_DAYS = float(os.getenv("SIGNAL_HISTORY_DAYS", "90"))
 # The transitions kept per signal (what the history and the where_was_i tool read).
-HISTORY_SIGNALS = ("location", "car", "sleep")
+HISTORY_SIGNALS = ("location", "car", "sleep", "train")
 # How far back the usual time of a transition is learned, and how many days it needs.
 USUAL_DAYS = 28
 USUAL_MIN_DAYS = 3
@@ -188,6 +188,11 @@ def location_history(user: User, since: datetime.datetime) -> List[Tuple[datetim
 def car_history(user: User, since: datetime.datetime) -> List[Tuple[datetime.datetime, Dict[str, Any]]]:
     """``core.signal.car``'s history: ``user``'s car enters and leaves since ``since``, oldest first."""
     return _history(user, "car", since)
+
+
+def train_history(user: User, since: datetime.datetime) -> List[Tuple[datetime.datetime, Dict[str, Any]]]:
+    """``core.signal.train``'s history: when ``user`` got on and off trains since ``since``, oldest first."""
+    return _history(user, "train", since)
 
 
 @dataclass(frozen=True)

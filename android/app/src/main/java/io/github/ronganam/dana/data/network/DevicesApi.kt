@@ -20,7 +20,9 @@ data class MeAnswer(
     val addons: TextList = emptyList(),
     val languages: TextList = emptyList(),
     val currency: OptString = null,
-    val speech: SpeechAnswer? = null
+    val speech: SpeechAnswer? = null,
+    /** What a reminder can wait for besides a time ("location", "car", "train", "wake"). */
+    val moments: TextList = emptyList()
 )
 
 /** What the server does with speech: [server] it can turn it into text, [live] with the words while the user talks. */

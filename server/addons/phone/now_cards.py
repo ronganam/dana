@@ -182,6 +182,8 @@ def _choice_label(triggers: Dict[str, Any], now: datetime.datetime) -> str:
         return phrase[:1].upper() + phrase[1:]
     if triggers.get("car"):
         return "In the car" if triggers["car"] != "leave" else "Getting out of the car"
+    if triggers.get("train"):
+        return "On the train" if triggers["train"] != "leave" else "Getting off the train"
     return phrase.replace("when you get", "When I get").replace("when you", "When I")
 
 

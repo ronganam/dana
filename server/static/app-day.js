@@ -122,7 +122,7 @@ function drawNeedsRow(needs) {
 
 // ── The day to scale ───────────────────────────────────────────────────
 
-const TRACK_ICONS = { trip: "car", leave: "car", shopping: "shopping-cart", watch: "eye", event: "calendar-days" };
+const TRACK_ICONS = { train: "train-front", trip: "car", leave: "car", shopping: "shopping-cart", watch: "eye", event: "calendar-days" };
 const trackIcon = (b) => (b.key === "way_home" ? "house" : TRACK_ICONS[b.kind] || "bell");
 const TRACK_LINE = 28;
 
@@ -236,8 +236,9 @@ function trackPageHtml(page) {
         html: v.blocks.map((x, i) => lineItemHtml({ title: x.title, sub: x.note || "", ref: x.ref }, `pt:${i}`)).join("") };
     const way = b.kind === "event" && b.ref ? track.blocks.find(x => x.kind === "trip" && x.ref && x.ref.id === b.ref.id) : null;
     const opens = C.refTarget(b.ref, panelOpening);
-    return { title: b.title, sub: "", html: factHtml("clock", C.blockWhen(b)) + (b.note ? factHtml("map-pin", b.note) : "") + (way ? factHtml("car", `Leave at ${C.hm(way.start)}`) : "")
+    return { title: b.title, sub: "", html: factHtml("clock", C.blockWhen(b)) + (b.note ? factHtml(b.kind === "train" ? "train-front" : "map-pin", b.note) : "") + (way ? factHtml("car", `Leave at ${C.hm(way.start)}`) : "")
         + `<div class="day-page-acts">${opens ? `<button type="button" class="btn-text" data-ref-type="${escapeHtml(b.ref.type)}" data-ref-id="${escapeHtml(b.ref.id)}">Open it</button>` : ""}`
+        + (/^\/(?!\/)/.test(b.open || "") ? `<a class="btn-text" href="${escapeHtml(b.open)}">${b.kind === "train" ? "Open Trains" : "Open it"}</a>` : "")
         + `<button type="button" class="btn-text" data-ask="${escapeHtml(b.title)}">Ask Dana about it</button></div>` };
 }
 

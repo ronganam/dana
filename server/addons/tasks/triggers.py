@@ -2,7 +2,7 @@
 (docs/tasks-and-triggers.md).
 
 Triggers are stored on the task (``tasks.triggers`` JSON): ``time``,
-``location`` (``{location, event}``), ``car`` (``enter`` / ``leave``), ``wake``.
+``location`` (``{location, event}``), ``car`` and ``train`` (``enter`` / ``leave``), ``wake``.
 A task's triggers fire for the user who created it (``tasks.created_by``),
 also when the task is on someone else's shared list, while that user can still
 see the task; the reminder goes to them.
@@ -41,13 +41,16 @@ from addons.tasks import service
 logger = logging.getLogger(__name__)
 _background: Set["asyncio.Task[None]"] = set()  # location / car reminders being sent
 
-TRIGGER_TYPES = ("location_arrive", "location_leave", "car_enter", "car_leave", "time", "wake")
+TRIGGER_TYPES = ("location_arrive", "location_leave", "car_enter", "car_leave", "train_enter", "train_leave",
+                 "time", "wake")
 
 _OPPOSITE_TRIGGER = {
     "location_arrive": "location_leave",
     "location_leave": "location_arrive",
     "car_enter": "car_leave",
     "car_leave": "car_enter",
+    "train_enter": "train_leave",
+    "train_leave": "train_enter",
 }
 
 _TRIGGER_STYLE = {
@@ -56,6 +59,8 @@ _TRIGGER_STYLE = {
     "location_leave": ("📍", "Location Departure Reminder"),
     "car_enter": ("🚗", "Car Arrival Reminder"),
     "car_leave": ("🚗", "Car Departure Reminder"),
+    "train_enter": ("🚆", "On the Train Reminder"),
+    "train_leave": ("🚆", "Off the Train Reminder"),
     "wake": ("☀️", "Wake Up Reminder"),
 }
 
@@ -155,7 +160,7 @@ def record_transition(user: User, trigger_type: str, action: str = "", target: s
     # The refire check looks up the opposite transition by its full type
     # (location_leave, car_enter…): record that key too, or a toggle
     # reminder (arrive / car) could only ever fire once per task.
-    if trigger_type in ("location", "car") and action:
+    if trigger_type in ("location", "car", "train") and action:
         _mark_set_now(user, _event_key(f"{trigger_type}_{action}", target))
 
 
@@ -345,8 +350,8 @@ def _matches(trig: Dict[str, Any], trigger_type: str, action: str, target: str) 
         loc = trig.get("location")
         return bool(isinstance(loc, dict) and str(loc.get("location") or "").strip().lower() == target
                     and str(loc.get("event") or "").strip().lower() == action)
-    if trigger_type == "car":
-        return bool(trig.get("car")) and str(trig["car"]).strip().lower() == action
+    if trigger_type in ("car", "train"):
+        return bool(trig.get(trigger_type)) and str(trig[trigger_type]).strip().lower() == action
     return False
 
 
@@ -359,14 +364,14 @@ async def _send_logged(user: User, items: List[Dict[str, Any]], trigger_type: st
 
 async def fire(user: User, trigger_type: str, *, action: str = "", target: str = "") -> int:
     """Fire ``user``'s triggers of ``trigger_type``: ``location`` (``action``
-    ``arrive`` / ``leave`` at zone ``target``), ``car`` (``action`` ``enter`` /
+    ``arrive`` / ``leave`` at zone ``target``), ``car`` / ``train`` (``action`` ``enter`` /
     ``leave``) or ``wake``. A location / car transition is recorded for the
     refire logic first, whether or not a task matches. The matching tasks ring
     as one reminder (:func:`send_reminders`), sent in the background for
     location / car, awaited for wake. Returns how many tasks matched."""
     target = (target or "").strip().lower()
     action = (action or "").strip().lower()
-    if trigger_type in ("location", "car"):
+    if trigger_type in ("location", "car", "train"):
         record_transition(user, trigger_type, action, target)
     matched = [item for item in _open_tasks_of(user)
                if _matches(_triggers_of(item) or {}, trigger_type, action, target)]

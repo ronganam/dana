@@ -249,6 +249,8 @@ CORE_EVENTS: Tuple[EventType, ...] = (
               {"action": "enter | leave", **_SIGNAL_FIELDS,
                "drive_minutes": "on leave: minutes since getting in (null when not known)"},
               history=signal_history.car_history, measured=True),
+    EventType("core.signal.train", "The user got on a train, or off it (from an add-on that follows their train).",
+              {"action": "enter | leave", **_SIGNAL_FIELDS}, history=signal_history.train_history, measured=True),
     EventType("core.signal.location", "The user arrived at or left one of their places (zones).",
               {"action": "arrive | leave", "zone": "the place's name (\"Home\")",
                "target": "the place's name (the same as zone)", **_SIGNAL_FIELDS,

@@ -189,7 +189,7 @@ async def post(client, user, events_: List[Dict[str, Any]]):
 async def test_overview(client) -> None:
     r, g, m = await get_signals(client, ROBIN), await get_signals(client, GAL), await get_signals(client, MAYA)
     check("overview: every signal, always in that order",
-          [s["signal"] for s in r["signals"]] == list(signals.SIGNALS) == [s["signal"] for s in m["signals"]])
+          [s["signal"] for s in r["signals"]] == [s for s in signals.SIGNALS if s not in signals.OPTIONAL] == [s["signal"] for s in m["signals"]])
     check("overview: Robin's sources ranked, the phone first, the test source next",
           [s["source"] for s in sources_of(r, "wake")] == ["phone", "test_feed"]
           and [s["source"] for s in sources_of(r, "car")] == ["phone", "test_feed"]
@@ -562,7 +562,7 @@ async def test_fixture(client) -> None:
             stored = json.load(f)
         check("fixture: tests/fixtures/signals_web.json has the payload's current shape "
               "(regenerate with WRITE_WEB_FIXTURE=1 bin/test test_signals)",
-              [s["signal"] for s in stored["signals"]] == list(signals.SIGNALS)
+              [s["signal"] for s in stored["signals"]] == [s for s in signals.SIGNALS if s not in signals.OPTIONAL]
               and shape(stored["wake_window"]) == shape(body["wake_window"])
               and shape(sources_of(stored, "wake")[0]) == shape(sources_of(body, "wake")[0]), stored)
 

@@ -41,6 +41,7 @@
     { key: "email", test: (t) => /email/.test(t), label: "Email", icon: "mail", hue: "sky" },
     { key: "money", test: (t) => /^money\./.test(t), label: "Money", icon: "wallet", hue: "sage" },
     { key: "calls", test: (t) => /call/.test(t), label: "Calls", icon: "phone", hue: "sage" },
+    { key: "train", test: (t) => /signal\.train$/.test(t), label: "Train", icon: "train-front", hue: "blue" },
     { key: "car", test: (t) => /\.car$|signal\.car/.test(t), label: "Car", icon: "car", hue: "amber" },
     { key: "places", test: (t) => /location|place|zone/.test(t), label: "Places", icon: "map-pin", hue: "sky" },
     { key: "wake", test: (t) => /woke|wake/.test(t), label: "Waking", icon: "sunrise", hue: "amber" },
@@ -50,7 +51,7 @@
   const CLOCK = { key: "clock", label: "Clock", icon: "clock", hue: "amber" };
   const EVENT_WORDS = {
     "phone.notification.received": "Notification", "phone.email.received": "Email", "phone.call.ended": "Call ended",
-    "money.transaction.added": "Money", "core.signal.car": "Car", "core.signal.location": "Place",
+    "money.transaction.added": "Money", "core.signal.car": "Car", "core.signal.train": "Train", "core.signal.location": "Place",
     "core.user.woke": "Woke up", "tasks.task.created": "Task added", "tasks.task.completed": "Task done",
     "pages.page.changed": "Web page",
   };
@@ -766,6 +767,7 @@
       return join(d.app, who && text ? `${who}: ${text}` : (who || text));
     }
     if (/call/.test(t)) return join(d.person, d.direction, d.title || d.summary);
+    if (/signal\.train/.test(t)) return d.action === "leave" ? "Got off the train" : "Got on the train";
     if (/car/.test(t)) return d.action === "leave" ? "Left the car" : "Got in the car";
     if (/location/.test(t)) return `${d.action === "leave" ? "Left" : "Arrived at"} ${d.zone || "a place"}`;
     if (/woke/.test(t)) return join("Woke up", d.why);

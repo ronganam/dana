@@ -95,6 +95,8 @@ def trigger_phrase(triggers: Dict[str, Any], now: Optional[datetime.datetime] = 
         return f"when you leave {zone}" if loc.get("event") == "leave" else f"when you arrive at {zone}"
     if triggers.get("car"):
         return "when you get out of the car" if triggers["car"] == "leave" else "when you get in the car"
+    if triggers.get("train"):
+        return "when you get off the train" if triggers["train"] == "leave" else "when you're on the train"
     if triggers.get("wake"):
         return "when you wake"
     return ""
@@ -110,6 +112,8 @@ def remind_label(triggers: Dict[str, Any], now: Optional[datetime.datetime] = No
             f"Remind me {trigger_phrase(triggers, now).replace('you ', 'I ')}"
     if triggers.get("car"):
         return "Remind me in the car"
+    if triggers.get("train"):
+        return "Remind me when I get off the train" if triggers["train"] == "leave" else "Remind me on the train"
     if triggers.get("wake"):
         return "Remind me when I wake"
     return "Add to reminders"

@@ -200,6 +200,7 @@
     if (t.wake) bits.push("on waking");
     if (t.location) bits.push(`${t.location.event === "leave" ? "leaving" : "arriving"} ${t.location.location}`);
     if (t.car) bits.push(t.car === "leave" ? "leaving the car" : "in the car");
+    if (t.train) bits.push(t.train === "leave" ? "getting off the train" : "on the train");
     return { title: p.title || "Untitled", line: bits.filter(Boolean).join(" · "),
              action: kind === "event" ? "Add to calendar" : kind === "task_update" ? "Add to the reminder"
                : own ? "Add reminder" : (p.action_label || "Apply") };

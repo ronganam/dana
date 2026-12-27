@@ -48,8 +48,8 @@ import java.time.LocalDateTime
 /**
  * The moment picker, inline in the reminder's detail (the stage unfolded, the
  * page folded): when it reaches you, with the moments the server has — one
- * saved place (arrive or leave), waking up, the car (getting in or out) and a
- * time — any of them together (whichever comes first). The current moments
+ * saved place (arrive or leave), waking up, the car (getting in or out), the
+ * train (on it, off it) and a time — any of them together (whichever comes first). The current moments
  * head it as a line with the sentence that says what will happen. Every tap
  * saves ([onTriggers]).
  */
@@ -60,7 +60,9 @@ fun MomentPicker(
     places: List<ZoneItem>,
     zones: List<String>,
     onTriggers: (Triggers) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Dana can tell when the user is on a train (`/api/me` `moments`): offer it. */
+    train: Boolean = false
 ) {
     val c = circuitColors
     val now by rememberNow()
@@ -126,7 +128,7 @@ fun MomentPicker(
                 }
             }
 
-            // Also: waking, the car, a time.
+            // Also: waking, the car, the train, a time.
             SectionHeader("Also", meta = "Any one reaches you", modifier = Modifier.padding(top = 8.dp))
             SheetGroup(group) {
                 SheetRow(
@@ -141,6 +143,16 @@ fun MomentPicker(
                         "Get out", car != null && car.leave,
                         onFirst = { set(if (car != null && !car.leave) t.without(car) else t.with(RemindWhen.Car(false))) },
                         onSecond = { set(if (car != null && car.leave) t.without(car) else t.with(RemindWhen.Car(true))) }
+                    )
+                }
+                val ride = whens.filterIsInstance<RemindWhen.Train>().firstOrNull()
+                if (train || ride != null) SheetRow(icon = momentIcon(RemindWhen.Train(false)), title = "Train") {
+                    Pair2(
+                        group = "Train",
+                        "On it", ride != null && !ride.leave,
+                        "Off it", ride != null && ride.leave,
+                        onFirst = { set(if (ride != null && !ride.leave) t.without(ride) else t.with(RemindWhen.Train(false))) },
+                        onSecond = { set(if (ride != null && ride.leave) t.without(ride) else t.with(RemindWhen.Train(true))) }
                     )
                 }
                 val at = whens.filterIsInstance<RemindWhen.At>().firstOrNull()

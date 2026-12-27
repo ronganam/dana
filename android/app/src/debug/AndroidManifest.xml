@@ -22,5 +22,11 @@
         <activity
             android:name=".debug.ApprovalPreviewActivity"
             android:exported="true" />
+        <!-- Debug builds only: a watched train that says to get off now, through the phone's real live
+             activities (extras: seconds until the moment, say off|board|quiet). -->
+        <activity
+            android:name=".debug.LiveAlertPreviewActivity"
+            android:theme="@style/Theme.Dana"
+            android:exported="true" />
     </application>
 </manifest>

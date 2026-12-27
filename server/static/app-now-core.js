@@ -375,7 +375,7 @@
     const out = gone instanceof Set ? gone : new Set(gone || []);
     if (m && (!m.until || Date.parse(m.until) > at) && !(m.card && out.has(m.card))) return m;
     const base = { tone: (m && m.tone) || "", scene: (m && m.scene) || "" };
-    const next = l.track && l.track.today ? l.track.blocks.find(b => Date.parse(b.start) > at && ["event", "trip"].includes(b.kind)) : null;
+    const next = l.track && l.track.today ? l.track.blocks.find(b => Date.parse(b.start) > at && ["event", "trip", "train"].includes(b.kind)) : null;
     if (next) return { ...base, title: `Next at ${hm(next.start)}`, text: next.title, block: next.key };
     return { ...base, title: "Today", text: header(payload).lede.replace(/\.$/, "") };
   }
@@ -413,7 +413,7 @@
     if (asks) return "needs";
     const t = payload && payload.line && payload.line.track;
     if (!t) return "";
-    const b = t.blocks.find(x => x.key === moment.block) || t.blocks.find(x => ["event", "trip"].includes(x.kind));
+    const b = t.blocks.find(x => x.key === moment.block) || t.blocks.find(x => ["event", "trip", "train"].includes(x.kind));
     return b ? `block:${b.key}` : t.free.length ? `free:${t.free[0].from}` : "";
   }
 

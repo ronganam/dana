@@ -26,6 +26,8 @@ sealed class RemindWhen {
     data class At(val time: LocalDateTime) : RemindWhen()
     data class Place(val zone: String, val leave: Boolean) : RemindWhen()
     data class Car(val leave: Boolean) : RemindWhen()
+    /** A little after the train left ([leave] false: on it), or after getting off. */
+    data class Train(val leave: Boolean) : RemindWhen()
     object Wake : RemindWhen()
 
     /** The `triggers` object for the task API (replaces every trigger the task had). */
@@ -34,11 +36,12 @@ sealed class RemindWhen {
         is At -> Triggers(time = formatTrigger(time))
         is Place -> Triggers(location = LocationTrigger(zone, if (leave) "leave" else "arrive"))
         is Car -> Triggers(car = if (leave) "leave" else "enter")
+        is Train -> Triggers(train = if (leave) "leave" else "enter")
         Wake -> Triggers(wake = true)
     }
 
     val kind: String get() = when (this) {
-        None -> "none"; is At -> "time"; is Place -> "place"; is Car -> "car"; Wake -> "wake"
+        None -> "none"; is At -> "time"; is Place -> "place"; is Car -> "car"; is Train -> "train"; Wake -> "wake"
     }
 }
 
@@ -61,7 +64,7 @@ fun parseTriggerTime(raw: String?): LocalDateTime? {
     return null
 }
 
-/** Every trigger the task has, in the editor's order (time, place, car, wake). */
+/** Every trigger the task has, in the editor's order (time, place, car, train, wake). */
 fun remindWhens(task: Task): List<RemindWhen> {
     val t = task.triggers
     val out = mutableListOf<RemindWhen>()
@@ -70,6 +73,7 @@ fun remindWhens(task: Task): List<RemindWhen> {
         loc.location?.takeIf { it.isNotBlank() }?.let { out += RemindWhen.Place(it, loc.event == "leave") }
     }
     t.car?.takeIf { it.isNotBlank() && it != "null" }?.let { out += RemindWhen.Car(it == "leave") }
+    t.train?.takeIf { it.isNotBlank() && it != "null" }?.let { out += RemindWhen.Train(it == "leave") }
     if (t.wake == true) out += RemindWhen.Wake
     return out
 }
@@ -119,6 +123,7 @@ fun sentence(task: Task, now: LocalDateTime): String {
             is RemindWhen.At -> timePhrase(w.time, now)
             is RemindWhen.Place -> "when you ${if (w.leave) "leave" else "arrive at"} ${zoneLabel(w.zone)}"
             is RemindWhen.Car -> "when you ${if (w.leave) "get out of" else "get into"} the car"
+            is RemindWhen.Train -> if (w.leave) "when you are off the train" else "once you are on the train"
             RemindWhen.Wake -> "once you are up in the morning"
             RemindWhen.None -> ""
         }

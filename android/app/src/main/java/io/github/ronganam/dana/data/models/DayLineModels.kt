@@ -47,7 +47,9 @@ data class DayTrackData(
 data class TrackBlock(
     val key: String, val title: String, val kind: String, val start: LocalDateTime, val end: LocalDateTime?,
     val lane: Int = 0, val lanes: Int = 1, val ref: NowRef? = null, val note: String? = null,
-    val on: Boolean = false, val about: Boolean = false, val label: String? = null
+    val on: Boolean = false, val about: Boolean = false, val label: String? = null,
+    /** The page of the app or of an add-on with more of it ("/israel_rail"). */
+    val open: String? = null
 )
 
 /** Free time in the server's [words] ("2½ hours free"); [fits]: reminders without a time that could go there. */

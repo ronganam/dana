@@ -24,7 +24,9 @@ object Me {
         val languages: List<String> = emptyList(),
         val currency: String? = null,
         /** The server turns speech into text with the words live: the phone's own recognizer isn't needed. */
-        val liveSpeech: Boolean = false
+        val liveSpeech: Boolean = false,
+        /** Something tells Dana when the user is on a train: reminders can wait for it. */
+        val train: Boolean = false
     ) {
         fun has(addon: String): Boolean = addon in addons
     }
@@ -35,6 +37,7 @@ object Me {
     private const val KEY_LANGUAGES = "me_languages"
     private const val KEY_CURRENCY = "me_currency"
     private const val KEY_LIVE_SPEECH = "me_live_speech"
+    private const val KEY_TRAIN = "me_train"
 
     private var live: MutableStateFlow<Set<String>>? = null
 
@@ -48,13 +51,13 @@ object Me {
         val id = p.getString(KEY_ID, null) ?: return null
         fun list(key: String) = p.getString(key, "").orEmpty().split(',').filter { it.isNotBlank() }
         return Info(id, p.getString(KEY_NAME, "").orEmpty(), list(KEY_ADDONS).toSet(), list(KEY_LANGUAGES), p.getString(KEY_CURRENCY, null),
-            p.getBoolean(KEY_LIVE_SPEECH, false))
+            p.getBoolean(KEY_LIVE_SPEECH, false), p.getBoolean(KEY_TRAIN, false))
             .also { MoneyFormat.use(it.currency) }
     }
 
     fun parse(answer: MeAnswer): Info? {
         val id = answer.id ?: return null
-        return Info(id, answer.name, answer.addons.toSet(), answer.languages, answer.currency, answer.speech?.live == true)
+        return Info(id, answer.name, answer.addons.toSet(), answer.languages, answer.currency, answer.speech?.live == true, "train" in answer.moments)
     }
 
     /** Ask the server and remember the answer; null (keep the cached one) when it can't be read. */
@@ -75,6 +78,7 @@ object Me {
             putString(KEY_LANGUAGES, info.languages.joinToString(","))
             putString(KEY_CURRENCY, info.currency)
             putBoolean(KEY_LIVE_SPEECH, info.liveSpeech)
+            putBoolean(KEY_TRAIN, info.train)
         }
         MoneyFormat.use(info.currency)
         live?.value = info.addons

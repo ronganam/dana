@@ -113,7 +113,7 @@ object DayPages {
         val line = state.line ?: return null
         if (state.asks) return NEEDS
         val track = DayModel.track(line, state.now)
-        val block = track.blocks.firstOrNull { it.key == state.moment.block } ?: track.blocks.firstOrNull { it.kind == "event" || it.kind == "trip" }
+        val block = track.blocks.firstOrNull { it.key == state.moment.block } ?: track.blocks.firstOrNull { it.kind == "event" || it.kind == "trip" || it.kind == "train" }
         return block?.let { BLOCK + it.key } ?: track.free.firstOrNull()?.let { FREE + it.from }
     }
 
@@ -364,12 +364,13 @@ private fun Event(id: String, title: String, block: TrackBlock?, state: DayState
 private fun Trip(b: TrackBlock, state: DayState, actions: DayActions, onBack: (() -> Unit)?) {
     Frame(b.title, onBack) {
         Fact(Icons.Outlined.Schedule, DayModel.blockWhen(b))
-        b.note?.let { Fact(Icons.Outlined.Place, it) }
+        b.note?.let { Fact(if (b.kind == "train") Icons.Outlined.Train else Icons.Outlined.Place, it) }
         val trains = state.trains.mapNotNull { g -> DayModel.glanceAt(g)?.let { at -> at to g } }.filter { it.first.isAfter(state.now) }.take(4)
-        if (trains.isNotEmpty() && (b.key == WAY_HOME || b.kind == "trip")) {
+        if (trains.isNotEmpty() && (b.key == WAY_HOME || b.kind == "trip" || b.kind == "train")) {
             Label("Next trains")
             trains.forEach { (_, g) -> NowRowLayout(title = g.title, supporting = listOf(g.text, g.note).filter { it.isNotBlank() }.joinToString(" · "), leading = { IconCircle(Icons.Outlined.Train, circuitColors.accent) }, dense = true) }
         }
+        b.open?.let { path -> Box(Modifier.padding(start = 4.dp)) { TextAction(if (b.kind == "train") "Open Trains" else "Open", circuitColors.accent) { actions.openPath(path) } } }
         b.ref?.takeIf { it.type == "event" }?.let { r -> Box(Modifier.padding(start = 4.dp)) { TextAction("Open the event", circuitColors.accent) { actions.openRef(b.title, r, null) } } }
     }
 }

@@ -2,7 +2,9 @@
 
 A **signal** is one fact about a user that Dana reacts to without being asked: `wake` (they are up), `screen` (their
 phone's screen was on), `car` (they got in or out of the car), `location` (they arrived at or left one of their
-zones), `sleep` (a night's sleep ended), `weather` (today's weather where they live). Wake briefings, wake / car /
+zones), `sleep` (a night's sleep ended), `weather` (today's weather where they live), `train` (they got on or off a train:
+only with an add-on that follows trains, which provides `signal.train` and calls `signals.deliver`; without one it is
+listed nowhere). Wake briefings, wake / car /
 place reminders and the weather in the briefing and on Now come from them.
 
 Each signal has **sources**, ranked per user. The shipped ones: Dana's phone app (`phone`) for wake, screen, car,
@@ -42,8 +44,8 @@ zone changes are only noted; when the phone has been quiet for 72 h, the next so
 signal. The trigger engine's own refire / flap marks (`docs/tasks-and-triggers.md`) drop the odd duplicate at the
 hand-over.
 
-An accepted `car` / `location` event is emitted as `core.signal.car` `{action: enter|leave, source, late,
-drive_minutes}` / `core.signal.location` `{action: arrive|leave, zone: <zone name>, target: <the same>, source, late,
+An accepted `car` / `location` / `train` event is emitted as `core.signal.car` `{action: enter|leave, source, late,
+drive_minutes}` / `core.signal.train` `{action: enter|leave, source, late}` / `core.signal.location` `{action: arrive|leave, zone: <zone name>, target: <the same>, source, late,
 stayed_minutes, away_minutes, usual_time, vs_usual_minutes}` (the facts from the history, below); the tasks addon fires
 the reminders. `late`: the event happened more than `SIGNAL_LATE_MINUTES` (30) before it arrived (the phone was offline);
 the transition is recorded for the refire logic, but no reminder goes out. `wake` and `sleep` are the wake flow's

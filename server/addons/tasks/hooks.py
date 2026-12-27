@@ -115,6 +115,15 @@ async def on_car(user: User, data: Dict[str, Any]) -> None:
     await triggers.fire(user, "car", action=action)
 
 
+@addon.on("core.signal.train")
+async def on_train(user: User, data: Dict[str, Any]) -> None:
+    action = str(data.get("action") or "")
+    if data.get("late"):
+        triggers.record_transition(user, "train", action.strip().lower())
+        return
+    await triggers.fire(user, "train", action=action)
+
+
 @addon.on("core.user.woke")
 async def on_wake(user: User, data: Dict[str, Any]) -> None:
     await triggers.fire(user, "wake")
@@ -129,7 +138,8 @@ async def on_project_deleted(user: User, data: Dict[str, Any]) -> None:
 # --- Now: reminders that fired --------------------------------------------------------
 
 _FIRED_PHRASE = {"time": "due", "location_arrive": "arrived", "location_leave": "left",
-                 "car_enter": "in the car", "car_leave": "out of the car", "wake": "on waking"}
+                 "car_enter": "in the car", "car_leave": "out of the car", "train_enter": "on the train",
+                 "train_leave": "off the train", "wake": "on waking"}
 
 
 def due_reminders(user: User, now: datetime.datetime, hidden: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -260,6 +270,9 @@ def reminder_day_items(user: User, ctx: NowContext) -> List[DayItem]:
             out.append(DayItem(t["title"], "reminder", slot=f"place:{event}:{loc['location']}", fields=fields))
         if trig.get("car"):
             out.append(DayItem(t["title"], "reminder", slot="car:leave" if trig["car"] == "leave" else "car:enter",
+                               fields=fields))
+        if trig.get("train"):
+            out.append(DayItem(t["title"], "reminder", slot="train:leave" if trig["train"] == "leave" else "train:enter",
                                fields=fields))
         if trig.get("wake"):
             out.append(DayItem(t["title"], "reminder", slot="wake", fields=fields))
@@ -664,7 +677,7 @@ def _review(user: User, now: datetime.datetime) -> Section:
         trig = cards.loads(t["triggers"], {})
         trig = trig if isinstance(trig, dict) else {}
         if age is not None and age >= STALE_DAYS and not _future_time_trigger(trig, now):
-            waiting = [k for k in ("location", "car", "wake") if trig.get(k)]
+            waiting = [k for k in ("location", "car", "train", "wake") if trig.get(k)]
             item(t, "stale", [f"untouched {age} days", f"waits for a {'/'.join(waiting)} trigger" if waiting else ""])
     stats = {"done": len(done), "done_titles": [d["title"] for d in done[:8]], "created": created, "open": len(tasks)}
     if any(authorship.marks(d, service.TEXT_COLUMNS) for d in done[:8]):  # the prompt frames an app's titles

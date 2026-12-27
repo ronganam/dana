@@ -110,6 +110,8 @@ data class LiveActivity(
     val alert: String = "",
     /** It waits for the user: one of the things that need them (server docs/shade.md). */
     val needs: Boolean = false,
+    /** Its [alert] must not be missed (get off now): the phone buzzes until it is answered (`push/LiveAlert.kt`). */
+    val insist: Boolean = false,
     val endsAt: String = "",
     val ended: Boolean = false,
     val final: LiveFinal? = null,

@@ -100,6 +100,8 @@
     renderList(first);
     if (S.selected && !S.dirty) { S.draft = C.editorState(task(S.selected), S.zones, fallback()); renderEditor(); }
   }
+  /** The user has an add-on that follows their trains, so a reminder can wait for one. */
+  const onTrains = () => (((A.me && A.me()) || {}).moments || []).includes("train");
   const task = (id) => S.tasks.find((x) => x.id === id) || null;
   const put = (id, body) => A.json("PUT", `/api/tasks/${encodeURIComponent(id)}`, body);
   const ok = (r) => r.status >= 200 && r.status < 300;
@@ -326,6 +328,7 @@
               ${sw("home", "Arriving home", home ? "" : "Add your Home in Settings → Zones", d.home, !home && !d.home)}
               ${d.place ? sw("place", placeText, "", true, false) : ""}
               ${sw("car", d.car === "leave" ? "Getting out of the car" : "In the car", "", Boolean(d.car), false)}
+              ${onTrains() || d.train ? sw("train", "On the train", "", d.train === "enter", false) + sw("offtrain", "Getting off the train", "", d.train === "leave", false) : ""}
             </div>
           </section>
           <section class="tk-ed-sec">
@@ -500,6 +503,8 @@
         if (k === "home") { S.draft.home = t.checked; if (t.checked) S.draft.place = null; }
         if (k === "place" && !t.checked) S.draft.place = null;
         if (k === "car") S.draft.car = t.checked ? (S.draft.car || "enter") : null;
+        if (k === "train") S.draft.train = t.checked ? "enter" : null;
+        if (k === "offtrain") S.draft.train = t.checked ? "leave" : null;
         markDirty(); renderEditor();
       }
     });

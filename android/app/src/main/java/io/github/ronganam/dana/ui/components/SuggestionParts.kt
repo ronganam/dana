@@ -114,6 +114,7 @@ fun describeTriggers(triggers: Triggers?): List<String> {
         if (place.isNotBlank()) out += "📍 ${if (loc.event == "leave") "Leave" else "Arrive"} ${place.replaceFirstChar { it.uppercase() }}"
     }
     triggers.car?.takeIf { it.isNotBlank() }?.let { out += if (it == "leave") "🚗 Leaving the car" else "🚗 Getting in the car" }
+    triggers.train?.takeIf { it.isNotBlank() }?.let { out += if (it == "leave") "🚆 Off the train" else "🚆 On the train" }
     if (triggers.wake == true) out += "☀️ When I wake up"
     return out
 }
@@ -748,7 +749,8 @@ fun SuggestionEditSheet(
                         time = reminder.trim().takeIf { reminder.isNotBlank() },
                         location = if (placeOn) LocationTrigger(placeZone, placeEvent) else null,
                         car = carEvent.takeIf { carOn },
-                        wake = true.takeIf { wakeOn }
+                        wake = true.takeIf { wakeOn },
+                        train = suggestion.triggers.train
                     )
                     onCreate(SuggestionEdits.Task(title.trim(), due.trim().ifEmpty { null }, priority, group.ifBlank { null }, triggers))
                 },

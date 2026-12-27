@@ -27,6 +27,7 @@ FITS_HOURS = (8, 22)
 LANES_MAX = 3
 SOON = 30                    # minutes before it starts, something is what the day says
 PACKED_HOURS, PACKED_SHARE = 2, 0.75
+GOING = ("event", "trip", "leave", "train")  # what the user has to be somewhere for
 WAITS_HOURS = 12             # a message older than this is no headline
 
 
@@ -60,7 +61,7 @@ def _isolated(text: str) -> str:
 
 def _block(key: str, item: Dict[str, Any], start: datetime.datetime, end: Optional[datetime.datetime], **more: Any) -> Dict[str, Any]:
     out: Dict[str, Any] = {"key": key, "title": item["title"], "kind": item["kind"], "start": start, "end": end}
-    for name in ("ref", "note"):
+    for name in ("ref", "note", "open"):
         if item.get(name):
             out[name] = item[name]
     out.update({k: v for k, v in more.items() if v})
@@ -70,7 +71,7 @@ def _block(key: str, item: Dict[str, Any], start: datetime.datetime, end: Option
 def _of_today(shown: Dict[str, Any], now: datetime.datetime) -> List[Dict[str, Any]]:
     out = []
     for n, item in enumerate(shown["happening"]):
-        out.append(_block(f"now:{n}", item, _at(item.get("start")) or now, _at(item.get("end")), on=True))
+        out.append(_block(f"now:{n}", item, _at(item.get("start")) or now, _at(item.get("end")), on=True, about=item.get("about")))
     for p in shown["ahead"]:
         at = _at(p.get("at"))
         if at is None:
@@ -190,6 +191,10 @@ def way_home(leave: Optional[routine.Usual], arrive: Optional[routine.Usual], sh
         start, end = _at(item.get("start")), _at(item.get("end"))
         if item["kind"] == "event" and start and end and start < arrive.at and end > leave.at:
             return None
+    # A train around then is the way home, and it says exactly when.
+    rides = [(_at(p.get("at")), _at(i.get("end"))) for p in shown["ahead"] for i in p["items"] if i["kind"] == "train"]
+    if any(s and e and s < arrive.at + 60 * MINUTE and e > leave.at - 60 * MINUTE for s, e in rides):
+        return None
     return {"key": "way_home", "title": "The way home", "kind": "trip", "start": leave.at, "end": arrive.at, "about": True,
             "note": f"You usually leave {_isolated(place)} about then"}
 
@@ -254,7 +259,7 @@ def moment(shown: Dict[str, Any], drawn: Dict[str, Any], needs: List[Dict[str, A
     # What starts or must be left for within the half hour.
     for b in blocks:
         start = _at(b["start"])
-        if start is None or b.get("on") or b.get("about") or b["kind"] not in ("event", "trip", "leave"):
+        if start is None or b.get("on") or b.get("about") or b["kind"] not in GOING:
             continue
         if start - now > SOON * MINUTE:
             break
@@ -263,9 +268,15 @@ def moment(shown: Dict[str, Any], drawn: Dict[str, Any], needs: List[Dict[str, A
             out.update(tone="event", scene="event")
             note = b.get("note") or f"Until {b['until']}" if b.get("until") else ""
             return said(f"{_isolated(title)} at {b['time']}", cards.clip(note, 60), until=b["start"], block=b["key"])
+        if b["kind"] == "train":
+            out["scene"] = "train"
+            return said(f"Train at {b['time']}", cards.clip(b.get("note") or b["title"], 60), until=b["start"], block=b["key"])
         out["scene"] = "train" if train else "road"
         return said(f"Leave at {b['time']}", cards.clip(b["title"], 60), until=b["start"], block=b["key"])
-    on = next((b for b in blocks if b.get("on")), None)
+    on = next((b for b in blocks if b.get("on") and not b.get("about")), None)
+    if on and on["kind"] == "train":
+        out["scene"] = "train"
+        return said(cards.clip(on["title"], 28), f"Arrives {on['until']}", until=on.get("end"), block=on["key"])
     if on and on.get("until"):
         out.update(tone="event", scene="event")
         return said(cards.clip(on["title"], 28), f"Until {on['until']}", until=on.get("end"), block=on["key"])
@@ -283,7 +294,7 @@ def moment(shown: Dict[str, Any], drawn: Dict[str, Any], needs: List[Dict[str, A
     packed = _busy(blocks)
     if packed:
         return said(f"A packed {_part(packed[0])}", f"Busy from {_clock(packed[0])} to {_clock(packed[1])}")
-    ahead = next((b for b in blocks if b["kind"] in ("event", "trip", "leave")), None)
+    ahead = next((b for b in blocks if b["kind"] in GOING and not b.get("on")), None)
     if ahead is None:
         rest = "today" if now.hour < 17 else "this evening"
         return said(f"Nothing planned {rest}", weather or (f"{len(blocks)} reminders to come" if len(blocks) > 1 else ""))

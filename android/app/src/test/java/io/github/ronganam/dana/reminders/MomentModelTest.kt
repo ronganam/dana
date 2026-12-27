@@ -11,6 +11,7 @@ import io.github.ronganam.dana.ui.screens.reminders.listSummary
 import io.github.ronganam.dana.ui.screens.reminders.dropPhrase
 import io.github.ronganam.dana.ui.screens.reminders.momentGroupOf
 import io.github.ronganam.dana.ui.screens.reminders.momentSections
+import io.github.ronganam.dana.ui.screens.reminders.sentence
 import io.github.ronganam.dana.ui.screens.reminders.remindWhens
 import io.github.ronganam.dana.ui.screens.reminders.reminderRowWords
 import io.github.ronganam.dana.ui.screens.reminders.rowLine
@@ -187,5 +188,17 @@ class MomentModelTest {
         assertEquals("Due Fri 11 Dec", whenTitle("Dana will not remind you. It is due Fri 11 Dec."))
         assertEquals("No moment set", whenTitle("Dana will not remind you. Pick a moment so it reaches you."))
         assertEquals("At 21:00 today", whenTitle("Dana reminds you at 21:00 today."))
+    }
+
+    @Test
+    fun theTrainIsAMomentLikeTheCar() {
+        val t = task("t", """{"train":"enter"}""")
+        assertEquals(listOf(RemindWhen.Train(leave = false)), remindWhens(t))
+        assertEquals("Dana reminds you once you are on the train.", sentence(t, LocalDateTime.of(2026, 12, 27, 8, 0)))
+        assertEquals("leave", t.triggers.with(RemindWhen.Train(leave = true)).train)
+        assertTrue(t.triggers.without(RemindWhen.Train(false)).isEmpty)
+        assertEquals(RemindWhen.Train(false).toTriggers(), io.github.ronganam.dana.data.models.Triggers.of(ApiJson.encodeToJsonElement(io.github.ronganam.dana.data.models.TriggersSerializer, t.triggers)))
+        assertTrue(anytimeMoments(emptyList()).none { it is RemindWhen.Train })
+        assertEquals(RemindWhen.Train(true), anytimeMoments(emptyList(), train = true).last())
     }
 }

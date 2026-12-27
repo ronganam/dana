@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.22.1",
+   "dana_version": "10.22.2",
    "entries": [
     {
      "author": "Someone",
@@ -13410,6 +13410,7 @@
     "he",
     "en"
    ],
+   "moments": [],
    "name": "Robin Levi",
    "speech": {
     "live": false,
@@ -13441,6 +13442,7 @@
    "languages": [
     "en"
    ],
+   "moments": [],
    "name": "Bob Builder",
    "speech": {
     "live": false,

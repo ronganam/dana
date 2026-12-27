@@ -15,13 +15,14 @@ import datetime
 import json
 import os
 import sys
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("day_test")
 os.environ["TIMEZONE"] = "Asia/Jerusalem"
 os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
-from core import clock, db, now as now_mod, now_hidden, routine, speak_store, undo, users, zones
+from core import clock, day as day_mod, db, now as now_mod, now_hidden, routine, speak_store, undo, users, zones
 from core.db import get_db_connection
 from addons import bootstrap as addons_bootstrap
 from addons.tasks.groups import ensure_default_groups_for_everyone
@@ -284,6 +285,29 @@ async def test_someday():
     check("drop, undone: back with today's offer", row("t-worn") and (await line())["someday"]["suggestion"])
 
 
+def test_trains():
+    """An add-on's train (@addon.day_items): kept while it is under way, and the moment of what waits for one."""
+    stand(at(15, 9, 30))
+    now = clock.now()
+    ride = lambda title, a, b, **more: day_mod.DayItem(title, "train", at=a, fields={"until": b, "open": "/trains", **more})  # noqa: E731
+    items = [ride("Train to work", at(15, 9, 18), at(15, 9, 57)), ride("Train home", at(15, 18, 27), at(15, 19, 11)),
+             day_mod.DayItem("Read the report", "reminder", slot="train:enter", fields={"task_id": "t-on"}),
+             day_mod.DayItem("Get milk", "reminder", slot="train:leave", fields={"task_id": "t-off"})]
+    with patch.object(day_mod, "_day_items", lambda user, ctx: items):
+        shown = day_mod.ahead(OWNER, now, [], None, set())
+        happening = shown["happening"][0]
+        points = {p["items"][0]["title"]: (p.get("label", ""), p.get("time")) for p in shown["ahead"]}
+        check("a train under way is what is happening, with its times and its page",
+              (happening["title"], happening["start"][11:16], happening["until"], happening["open"]) == ("Train to work", "09:18", "09:57", "/trains"), happening)
+        check("on the train: at the next departure; off the train: when this one arrives", points == {
+            "Train home": ("", "18:27"), "Read the report": ("When you're on the train", "18:27"),
+            "Get milk": ("When you get off the train", "09:57")}, points)
+        items[:] = items[2:]
+        shown = day_mod.ahead(OWNER, now, [], None, set())
+        check("without a train today they still wait for one", [(p["label"], p.get("time")) for p in shown["ahead"]] == [
+            ("When you're on the train", None), ("When you get off the train", None)], shown["ahead"])
+
+
 async def main():
     seed()
     shown = await test_line()
@@ -300,6 +324,7 @@ async def main():
           FIXTURE.exists() and json.loads(FIXTURE.read_text()) == {"line": shown})
     await test_times()
     await test_someday()
+    test_trains()
     passed = sum(1 for _, ok in results if ok)
     print(f"\n{passed}/{len(results)} passed")
     sys.exit(0 if passed == len(results) else 1)

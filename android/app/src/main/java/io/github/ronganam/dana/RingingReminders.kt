@@ -13,7 +13,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 /**
  * One reminder that rings: an entry of a `reminder` push event's `reminders`
  * (server `docs/notifications.md`). [triggerType] is time, location_arrive,
- * location_leave, car_enter, car_leave, wake or watch; [text] is what the
+ * location_leave, car_enter, car_leave, train_enter, train_leave, wake or watch; [text] is what the
  * server says about why it rang (a watch's words).
  */
 @Serializable
@@ -125,6 +125,8 @@ fun triggerWords(triggerType: String): String = when (triggerType.lowercase()) {
     "location_leave" -> "Leaving"
     "car_enter" -> "Getting into the car"
     "car_leave" -> "Getting out of the car"
+    "train_enter" -> "On the train"
+    "train_leave" -> "Off the train"
     "wake" -> "On waking"
     "watch" -> "A watch"
     else -> triggerType.replace("_", " ").replaceFirstChar { it.uppercase() }

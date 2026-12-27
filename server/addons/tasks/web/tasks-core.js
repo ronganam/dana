@@ -94,6 +94,7 @@
       }
     }
     if (trig.car) out.push({ kind: "car", text: trig.car === "leave" ? "Getting out of the car" : "Getting into the car" });
+    if (trig.train) out.push({ kind: "train", text: trig.train === "leave" ? "Getting off the train" : "On the train" });
     return out;
   }
 
@@ -105,7 +106,7 @@
     const ms = moments(task, now);
     const at = ms.find((m) => m.kind === "time");
     const wake = ms.some((m) => m.kind === "wake");
-    const place = ms.some((m) => m.kind === "place" || m.kind === "car");
+    const place = ms.some((m) => ["place", "car", "train"].includes(m.kind));
     if (!at && !wake && !place) {
       const due = wall(task && (task.due_date || task.dueDate));
       if (!due) return "none";
@@ -244,7 +245,7 @@
     return p ? `${p.y}-${pad(p.mo)}-${pad(p.d)}` : "";
   }
 
-  /** What the editor starts from for `task`: {title, notes, priority, group, time, due, wake, home, car, place}.
+  /** What the editor starts from for `task`: {title, notes, priority, group, time, due, wake, home, car, train, place}.
    *  `time` / `due` are "" when unset; `place` is a place trigger that is not arriving home (kept as its own
    *  toggle), `home` whether it arrives at the Home zone. */
   function editorState(task, zones, fallback = "general") {
@@ -263,14 +264,15 @@
       wake: Boolean(trig.wake),
       home: isHome,
       car: trig.car === "enter" || trig.car === true ? "enter" : trig.car === "leave" ? "leave" : null,
+      train: trig.train ? (trig.train === "leave" ? "leave" : "enter") : null,
       place: loc && !isHome ? { location: String(loc.location), event: loc.event === "leave" ? "leave" : "arrive" } : null,
     };
   }
 
-  const MANAGED = ["time", "location", "car", "wake"];
+  const MANAGED = ["time", "location", "car", "train", "wake"];
 
   /** The `triggers` a save sends: the task's other keys kept as they were, then the editor's moments — a time,
-   *  waking, one place (arriving home wins over another place), the car. */
+   *  waking, one place (arriving home wins over another place), the car, the train. */
   function triggersFrom(old, s) {
     const out = {};
     for (const [k, v] of Object.entries(old || {})) if (!MANAGED.includes(k)) out[k] = v;
@@ -279,6 +281,7 @@
     if (s.home) out.location = { location: s.homeName || "home", event: "arrive" };
     else if (s.place) out.location = { location: s.place.location, event: s.place.event || "arrive" };
     if (s.car) out.car = s.car;
+    if (s.train) out.train = s.train;
     return out;
   }
 

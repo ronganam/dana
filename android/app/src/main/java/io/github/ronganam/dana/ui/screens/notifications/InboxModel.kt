@@ -219,6 +219,7 @@ object InboxModel {
         if (t.wake == true) bits += "on waking"
         t.location?.location?.let { bits += "${if (t.location.event == "leave") "leaving" else "arriving"} $it" }
         t.car?.let { bits += if (it == "leave") "leaving the car" else "in the car" }
+        t.train?.let { bits += if (it == "leave") "off the train" else "on the train" }
         val action = when {
             s.kind == "event" -> "Add to calendar"
             s.kind == "task_update" -> "Add to the reminder"

@@ -69,6 +69,12 @@ check("due words", C.dueWords("2026-11-18", NOW) === "Due today" && C.dueWords("
 
 // Moments: the server's when it sent one, the same rule without it.
 const m = (t) => C.momentOf(t, NOW);
+{
+  const t = { status: "needs_action", triggers: { train: "leave" } };
+  check("the train: in words, among the places, kept by a save",
+    C.moments(t, NOW)[0].text === "Getting off the train" && C.momentOf(t, NOW) === "places"
+    && C.editorState(t, []).train === "leave" && eq(C.triggersFrom({}, { train: "enter" }), { train: "enter" }));
+}
 check("moment computed: a time later today → today; passed alone → late; wake (+car) → on waking; a place → places",
   m(tasks[0]) === "today" && m(tasks[6]) === "late" && m(tasks[2]) === "on_waking" && m(tasks[1]) === "places");
 check("moment computed: no moment → by due date (late / today / later) or none; a later time → later; done → null",
@@ -131,7 +137,7 @@ check("home zone: is_home / zone.home, else one named home, else none",
 const st = C.editorState({ ...tasks[2], description: "Q4", priority: "High" }, zones, "general");
 check("editor state: notes, priority, list, moments; no time / due date stays empty",
   st.notes === "Q4" && st.priority === "high" && st.group === "g-work" && st.time === "" && st.due === ""
-  && st.wake === true && st.car === "enter" && st.home === false && st.place === null);
+  && st.train === null && st.wake === true && st.car === "enter" && st.home === false && st.place === null);
 const sh = C.editorState(tasks[1], zones);
 const so = C.editorState({ triggers: { location: { location: "gym", event: "leave" } } }, zones);
 check("editor state: arriving home is the Home toggle; another place is kept as its own",

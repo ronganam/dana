@@ -143,13 +143,13 @@ async def standing_act(user: User, ref: str, action: str, args: Dict[str, Any], 
 
 
 def _place_slot(trigger: Dict[str, Any]) -> str:
-    """The day line's moment of a place or car trigger ("" for any other event)."""
+    """The day line's moment of a place, car or train trigger ("" for any other event)."""
     kind, sep, signal = str(trigger.get("event_type") or "").rpartition(".")
-    if kind != "core.signal" or signal not in ("location", "car"):
+    if kind != "core.signal" or signal not in ("location", "car", "train"):
         return ""
     where = {str(w.get("field")): str(w.get("value") or "") for w in trigger.get("where") or [] if w.get("op") == "eq"}
-    if signal == "car":
-        return "car:leave" if where.get("action") == "leave" else "car:enter"
+    if signal in ("car", "train"):
+        return f"{signal}:leave" if where.get("action") == "leave" else f"{signal}:enter"
     if where.get("action") not in ("arrive", "leave") or not where.get("zone"):
         return ""
     return f"place:{where['action']}:{where['zone']}"

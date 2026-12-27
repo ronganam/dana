@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Train
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ fun SourceKind.icon(): ImageVector = when (this) {
     SourceKind.Notification -> Icons.Outlined.Notifications
     SourceKind.Place -> Icons.Outlined.Place
     SourceKind.Car -> Icons.Outlined.DirectionsCar
+    SourceKind.Train -> Icons.Outlined.Train
     SourceKind.Money -> Icons.Outlined.AccountBalanceWallet
     SourceKind.Time -> Icons.Outlined.Schedule
     SourceKind.Task -> Icons.Outlined.TaskAlt
@@ -85,7 +87,7 @@ fun SourceKind.icon(): ImageVector = when (this) {
 fun SourceKind.hue(): Hue = when (this) {
     SourceKind.Money, SourceKind.Call -> Hue.SAGE
     SourceKind.Message, SourceKind.Notification, SourceKind.Email -> Hue.TEAL
-    SourceKind.Time, SourceKind.Task, SourceKind.Wake, SourceKind.Car -> Hue.AMBER
+    SourceKind.Time, SourceKind.Task, SourceKind.Wake, SourceKind.Car, SourceKind.Train -> Hue.AMBER
     SourceKind.Home, SourceKind.Place, SourceKind.Page -> Hue.SKY
 }
 

@@ -46,7 +46,8 @@ import java.io.IOException
  *
  * - running → one ongoing notification per activity (tag `live:<id>`),
  *   silent on `live_<addon>`; a new non-empty `alert` re-posts it once on
- *   `live_<addon>_alert`.
+ *   `live_<addon>_alert`; one that must not be missed (`insist`) goes to
+ *   [LiveAlert] instead, which buzzes until it is answered.
  * - waiting for the user (`needs`) → in the group of what needs them ([Shade]).
  * - ended or missing from the list → cancelled: how it ended is in "Good to know", or needs the user when it failed.
  *
@@ -170,7 +171,7 @@ object LiveActivities {
         for (a in list) {
             val was = shown[a.id]
             when {
-                !a.ended -> steps += Step.Live(a, alert = a.alert.isNotEmpty() && a.alert != was?.alert)
+                !a.ended -> steps += Step.Live(a, alert = a.alert.isNotEmpty() && a.alert != was?.alert && !a.insist)
                 was != null && was.live -> steps += Step.Cancel(a.id)
             }
         }
@@ -275,6 +276,7 @@ object LiveActivities {
             val shown = loadShown(context)
             val nm = manager(context)
             plan(shown, list).forEach { apply(context, nm, it) }
+            LiveAlert.follow(context, shown, list)
             saveShown(context, nextShown(shown, list))
             saveCache(context, list)
         }
@@ -297,12 +299,14 @@ object LiveActivities {
             val cache = loadCache(context)
             if (a == null) {
                 cancel(nm, id)
+                LiveAlert.stop(context, id)
                 saveShown(context, shown - id)
                 saveCache(context, cache.filter { it.id != id })
                 return
             }
             val mine = shown.filterKeys { it == id }
             plan(mine, listOf(a)).forEach { apply(context, nm, it) }
+            LiveAlert.follow(context, mine, listOf(a), only = id)
             saveShown(context, shown - id + nextShown(mine, listOf(a)))
             val i = cache.indexOfFirst { it.id == id }
             saveCache(context, if (i < 0) listOf(a) + cache else cache.toMutableList().also { it[i] = a })

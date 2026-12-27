@@ -20,7 +20,7 @@ import java.util.Locale
  */
 
 /** What starts a watch, for its source node's glyph. */
-enum class SourceKind { Message, Email, Notification, Place, Car, Money, Time, Task, Call, Wake, Home, Page }
+enum class SourceKind { Message, Email, Notification, Place, Car, Train, Money, Time, Task, Call, Wake, Home, Page }
 
 /** A watch's circuit: When → Rule → AI check (when it has one) → Then, each in a few words. */
 data class Circuit(
@@ -62,6 +62,7 @@ internal fun sourceKind(t: WatchTrigger?): SourceKind {
         type.contains("whatsapp") || type.contains("telegram") -> SourceKind.Message
         type == "core.signal.location" -> SourceKind.Place
         type == "core.signal.car" -> SourceKind.Car
+        type == "core.signal.train" -> SourceKind.Train
         type.startsWith("money.") -> SourceKind.Money
         type.startsWith("tasks.") -> SourceKind.Task
         type.startsWith("pages.") -> SourceKind.Page
@@ -80,6 +81,7 @@ private fun sourceWords(t: WatchTrigger, kind: SourceKind): String {
             when (cond("action")) { "leave" -> "Leaving $zone"; "arrive" -> "Arriving at $zone"; else -> zone }
         }
         SourceKind.Car -> when (cond("action")) { "enter" -> "Getting in the car"; "leave" -> "Leaving the car"; else -> "The car" }
+        SourceKind.Train -> when (cond("action")) { "enter" -> "On the train"; "leave" -> "Off the train"; else -> "The train" }
         SourceKind.Money -> when (cond("direction")) { "out" -> "Money out"; "in" -> "Money in"; else -> "A transaction" }
         SourceKind.Email -> "Email"
         SourceKind.Message -> "Message"

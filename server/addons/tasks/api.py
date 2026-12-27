@@ -210,6 +210,8 @@ async def snooze_task_api(request: web.Request) -> web.Response:
         elif snooze_type == "car":
             action = data.get("action", "enter").strip().lower()
             triggers["car"] = action
+        elif snooze_type == "train":
+            triggers["train"] = "leave" if str(data.get("action") or "").strip().lower() == "leave" else "enter"
         elif snooze_type == "wake":
             triggers["wake"] = True
         else:

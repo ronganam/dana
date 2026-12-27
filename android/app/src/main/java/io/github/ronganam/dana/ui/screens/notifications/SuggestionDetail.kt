@@ -339,4 +339,5 @@ private fun momentWords(t: Triggers): String? = buildList {
     if (t.wake == true) add("On waking")
     t.location?.location?.let { add("${if (t.location.event == "leave") "Leaving" else "Arriving"} ${isolate(it)}") }
     t.car?.let { add(if (it == "leave") "Leaving the car" else "Getting in the car") }
+    t.train?.let { add(if (it == "leave") "Off the train" else "On the train") }
 }.joinToString(" · ").ifEmpty { null }

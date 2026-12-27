@@ -77,7 +77,8 @@ fun ReminderBoard(viewModel: MainViewModel, onMoments: (String) -> Unit, onSugge
 
     val open = remember(tasks) { tasks.filter(::isOpen) }
     val sections = remember(open, now) { momentSections(open, now) }
-    val anytime = remember(zones) { anytimeMoments(zones) }
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val anytime = remember(zones) { anytimeMoments(zones, train = io.github.ronganam.dana.data.network.Me.cached(app)?.train == true) }
 
     Column(Modifier.fillMaxSize()) {
         PageHeader(

@@ -7,7 +7,7 @@
 - ``needs``: the same, one entry per thing, with its count: what every device shows as "Needs you", and ``know``: what
   is good to know and not seen yet (core/shade.py);
 - ``earlier``: what happened since the day began, by Dana and by the user;
-- ``happening``: the events going on now;
+- ``happening``: what is going on now: events, and what an add-on says takes until later (a train);
 - ``ahead``: the points still to come, at their time, and the moments ("When you leave Work") where the user's own
   routine puts them (``core/routine.py``);
 - ``anytime``: today without a time;
@@ -303,6 +303,9 @@ def ahead(user: User, now: datetime.datetime, events: List[Dict[str, Any]], ctx:
             put(began, _event_item(e), n)
 
     items = _day_items(user, ctx)
+    # Today's trains, for what waits for one: (item, when it arrives).
+    rides = sorted(((i, off) for i in items if i.kind == "train" and i.at is not None
+                    for off in [cards.parse_local(i.fields.get("until"))] if off and i.at < end), key=lambda r: r[0].at)
     places: Optional[_Places] = None
 
     def where() -> _Places:
@@ -323,9 +326,15 @@ def ahead(user: User, now: datetime.datetime, events: List[Dict[str, Any]], ctx:
             continue
         ends = cards.parse_local(i.fields.get("until")) if i.fields.get("until") else None
         item = _item(i.title, i.kind, ref, note=i.fields.get("note"), by=i.fields.get("by"),
-                     until=ends.strftime("%H:%M") if ends else None, end=ends.isoformat(timespec="minutes") if ends else None)
+                     until=ends.strftime("%H:%M") if ends else None, end=ends.isoformat(timespec="minutes") if ends else None,
+                     open=i.fields.get("open"))
         slot = i.slot
         if not slot:
+            if i.at is not None and ends is not None and i.at <= now < ends:
+                # Under way, like an event: a train the user is on.
+                happening.append({**item, "start": i.at.astimezone(now.tzinfo).isoformat(timespec="minutes"),
+                                  **({"about": True} if i.fields.get("about") else {})})
+                continue
             if i.at is None or i.at < now or i.at >= after:
                 continue
             put(i.at.astimezone(now.tzinfo), item, n)
@@ -341,6 +350,12 @@ def ahead(user: User, now: datetime.datetime, events: List[Dict[str, Any]], ctx:
         elif slot.startswith("car:"):
             label = "When you get out of the car" if slot.endswith("leave") else "When you get in the car"
             points.setdefault(slot, _Point(slot, end, label)).items.append(item)
+        elif slot.startswith("train:"):
+            off = slot.endswith("leave")
+            ride = next(((i.at, end) for i, end in rides if (end if off else i.at) > now), None)
+            label = "When you get off the train" if off else "When you're on the train"
+            time = (ride[1] if off else ride[0]).astimezone(now.tzinfo) if ride else None
+            points.setdefault(slot, _Point(slot, time or end, label, time=time)).items.append(item)
         elif slot == SLOT_WAY_HOME:
             here = where().here
             if not where().home or here is None or where().at(where().home):

@@ -162,12 +162,13 @@ internal data class TrackBlockWire(
     val note: OptString = null,
     val on: Boolean = false,
     val about: Boolean = false,
-    val label: OptString = null
+    val label: OptString = null,
+    val open: OptString = null
 ) {
     fun toModel(): TrackBlock? = title?.let { t ->
         clock(start)?.let { s ->
             val count = lanes.coerceAtLeast(1)
-            TrackBlock(key ?: "$start:$t", t, kind.orEmpty(), s, clock(end)?.takeIf { it.isAfter(s) }, lane.coerceIn(0, count - 1), count, ref?.toModel(), note, on, about, label)
+            TrackBlock(key ?: "$start:$t", t, kind.orEmpty(), s, clock(end)?.takeIf { it.isAfter(s) }, lane.coerceIn(0, count - 1), count, ref?.toModel(), note, on, about, label, open?.takeIf { it.isNotBlank() })
         }
     }
 }

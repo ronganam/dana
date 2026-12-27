@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Train
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +52,7 @@ fun momentIcon(w: RemindWhen): ImageVector? = when (w) {
     is RemindWhen.At -> Icons.Outlined.Schedule
     is RemindWhen.Place -> if (isHomeZone(w.zone)) Icons.Outlined.Home else Icons.Outlined.Place
     is RemindWhen.Car -> Icons.Outlined.DirectionsCar
+    is RemindWhen.Train -> Icons.Outlined.Train
     RemindWhen.Wake -> Icons.Outlined.WbSunny
 }
 

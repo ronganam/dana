@@ -1,7 +1,8 @@
 """Signals: facts about a user and the sources they come from (docs/signals.md).
 
 A signal is one kind of fact: ``wake``, ``screen``, ``car``, ``location``,
-``sleep``, ``weather``. Its sources are the addons that declare
+``sleep``, ``weather``, ``train`` (on or off a train: only with an add-on that
+follows trains). Its sources are the addons that declare
 ``@addon.provide("signal.<name>", rank=, source=, label=)``: a plain function
 ``f(user) -> str`` that says what is missing before that source can deliver
 the signal for the user ("" when it can). Ranked lower ``rank`` first. The
@@ -16,12 +17,12 @@ never a track). A source is **recent** when it delivered within
 from) is the highest-ranked recent one, else the highest-ranked one that is
 set up.
 
-Event signals (``wake``, ``car``, ``location``, ``sleep``) go through
+Event signals (``wake``, ``car``, ``location``, ``sleep``, ``train``) go through
 :func:`deliver`: an event from a source is ignored while a higher-ranked
 source is recent for that user (still recorded), so two sources never both
 fire a reminder. An accepted ``car`` / ``location`` event is
 emitted as ``core.signal.car`` (``action``: enter | leave, ``source``,
-``late``) / ``core.signal.location`` (``action``: arrive | leave, ``zone`` and ``target``:
+``late``; ``core.signal.train`` the same) / ``core.signal.location`` (``action``: arrive | leave, ``zone`` and ``target``:
 the zone's name, ``source``, ``late``); ``late`` marks an event that happened
 more than :data:`LATE_MINUTES` before it arrived (the tasks addon records the
 transition but sends no reminder). The wake flow (core/wake.py) delivers
@@ -50,9 +51,11 @@ from core.users import User
 
 logger = logging.getLogger(__name__)
 
-SIGNALS = ("wake", "screen", "car", "location", "sleep", "weather")
+SIGNALS = ("wake", "screen", "car", "location", "sleep", "weather", "train")
+# Only there with an add-on that follows trains: a user without one is not shown it.
+OPTIONAL = ("train",)
 # Delivered as events (ranked in deliver); the others are read through providers.
-EVENT_SIGNALS = ("wake", "car", "location", "sleep")
+EVENT_SIGNALS = ("wake", "car", "location", "sleep", "train")
 # What a missing source means for the user (the self-check names these).
 NEEDED = ("wake", "car", "location")
 # The provider each data signal is read through.
@@ -142,6 +145,11 @@ def usable(user: User, signal: str) -> bool:
     return any(s.ready for s in sources(user, signal))
 
 
+def moments(user: User) -> List[str]:
+    """The event signals ``user`` has a source for: the moments a reminder of theirs can wait for (``GET /api/me``)."""
+    return [signal for signal in EVENT_SIGNALS if usable(user, signal)]
+
+
 def record(user: User, signal: str, source: str, detail: str = "",
            at: Optional[datetime.datetime] = None) -> None:
     """Remember that ``source`` delivered ``signal`` for ``user`` (``at``:
@@ -184,7 +192,7 @@ def deliver(user: User, signal: str, source: str, *, at: Optional[datetime.datet
         if start is not None and start < when:
             remember(user, "sleep", "asleep", start, source=source, late=late)
         remember(user, "sleep", "awake", when, source=source, late=late)
-    if signal in ("car", "location"):
+    if signal in ("car", "location", "train"):
         zone = target if signal == "location" else ""
         facts = place_facts(user, signal, action, zone, when)
         remember(user, signal, action, when, zone=zone, source=source, late=late)
@@ -206,6 +214,8 @@ def overview(user: User) -> List[Dict[str, Any]]:
     out = []
     for signal in SIGNALS:
         states = sources(user, signal)
+        if signal in OPTIONAL and not states:
+            continue
         current = active(user, signal) if states else None
         out.append({"signal": signal, "sources": [
             {"source": s.source, "label": s.label, "active": s.source == current, "last_at": _local_iso(s.last_at),
