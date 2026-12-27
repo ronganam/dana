@@ -55,7 +55,7 @@ class KeptWidget : DayGlance() {
         Show(s.kept["$id"], KeptSetupActivity.intent(context, id))
     }
 
-    override val sample = DpSize(220.dp, 150.dp)
+    override val sample = DpSize(220.dp, 136.dp)
 
     @Composable
     override fun Preview(s: WidgetState) = androidx.compose.runtime.CompositionLocalProvider(LocalLook provides s.look) { Show(WidgetSample.kept, Intent(LocalContext.current, KeptSetupActivity::class.java)) }
