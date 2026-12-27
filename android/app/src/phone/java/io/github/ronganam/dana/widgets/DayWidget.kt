@@ -138,24 +138,22 @@ class DayWidget : DayGlance() {
         val at = DayModel.placeAt(f, s.now)
         val offer = fit != null && at != null && height >= OFFER
         Box(GlanceModifier.fillMaxSize().padding(start = TEXT.dp, top = top.dp, end = 12.dp), contentAlignment = Alignment.TopStart) {
-            Column(GlanceModifier.height(height.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(f.words, style = style(W.inkSoft, SMALL, bold = true), maxLines = 1)
-                val put: @Composable () -> Unit = {
-                    Box(GlanceModifier.height(34.dp).cornerRadius(17.dp).background(W.surface).padding(horizontal = 12.dp).clickable(
-                        actionRunCallback<PlaceAction>(actionParametersOf(KeyId to fit!!.ref!!.id, KeyTitle to fit.title, KeyAt to formatTrigger(at!!)))
-                    ).says("Put ${fit.title} at ${at.format(HM)}"), contentAlignment = Alignment.Center) {
-                        Text("At ${at.format(HM)}", style = style(W.accent, SMALL, bold = true), maxLines = 1)
-                    }
+            val put: @Composable () -> Unit = {
+                Box(GlanceModifier.height(34.dp).cornerRadius(17.dp).background(W.surface).padding(horizontal = 12.dp).clickable(
+                    actionRunCallback<PlaceAction>(actionParametersOf(KeyId to fit!!.ref!!.id, KeyTitle to fit.title, KeyAt to formatTrigger(at!!)))
+                ).says("Put ${fit.title} at ${at.format(HM)}"), contentAlignment = Alignment.Center) {
+                    Text("At ${at.format(HM)}", style = style(W.accent, SMALL, bold = true), maxLines = 1)
                 }
-                if (offer && width < 260.dp && height >= OFFER + 34) {
-                    Text(isolate(fit!!.title), style = style(W.ink, SMALL), maxLines = 1)
-                    Spacer(GlanceModifier.height(4.dp))
-                    put()
-                } else if (offer) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(isolate(fit!!.title), style = style(W.ink, SMALL), maxLines = if (height >= OFFER + 16) 2 else 1, modifier = GlanceModifier.width(width - (TEXT + 12 + 12 + 84).dp))
-                    Gap()
-                    put()
+            }
+            // Narrow, the button stands under the words; else beside them, which an hour or two has the height for.
+            val under = offer && width < 260.dp && height >= OFFER + 46
+            Row(GlanceModifier.height(height.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Text(f.words, style = style(W.inkSoft, SMALL, bold = true), maxLines = 1)
+                    if (offer) Text(isolate(fit!!.title), style = style(W.ink, SMALL), maxLines = if (!under && height >= OFFER + 20) 2 else 1)
+                    if (under) { Spacer(GlanceModifier.height(4.dp)); put() }
                 }
+                if (offer && !under) { Gap(); put(); Gap(10.dp) }
             }
         }
     }
@@ -222,7 +220,7 @@ class DayWidget : DayGlance() {
         const val RAIL = 38f
         const val TEXT = 62f
         /** Free time this tall has room for what could go there. */
-        const val OFFER = 56f
+        const val OFFER = 44f
     }
 }
 
