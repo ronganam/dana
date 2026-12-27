@@ -33,6 +33,8 @@ fun DayScene(scene: String, colors: ToneColors, modifier: Modifier = Modifier) {
 
 private class Painter(val d: DrawScope, val c: ToneColors, val w: Float, val h: Float, val blink: Float) {
     val wide = w > 700
+    /** The sentence takes the whole top: the sun stands low. */
+    val narrow = w < 480
     /** The top of the ground. */
     val g = h - 34f
     /** What the figure's eyes and the ink on white things are. */
@@ -83,7 +85,7 @@ private class Painter(val d: DrawScope, val c: ToneColors, val w: Float, val h: 
 
     fun office() {
         val top = h - if (wide) 150 else 104
-        circle(w - if (wide) 90 else 62, if (wide) 86f else 80f, if (wide) 44f else 34f, c.sun)
+        if (narrow) circle(w - 46, h - 98, 28f, c.sun) else circle(w - if (wide) 90 else 62, if (wide) 86f else 80f, if (wide) 44f else 34f, c.sun)
         if (wide) city(Triple(w - 330, 70f, 50f), Triple(w - 90, 110f, 76f)) else city(Triple(w - 90, 110f, 60f))
         rect(w - 232, top, 116f, h - top + 20, 10f, if (dark) c.front else c.front)
         for (i in 0..2) for (j in 0 until if (wide) 3 else 2) rect(w - 214 + i * 30, top + 18 + j * 34, 20f, 20f, 5f, if (i == 0 && j == 0) c.sun else c.back)
@@ -92,16 +94,17 @@ private class Painter(val d: DrawScope, val c: ToneColors, val w: Float, val h: 
     }
 
     fun park() {
-        circle(w - if (wide) 110 else 66, if (wide) 90f else 82f, if (wide) 48f else 38f, c.sun)
+        if (narrow) circle(w - 40, h - 118, 28f, c.sun) else circle(w - if (wide) 110 else 66, if (wide) 90f else 82f, if (wide) 48f else 38f, c.sun)
         path(c.back) {
             moveTo(0f, h - 60); quadraticTo(w * .3f, h - 150, w * .62f, h - 78); quadraticTo(w * .94f, h - 6, w, h - 120); lineTo(w, h + 40); lineTo(0f, h + 40); close()
         }
         path(c.front) {
             moveTo(0f, h - 14); quadraticTo(w * .45f, h - 60, w * .7f, h - 82); quadraticTo(w * .95f, h - 104, w, h - 66); lineTo(w, h + 40); lineTo(0f, h + 40); close()
         }
-        rect(w - 84, h - 116, 10f, 66f, 5f, c.onSky)
-        circle(w - 79, h - 128, 34f, c.front)
-        if (wide) dana(w - 250, h - 150, 0.38f) else dana(w - 178, h - 128, 0.3f)
+        val tree = if (narrow) 0.7f else 1f
+        rect(w - 79 - 5 * tree, h - 50 - 66 * tree, 10f * tree, 66f * tree, 5f, c.onSky)
+        circle(w - 79, h - 50 - 78 * tree, 34f * tree, c.front)
+        if (narrow) dana(w - 168, h - 122, 0.27f) else if (wide) dana(w - 250, h - 150, 0.38f) else dana(w - 178, h - 128, 0.3f)
     }
 
     /** Dana's house, smaller where the sentence needs the room. */
@@ -117,15 +120,15 @@ private class Painter(val d: DrawScope, val c: ToneColors, val w: Float, val h: 
     fun hill() = path(c.back) { moveTo(0f, h - 46); quadraticTo(w * .4f, h - 100, w, h - 60); lineTo(w, h + 40); lineTo(0f, h + 40); close() }
 
     fun home() {
-        circle(w - 84, 84f, 40f, c.sun)
+        if (narrow) circle(w - 36, h - 104, 24f, c.sun) else circle(w - 84, 84f, 40f, c.sun)
         hill()
         house(c.sun)
         ground()
     }
 
     fun night() {
-        circle(w - 96, 88f, 42f, c.sun)
-        circle(w - 114, 78f, 38f, c.sky)
+        if (narrow) { circle(w - 36, h - 106, 24f, c.sun); circle(w - 46, h - 112, 22f, c.sky) }
+        else { circle(w - 96, 88f, 42f, c.sun); circle(w - 114, 78f, 38f, c.sky) }
         for ((x, y, r) in listOf(Triple(210f, 60f, 2.5f), Triple(40f, 140f, 2f), Triple(270f, if (wide) 150f else 48f, 2.5f), Triple(150f, 44f, 2f), Triple(20f, 60f, 2f)))
             circle(w - x, y, r, Color.White.copy(alpha = 0.8f))
         hill()
@@ -134,15 +137,16 @@ private class Painter(val d: DrawScope, val c: ToneColors, val w: Float, val h: 
     }
 
     fun event() {
-        val (cx, cy) = w - 104 to h - 148
+        val (cx, cy) = w - 104 to h - if (narrow) 96 else 148
         circle(w - 280, h - 60, if (wide) 70f else 38f, c.sun)
         if (wide) city(Triple(w - 420, 80f, 56f), Triple(w - 336, 56f, 92f))
-        rect(w - 172, h - 196, 136f, 220f, 12f, c.front)
-        circle(cx, cy, 38f, Color.White)
-        d.drawLine(c.front, Offset(cx, cy), Offset(cx - 11, cy - 17), 7f, StrokeCap.Round)
-        d.drawLine(c.front, Offset(cx, cy), Offset(cx - 29, cy - 17), 5f, StrokeCap.Round)
-        for (i in 0..2) for (j in 0..1) rect(w - 154 + i * 36, h - 94 + j * 30, 26f, 20f, 5f, if ((i + j) % 2 == 1) c.sun else c.back)
+        rect(w - if (narrow) 144 else 172, h - if (narrow) 130 else 196, if (narrow) 80f else 136f, 220f, 12f, c.front)
+        val k = if (narrow) 0.68f else 1f
+        circle(cx, cy, 38f * k, Color.White)
+        d.drawLine(c.front, Offset(cx, cy), Offset(cx - 11 * k, cy - 17 * k), 7f * k, StrokeCap.Round)
+        d.drawLine(c.front, Offset(cx, cy), Offset(cx - 29 * k, cy - 17 * k), 5f * k, StrokeCap.Round)
+        if (!narrow) for (i in 0..2) for (j in 0..1) rect(w - 154 + i * 36, h - 94 + j * 30, 26f, 20f, 5f, if ((i + j) % 2 == 1) c.sun else c.back)
         ground()
-        dana(w - 262, h - 92, 0.3f)
+        dana(w - if (narrow) 216 else 262, h - 92, 0.3f)
     }
 }

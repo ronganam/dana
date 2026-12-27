@@ -129,7 +129,7 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
         }
         SettingsGroup("App") {
             item {
-                LinkRow(SettingsPage.DISPLAY.title, "${ThemeSettings.mode.label} theme", Icons.Outlined.Palette) {
+                LinkRow(SettingsPage.DISPLAY.title, ThemeSettings.mode.label, Icons.Outlined.Palette) {
                     shell.openSettingsPage(SettingsPage.DISPLAY)
                 }
             }

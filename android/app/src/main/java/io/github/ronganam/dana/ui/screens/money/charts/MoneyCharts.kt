@@ -44,6 +44,7 @@ import io.github.ronganam.dana.data.money.MoneyDashGeometry.Box
 import io.github.ronganam.dana.data.money.MoneyDashGeometry.Pt
 import io.github.ronganam.dana.ui.theme.Hue
 import io.github.ronganam.dana.ui.theme.Neutral
+import io.github.ronganam.dana.ui.theme.ThemeSettings
 import kotlin.math.max
 import kotlin.math.min
 
@@ -52,21 +53,20 @@ import kotlin.math.min
 // scrub, tap to pin or open), sparse axis labels in mono, theme colours.
 
 /**
- * The charts' colours, from Ember's hues (their dark values: mid-tones that
- * read as fills on Ink and Paper alike): series hues follow the entity (a
+ * The charts' colours, from the theme's hues: series hues follow the entity (a
  * group, a kind of spending), never its rank; money in is sage, money out rose.
- * Text in these colours goes through [goodColor] / [badColor] (theme-aware).
  */
 object MoneyPalette {
-    private val Info = Hue.SKY.dark
-    private val Success = Hue.SAGE.dark
-    private val Warning = Hue.AMBER.dark
-    private val Danger = Hue.ROSE.dark
-    private val teal = Hue.TEAL.dark
-    private val violet = Hue.PLUM.dark
-    private val pink = lerp(Hue.ROSE.dark, Hue.PLUM.dark, 0.35f)
-    private val coral = lerp(Hue.ROSE.dark, Hue.AMBER.dark, 0.45f)
-    private val sage = lerp(Success, Info, 0.45f)
+    private fun hue(h: Hue) = h.of(ThemeSettings.darkNow)
+    private val Info get() = hue(Hue.SKY)
+    private val Success get() = hue(Hue.SAGE)
+    private val Warning get() = hue(Hue.AMBER)
+    private val Danger get() = hue(Hue.ROSE)
+    private val teal get() = hue(Hue.TEAL)
+    private val violet get() = hue(Hue.PLUM)
+    private val pink get() = lerp(Danger, violet, 0.35f)
+    private val coral get() = lerp(Danger, Warning, 0.45f)
+    private val sage get() = lerp(Success, Info, 0.45f)
 
     /** A spending group's hue (MoneyDashGeometry.SERIES). */
     fun series(key: String): Color = when (key) {
@@ -119,10 +119,10 @@ object MoneyPalette {
         else -> Neutral
     }
 
-    val line = Info
-    val good = Success
-    val bad = Danger
-    val cardPart = Warning
+    val line get() = Info
+    val good get() = Success
+    val bad get() = Danger
+    val cardPart get() = Warning
 }
 
 /** Axis and readout colours from the theme. */

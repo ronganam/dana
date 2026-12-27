@@ -127,8 +127,10 @@ fun DanaShell(viewModel: MainViewModel) {
                 shell.setStackedLayout(layout == ShellLayout.STACKED)
                 shell.setLive(live)
             }
-            // The thread has its own Back handler (it must beat the stage's); this one is for what is open under it.
+            // Back in the other places ends on the Day, and from the Day it leaves the app.
+            BackHandler(enabled = place != Place.DAY) { shell.go(Place.DAY) }
             BackHandler(enabled = layout == ShellLayout.SPLIT && !besideDay && dest.leave != null && !threadOpen) { dest.leave?.invoke() }
+            // The thread has its own Back handler (it must beat the stage's); this one is for what is open under it.
             BackHandler(enabled = (layout == ShellLayout.STACKED || besideDay || place == Place.DAY) && dest.backable && !threadOpen) { dest.onBack() }
             val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
             val here = if (besideDay) Place.DAY else place

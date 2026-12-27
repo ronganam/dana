@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DirectionsCar
@@ -138,7 +139,7 @@ internal fun DayTrackView(
         if (track.today) {
             Text(
                 "Now", style = DayText.small.copy(fontWeight = FontWeight.Bold, textAlign = TextAlign.Right), color = c.accent, maxLines = 1, softWrap = false,
-                modifier = Modifier.offset(y = (nowY - 10).coerceAtLeast(0f).dp).width(HOURS).clearAndSetSemantics {}
+                modifier = Modifier.offset(y = (nowY - 10).coerceAtLeast(0f).dp).width(HOURS).wrapContentWidth(Alignment.End, unbounded = true).clearAndSetSemantics {}
             )
             Box(Modifier.offset(x = HOURS + 4.dp, y = (nowY - 1.5f).dp).size(TRACK + 4.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(c.accent))
         }
@@ -167,10 +168,11 @@ private fun Line(r: TrackLayout.Row, line: Float, selected: Boolean, compact: Bo
     val time = "%02d:%02d".format(b.start.hour, b.start.minute)
     val until = b.end?.let { "%02d:%02d".format(it.hour, it.minute) }
     val more = r.entry.blocks.size - 1
+    val tight = compact || LocalDensity.current.fontScale > 1.15f
     // The end is on the track already; words cut short are not.
     val tail = when {
         more > 0 -> "$more more"
-        compact && b.title.length > 14 -> null
+        tight && b.title.length > (if (LocalDensity.current.fontScale > 1.15f) 6 else 14) -> null
         b.about -> "about"
         until != null -> "to $until"
         else -> null

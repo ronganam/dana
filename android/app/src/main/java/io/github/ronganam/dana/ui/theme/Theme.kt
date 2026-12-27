@@ -47,6 +47,10 @@ object ThemeSettings {
     var tone by mutableStateOf(clockTone())
         private set
 
+    /** Whether what shows now is drawn dark, for colours picked outside composition (the money charts). */
+    var darkNow by mutableStateOf(DEFAULT == ThemeMode.DARK)
+        internal set
+
     private fun clockTone() = Tone.at(java.time.LocalTime.now().hour)
 
     fun load(context: Context) {
@@ -162,6 +166,7 @@ fun DanaTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
+            ThemeSettings.darkNow = darkTheme
             var ctx = view.context
             while (ctx is android.content.ContextWrapper) {
                 if (ctx is Activity) {

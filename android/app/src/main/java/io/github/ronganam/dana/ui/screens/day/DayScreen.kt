@@ -193,13 +193,15 @@ fun DayHero(state: DayState, wide: Boolean, onOpen: (() -> Unit)?, modifier: Mod
     val stale = if (state.line != null && state.failed && at != null) NowModel.updatedAgo(at, System.currentTimeMillis()) else null
     // The keyboard takes half the screen: the scene gives the panes its room.
     val low = wide && WindowInsets.isImeVisible
-    val height by animateDpAsState(if (low) 84.dp else if (wide) 214.dp else 208.dp, label = "hero")
+    // Larger words take more of it.
+    val full = (if (wide) 214.dp else 208.dp) + 90.dp * (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1f)
+    val height by animateDpAsState(if (low) 84.dp else full, label = "hero")
     BoxWithConstraints(
         modifier.fillMaxWidth().height(top + height).clipToBounds()
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open", onClick = onOpen) else Modifier)
     ) {
         val width = maxWidth
-        DayScene(m.scene, colors, Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(top + if (wide) 214.dp else 208.dp).clearAndSetSemantics {})
+        DayScene(m.scene, colors, Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(top + full).clearAndSetSemantics {})
         Column(Modifier.padding(start = if (wide) 28.dp else EDGE, end = EDGE, top = top + 12.dp).semantics(mergeDescendants = true) {}) {
             Text(
                 listOfNotNull(DayModel.dateWords(state.line, state.now.toLocalDate()), stale).joinToString(" · "),
@@ -254,7 +256,7 @@ fun DayPane(state: DayState, actions: DayActions, hero: Boolean, selected: Strin
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
                     ) else {
                         if (state.asks) NeedsRow(state, selected == DayPages.NEEDS) { actions.page(DayPages.NEEDS) }
-                        DayBody(line, state, actions, selected, roomLeft = room - 250f - (if (state.asks) 88f else 0f) - 92f, compact = !hero)
+                        DayBody(line, state, actions, selected, roomLeft = room - 250f - (if (state.asks) 88f else 0f) - 92f, compact = !hero || with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } < 480.dp)
                     }
                 }
             }
