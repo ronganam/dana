@@ -380,5 +380,23 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_shopping" />
         </receiver>
+        <receiver android:name=".widgets.NextWidgetReceiver" android:exported="true" android:label="@string/widget_next">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next" />
+        </receiver>
+        <receiver android:name=".widgets.KeptWidgetReceiver" android:exported="true" android:label="@string/widget_kept">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_kept" />
+        </receiver>
+        <!-- What a kept-answer widget is asked (widgets/KeptSetupActivity.kt); the home screen opens it when one is placed. -->
+        <activity
+            android:name=".widgets.KeptSetupActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Dana.VoiceSession"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
     </application>
 </manifest>

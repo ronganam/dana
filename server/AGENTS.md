@@ -122,6 +122,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/speak.md` | What Dana says unasked: `speak.say`, the kinds an add-on declares, the rules, the moments, the answers, the user's choices, `/api/says/{id}`, What Dana noticed |
 | `docs/shade.md` | What reaches the user's notifications: "Needs you" / "Good to know", `Message(about=, lane=)`, the one list and count (`core/shade.py`), the `shade` event, moving a kind |
 | `docs/find-out.md` | Finding out what an answer needs: the search over every tool that only reads (`Tool.looks_up`, `lookup=`), what may be told and what only the user sees, what the code holds |
+| `docs/kept.md` | Kept answers: a question answered once and kept current on a home-screen widget: the plan (reading calls + blocks), refreshing without a model, dates, `/api/kept` (`tests/fixtures/kept_web.json`) |
 | `docs/style.md` | How you write: sources, learning, masking, what is kept, writing as the user (`write_as_user`, `draft_as_me`), sending (`send_text`), the line in the prompt |
 | `docs/matters.md` | Matters: which messages are read, what counts as written, who may change a matter, the checks, closing, writing to the business |
 | `docs/travel.md` | Leave on time: which events, from where, how long, what Google gets, when it is said, an early start |

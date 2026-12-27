@@ -1,34 +1,25 @@
 package io.github.ronganam.dana.widgets
 
-import io.github.ronganam.dana.ui.components.isolate
-import io.github.ronganam.dana.ui.theme.DanaHues
-import io.github.ronganam.dana.ui.theme.Hue
-import io.github.ronganam.dana.ui.theme.Tone
-import io.github.ronganam.dana.ui.theme.hueForName
-import io.github.ronganam.dana.data.network.ServerConfig
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.glance.GlanceId
+import androidx.core.net.toUri
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
-import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
 import androidx.glance.background
-import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -40,208 +31,40 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
-import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider as GlanceColor
 import io.github.ronganam.dana.AskDanaActivity
 import io.github.ronganam.dana.EXTRA_OPEN_PERSON_ID
-import io.github.ronganam.dana.EXTRA_OPEN_SCREEN
-import io.github.ronganam.dana.MainActivity
-import io.github.ronganam.dana.data.sync.TaskActionQueue
-import io.github.ronganam.dana.data.wear.WatchLiveBridge
-import io.github.ronganam.dana.push.ShadeAct
-import io.github.ronganam.dana.push.ShadeWorker
-import androidx.core.net.toUri
+import io.github.ronganam.dana.R
 
-// ---- The app's tokens (day / night) and hues: by day the day's blue, by night the night's indigo ----
-internal object W {
-    private val day = Tone.DAY.light
-    private val night = Tone.NIGHT.dark
-    val surface = ColorProvider(day.material.surfaceContainerLow, night.material.surfaceContainerLow)
-    val surfaceHigh = ColorProvider(day.material.surfaceContainerHighest, night.material.surfaceContainerHigh)
-    val ink = ColorProvider(day.circuit.ink, night.circuit.ink)
-    val inkSoft = ColorProvider(day.circuit.inkSoft, night.circuit.inkSoft)
-    val mute = ColorProvider(day.circuit.mute, night.circuit.mute)
-    val accent = ColorProvider(day.circuit.accent, night.circuit.accent)
-    val onAccent = ColorProvider(day.circuit.onAccentFilled, night.material.onPrimary)
-    val danger = hueText(Hue.ROSE)
-    val warning = hueText(Hue.AMBER)
-    /** Needs you (EMBER): the only warm colour. */
-    val warm = hueText(Hue.EMBER)
-    val events = hueText(Hue.SKY)
-
-    /** A hue as text: the day value darkened to keep 4.5:1 (as `DanaHues.text`), the night value as it is. */
-    fun hueText(hue: Hue) = ColorProvider(DanaHues(dark = false).text(hue), hue.dark)
-    /** A hue's tint (12% day, 14% night) for a tile behind letters. */
-    fun hueTint(hue: Hue) = ColorProvider(hue.light.copy(alpha = 0.12f), hue.dark.copy(alpha = 0.14f))
-}
-
-internal fun style(color: GlanceColor = W.ink, size: Int = 14, bold: Boolean = false) =
-    TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal)
-
-internal fun openApp(context: Context, extras: Intent.() -> Unit = {}) =
-    Intent(context, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        .apply(extras)
-
-internal fun screen(context: Context, route: String) = openApp(context) { putExtra(EXTRA_OPEN_SCREEN, route) }
-
-@Composable
-internal fun Card(onClick: Intent? = null, content: @Composable () -> Unit) {
-    var m = GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(24.dp).padding(horizontal = 16.dp, vertical = 12.dp)
-    if (onClick != null) m = m.clickable(actionStartActivity(onClick))
-    Box(modifier = m) { content() }
-}
-
-@Composable
-internal fun Header(title: String, trailing: String = "", trailingColor: GlanceColor = W.mute, onClick: Intent? = null) {
-    var m = GlanceModifier.fillMaxWidth()
-    if (onClick != null) m = m.clickable(actionStartActivity(onClick))
-    // The title in sentence case (16sp), a count or word at the end; the whole row is a 48dp target.
-    Row(modifier = m.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = style(W.ink, 16, bold = true), modifier = GlanceModifier.defaultWeight())
-        if (trailing.isNotEmpty()) Text(trailing, style = style(trailingColor, 14, bold = true))
-    }
-}
-
-@Composable
-internal fun Muted(text: String) = Text(text, style = style(W.inkSoft, 14), maxLines = 2)
-
-/** A round 48dp tap target with a glyph ("○" to tick, "✓" / "✕" to answer, "☎" to call). */
-@Composable
-internal fun Tap(label: String, action: androidx.glance.action.Action, color: GlanceColor = W.inkSoft) {
-    Box(
-        modifier = GlanceModifier.size(48.dp).cornerRadius(24.dp).clickable(action),
-        contentAlignment = Alignment.Center,
-    ) { Text(label, style = style(color, 18, bold = true)) }
-}
+/*
+ * The home-screen widgets (docs/widgets.md): Now ([NowWidget]), Day ([DayWidget]), Needs you ([NeedsWidget]), Coming up
+ * ([NextWidget]) and a kept answer ([KeptWidget]) in their own files; here Ask Dana and People, and every receiver.
+ */
 
 internal val KeyId = ActionParameters.Key<String>("id")
-private val KeyNeed = ActionParameters.Key<String>("need")
-private val KeyAct = ActionParameters.Key<String>("act")
 
 // =====================================================================
-// Ask Dana — a search-bar-like strip
+// Ask Dana — a search-bar-like strip; one cell wide, only the microphone
 // =====================================================================
 
-class AskWidget : GlanceAppWidget() {
-    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-        val open = Intent(context, AskDanaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        Row(
-            modifier = GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(28.dp)
-                .padding(horizontal = 18.dp).clickable(actionStartActivity(open)),
+class AskWidget : DayGlance() {
+    @Composable
+    override fun Draw(s: WidgetState) {
+        val open = actionStartActivity(Intent(LocalContext.current, AskDanaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val narrow = LocalSize.current.width < 130.dp
+        val mic: @Composable () -> Unit = {
+            Box(GlanceModifier.size(48.dp).cornerRadius(24.dp).background(W.filled).clickable(open), contentAlignment = Alignment.Center) {
+                Image(ImageProvider(R.drawable.ic_widget_mic), "Ask Dana by voice", colorFilter = ColorFilter.tint(W.onFilled), modifier = GlanceModifier.size(22.dp))
+            }
+        }
+        if (narrow) Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) { mic() }
+        else Row(
+            GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(28.dp).padding(start = 20.dp, end = 6.dp).clickable(open),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Ask Dana…", style = style(W.inkSoft, 16), modifier = GlanceModifier.defaultWeight())
-            Box(
-                modifier = GlanceModifier.size(48.dp).cornerRadius(24.dp).background(W.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.glance.Image(
-                    androidx.glance.ImageProvider(io.github.ronganam.dana.R.drawable.ic_widget_mic), contentDescription = "Ask by voice",
-                    colorFilter = androidx.glance.ColorFilter.tint(W.onAccent), modifier = GlanceModifier.size(22.dp)
-                )
-            }
+            Text("Ask Dana", style = style(W.inkSoft, 16), modifier = GlanceModifier.defaultWeight())
+            mic()
         }
-    }
-}
-
-// =====================================================================
-// Today — briefing headline, next events, what's due (tick to complete)
-// =====================================================================
-
-class TodayWidget : GlanceAppWidget() {
-    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-        val s = WidgetSnapshot.load(context)
-        Card {
-            Column(GlanceModifier.fillMaxSize()) {
-                Header("Today", if (s.tasks.isNotEmpty()) "${s.tasks.size} due" else "", onClick = screen(context, "tasks"))
-                LazyColumn(GlanceModifier.fillMaxSize()) {
-                    s.briefingHeadline?.let { h ->
-                        item {
-                            Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(actionStartActivity(screen(context, "briefing")))) {
-                                Text(isolate(h), style = style(W.ink, 15, bold = true), maxLines = 2)
-                                s.briefingPoints.take(2).forEach { Text(isolate(it), style = style(W.inkSoft, 14), maxLines = 2) }
-                            }
-                        }
-                    }
-                    items(s.events) { (time, title) ->
-                        Row(GlanceModifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(time, style = style(W.events, 14, bold = true), modifier = GlanceModifier.width(60.dp))
-                            Text(isolate(title), style = style(W.ink, 14), maxLines = 1)
-                        }
-                    }
-                    if (s.events.isNotEmpty() && s.tasks.isNotEmpty()) item { Spacer(GlanceModifier.height(4.dp)) }
-                    items(s.tasks) { (tid, title, due) ->
-                        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Tap("○", actionRunCallback<CompleteTaskAction>(actionParametersOf(KeyId to tid)), W.mute)
-                            Text(isolate(title), style = style(W.ink, 14), maxLines = 1, modifier = GlanceModifier.defaultWeight()
-                                .clickable(actionStartActivity(screen(context, "tasks"))))
-                            if (due.isNotEmpty()) Text(due, style = style(if (due == "overdue") W.danger else W.inkSoft, 13, bold = due == "overdue"))
-                        }
-                    }
-                    if (s.briefingHeadline == null && s.events.isEmpty() && s.tasks.isEmpty()) {
-                        item { Muted(if (s.updatedAt == 0L) "Loading…" else "Nothing on today. Enjoy.") }
-                    }
-                }
-            }
-        }
-    }
-}
-
-class CompleteTaskAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val id = parameters[KeyId] ?: return
-        Snapshot.removeTask(context, id)
-        TodayWidget().updateAll(context)
-        runCatching { TaskActionQueue.complete(context, id) }.onFailure { Log.w("Widgets", "Complete failed", it) }
-        WidgetRefreshWorker.refreshNow(context)
-    }
-}
-
-// =====================================================================
-// Needs you — the one list of what needs the owner, each with its button
-// =====================================================================
-
-class WaitingWidget : GlanceAppWidget() {
-    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-        val needs = WidgetSnapshot.load(context).needs
-        val day = openApp(context)
-        Card {
-            Column(GlanceModifier.fillMaxSize()) {
-                Header("Needs you", if (needs.isNotEmpty()) "${needs.size}" else "", W.warm, day)
-                if (needs.isEmpty()) Muted("Nothing needs you right now.")
-                LazyColumn(GlanceModifier.fillMaxSize()) {
-                    items(needs) { n ->
-                        Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(day))) {
-                                Text(isolate(n.title), style = style(W.ink, 14), maxLines = 2)
-                                if (n.text.isNotBlank()) Text(isolate(n.text), style = style(W.inkSoft, 13), maxLines = 1)
-                            }
-                            n.acts.firstOrNull()?.let { a ->
-                                Box(
-                                    GlanceModifier.height(48.dp).padding(start = 12.dp).clickable(
-                                        actionRunCallback<NeedAction>(actionParametersOf(KeyNeed to n.key, KeyId to a.id, KeyAct to a.action))
-                                    ),
-                                    contentAlignment = Alignment.Center,
-                                ) { Text(a.label, style = style(W.accent, 14, bold = true), maxLines = 1) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-class NeedAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val act = ShadeAct(parameters[KeyId] ?: return, parameters[KeyAct] ?: return)
-        parameters[KeyNeed]?.let { WatchLiveBridge.dropNeed(context, it) }
-        WaitingWidget().updateAll(context)
-        ShadeWorker.now(context, act)
-        WidgetRefreshWorker.refreshNow(context)
     }
 }
 
@@ -249,31 +72,29 @@ class NeedAction : ActionCallback {
 // People — pinned people: tap for their page, ☎ to call
 // =====================================================================
 
-class PeopleWidget : GlanceAppWidget() {
-    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-        val s = WidgetSnapshot.load(context)
+class PeopleWidget : DayGlance() {
+    @Composable
+    override fun Draw(s: WidgetState) {
+        val context = LocalContext.current
+        val people = WidgetSnapshot.people(context)
         Card {
             Column(GlanceModifier.fillMaxSize()) {
                 Header("People", onClick = screen(context, "people"))
-                if (s.people.isEmpty()) Muted("Pin people in Dana to see them here.")
+                if (people.isEmpty()) Muted("Pin people in Dana to see them here.")
                 LazyColumn(GlanceModifier.fillMaxSize()) {
-                    items(s.people) { p ->
+                    items(people) { p ->
                         Row(GlanceModifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // Initials on the person's hue (the same one as in the app).
-                            val hue = hueForName(p.name)
-                            Box(GlanceModifier.size(36.dp).cornerRadius(18.dp).background(W.hueTint(hue)), contentAlignment = Alignment.Center) {
-                                Text(p.initials.ifBlank { p.name.take(1) }, style = style(W.hueText(hue), 13, bold = true))
-                            }
+                            Initial(p.name, p.initials.ifBlank { p.name.take(1) })
                             Spacer(GlanceModifier.width(10.dp))
                             Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(openApp(context) { putExtra(EXTRA_OPEN_PERSON_ID, p.id) }))) {
-                                Text(p.name, style = style(W.ink, 14, bold = true), maxLines = 1)
+                                Text(p.name, style = style(W.ink, LINE, bold = true), maxLines = 1)
                                 val sub = listOfNotNull(
                                     p.ago.takeIf { it.isNotBlank() },
                                     "${p.open} open".takeIf { p.open > 0 },
                                     "been a while".takeIf { p.drifting },
                                 ).joinToString(" · ")
                                 // Warm only for what needs you (been a while).
-                                if (sub.isNotEmpty()) Text(sub, style = style(if (p.drifting) W.warm else W.inkSoft, 13), maxLines = 1)
+                                if (sub.isNotEmpty()) Text(sub, style = style(if (p.drifting) W.warm else W.inkSoft, SMALL), maxLines = 1)
                             }
                             if (p.phone.isNotBlank()) {
                                 Tap("☎", actionStartActivity(Intent(Intent.ACTION_DIAL, "tel:${p.phone}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)), W.accent)
@@ -286,59 +107,23 @@ class PeopleWidget : GlanceAppWidget() {
     }
 }
 
-// =====================================================================
-// Messages — how many wait for an answer + the AI overview
-// =====================================================================
-
-class InboxWidget : GlanceAppWidget() {
-    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-        val s = WidgetSnapshot.load(context)
-        Card(onClick = screen(context, "inbox")) {
-            Column(GlanceModifier.fillMaxSize()) {
-                Header("Messages", "${s.inboxActive} active")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${s.inboxNeeds}", style = style(if (s.inboxNeeds > 0) W.warm else W.ink, 30, bold = true))
-                    Spacer(GlanceModifier.width(6.dp))
-                    Text("waiting for you", style = style(W.inkSoft, 14), modifier = GlanceModifier.padding(bottom = 5.dp))
-                }
-                Spacer(GlanceModifier.height(4.dp))
-                if (s.inboxPoints.isEmpty()) Muted(if (s.inboxActive == 0) "All clear." else "")
-                s.inboxPoints.forEach { Text(isolate(it), style = style(W.inkSoft, 14), maxLines = 2, modifier = GlanceModifier.padding(bottom = 2.dp)) }
-            }
-        }
-    }
-}
-
-// ---- Optimistic snapshot edits ----
-
-private object Snapshot {
-    @Synchronized
-    fun removeTask(context: Context, id: String) {
-        val o = WidgetSnapshot.stored(context)
-        WidgetSnapshot.save(context, o.copy(tasks = o.tasks.filter { it.id != id }), commit = true)
-    }
-}
-
 // ---- Receivers (declared in the phone manifest) ----
 
-class AskWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = AskWidget() }
-class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = TodayWidget()
+/** Every widget's receiver: the first one placed starts the refreshes. */
+abstract class DanaWidgetReceiver(override val glanceAppWidget: GlanceAppWidget) : GlanceAppWidgetReceiver() {
     override fun onEnabled(context: Context) { super.onEnabled(context); io.github.ronganam.dana.DanaWidgets.schedule(context) }
 }
-class WaitingWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = WaitingWidget()
-    override fun onEnabled(context: Context) { super.onEnabled(context); io.github.ronganam.dana.DanaWidgets.schedule(context) }
-}
-class PeopleWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = PeopleWidget()
-    override fun onEnabled(context: Context) { super.onEnabled(context); io.github.ronganam.dana.DanaWidgets.schedule(context) }
-}
-class InboxWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = InboxWidget()
-    override fun onEnabled(context: Context) { super.onEnabled(context); io.github.ronganam.dana.DanaWidgets.schedule(context) }
-}
-class ShoppingWidgetReceiver : GlanceAppWidgetReceiver() {
-    override val glanceAppWidget: GlanceAppWidget = ShoppingWidget()
-    override fun onEnabled(context: Context) { super.onEnabled(context); io.github.ronganam.dana.DanaWidgets.schedule(context) }
+
+class AskWidgetReceiver : DanaWidgetReceiver(AskWidget())
+/** The Day. The names of these three are older than what they show: a home screen keeps a widget by its receiver's name. */
+class TodayWidgetReceiver : DanaWidgetReceiver(DayWidget())
+/** Needs you. */
+class WaitingWidgetReceiver : DanaWidgetReceiver(NeedsWidget())
+/** Now (it was the Messages widget). */
+class InboxWidgetReceiver : DanaWidgetReceiver(NowWidget())
+class PeopleWidgetReceiver : DanaWidgetReceiver(PeopleWidget())
+class ShoppingWidgetReceiver : DanaWidgetReceiver(ShoppingWidget())
+class NextWidgetReceiver : DanaWidgetReceiver(NextWidget())
+class KeptWidgetReceiver : DanaWidgetReceiver(KeptWidget()) {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) { super.onDeleted(context, appWidgetIds); KeptStore.removed(context, appWidgetIds) }
 }

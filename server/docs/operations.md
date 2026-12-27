@@ -418,6 +418,7 @@ The web server listens on port 8080. Every path but the public ones (`docs/acces
 | `GET /api/live` · `POST /api/live/{id}/act` · `POST /api/live/{id}/select` · `DELETE /api/live/{id}` | The caller's live activities / a button / a choice / stop (`docs/live.md`; another user's id answers 404) |
 | `GET /api/household` · `POST /api/household/members` · `PATCH` / `DELETE /api/household/members/{id}` | The household (a member sees only themselves; changes need `manage_users`; the last admin and yourself are protected: 409) — `docs/household.md` |
 | `GET` / `POST` / `DELETE /api/demo` · `POST` / `DELETE /api/demo/view` | The sample household (`manage_users`): loaded?, load (201, idempotent), remove all of it; view the app as a demo user / back |
+| `POST` / `GET /api/kept`, `GET` / `DELETE /api/kept/{id}` | The caller's kept answers (`docs/kept.md`) |
 | `GET` / `POST /api/zones` · `PATCH` / `DELETE /api/zones/{id}` · `PUT /api/zones/home` · `GET /api/places?q=` | The caller's zones (`docs/zones.md`); place search (Open-Meteo geocoding, `GEOCODING_URL`) |
 | `POST /api/ha/zones/import` | Copy the caller's Home Assistant zones into their Dana zones once |
 | `GET /api/wizard` · `POST /api/wizard/steps/{step}` · `POST /api/wizard/finish` · `PUT /api/wizard/home` | The caller's first-run wizard: steps and progress, mark a step done or skipped, finish, set Home (and for an admin the server timezone) |

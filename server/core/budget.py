@@ -154,6 +154,25 @@ def user_started() -> Iterator[None]:
         _user_started.reset(token)
 
 
+class NoModel(Paused):
+    """A model call inside a :func:`no_model` block."""
+    code = "no_model"
+
+
+_no_model: contextvars.ContextVar[bool] = contextvars.ContextVar("dana_budget_no_model", default=False)
+
+
+@contextlib.contextmanager
+def no_model() -> Iterator[None]:
+    """Refuse every model call inside the block, whoever makes it (:class:`NoModel`): for work that must cost nothing
+    (core/kept.py brings an answer up to date by its tool calls alone)."""
+    token = _no_model.set(True)
+    try:
+        yield
+    finally:
+        _no_model.reset(token)
+
+
 def started_by_user() -> bool:
     """Whether the current call was started by a person: inside an agent run or a :func:`user_started` block."""
     return _user_started.get() or runs.current_run() is not None
@@ -230,7 +249,10 @@ def check(purpose: str) -> None:
 
     Raises:
         Paused: the month's budget is spent and ``purpose`` is background work, or the call is for an app.
+        NoModel: inside a :func:`no_model` block.
     """
+    if _no_model.get():
+        raise NoModel(f"No model call may be made here ({purpose})")
     for_app_check()
     if holds(purpose):
         raise Paused(f"Background work ({purpose}) is paused: this month's model budget is spent")

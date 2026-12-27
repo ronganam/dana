@@ -1,0 +1,194 @@
+{
+ "items": [
+  {
+   "id": "000000000001",
+   "ask": "What did I spend on food this month?",
+   "title": "Food this month",
+   "state": "ready",
+   "error": "",
+   "blocks": [
+    {
+     "type": "bar_chart",
+     "id": "b1",
+     "title": "Food this month",
+     "unit": "currency",
+     "points": [
+      {
+       "label": "Groceries",
+       "value": 1820.0,
+       "display": "₪1,820",
+       "highlight": true
+      },
+      {
+       "label": "Restaurants",
+       "value": 640.0,
+       "display": "₪640",
+       "highlight": false
+      },
+      {
+       "label": "Delivery",
+       "value": 212.5,
+       "display": "₪213",
+       "highlight": false
+      }
+     ],
+     "reference": null,
+     "max": 2000.0,
+     "ticks": [
+      {
+       "value": 0.0,
+       "display": "₪0"
+      },
+      {
+       "value": 1000.0,
+       "display": "₪1,000"
+      },
+      {
+       "value": 2000.0,
+       "display": "₪2,000"
+      }
+     ],
+     "summary": "Food this month: Groceries ₪1,820, Restaurants ₪640, Delivery ₪213."
+    }
+   ],
+   "at": "2030-01-07T09:00:00+00:00",
+   "live": true
+  },
+  {
+   "id": "000000000002",
+   "ask": "How much did I walk this week?",
+   "title": "Steps this week",
+   "state": "ready",
+   "error": "",
+   "blocks": [
+    {
+     "type": "line_chart",
+     "id": "b1",
+     "title": "Steps this week",
+     "unit": "number",
+     "points": [
+      {
+       "label": "Mon",
+       "value": 8120.0,
+       "display": "8,120"
+      },
+      {
+       "label": "Tue",
+       "value": 10450.0,
+       "display": "10,450"
+      },
+      {
+       "label": "Wed",
+       "value": 6300.0,
+       "display": "6,300"
+      },
+      {
+       "label": "Thu",
+       "value": 9875.0,
+       "display": "9,875"
+      }
+     ],
+     "reference": {
+      "value": 8000.0,
+      "display": "8,000",
+      "label": "Goal"
+     },
+     "max": 15000.0,
+     "ticks": [
+      {
+       "value": 0.0,
+       "display": "0"
+      },
+      {
+       "value": 7500.0,
+       "display": "7,500"
+      },
+      {
+       "value": 15000.0,
+       "display": "15,000"
+      }
+     ],
+     "summary": "Steps this week: Mon 8,120, Tue 10,450, Wed 6,300, Thu 9,875. Goal 8,000."
+    }
+   ],
+   "at": "2030-01-07T09:00:00+00:00",
+   "live": true
+  },
+  {
+   "id": "000000000003",
+   "ask": "מה יש לי מחר?",
+   "title": "מחר",
+   "state": "ready",
+   "error": "",
+   "blocks": [
+    {
+     "type": "list",
+     "id": "b1",
+     "title": "",
+     "items": [
+      {
+       "title": "Dentist",
+       "supporting": "16:30",
+       "value": "",
+       "open": ""
+      },
+      {
+       "title": "ארוחת ערב אצל ההורים",
+       "supporting": "19:30",
+       "value": "",
+       "open": ""
+      }
+     ]
+    }
+   ],
+   "at": "2030-01-07T09:00:00+00:00",
+   "live": true
+  },
+  {
+   "id": "000000000004",
+   "ask": "Is the garden light on?",
+   "title": "Garden light",
+   "state": "ready",
+   "error": "",
+   "blocks": [
+    {
+     "type": "facts",
+     "id": "b1",
+     "title": "",
+     "facts": [
+      {
+       "label": "Room",
+       "value": "Garden"
+      },
+      {
+       "label": "Light",
+       "value": "On"
+      }
+     ]
+    }
+   ],
+   "at": "2030-01-07T09:00:00+00:00",
+   "live": true
+  },
+  {
+   "id": "000000000005",
+   "ask": "Which reminders are late?",
+   "title": "",
+   "state": "working",
+   "error": "",
+   "blocks": [],
+   "at": null,
+   "live": true
+  },
+  {
+   "id": "000000000006",
+   "ask": "Will I be happy tomorrow?",
+   "title": "",
+   "state": "failed",
+   "error": "Dana can't tell. Ask what is on tomorrow, or what you spent this month.",
+   "blocks": [],
+   "at": null,
+   "live": true
+  }
+ ]
+}

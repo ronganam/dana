@@ -62,12 +62,14 @@ import io.github.ronganam.dana.protocol.DanaSnapshot
 class ShoppingWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val store = ShoppingSync.get(context).also { it.load() }
+        WidgetStore.load(context)
         provideContent {
+            val day by WidgetStore.state.collectAsState()
             // Read inside the composition: a session kept alive after a tap
             // redraws from the store's state, not from values read once.
             val state by store.state.collectAsState()
             val screen = remember(state) { store.shown() }
-            ShoppingCard(context, screen, state.queued.size)
+            androidx.compose.runtime.CompositionLocalProvider(LocalLook provides day.look) { ShoppingCard(context, screen, state.queued.size) }
         }
     }
 }
@@ -93,7 +95,7 @@ private fun ShoppingCard(context: Context, screen: io.github.ronganam.dana.data.
         Column(GlanceModifier.fillMaxSize()) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(GlanceModifier.defaultWeight().height(48.dp).clickable(actionStartActivity(open)), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shopping", style = style(W.ink, 16, bold = true))
+                    Text("Shopping", style = style(W.ink, LINE, bold = true))
                     Spacer(GlanceModifier.width(8.dp))
                     val trailing = when {
                         screen == null -> ""
@@ -101,23 +103,23 @@ private fun ShoppingCard(context: Context, screen: io.github.ronganam.dana.data.
                         lines.isEmpty() -> ""
                         else -> "${lines.size} to buy"
                     }
-                    if (trailing.isNotEmpty()) Text(trailing, style = style(W.inkSoft, 14))
+                    if (trailing.isNotEmpty()) Text(trailing, style = style(W.inkSoft, LINE))
                 }
                 if (canEdit) Box(
                     GlanceModifier.size(48.dp).cornerRadius(24.dp).clickable(actionStartActivity(quickAdd(context))),
                     contentAlignment = Alignment.Center
                 ) { Text("+", style = style(W.accent, 22, bold = true)) }
             }
-            if (waiting > 0) Text("Waiting to sync · $waiting", style = style(W.inkSoft, 13), modifier = GlanceModifier.padding(bottom = 2.dp))
+            if (waiting > 0) Text("Waiting to sync · $waiting", style = style(W.inkSoft, SMALL), modifier = GlanceModifier.padding(bottom = 2.dp))
             if (lines.isEmpty()) {
                 Spacer(GlanceModifier.height(4.dp))
-                Text(if (screen == null) "Loading…" else "Nothing to buy.", style = style(W.ink, 14))
-                if (screen != null && canEdit) Text("Tap + to add, or tell Dana.", style = style(W.inkSoft, 14))
+                Text(if (screen == null) "Loading…" else "Nothing to buy.", style = style(W.ink, LINE))
+                if (screen != null && canEdit) Text("Tap + to add, or tell Dana.", style = style(W.inkSoft, LINE))
             } else LazyColumn(GlanceModifier.fillMaxSize()) {
                 items(entries) { e ->
                     when (e) {
                         is Entry.Aisle -> Text(
-                            e.name, style = style(W.inkSoft, 14, bold = true),
+                            e.name, style = style(W.inkSoft, LINE, bold = true),
                             modifier = GlanceModifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp)
                         )
                         is Entry.Item -> ItemRow(e.line, screen?.list?.id.orEmpty(), canEdit)
@@ -138,10 +140,10 @@ private fun ItemRow(line: ShoppingView.Line, listId: String, canEdit: Boolean) {
     Row(m, verticalAlignment = Alignment.CenterVertically) {
         if (canEdit) CheckRing(tick) else Spacer(GlanceModifier.width(8.dp))
         Spacer(GlanceModifier.width(4.dp))
-        Text(line.name, style = style(W.ink, 14), maxLines = 1)
+        Text(line.name, style = style(W.ink, LINE), maxLines = 1)
         if (line.quantity.isNotEmpty()) {
             Spacer(GlanceModifier.width(6.dp))
-            Text(line.quantity, style = style(W.inkSoft, 14), maxLines = 1)
+            Text(line.quantity, style = style(W.inkSoft, LINE), maxLines = 1)
         }
     }
 }

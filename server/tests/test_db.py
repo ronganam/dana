@@ -327,6 +327,7 @@ def test_convert_9_0():
         expected[table] = []  # core m0024: nothing said unasked yet
     for table in ("shade_notes", "shade_kinds"):
         expected[table] = []  # core m0027: nothing told in lanes yet
+    expected["kept_answers"] = []  # core m0028: no answer kept yet
     expected["standing"] = []  # core m0025: nothing asked for by a watch yet
     for table in ("job_offers", "job_offer_pause"):
         expected[table] = []  # jobs m0002: no task offered yet

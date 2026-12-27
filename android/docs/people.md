@@ -1,4 +1,4 @@
-# People, caller card, briefing, weekly review, widgets
+# People, caller card, briefing, weekly review
 
 Phone-side of the server features in `server/docs/people.md`.
 
@@ -26,10 +26,6 @@ The phone's unlocks and screen time are signals: `docs/phone.md` → Signals (`d
 - **Morning page** (`ui/screens/briefing/MorningScreen.kt`, `DayTimeline.kt`; planned by `MorningPlan.kt`, words in `MorningWords.kt`, `ReviewController`; layout in `DESIGN.md`; routes `briefing` / `morning`, `evening` for the evening edition; from the Day's briefing row, Library → Your days, the `briefing` notification and the Today widget): opens with the stored briefing, then reads its rows again (`?live=1`); Done on a reminder or a loop acts on the spot, with Undo on the row; pending suggestions are added or dismissed in place. The evening edition can't be made on demand, so without one it offers this morning's.
 - Deep-link extras in `MainActivity.handleDeepLink`: `EXTRA_OPEN_PERSON_ID`, `EXTRA_OPEN_REVIEW`, `EXTRA_OPEN_SCREEN` (a route).
 
-## Home-screen widgets (`src/phone/.../widgets/`, Glance 1.1, phone flavor only)
+## Home-screen widgets
 
-- The widgets are Ask Dana, Today, Needs you (the one list, each thing with its button), People (pinned), Messages (how many wait for an answer) and Shopping (the Shopping widget and its quick-add window → `docs/shopping.md`). Receivers and `res/xml/widget_*.xml` live in the phone source set. Kiosk / TV get a no-op `DanaWidgets` from `src/nopush`.
-- One snapshot (pref `widget_snapshot`) feeds every widget. `WidgetRefreshWorker` rebuilds it every 30 min, and also on app start, after a widget action and on a briefing push (`DanaWidgets.refresh`). Pairing anew or unpairing (`PairingController.changed` → `DanaWidgets.pairingChanged` → `WidgetRefreshWorker.reset`) drops the old pairing's snapshot first, redraws every widget empty and reads the new server, so a widget never keeps another account's tasks or people.
-- Look: the app's tokens (surfaces, ink, violet accent; `W` in `Widgets.kt`), titles in sentence case (16sp), every tap target 48dp (the header row, ticks, ✓ / ✕, ☎, `+`, the Ask widget's mic, a drawn icon `ic_widget_mic`), warm only for what needs you (the inbox count, "been a while"). It fetches briefing, tasks, suggestions, pinned people, inbox counts + overview and calendar in parallel and refreshes the shopping store (`ShoppingSync`, whose fields it merges with `ShoppingSnapshot`), keeps the old value for any call that fails, and sends a trimmed copy to the watch (`WearCards.sendSnapshot`).
-- Ticking a task, accepting or dismissing a suggestion, removes the item from the snapshot first (the optimistic update), then calls the server (tasks go through `TaskActionQueue`, so they work offline), then refreshes. A shopping tick goes through `ShoppingSync` (shown at once, queued offline) and every change of that store redraws the Shopping widget and re-sends the snapshot to the watch.
-- Ask Dana → `AskDanaActivity`, which calls `DanaVoiceInteractionService.openSession()` (`showSession`) when Dana is the default assistant, and otherwise opens the chat.
+Their own guide: `docs/widgets.md`.

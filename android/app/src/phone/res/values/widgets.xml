@@ -2,14 +2,18 @@
 <resources>
     <string name="widget_ask">Ask Dana</string>
     <string name="widget_ask_desc">Tap to talk or type to Dana</string>
-    <string name="widget_today">Today</string>
-    <string name="widget_today_desc">Morning briefing, next events and what\'s due — tick tasks off</string>
+    <string name="widget_today">Your day</string>
+    <string name="widget_today_desc">What is left of the day, drawn to scale, and what could go in your free time</string>
     <string name="widget_waiting">Needs you</string>
-    <string name="widget_waiting_desc">What needs you now, the same list as in your notifications</string>
+    <string name="widget_waiting_desc">One thing at a time, with the answer Dana wrote, ready to send</string>
     <string name="widget_people">People</string>
-    <string name="widget_people_desc">Your pinned people — open their page or call</string>
-    <string name="widget_inbox">Messages</string>
-    <string name="widget_inbox_desc">Who waits for an answer, at a glance</string>
+    <string name="widget_people_desc">Your pinned people: open their page or call</string>
+    <string name="widget_inbox">Now</string>
+    <string name="widget_inbox_desc">The one thing that matters now, counting down, with the button it needs</string>
     <string name="widget_shopping">Shopping list</string>
-    <string name="widget_shopping_desc">What\'s left to buy — tick items off</string>
+    <string name="widget_shopping_desc">What\'s left to buy, tick items off</string>
+    <string name="widget_next">Coming up</string>
+    <string name="widget_next_desc">The next train or appointment, with the time left</string>
+    <string name="widget_kept">Keep an answer</string>
+    <string name="widget_kept_desc">Ask something once. The answer stays on your home screen and stays current</string>
 </resources>

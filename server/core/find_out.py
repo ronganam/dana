@@ -118,7 +118,8 @@ def _unread_numbers(said: str, read: str) -> List[str]:
             for n in re.findall(r"\d[\d,]*", m.group(0)) if not known(n)]
 
 
-def _parse(call: Mapping[str, Any]) -> Tuple[str, str, Dict[str, Any]]:
+def parse_call(call: Mapping[str, Any]) -> Tuple[str, str, Dict[str, Any]]:
+    """A tool call of a model's message: its id, the tool's name and the arguments ({} when they are no JSON object)."""
     fn = call.get("function") or {}
     try:
         args = json.loads(fn.get("arguments") or "{}")
@@ -194,7 +195,7 @@ async def _loop(user: User, asked: str, ref: str) -> Optional[List[Finding]]:
         entry = msg.model_dump(exclude_none=True) if hasattr(msg, "model_dump") else dict(msg)
         entry.pop("reasoning_content", None)
         messages.append(entry)
-        calls = [_parse(c) for c in entry.get("tool_calls") or []]
+        calls = [parse_call(c) for c in entry.get("tool_calls") or []]
         if not calls:
             messages.append({"role": "user", "content": f"Go on with the tools, or call {DONE}."})
             continue

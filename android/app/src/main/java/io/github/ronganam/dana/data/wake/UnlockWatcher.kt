@@ -45,6 +45,8 @@ object UnlockWatcher {
 
     fun register(context: Context) {
         if (BuildConfig.KIOSK || BuildConfig.TV) return
+        // The home screen's widgets follow the clock from the same process.
+        io.github.ronganam.dana.DanaWidgets.watch(context)
         if (registered) return
         synchronized(this) {
             if (registered) return

@@ -18,6 +18,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.github.ronganam.dana.DanaWidgets
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.models.DraftAnswer
 import io.github.ronganam.dana.data.network.ApiException
@@ -115,8 +116,11 @@ class AnswerWorker(appContext: Context, params: WorkerParameters) : CoroutineWor
             else ReadyAnswers.send(ServerConfig.load(app).api().now, loopId, text, inputData.getString(MADE).orEmpty(), unknown)
         LiveRefresh.ping("answer")
         if (done.sent) withContext(Dispatchers.Main) { Toast.makeText(app, done.words, Toast.LENGTH_SHORT).show() }
-        else PhoneEvents.notSent(app, app.getString(R.string.answer_look, inputData.getString(TO).orEmpty()),
-            if (inputData.getBoolean(OWN, false)) done.words + "\n" + app.getString(R.string.answer_yours, text) else done.words, inputData.getString(TAG))
+        else {
+            DanaWidgets.notAnswered(app, "loop:$loopId")
+            PhoneEvents.notSent(app, app.getString(R.string.answer_look, inputData.getString(TO).orEmpty()),
+                if (inputData.getBoolean(OWN, false)) done.words + "\n" + app.getString(R.string.answer_yours, text) else done.words, inputData.getString(TAG))
+        }
         return Result.success()
     }
 

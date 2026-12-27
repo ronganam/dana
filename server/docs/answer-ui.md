@@ -58,6 +58,7 @@ return "...the tool's text as before..."
   spent (₪); values typical (₪). To answer with these rows, call show() (chart it) instead of listing them.]` The client's `tool_end` shows the result as the tool
   gave it. A turn suspended for an approval, a choice or the step limit keeps its datasets in its pending
   state for the run that resumes it; an Auto hand-over keeps every note in the retold steps.
+- `answer_ui.keep()` collects what one tool call offers outside a chat run (kept answers: `kept.md`).
 - Field kinds: `text`, `number`, `currency` (with `currency`, ISO 4217), `percent` (0–100), `date`
   (`YYYY-MM-DD`), `month` (`YYYY-MM`), `time` (`HH:MM`). The server formats every value for the user
   (their currency and language) when it resolves a surface; clients never format.

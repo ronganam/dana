@@ -6,7 +6,9 @@ import android.content.Context
 object DanaWidgets {
     fun refresh(context: Context) {}
     fun schedule(context: Context) {}
+    fun watch(context: Context) {}
     fun needsChanged(context: Context) {}
     fun shoppingChanged(context: Context) {}
     fun pairingChanged(context: Context) {}
+    fun notAnswered(context: Context, key: String) = Unit
 }

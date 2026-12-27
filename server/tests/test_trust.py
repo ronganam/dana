@@ -1106,6 +1106,8 @@ TOOL_CALLERS = {
     "core/addons/registry.py:call": "registry.execute itself",
     "core/find_out.py:call": "looking up what an answer needs, unasked: only the tools offered to it, which only read "
                              "(Tool.looks_up: never one that writes, asks or acts); any other name is refused",
+    "core/kept.py:work": "a kept answer's calls, while it is planned and at each refresh: only tools that only read "
+                             "(Tool.looks_up, checked again each time); nothing but the user's own screen gets the result",
     "addons/essentials/tools.py:call_tool": "run_code's calls: never acts_outside, confirm or wary tools",
     "addons/watches/actions.py:create_task": "a watch's task action (the owner's watch; an app's: may_see)",
     "addons/watches/actions.py:complete_task": "a watch's task action",

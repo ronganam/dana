@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug builds only: the home-screen widgets as a launcher draws them, at the sizes a home screen gives them,
+             from files/widget_preview.json (a kept GET /api/now) or a made-up day (extras: at 2026-12-15T14:20, mode
+             DAY|LIGHT|DARK, set all|small, kept <path of a fixture>). -->
+        <activity
+            android:name=".debug.WidgetPreviewActivity"
+            android:theme="@style/Theme.Dana"
+            android:exported="true" />
+    </application>
+</manifest>

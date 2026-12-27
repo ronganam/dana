@@ -221,13 +221,18 @@ class Dataset:
         """The line the model reads after the tool's result ("" when not kept)."""
         if not self.id:
             return ""
+        chartable = len(self.rows) >= 2 and any(f.kind in NUMERIC for f in self.fields)
+        return (f"[Dataset {self.about}. To answer with these rows, call show() ({'chart' if chartable else 'draw'} it) "
+                "instead of listing them.]")
+
+    @property
+    def about(self) -> str:
+        """What it holds, for a model: its id, title, number of rows, fields and values."""
         n = len(self.rows)
         fields = ", ".join(f"{f.name} ({_kind_word(f.kind, f.currency)})" for f in self.fields)
         values = ", ".join(f"{name} ({_kind_word(v.kind, v.currency)})" for name, v in self.values.items())
-        chartable = n >= 2 and any(f.kind in NUMERIC for f in self.fields)
-        return (f'[Dataset {self.id} "{self.title}": {n} row{"s" if n != 1 else ""}; fields {fields}'
-                + (f"; values {values}" if values else "")
-                + f". To answer with these rows, call show() ({'chart' if chartable else 'draw'} it) instead of listing them.]")
+        return (f'{self.id} "{self.title}": {n} row{"s" if n != 1 else ""}; fields {fields}'
+                + (f"; values {values}" if values else ""))
 
     def field(self, name: Any) -> Optional[Field]:
         return next((f for f in self.fields if f.name == name), None)
@@ -310,6 +315,8 @@ def _cell_value(f: Field, value: Any) -> Any:
 # The datasets offered while a block collects them (core/agent.py: one tool call).
 _collector: contextvars.ContextVar[Tuple[List[Dataset], ...]] = contextvars.ContextVar(
     "answer_ui_collector", default=())
+# The datasets of one tool call made outside a chat run (:func:`keep`).
+_kept: contextvars.ContextVar[Optional[List[Dataset]]] = contextvars.ContextVar("answer_ui_kept", default=None)
 # Sync tools run in worker threads: one id per dataset.
 _lock = threading.Lock()
 
@@ -337,6 +344,13 @@ def offer(title: str, rows: Iterable[Mapping[str, Any]], fields: Sequence[Field]
     if len(kept) > MAX_ROWS:
         raise ValueError(f"a dataset has at most {MAX_ROWS} rows")
     dataset = Dataset("", _cut(title, MAX_TITLE) or "Data", kept, checked, named)
+    kept_here = _kept.get()
+    if kept_here is not None:
+        with _lock:
+            if len(kept_here) < MAX_DATASETS:
+                dataset = dataclasses.replace(dataset, id=f"d{len(kept_here) + 1}")
+                kept_here.append(dataset)
+        return dataset
     run = current_run()
     if run is not None:
         with _lock:
@@ -360,6 +374,18 @@ def collect() -> Iterator[List[Dataset]]:
         yield found
     finally:
         _collector.reset(token)
+
+
+@contextlib.contextmanager
+def keep() -> Iterator[List[Dataset]]:
+    """Keep the datasets offered inside the block in the list it gives, and on no run: for a tool call made outside a
+    chat (core/kept.py)."""
+    found: List[Dataset] = []
+    token = _kept.set(found)
+    try:
+        yield found
+    finally:
+        _kept.reset(token)
 
 
 def datasets() -> Dict[str, Dataset]:
@@ -461,6 +487,7 @@ class ShowRefused(Exception):
     """A ``show`` call that can't be drawn; ``str()`` is the tool's result for the model."""
 
     def __init__(self, problem: str):
+        self.problem = problem
         super().__init__(f"{REFUSED}: {problem}. Fix it and call show() again, or answer in text.")
 
 

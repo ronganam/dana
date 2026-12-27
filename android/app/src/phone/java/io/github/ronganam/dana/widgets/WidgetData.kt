@@ -13,7 +13,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.Constraints
+import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.CancellationException
 import io.github.ronganam.dana.DanaCards
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -25,8 +27,6 @@ import io.github.ronganam.dana.protocol.SnapshotPerson
 import io.github.ronganam.dana.protocol.SnapshotSuggestion
 import io.github.ronganam.dana.protocol.SnapshotTask
 import io.github.ronganam.dana.protocol.WatchAgenda
-import io.github.ronganam.dana.protocol.WatchNeed
-import io.github.ronganam.dana.protocol.WatchNeedAct
 import io.github.ronganam.dana.data.wear.WatchAgendas
 import io.github.ronganam.dana.data.wear.WatchLiveBridge
 import java.text.SimpleDateFormat
@@ -36,55 +36,23 @@ import java.util.concurrent.TimeUnit
 import androidx.core.content.edit
 
 /**
- * One snapshot for all home-screen widgets, kept in prefs (`widget_snapshot`)
- * so widgets render instantly and offline. The Shopping widget draws from
- * `ShoppingSync` itself; its fields here (`data/shopping/ShoppingSnapshot`)
- * are what the watch gets. [WidgetRefreshWorker] rebuilds it
- * every 30 minutes, when the app opens, after a widget action, when a
- * briefing push arrives and when the phone is paired anew or unpaired
- * ([WidgetRefreshWorker.reset]: the old pairing's snapshot is dropped first).
+ * The snapshot the watch gets ([DanaSnapshot], prefs `widget_snapshot`), which the People widget reads too; the day's
+ * widgets draw from [WidgetStore], the Shopping widget from `ShoppingSync`. [WidgetRefreshWorker] rebuilds it every 30
+ * minutes, when the app opens, after a widget action, when a briefing push arrives and when the phone is paired anew or
+ * unpaired ([WidgetRefreshWorker.reset]: the old pairing's snapshot is dropped first).
  */
-data class WidgetSnapshot(
-    val briefingHeadline: String?, val briefingPoints: List<String>,
-    val events: List<Pair<String, String>>,            // time, title — today's remaining
-    val tasks: List<Triple<String, String, String>>,    // id, title, due label
-    val needs: List<WatchNeed>,                         // what needs the owner, as in the shade and on the watch
-    val people: List<WidgetPerson>,
-    val inboxNeeds: Int, val inboxActive: Int, val inboxPoints: List<String>,
-    val updatedAt: Long,
-) {
-    companion object {
-        private const val KEY = "widget_snapshot"
+object WidgetSnapshot {
+    private const val KEY = "widget_snapshot"
 
-        /** The stored snapshot ([DanaSnapshot]); an empty one when there is none yet. */
-        fun stored(context: Context): DanaSnapshot =
-            DanaSnapshot.decode(ServerConfig.prefs(context).getString(KEY, null)) ?: DanaSnapshot()
+    /** The stored snapshot; an empty one when there is none yet. */
+    fun stored(context: Context): DanaSnapshot =
+        DanaSnapshot.decode(ServerConfig.prefs(context).getString(KEY, null)) ?: DanaSnapshot()
 
-        fun load(context: Context): WidgetSnapshot {
-            val o = stored(context)
-            // The briefing push may be newer than the last snapshot.
-            val cached = DanaCards.cachedBriefing(context)
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-            val brief = cached?.takeIf { it.date == today }
-            return WidgetSnapshot(
-                briefingHeadline = brief?.headline ?: o.briefingHeadline?.takeIf { it.isNotBlank() },
-                briefingPoints = brief?.points ?: o.briefingPoints,
-                events = o.events.map { it.time to it.title },
-                tasks = o.tasks.map { Triple(it.id, it.title, it.due) },
-                // An older server has no list: what it suggested is what waits.
-                needs = WatchLiveBridge.needs(context) ?: o.suggestions.map {
-                    val card = "sug:" + it.id
-                    WatchNeed(card, it.title, acts = listOf(WatchNeedAct(card, "accept", "Accept"), WatchNeedAct(card, "dismiss", "Dismiss")))
-                },
-                people = o.people.map { WidgetPerson(it.id, it.name, it.initials, it.ago, it.phone, it.open, it.drifting) },
-                inboxNeeds = o.inboxNeeds ?: 0, inboxActive = o.inboxActive, inboxPoints = o.inboxPoints,
-                updatedAt = o.updatedAt,
-            )
-        }
+    fun people(context: Context): List<WidgetPerson> =
+        stored(context).people.map { WidgetPerson(it.id, it.name, it.initials, it.ago, it.phone, it.open, it.drifting) }
 
-        fun save(context: Context, snapshot: DanaSnapshot, commit: Boolean = false) {
-            ServerConfig.prefs(context).edit(commit = commit) { putString(KEY, snapshot.encode()) }
-        }
+    fun save(context: Context, snapshot: DanaSnapshot, commit: Boolean = false) {
+        ServerConfig.prefs(context).edit(commit = commit) { putString(KEY, snapshot.encode()) }
     }
 }
 
@@ -93,6 +61,7 @@ data class WidgetPerson(val id: String, val name: String, val initials: String, 
 class WidgetRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        KeptStore.refreshAll(applicationContext.also { WidgetStore.load(it) })
         val ok = runCatching { build(applicationContext) }.onFailure { Log.w(TAG, "Widget refresh failed", it) }.isSuccess
         DanaWidgetsImpl.updateAll(applicationContext)
         return if (ok) Result.success() else Result.retry()
@@ -110,7 +79,7 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             val sugg = async { safe { api.calls.suggestions("pending", "all") } }
             val people = async { safe { api.people.people("pinned") } }
             val inbox = async { safe { api.notifications.list("active", limit = 1).second } }
-            val day = async { safe { io.github.ronganam.dana.data.network.NowApi.parse(api.now.nowText()) } }
+            val day = async { safe { WidgetStore.heard(context, api.now.nowText()) } }
             val summaries = async { safe { api.notifications.summaries() } }
             // The shopping list goes through the same cache and queue as the Shopping screen.
             val shopping = async { safe { io.github.ronganam.dana.data.shopping.ShoppingSync.get(context).refresh() } }
@@ -218,16 +187,11 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
         fun reset(context: Context) {
             WidgetSnapshot.save(context, DanaSnapshot(), commit = true)
             WatchLiveBridge.forget(context)
+            WidgetStore.forget(context)
             io.github.ronganam.dana.push.Shade.forget(context)
             ShoppingWidgetSync.changed(context)
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { DanaWidgetsImpl.updateAll(context) }
             if (ServerConfig.load(context).isConfigured) refreshNow(context)
-        }
-
-        fun needsChanged(context: Context) {
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-                runCatching { WaitingWidget().updateAll(context) }.onFailure { Log.w(TAG, "Widget update failed", it) }
-            }
         }
 
         fun refreshNow(context: Context) {
@@ -239,15 +203,34 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
     }
 }
 
-/** What [io.github.ronganam.dana.DanaWidgets] forwards to in the phone flavor. */
+/** Drawing the widgets that are placed. */
 object DanaWidgetsImpl {
-    suspend fun updateAll(context: Context) {
-        runCatching {
-            TodayWidget().updateAll(context)
-            WaitingWidget().updateAll(context)
-            PeopleWidget().updateAll(context)
-            InboxWidget().updateAll(context)
-            ShoppingWidget().updateAll(context)
-        }.onFailure { Log.w("DanaWidgets", "Widget update failed", it) }
+    private const val TAG = "DanaWidgets"
+    private val day = listOf(NowWidget(), DayWidget(), NeedsWidget(), NextWidget(), AskWidget(), PeopleWidget(), KeptWidget(), ShoppingWidget())
+
+    private suspend fun draw(context: Context, widgets: List<GlanceAppWidget>) {
+        for (w in widgets) runCatching { w.updateAll(context) }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "${w.javaClass.simpleName} not drawn", it) }
+    }
+
+    /** Everything that has the day, or its colours, in it. */
+    suspend fun updateDay(context: Context) = draw(context, day)
+    suspend fun updateKept(context: Context) = draw(context, listOf(KeptWidget()))
+    suspend fun updateAll(context: Context) { WidgetStore.load(context); draw(context, day) }
+
+    /** Whether any widget is on a home screen: without one the clock is not worth following. */
+    fun anyDay(context: Context): Boolean {
+        val m = android.appwidget.AppWidgetManager.getInstance(context) ?: return false
+        return m.getInstalledProvidersForPackage(context.packageName, null).any { m.getAppWidgetIds(it.provider).isNotEmpty() }
+    }
+
+    /** What the picker shows of each widget (Android 15 and later), made once per version of the app. */
+    suspend fun previews(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 35) return
+        val prefs = ServerConfig.prefs(context)
+        if (prefs.getInt("widget_previews", 0) == io.github.ronganam.dana.BuildConfig.VERSION_CODE) return
+        val manager = androidx.glance.appwidget.GlanceAppWidgetManager(context)
+        val receivers = listOf(InboxWidgetReceiver::class, TodayWidgetReceiver::class, WaitingWidgetReceiver::class, NextWidgetReceiver::class, KeptWidgetReceiver::class)
+        val ok = receivers.all { r -> runCatching { manager.setWidgetPreviews(r) == androidx.glance.appwidget.GlanceAppWidgetManager.SET_WIDGET_PREVIEWS_RESULT_SUCCESS }.getOrDefault(false) }
+        if (ok) prefs.edit { putInt("widget_previews", io.github.ronganam.dana.BuildConfig.VERSION_CODE) }
     }
 }

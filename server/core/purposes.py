@@ -55,6 +55,7 @@ CORE: Dict[str, tuple] = {
     "weekly_review": ("fast", "Weekly review", True),
     "web_search": ("fast", "Web search", False),
     "find_out": ("fast", "Looking things up for an answer", True),
+    "kept_answer": ("fast", "Answers kept on the home screen", True),
     "setup_check": ("fast", "Testing a new LLM key", False),
     "other": ("fast", "Other (untagged)", False),
 }
