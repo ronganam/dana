@@ -4,11 +4,13 @@ import io.github.ronganam.dana.data.network.TaskSnooze
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.protocol.ReminderHandled
 import io.github.ronganam.dana.protocol.ShopRequest
+import io.github.ronganam.dana.protocol.ReminderTaken
 import io.github.ronganam.dana.protocol.SnoozeRequest
 import io.github.ronganam.dana.protocol.SuggestionAction
 import io.github.ronganam.dana.protocol.SuggestionActionReply
 import io.github.ronganam.dana.protocol.TaskActionReply
 import io.github.ronganam.dana.protocol.TaskStatusRequest
+import io.github.ronganam.dana.protocol.WatchAlert
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WearApprovalPrompt
 import io.github.ronganam.dana.protocol.WearConversationList
@@ -53,6 +55,9 @@ class WearMessageListenerService : WearableListenerService() {
 
     internal companion object {
         const val TAG = "WearMessageListener"
+
+        /** The day the watch shows is read again when it asks and the last reading is older than this. */
+        const val SNAPSHOT_FRESH_MS = 5 * 60_000L
 
         /** Wearable data-layer messages cap at 4 KB; keep tool names bounded. */
         const val MAX_WEAR_TOOL_CALLS = 25
@@ -479,6 +484,11 @@ class WearMessageListenerService : WearableListenerService() {
                 stopVoiceWebSocket()
                 return
             }
+            WearPaths.ALERT_HANDLED_ON_WATCH -> {
+                // "Got it" on the watch: the phone stops buzzing at once.
+                WatchAlert.decode(String(data))?.let { io.github.ronganam.dana.push.LiveAlert.stop(applicationContext, it.id) }
+                return
+            }
         }
 
         scope.launch {
@@ -561,6 +571,7 @@ class WearMessageListenerService : WearableListenerService() {
                         val result = TaskActionQueue.setStatus(applicationContext, req.taskId, req.status)
                         val reply = TaskActionReply(success = result != SubmitResult.REJECTED, queued = result == SubmitResult.QUEUED)
                         sendReply(nodeId, WearPaths.response(WearPaths.UPDATE_TASK_STATUS), reply.encode().toByteArray())
+                        reminderTaken(nodeId, req.taskId, req.status, result)
                     }
                     WearPaths.SNOOZE_TASK -> {
                         // Any snooze kind the watch offers: time (minutes),
@@ -569,6 +580,7 @@ class WearMessageListenerService : WearableListenerService() {
                         val result = TaskActionQueue.snooze(applicationContext, req.taskId, TaskSnooze(req.type, req.minutes, req.location, req.event, req.action))
                         val reply = TaskActionReply(success = result != SubmitResult.REJECTED, queued = result == SubmitResult.QUEUED)
                         sendReply(nodeId, WearPaths.response(WearPaths.SNOOZE_TASK), reply.encode().toByteArray())
+                        reminderTaken(nodeId, req.taskId, "", result)
                     }
                     WearPaths.SUGGESTION_ACTION -> {
                         // Accept / Dismiss from the watch's tile (no list of needs).
@@ -589,6 +601,8 @@ class WearMessageListenerService : WearableListenerService() {
                     WearPaths.GET_WAITING -> {
                         // The watch opened Live / Needs you: read both fresh and send the snapshot.
                         WatchLiveBridge.refresh(applicationContext, send = true, force = true)
+                        // The day with its events and reminders is the widgets' snapshot: read again when it isn't fresh.
+                        if (WatchLiveBridge.snapshotAge(applicationContext) > SNAPSHOT_FRESH_MS) io.github.ronganam.dana.DanaWidgets.refresh(applicationContext)
                     }
                     WearPaths.WAITING_ACTION -> {
                         // Approve / Deny / an activity's answer from the watch, with the phone's credentials.
@@ -749,6 +763,13 @@ class WearMessageListenerService : WearableListenerService() {
     private fun tellAsked(nodeId: String, conversation: String, reply: WearReply) {
         val approval = WatchLiveBridge.askedOnWatch(conversation, reply.pendingApproval ?: return)
         sendReply(nodeId, WearPaths.APPROVAL_ASKED, approval.encode().toByteArray())
+    }
+
+    /** The server has it: the watch hears when, and a list read from now on knows of it. A queued one is heard of with a later read. */
+    private fun reminderTaken(nodeId: String, taskId: String, status: String, result: SubmitResult) {
+        if (result == SubmitResult.QUEUED) return
+        sendReply(nodeId, WearPaths.REMINDER_TAKEN, ReminderTaken(taskId, status, System.currentTimeMillis()).encode().toByteArray())
+        io.github.ronganam.dana.DanaWidgets.refresh(applicationContext)
     }
 
     private fun sendReply(nodeId: String, path: String, data: ByteArray) {

@@ -4,13 +4,10 @@ import io.github.ronganam.dana.protocol.WearConfig
 import io.github.ronganam.dana.protocol.WearPaths
 import android.content.Intent
 import android.util.Log
-import androidx.wear.tiles.TileService
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.WearableListenerService
-import io.github.ronganam.dana.wear.tiles.CalendarTileService
-import io.github.ronganam.dana.wear.tiles.TasksTileService
 
 object WearConfigReceiver {
     var onConfigUpdated: (() -> Unit)? = null
@@ -36,25 +33,10 @@ class WearConfigListenerService : WearableListenerService() {
                     val phoneVersionCode = config.phoneVersionCode
                     if (phoneVersionCode > 0) wearPrefs.phoneVersionCode = phoneVersionCode
 
-                    val eventsJson = config.calendarEventsJson
-                    val tasksJson = config.dueTasksJson
-                    wearPrefs.cachedEvents = eventsJson
-                    wearPrefs.cachedTasks = tasksJson
-
-                    Log.d("WearConfigListener", "Updated Wear config from phone: url=$serverUrl, session=$sessionId, events=${eventsJson.take(50)}, tasks=${tasksJson.take(50)}")
+                    Log.d("WearConfigListener", "Updated Wear config from phone: url=$serverUrl, session=$sessionId")
 
                     // Notify view model / UI to reload
                     WearConfigReceiver.onConfigUpdated?.invoke()
-
-                    // Refresh tiles
-                    try {
-                        TileService.getUpdater(applicationContext)
-                            .requestUpdate(CalendarTileService::class.java)
-                        TileService.getUpdater(applicationContext)
-                            .requestUpdate(TasksTileService::class.java)
-                    } catch (e: Exception) {
-                        Log.e("WearConfigListener", "Failed to refresh tiles", e)
-                    }
                 } catch (e: Exception) {
                     Log.e("WearConfigListener", "Error processing DataLayer config event", e)
                 }

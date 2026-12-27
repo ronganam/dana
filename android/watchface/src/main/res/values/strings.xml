@@ -12,12 +12,11 @@
     <string name="accent_amber">Amber</string>
     <string name="accent_rose">Rose</string>
     <string name="accent_white">White</string>
-    <string name="slot_ring">Ring</string>
+    <string name="slot_hours">Hours of the day</string>
     <string name="slot_needs">Badge</string>
     <string name="slot_next">Next</string>
     <string name="slot_line_1">Line 1</string>
     <string name="slot_line_2">Line 2</string>
     <string name="slot_line_3">Line 3</string>
-    <string name="slot_line_4">Line 4</string>
     <string name="slot_glance">Bottom line</string>
 </resources>

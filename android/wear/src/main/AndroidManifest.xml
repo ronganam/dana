@@ -133,7 +133,8 @@
         </service>
 
         <!-- The parts of the Dana watch face (docs/watch-face.md). Each gives a timeline, so asking
-             again every half hour only covers what lies beyond it. -->
+             again every half hour only covers what lies beyond it. SAFE_WATCH_FACES: the Dana face may have
+             them without asking the user, which is what fills its slots when it is picked. -->
         <service
             android:name=".face.FaceNextService"
             android:exported="true"
@@ -144,6 +145,7 @@
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="RANGED_VALUE" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="io.github.ronganam.dana.watchface" />
         </service>
 
         <service
@@ -156,6 +158,7 @@
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="RANGED_VALUE" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="io.github.ronganam.dana.watchface" />
         </service>
 
         <service
@@ -168,6 +171,7 @@
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="RANGED_VALUE" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="io.github.ronganam.dana.watchface" />
         </service>
 
         <service
@@ -180,30 +184,20 @@
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="RANGED_VALUE" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
-        </service>
-
-        <service
-            android:name=".face.FaceLine4Service"
-            android:exported="true"
-            android:label="@string/label_face_line_4"
-            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
-            <intent-filter>
-                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
-            </intent-filter>
-            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="RANGED_VALUE" />
-            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="io.github.ronganam.dana.watchface" />
         </service>
 
         <service
             android:name=".face.FaceRingService"
             android:exported="true"
-            android:label="@string/label_face_ring"
+            android:label="@string/label_face_hours"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
                 <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SMALL_IMAGE" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="io.github.ronganam.dana.watchface" />
         </service>
 
         <service
@@ -216,15 +210,23 @@
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="1800" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="io.github.ronganam.dana.watchface" />
         </service>
 
-        <!-- The coming days, opened from the face -->
+        <!-- The Day: from the face, the tiles and the menu, and a launcher entry of its own (a watch's button can open it) -->
         <activity
-            android:name=".face.AgendaActivity"
+            android:name=".day.DayActivity"
             android:exported="true"
-            android:label="@string/agenda_title"
-            android:taskAffinity="io.github.ronganam.dana.agenda"
-            android:theme="@android:style/Theme.DeviceDefault" />
+            android:launchMode="singleTask"
+            android:icon="@mipmap/ic_day"
+            android:label="@string/label_today"
+            android:taskAffinity="io.github.ronganam.dana.day"
+            android:theme="@android:style/Theme.DeviceDefault">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <!-- Wear Tiles -->
         <service
@@ -258,7 +260,37 @@
                     android:pathPrefix="/wear/dana_"
                     android:scheme="wear" />
             </intent-filter>
+            <!-- The snapshot again as a data item: it waits for a watch that was out of reach -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:host="*"
+                    android:path="/dana_snapshot"
+                    android:scheme="wear" />
+            </intent-filter>
+            <!-- The phone came back in reach (the capability it advertises) -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CAPABILITY_CHANGED" />
+                <data
+                    android:host="*"
+                    android:path="/dana_phone"
+                    android:scheme="wear" />
+            </intent-filter>
         </service>
+
+        <!-- An alert that must not be missed ("Get off next"): its screen, and "Got it" on its notification -->
+        <activity
+            android:name=".alert.WatchAlertActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity="io.github.ronganam.dana.alert"
+            android:theme="@android:style/Theme.DeviceDefault"
+            android:turnScreenOn="true" />
+        <receiver
+            android:name=".alert.WatchAlertReceiver"
+            android:exported="false" />
 
         <!-- The yes and no on the notification of a request that waits for an OK -->
         <receiver
@@ -346,6 +378,7 @@
             </intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,RANGED_VALUE" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+            <meta-data android:name="android.support.wearable.complications.SAFE_WATCH_FACES" android:value="io.github.ronganam.dana.watchface" />
         </service>
 
     </application>

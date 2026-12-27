@@ -31,18 +31,29 @@ Built and measured on a OnePlus Watch 2 (OPWE242, Wear OS 4, 32-bit arm); an emu
 
 ## Dana cards, tiles, complications (7.15)
 
-- `cards/DanaCardListenerService` (path prefix `/wear/dana_`) handles four paths:
+- `cards/DanaCardListenerService` (path prefix `/wear/dana_`) handles these paths:
   - `/wear/dana_card {kind, title, subtitle, lines[], ref}` posts one notification per kind (`caller`, `meeting`, `briefing`).
   - `/wear/dana_card_clear {kind}` removes it.
   - `/wear/dana_approval` a request made here waits for the owner's OK (see "Live and waiting").
-  - `/wear/dana_snapshot` stores the phone's trimmed widget snapshot (`DanaSnapshot.forWatch()`, kept by `SnapshotStore` in `cards/DanaCards.kt`).
+  - `/wear/dana_alert` and `/wear/dana_alert_done`: an alert that must not be missed starts, is over (see "Act now").
+  - `/wear/dana_snapshot` stores the phone's trimmed widget snapshot (`DanaSnapshot.forWatch()`, kept by `SnapshotStore` in `cards/DanaCards.kt`). It comes twice: the message is there at once on a watch in reach, the data item `/dana_snapshot` waits for one that isn't (not urgent, so nobody is woken twice). `sentAt` tells them apart (`DanaSnapshot.replaces`).
+  - `/wear/dana_reminder_taken` the server has a Done, an Undo or a snooze made on the watch (see "The Day and the reminders").
+  - The phone's capability `dana_phone` (`app/src/phone/res/values/wear.xml`): it is back in reach; what waits goes to it and an old day is asked for again.
 - Tiles (`tiles/DanaTiles.kt`, `tiles/ShoppingTileService.kt`):
-  - **Today** shows the briefing headline (today's only) and the day's points, the current one first (an older phone: the next events and the top due tasks).
+  - **Today** (`TodayTileService` in `tiles/DayTiles.kt`): the face's ruler, what is on or next, and three lines. **Coming days** (`CalendarTileService`): the events after today under their days. **Reminders** (`TasksTileService`): the three most pressing, each with a ring that ticks it off right on the tile, then "Undo" for a minute. All three are built from the snapshot's `agenda` by `FaceModel`, so they say what the face says, without the phone. They are drawn again when it changed and at its `changes`.
   - **Needs you** shows how many things need the owner and the first of them (tap to open the Needs you screen and answer). From a phone that sends no list (`needs` null) it goes on to the pending suggestions with Accept / Dismiss (`SuggestionActionActivity` → `/suggestion_action {id, action}`).
   - **Shopping** shows "Shopping · N", the first four items to buy (with quantity) and "+N more"; a tap opens the Shopping screen.
 - Complications (`SHORT_TEXT`, refreshed when a snapshot arrives): Messages (what needs you; opens Dana), shopping items left (`shopping_count` with the watch's own waiting ticks applied; opens the Shopping screen), how many things need you (`WaitingComplicationService`; opens the Needs you screen).
 - The watch face and its complications (`face/`): `docs/watch-face.md`.
 - The phone's side lives in `docs/people.md`.
+
+## The Day and the reminders (`wear/.../day/`, `tasks/ReminderOutbox.kt`)
+
+- **The Day** (`DayActivity`, "Today" in the launcher, so it can sit on a watch button): what is left of today in order, with the free time between things written out and rows as tall as things are long; what is late first; then the reminders without a time, the add-ons' lines and the coming days. A tap on a reminder opens Done and Snooze under it. Opened from the face (from the train line with those lines first), the tiles, the menu and the main screen's day. It draws from `SnapshotStore.agenda`, which is in memory, so it opens full at once.
+- **Done, Undo and Snooze** from any place (the Day, the tile, the list, the alarm) go through `ReminderOutbox`: kept until the phone took them, sent again when the phone is back in reach. Meanwhile the reminder is hidden everywhere. The phone answers `/wear/dana_reminder_taken` with the time by its own clock at which the server had it, and reads the reminders again; the entry is dropped by the first list whose `agenda.readAt` is not older. `readAt` is when the phone *began* a read that succeeded: one that failed sends the old reminders with their old `readAt`, and nothing settles on them. Without an answer (it waits in the phone's own `TaskActionQueue`) a list read ten minutes later is believed. Rules: `OutboxRules` (`ReminderOutboxTest`).
+- **Asking for more**: `SnapshotStore.freshen` (the face, the tiles, the Day) asks the phone when the day was read over 40 minutes ago; the phone reads the server again when its own is over 5 minutes old.
+- **Fast**: the snapshot is decoded once per process, a new one redraws only the surfaces whose part changed, and no screen waits for the phone before it draws.
+- **The side menu**: Needs you and what is live only while there is any, then Today, Reminders, Shopping, Conversations.
 
 ## Live and waiting (`wear/.../live/`, phone `data/wear/WatchLiveBridge.kt`)
 
@@ -60,6 +71,17 @@ Running live activities (trains, coding sessions) and items waiting on the owner
   - It goes once answered anywhere: the next snapshot lists it no more (a snapshot in the first 5 s may be older than the question and doesn't count). The phone's own notification of it is local-only while it waits (`WatchLiveBridge.toldOnWatch`), so the watch doesn't buzz twice.
   - Trying it on an emulator: debug builds take `--es asked_b64 <base64 WatchApproval JSON>` (`DebugSamples.kt`). On the charger or off the wrist Wear OS doesn't alert at all: `adb emu power ac off` first.
 - **Tests**: `:protocol:testDebugUnitTest` (`WearLiveTest`), `:app:testPhoneDebugUnitTest` (`WatchLiveBridgeTest`), `:wear:testDebugUnitTest` (`WaitingModelTest`, `SpeakRuleTest`). End-to-end watch ↔ phone Data Layer round trips, Ongoing Activity watch-face rendering, `RemoteActivityHelper` phone hand-off, and TTS output require paired hardware.
+
+## Act now (`wear/.../alert/`, phone `push/LiveAlert.kt` + `data/wear/WearAlerts.kt`)
+
+A live activity's alert that must not be missed (`insist`: "Board now", "Get off next"; `../server/docs/live.md`), for a phone in the bag and a dozing owner. The payload is `WatchAlert` (`protocol/.../WearAlert.kt`).
+
+- **From the phone**: `LiveAlert.start` buzzes the phone first, then sends `/wear/dana_alert`; `LiveAlert.stop` sends `/wear/dana_alert_done`. The phone's notification starts local-only and is posted again as a bridged one (without a second sound on the phone) when no connected watch took the message within 2 s, or the watch's app doesn't ring by itself: it says it does with the capability `dana_alert` (`res/values/wear.xml`).
+- **On the watch** (`WatchAlerts`): first the vibration, as an alarm and one finite waveform for the whole time (until `until`, at most 3 minutes), then the screen, then a local-only notification (channel `dana_alert`, no buzz of its own) with **Got it**. The notification is what stays when Android doesn't let the screen open from the background, or after the screen went dark. A start whose time has passed is ignored; the same id again while it rings changes the words and goes on buzzing, without starting over (`AlertRule`).
+- **The screen** (`WatchAlertActivity`): what to do, where, the time left (ticking only while visible) and one button over the lower part. It turns the screen on, keeps it on for 30 s, then lets it dim. Swiping it away is Got it.
+- **Got it** on either side stops both (`/live_alert_done` to the phone). Without a word from the phone it ends at `until`.
+- **Trying it** (debug builds): `B=$(printf '{"id":"x:t","title":"Get off next · Harbour","text":"Arrives 08:40","moment_at":%s,"until":%s}' $(( ($(date +%s)+90)*1000 )) $(( ($(date +%s)+90)*1000 )) | base64 -w0)`, then the `DebugSampleReceiver` broadcast (below) with `--es alert_b64 $B`; the same `id` without `until` ends it.
+- **Tests**: `WearAlertTest` (`:protocol`), `AlertRuleTest` (`:wear`).
 
 ## Shopping (`wear/.../shopping/`)
 
@@ -86,4 +108,4 @@ Ticking things off in the supermarket with the phone in a pocket. Opened from th
 ## Debug sample data
 `src/debug/.../debug/DebugSamples.kt` (a no-op twin in `src/release`): `adb -s <watch> shell am broadcast -n io.github.ronganam.dana/io.github.ronganam.dana.wear.debug.DebugSampleReceiver --es tasks_b64 <base64 JSON tasks | off> --es reply_b64 <base64 reply frame>` stands in sample tasks (Done and Snooze act on them) and assistant replies on an unpaired watch. Not in release builds.
 
-To look at a tile on the emulator without a phone, feed a sample snapshot through the shopping fake (`DebugShoppingReceiver --es phone ok --es snapshot_b64 <base64 DanaSnapshot JSON>`; it refreshes the tiles and complications), then show the tile through Wear's debug surface: `adb -s <watch> shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component <package>/<package>.wear.tiles.TodayTileService` (it prints the tile's index), then `… -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index <index>`. The Reminders tile reads its own tasks cache, not the debug tasks.
+To look at a tile on the emulator without a phone, feed a sample snapshot through the shopping fake (`DebugShoppingReceiver --es phone ok --es snapshot_b64 <base64 DanaSnapshot JSON>`; it refreshes the tiles and complications), then show the tile through Wear's debug surface: `adb -s <watch> shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component <package>/<package>.wear.tiles.TodayTileService` (it prints the tile's index), then `… -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index <index>`. The Reminders tile and the Day show the snapshot's `agenda`, not the debug tasks.

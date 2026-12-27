@@ -15,6 +15,8 @@ import androidx.core.content.edit
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.models.LiveActivity
 import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.data.wear.WearAlerts
+import io.github.ronganam.dana.protocol.WatchAlert
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,7 +28,8 @@ import kotlinx.coroutines.flow.SharedFlow
  * it"), the moment is over (the activity's countdown) or the server says it
  * is. The sound plays once, and not on silent. The vibration is one finite
  * waveform handed to the system: it goes on, and ends on time, even when the
- * app is stopped meanwhile. A paired watch buzzes with the notification.
+ * app is stopped meanwhile. A connected watch buzzes and shows it on its own
+ * ([WearAlerts]); one that can't gets the notification, bridged.
  */
 object LiveAlert {
     private const val TAG = "LiveAlert"
@@ -41,6 +44,7 @@ object LiveAlert {
     private const val EXTRA_ICON = "icon"
     private const val EXTRA_OPEN = "open"
     private const val EXTRA_UNTIL = "until"
+    private const val EXTRA_MOMENT = "moment"
 
     /** At least and at most this long. */
     const val MIN_MS = 15_000L
@@ -48,17 +52,20 @@ object LiveAlert {
     /** Without a break this long, then a burst every few seconds. */
     private const val HARD_MS = 20_000L
 
-    /** What one alert says, and when it is over. */
+    /** What one alert says, when it is over, and the moment it is about (0: none). */
     data class Ring(
-        val id: String, val title: String, val text: String, val context: String, val icon: String, val open: String, val untilMs: Long
+        val id: String, val title: String, val text: String, val context: String, val icon: String, val open: String, val untilMs: Long,
+        val momentMs: Long = 0L
     ) {
         fun into(intent: Intent): Intent = intent.putExtra(EXTRA_ID, id).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_TEXT, text)
             .putExtra(EXTRA_CONTEXT, context).putExtra(EXTRA_ICON, icon).putExtra(EXTRA_OPEN, open).putExtra(EXTRA_UNTIL, untilMs)
+            .putExtra(EXTRA_MOMENT, momentMs)
 
         companion object {
             fun from(i: Intent): Ring? = i.getStringExtra(EXTRA_ID)?.let { id ->
                 fun text(key: String) = i.getStringExtra(key).orEmpty()
-                Ring(id, text(EXTRA_TITLE), text(EXTRA_TEXT), text(EXTRA_CONTEXT), text(EXTRA_ICON), text(EXTRA_OPEN), i.getLongExtra(EXTRA_UNTIL, 0L))
+                Ring(id, text(EXTRA_TITLE), text(EXTRA_TEXT), text(EXTRA_CONTEXT), text(EXTRA_ICON), text(EXTRA_OPEN), i.getLongExtra(EXTRA_UNTIL, 0L),
+                    i.getLongExtra(EXTRA_MOMENT, 0L))
             }
         }
     }
@@ -72,7 +79,8 @@ object LiveAlert {
     fun due(shown: Map<String, LiveActivities.Shown>, list: List<LiveActivity>, nowMs: Long): Ring? =
         list.firstOrNull { !it.ended && it.insist && it.alert.isNotEmpty() && it.alert != shown[it.id]?.alert }?.let { a ->
             val look = a.look()
-            Ring(a.id, look.title, look.text, look.context.ifBlank { a.source }, look.icon, look.open, until(look.countdown?.toMs, nowMs))
+            Ring(a.id, look.title, look.text, look.context.ifBlank { a.source }, look.icon, look.open, until(look.countdown?.toMs, nowMs),
+                look.countdown?.toMs ?: 0L)
         }
 
     /** Until the moment itself, no longer than [MAX_MS], no shorter than [MIN_MS]. */
@@ -106,38 +114,59 @@ object LiveAlert {
 
     private fun ringing(context: Context): String? = ServerConfig.prefs(context).getString(KEY, null)
 
+    /** The alert that buzzes now, in this process. */
+    @Volatile private var latest: Ring? = null
+
     fun start(context: Context, ring: Ring) {
+        latest = ring
         ServerConfig.prefs(context).edit { putString(KEY, ring.id) }
         val left = ring.untilMs - System.currentTimeMillis()
         vibrate(context, left)
         val screen = ring.into(Intent(context, LiveAlertActivity::class.java))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
-        try {
-            manager(context).notify(NOTIFICATION_TAG, 1, notification(context, ring, screen, left))
-        } catch (e: SecurityException) {
-            Log.w(TAG, "No notification permission", e)
-        }
+        post(context, ring, screen, bridged = false)
         // Over what the user is looking at too, when the app may; the full-screen notification covers a locked phone.
         if (android.provider.Settings.canDrawOverlays(context)) try {
             context.startActivity(screen)
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't open the alert's screen", e)
         }
+        // Nothing here waits for the watch: only when none rings by itself does the notification go there.
+        WearAlerts.ring(context, WatchAlert(ring.id, ring.title, ring.text, ring.context, ring.momentMs, ring.untilMs)) { rings ->
+            if (!rings && latest === ring) {
+                post(context, ring, screen, bridged = true)
+                if (latest == null) manager(context).cancel(NOTIFICATION_TAG, 1)  // answered just now
+            }
+        }
+    }
+
+    /** [bridged]: the watch gets it too; the phone has already sounded for it then. */
+    private fun post(context: Context, ring: Ring, screen: Intent, bridged: Boolean) {
+        val left = ring.untilMs - System.currentTimeMillis()
+        if (left <= 0) return
+        try {
+            manager(context).notify(NOTIFICATION_TAG, 1, notification(context, ring, screen, left, bridged))
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No notification permission", e)
+        }
     }
 
     /** Answered, or over: quiet, and its screen goes. Nothing when [id] isn't the one ringing. */
     fun stop(context: Context, id: String) {
         if (ringing(context) != id) return
+        latest = null
         ServerConfig.prefs(context).edit { remove(KEY) }
-        context.getSystemService(Vibrator::class.java)?.cancel()
+        // The application's, as in [vibrate]: a vibrator stops only what it started itself.
+        context.applicationContext.getSystemService(Vibrator::class.java)?.cancel()
         manager(context).cancel(NOTIFICATION_TAG, 1)
         _ended.tryEmit(id)
+        WearAlerts.over(context, id)
     }
 
     private fun manager(context: Context) = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     private fun vibrate(context: Context, forMs: Long) {
-        val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+        val vibrator = context.applicationContext.getSystemService(Vibrator::class.java) ?: return
         val (timings, amps) = waveform(forMs)
         try {
             val effect = if (vibrator.hasAmplitudeControl()) VibrationEffect.createWaveform(timings, amps, -1) else VibrationEffect.createWaveform(timings, -1)
@@ -149,7 +178,7 @@ object LiveAlert {
         }
     }
 
-    private fun notification(context: Context, ring: Ring, screen: Intent, left: Long): Notification {
+    private fun notification(context: Context, ring: Ring, screen: Intent, left: Long, bridged: Boolean): Notification {
         manager(context).createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.channel_live_alert), NotificationManager.IMPORTANCE_HIGH).apply {
                 description = context.getString(R.string.channel_live_alert_description)
@@ -174,6 +203,8 @@ object LiveAlert {
             .setFullScreenIntent(show, true)
             .setDeleteIntent(done)
             .setTimeoutAfter(left)
+            .setLocalOnly(!bridged)
+            .setOnlyAlertOnce(bridged)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.need_got_it), done).build())
             .build()
     }

@@ -28,6 +28,7 @@ import androidx.wear.watchface.complications.datasource.TimeInterval
 import androidx.wear.watchface.complications.datasource.TimelineEntry
 import io.github.ronganam.dana.protocol.WatchAgenda
 import io.github.ronganam.dana.wear.R
+import io.github.ronganam.dana.wear.day.DayActivity
 import io.github.ronganam.dana.wear.cards.SnapshotStore
 import io.github.ronganam.dana.wear.tasks.TasksActivity
 import java.time.Instant
@@ -40,18 +41,21 @@ import java.util.concurrent.TimeUnit
  * now and at every coming change ([FaceModel.changes]), so the face is right to the minute without
  * asking again and without the phone.
  */
-abstract class FaceComplicationService(private val type: ComplicationType, private val maxChanges: Int = FaceModel.MAX_CHANGES) :
+abstract class FaceComplicationService(private val type: ComplicationType) :
     SuspendingTimelineComplicationDataSourceService() {
+
+    /** The moments after [now] at which it shows something else. */
+    protected open fun changes(model: FaceModel, now: Long): List<Long> = model.changes(now)
 
     /** What to show at [now]; null for nothing. */
     protected abstract fun at(model: FaceModel, now: Long): ComplicationData?
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline? {
         if (request.complicationType != type) return null
-        val agenda = SnapshotStore.load(this)?.agenda ?: WatchAgenda()
-        val model = FaceModel(agenda, ZoneId.systemDefault())
+        SnapshotStore.freshen(this)
+        val model = FaceModel(SnapshotStore.agenda(this).value ?: WatchAgenda(), ZoneId.systemDefault())
         val now = System.currentTimeMillis()
-        val times = listOf(now) + model.changes(now).take(maxChanges)
+        val times = listOf(now) + changes(model, now)
         val shown = times.map { at(model, it) ?: NoDataComplicationData() }
         val entries = times.indices.drop(1).dropLast(1).map { i ->
             TimelineEntry(TimeInterval(Instant.ofEpochMilli(times[i]), Instant.ofEpochMilli(times[i + 1])), shown[i])
@@ -68,9 +72,9 @@ abstract class FaceComplicationService(private val type: ComplicationType, priva
     }
 
     protected fun opens(what: LineOpens): PendingIntent {
-        val target = if (what == LineOpens.REMINDERS) TasksActivity::class.java else AgendaActivity::class.java
+        val target = if (what == LineOpens.REMINDERS) TasksActivity::class.java else DayActivity::class.java
         return PendingIntent.getActivity(
-            this, what.ordinal, Intent(this, target).putExtra(AgendaActivity.EXTRA_GLANCES, what == LineOpens.GLANCES)
+            this, what.ordinal, Intent(this, target).putExtra(DayActivity.EXTRA_GLANCES, what == LineOpens.GLANCES)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -88,7 +92,7 @@ abstract class FaceComplicationService(private val type: ComplicationType, priva
         fun refresh(context: Context) {
             for (cls in listOf(
                 FaceNextService::class.java, FaceLine1Service::class.java, FaceLine2Service::class.java, FaceLine3Service::class.java,
-                FaceLine4Service::class.java, FaceRingService::class.java, FaceGlanceService::class.java,
+                FaceRingService::class.java, FaceGlanceService::class.java,
             )) runCatching { ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, cls)).requestUpdateAll() }
                 .onFailure { Log.d("DanaFace", "Update request failed: ${it.message}") }
         }
@@ -119,21 +123,25 @@ abstract class FaceLineService(private val index: Int) : FaceComplicationService
     }
 
     private companion object {
-        const val LINES = 4
+        const val LINES = 3
     }
 }
 
 class FaceLine1Service : FaceLineService(0)
 class FaceLine2Service : FaceLineService(1)
 class FaceLine3Service : FaceLineService(2)
-class FaceLine4Service : FaceLineService(3)
 
-/** The next twelve hours around the edge ([FaceRing]). */
-class FaceRingService : FaceComplicationService(ComplicationType.SMALL_IMAGE, maxChanges = 12) {
+/**
+ * Today as a ruler with its hours ([FaceHours]). It changes only with the day's events: where now is, the face draws.
+ * (Its name is the first face's, which drew a ring: a watch keeps a slot's choice by it.)
+ */
+class FaceRingService : FaceComplicationService(ComplicationType.SMALL_IMAGE) {
+    override fun changes(model: FaceModel, now: Long): List<Long> = model.midnights(now)
+
     override fun at(model: FaceModel, now: Long): ComplicationData {
-        val png = FaceRing.png(model.ring(now), model.ringPoints(now), ZoneId.systemDefault(), resources.displayMetrics.widthPixels)
+        val png = FaceHours.png(model.hours(now), model.hourPoints(now), resources.displayMetrics.widthPixels)
         val image = SmallImage.Builder(Icon.createWithData(png, 0, png.size), SmallImageType.PHOTO).build()
-        return SmallImageComplicationData.Builder(image, text(getString(R.string.label_face_ring))).setTapAction(opens(LineOpens.AGENDA)).build()
+        return SmallImageComplicationData.Builder(image, text(getString(R.string.label_face_hours))).setTapAction(opens(LineOpens.AGENDA)).build()
     }
 }
 

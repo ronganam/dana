@@ -3,6 +3,7 @@ package io.github.ronganam.dana.data.wear
 import io.github.ronganam.dana.protocol.WearPaths
 import android.content.Context
 import android.util.Log
+import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WearCard
@@ -33,8 +34,16 @@ object WearCards {
     /** The parts of the phone's widget snapshot the watch shows ([DanaSnapshot.forWatch]), with the live part. */
     fun sendSnapshot(context: Context, snapshot: DanaSnapshot) {
         if (io.github.ronganam.dana.BuildConfig.KIOSK || io.github.ronganam.dana.BuildConfig.TV) return
-        val full = WatchLiveBridge.withLive(context, snapshot).forWatch()
-        sendToWatches(context, WearPaths.SNAPSHOT, full.encode())
+        val full = WatchLiveBridge.withLive(context, snapshot).forWatch().copy(sentAt = System.currentTimeMillis())
+        val text = full.encode()
+        sendToWatches(context, WearPaths.SNAPSHOT, text)
+        // The message is there at once, but only on a watch in reach: the data item waits for one that isn't.
+        // Not urgent, so a watch that has the message isn't woken again for it.
+        runCatching {
+            Wearable.getDataClient(context.applicationContext)
+                .putDataItem(PutDataRequest.create(WearPaths.SNAPSHOT_ITEM).setData(text.toByteArray()))
+                .addOnFailureListener { e -> Log.d(TAG, "Couldn't keep the snapshot for the watch: ${e.message}") }
+        }.onFailure { Log.d(TAG, "Couldn't keep the snapshot for the watch: ${it.message}") }
         WatchLiveBridge.sent(context, full.liveRev)
     }
 

@@ -8,16 +8,31 @@
     <string name="label_face_line_1">Dana · Day, line 1</string>
     <string name="label_face_line_2">Dana · Day, line 2</string>
     <string name="label_face_line_3">Dana · Day, line 3</string>
-    <string name="label_face_line_4">Dana · Day, line 4</string>
-    <string name="label_face_ring">Dana · The next 12 hours</string>
+    <string name="label_face_hours">Dana · Today\'s hours</string>
     <string name="label_face_glance">Dana · Next train</string>
-    <string name="agenda_title">Coming up</string>
     <string name="agenda_all_day">All day</string>
     <string name="face_nothing">Nothing planned</string>
     <!-- 1: the time left, 2: "17:30–18:30" or "until 18:30" -->
     <string name="face_in">in %1$s · %2$s</string>
     <string name="face_left">%1$s left · %2$s</string>
-    <string name="label_calendar">Calendar</string>
+    <!-- The Day -->
+    <string name="day_nothing_left">Nothing left today</string>
+    <string name="day_anytime">Any time</string>
+    <string name="day_all_reminders">All reminders</string>
+    <string name="day_late">Late</string>
+    <!-- 1: a length ("1 h 20") -->
+    <string name="day_free">%1$s free</string>
+    <!-- 1: a length, 2: a time -->
+    <string name="day_left">%1$s left · until %2$s</string>
+    <string name="duration_minutes">%1$d min</string>
+    <string name="duration_hours">%1$d h</string>
+    <string name="duration_both">%1$d h %2$02d</string>
+    <string name="moment_home">When you get home</string>
+    <string name="moment_wake">When you wake up</string>
+    <string name="moment_car">In the car</string>
+    <string name="moment_place">At a place</string>
+    <string name="menu_to_buy">%1$d to buy</string>
+    <string name="label_calendar">Coming days</string>
     <string name="label_today">Today</string>
     <string name="label_waiting">Needs you</string>
     <string name="label_inbox">Dana messages</string>
@@ -46,6 +61,9 @@
     <string name="channel_cards_description">Morning briefing and who you\'re about to meet</string>
     <string name="channel_approval">Waiting for your OK</string>
     <string name="channel_approval_description">Something you asked for on the watch that Dana does only after you approve it</string>
+    <string name="channel_alert">Act now</string>
+    <string name="channel_alert_description">Board now, get off now: buzzes until you answer</string>
+    <string name="alert_got_it">Got it</string>
     <string name="channel_live">Live</string>
     <string name="channel_live_description">What is live right now: trains, sessions that ask</string>
     <string name="channel_reminders">Task Reminders</string>
@@ -238,11 +256,11 @@
     <string name="tile_nothing_to_buy">Nothing to buy</string>
     <string name="tile_more">+%1$d more</string>
     <string name="tile_view_only">View only</string>
-    <string name="tile_today">Today</string>
-    <string name="tile_tomorrow">Tomorrow</string>
-    <string name="tile_no_events">"  No events"</string>
-    <string name="tile_more_indented">"  +%1$d more"</string>
-    <string name="tile_nothing_due">Nothing due today.</string>
+    <string name="tile_all_day">day</string>
+    <string name="tile_coming_days">Coming days</string>
+    <!-- 1: a reminder -->
+    <string name="tile_tick">Done: %1$s</string>
+    <string name="tile_untick">Undo: %1$s</string>
     <string name="tile_waiting">Needs you</string>
     <string name="tile_waiting_count">Needs you · %1$d</string>
     <string name="tile_nothing_waiting">Nothing needs you right now.</string>
@@ -250,8 +268,8 @@
     <string name="tile_tap_to_review">Tap to review</string>
     <string name="tile_from_notification">from a notification</string>
     <string name="tile_from_call">from a call</string>
-    <string name="tile_tasks_count">Reminders · %1$d</string>
-    <string name="tile_all_clear">No open reminders.</string>
+    <string name="tile_reminders_count">Reminders · %1$d</string>
+    <string name="tile_no_reminders">No open reminders.</string>
 
     <!-- Complication previews in the watch-face editor -->
     <string name="preview_event_lunch">Lunch with Maya</string>

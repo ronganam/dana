@@ -107,9 +107,9 @@ object WatchWaiting {
     }
 
     /** A screen opened: ask the phone for what is live and waiting right now (it answers with a snapshot). */
-    fun requestFresh(context: Context) {
+    fun requestFresh(context: Context, onFailed: () -> Unit = {}) {
         init(context)
-        scope.launch { send(context.applicationContext, WearPaths.GET_WAITING, ByteArray(0)) }
+        scope.launch { if (!send(context.applicationContext, WearPaths.GET_WAITING, ByteArray(0))) onFailed() }
     }
 
     /** The owner tapped [button] on [entry]: send it, show it as sending, then done (hidden) or the reason. */

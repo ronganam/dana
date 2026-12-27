@@ -59,5 +59,7 @@ class TaskActionQueueTest {
         assertEquals(listOf("update", "snooze"), q.map { it.kind })
         q = TaskActionQueue.merge(q, a("5", "other", "status", obj("""{"status":"completed"}""")))
         assertEquals(3, q.size)
+        // An Undo the server took directly: the Done still queued must not follow it.
+        assertEquals(listOf("update", "snooze"), TaskActionQueue.overtaken(q, a("6", "other", "status", obj("""{"status":"needs_action"}"""))).map { it.kind })
     }
 }

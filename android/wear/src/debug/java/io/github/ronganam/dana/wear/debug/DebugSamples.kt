@@ -9,8 +9,10 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.content.edit
 import io.github.ronganam.dana.protocol.WearPaths
+import io.github.ronganam.dana.protocol.WatchAlert
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WearTaskItem
+import io.github.ronganam.dana.wear.alert.WatchAlerts
 import io.github.ronganam.dana.wear.live.ApprovalAlert
 
 /**
@@ -21,7 +23,8 @@ import io.github.ronganam.dana.wear.live.ApprovalAlert
  *   adb -s <watch> shell am broadcast -n io.github.ronganam.dana/.wear.debug.DebugSampleReceiver \
  *       --es tasks_b64 <base64 JSON list of tasks, or "off">  --es reply_b64 <base64 reply frame>
  *
- * `asked_b64` (a `WatchApproval`) is a request that waits for an OK, as the phone tells it.
+ * `asked_b64` (a `WatchApproval`) is a request that waits for an OK, as the phone tells it;
+ * `alert_b64` (a `WatchAlert`) an alert that must not be missed (without `until`: it is over).
  * `tasks_b64` stands in for the phone's [WearPaths.GET_TASKS] answer (Done
  * and Snooze then act on that list); `reply_b64` is handed to the assistant
  * screen as if the phone had sent it on the send-message answer path.
@@ -62,6 +65,7 @@ class DebugSampleReceiver : BroadcastReceiver() {
         fun text(b64: String) = String(Base64.decode(b64, Base64.DEFAULT))
         intent.getStringExtra("tasks_b64")?.let { DebugSamples.setTasks(app, if (it == "off") null else text(it)) }
         intent.getStringExtra("asked_b64")?.let { WatchApproval.decode(text(it))?.let { a -> ApprovalAlert.asked(app, a) } }
+        intent.getStringExtra("alert_b64")?.let { WatchAlert.decode(text(it))?.let { a -> if (a.until == 0L) WatchAlerts.over(app, a.id) else WatchAlerts.ring(app, a) } }
         intent.getStringExtra("reply_b64")?.let { DebugSamples.sendReply(text(it)) }
         Log.i("DebugSamples", "tasks=${DebugSamples.tasks(app)?.size ?: "off"}")
     }

@@ -148,3 +148,16 @@ data class TaskActionReply(val success: Boolean = false, val queued: Boolean = f
         fun decode(text: String): TaskActionReply? = serializer().decodeOrNull(text)
     }
 }
+
+/**
+ * The server took (or refused for good) a Done, an Undo or a snooze made on the watch, [at] by the phone's clock:
+ * a list of reminders read since ([WatchAgenda.readAt]) already knows of it. [status] as sent, "" for a snooze.
+ */
+@Serializable
+data class ReminderTaken(@SerialName("task_id") val taskId: String, val status: String = "", val at: Long = 0) {
+    fun encode(): String = WearJson.encodeToString(serializer(), this)
+
+    companion object {
+        fun decode(text: String): ReminderTaken? = serializer().decodeOrNull(text)
+    }
+}

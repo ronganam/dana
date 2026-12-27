@@ -6,7 +6,6 @@ import io.github.ronganam.dana.protocol.AgendaReminder
 import io.github.ronganam.dana.protocol.WatchAgenda
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -55,17 +54,34 @@ class FaceModelTest {
     }
 
     @Test
-    fun theRingHoldsTheNextTwelveHoursWithOverlapsBeside() {
-        val m = model(day + event("Call", "15T20:30", "15T21:00") + event("Night", "16T02:00", "16T03:00"))
-        assertEquals(listOf(0, 0, 0, 1), m.ring(at("15T13:00")).map { it.lane })
-        assertTrue(m.ring(at("16T10:00")).isEmpty())
-        assertEquals(135f, FaceRing.angle(at("15T16:30"), zone))
+    fun theRulerRunsFromSixToMidnightWithOverlapsUnderneath() {
+        val m = model(day + event("Call", "15T20:30", "15T21:00") + event("Early", "15T05:00", "15T07:48"), listOf(AgendaReminder("d", "Ring", at("15T18:00"), timed = true)))
+        val blocks = m.hours(at("15T13:00"))
+        assertEquals(listOf(0, 0, 0, 0, 1), blocks.map { it.lane })
+        assertEquals(HourBlock(0f, 0.1f, 0), blocks.first())
+        assertEquals(0.5f, m.hourNow(at("15T15:00")))
+        assertEquals(listOf(2 / 3f), m.hourPoints(at("15T13:00")))
+    }
+
+    @Test
+    fun theDayListsWhatIsLeftWithTheFreeTimeBetween() {
+        val reminders = listOf(AgendaReminder("c", "Bill", at("15T12:00"), timed = true), AgendaReminder("d", "Call", at("15T18:00"), timed = true), AgendaReminder("a", "Someday"))
+        val m = model(day, reminders)
+        val rows = m.today(at("15T14:30")).map {
+            when (it) {
+                is DayRow.Event -> it.event.title + if (it.on) " on" else ""
+                is DayRow.Reminder -> it.reminder.title + if (it.late) " late" else ""
+                is DayRow.Free -> m.clock(it.from) + "-" + m.clock(it.to)
+            }
+        }
+        assertEquals(listOf("Bill late", "Review on", "Lunch", "16:00-18:00", "Call", "18:00-20:00", "Dinner"), rows)
+        assertEquals(listOf("Someday"), m.anytime(at("15T14:30")).map { it.title })
     }
 
     @Test
     fun itShowsTheSameBetweenTwoChanges() {
         val m = model(day, listOf(AgendaReminder("d", "Call", at("15T18:00"), timed = true)), listOf(AgendaGlance("t", title = "17:42", at = at("15T17:42")), AgendaGlance("t", title = "18:12", at = at("15T18:12"))))
-        fun shown(t: Long) = listOf(m.next(t), m.lines(t, 4), m.glance(t), m.glance(t)?.let { m.counts(it, t) })
+        fun shown(t: Long) = listOf(m.today(t).filter { it !is DayRow.Free }, m.next(t), m.lines(t, 4), m.glance(t), m.glance(t)?.let { m.counts(it, t) })
         var t = at("15T13:07")
         val changes = m.changes(t).toMutableList()
         var last = shown(t)

@@ -123,7 +123,7 @@ CI (`../.github/workflows/ci.yml`, the `android` job, on changes under `android/
 | `docs/shopping.md` | Shopping (in Library), offline store + queue, live stream / push, widget + quick add, the watch's shopping data and actions (the watch screen itself: `docs/wear.md`) |
 | `docs/notifications.md` | Messages, direct push (UnifiedPush / FCM, Settings → Push), urgent alerts, suggestion pop-up, buttons, snooze |
 | `docs/people.md` | Caller card, People / weekly review screens, briefing / meeting / review pushes, home-screen widgets |
-| `docs/wear.md` | Watch app: pairing (its own device, through the phone or a typed code), performance rules, hands-free turns, phone bridge, alarm, tiles / complications, live activities, approvals, spoken replies, phone hand-off, the Shopping screen (and its debug fake phone) |
+| `docs/wear.md` | Watch app: the Day, reminders done on the wrist (outbox), pairing (its own device, through the phone or a typed code), performance rules, hands-free turns, phone bridge, alarm, tiles / complications, live activities, approvals, spoken replies, phone hand-off, the Shopping screen (and its debug fake phone) |
 | `docs/watch-face.md` | The Dana watch face: what each part shows and opens, the `agenda` in the snapshot, timelines, the slots, trying it on an emulator |
 | `docs/car.md` | Android Auto app (`DanaCarService`: Drive, People, Home, talking by voice), reminders while driving (`CarReminders`), the start of a drive (`CarBrief`), the "Dana" conversation notification (`DanaConversation`), Unknown sources & DHU testing |
 | `docs/kiosk.md` | Wall-tablet kiosk, wake word, voice turn tuning |
