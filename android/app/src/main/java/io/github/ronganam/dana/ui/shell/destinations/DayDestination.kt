@@ -18,7 +18,12 @@ import io.github.ronganam.dana.ui.screens.day.DayActions
 import io.github.ronganam.dana.ui.screens.day.DayModel
 import io.github.ronganam.dana.ui.screens.day.DayPane
 import io.github.ronganam.dana.ui.screens.day.DayState
-import io.github.ronganam.dana.ui.screens.day.EventSheet
+import io.github.ronganam.dana.ui.screens.day.DayHero
+import io.github.ronganam.dana.ui.screens.day.DayPage
+import io.github.ronganam.dana.ui.screens.day.DayPages
+import io.github.ronganam.dana.ui.shell.LocalShellLayout
+import io.github.ronganam.dana.ui.theme.ThemeSettings
+import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.viewmodels.FullPage
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.network.text
@@ -26,7 +31,6 @@ import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.push.LiveActivities
 import io.github.ronganam.dana.push.ShadeWorker
 import io.github.ronganam.dana.ui.screens.now.DraftHandlers
-import io.github.ronganam.dana.ui.screens.now.HomeControlsPage
 import io.github.ronganam.dana.ui.screens.now.HomeDetailSheet
 import io.github.ronganam.dana.ui.screens.now.HomeEditSheet
 import io.github.ronganam.dana.ui.screens.now.HomeHandlers
@@ -42,9 +46,6 @@ import io.github.ronganam.dana.ui.shell.rememberNow
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ThreadContext
-
-/** The Day's pick for the Home controls page ("All controls"). */
-internal const val HOME_PICK = "@home"
 
 /** The Day's pick for a waiting run's page. */
 private const val LIVE_PICK = "live:"
@@ -89,17 +90,16 @@ internal fun rememberHomeState(viewModel: MainViewModel): HomeState {
 }
 
 /**
- * The Day, the place the app opens on (server docs/day.md): the day line
- * ([DayPane]) from `GET /api/now` (`NowController`), with a connected app's
- * held calls (`HeldController`), the live activities and the jobs in its Now
- * block. A card opens in place; only "All" home controls and a waiting run
- * have a page of their own (beside the line unfolded, drilled into on the
- * cover).
+ * The Day, the place the app opens on (server docs/day.md): the moment's
+ * sentence, what needs the owner and the day to scale ([DayPane]) from `GET
+ * /api/now` (`NowController`), and its pages ([DayPage]): beside it unfolded,
+ * over it folded. Unfolded a page always shows: what was picked, else what
+ * matters most ([DayPages.first]).
  *
  * Client actions are done here: `open` (approval → its thread, notification →
  * its app, review → the review page, Open loops → Messages, a job → its
  * page), "Ask Dana about this" (the conversation with the item attached), and
- * where a thing on the line lives ([openRef]).
+ * where a thing of the day lives ([openRef]).
  */
 @Composable
 fun rememberDayDestination(viewModel: MainViewModel): Destination {
@@ -138,15 +138,15 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         io.github.ronganam.dana.data.jobs.nowJobs(jobsList, asked)
     }
     val someday = remember(line, hidden) { line?.let { DayModel.someday(it, hidden) } }
-    val homeState = rememberHomeState(viewModel)
-    val home = homeState.home
+    val moment = remember(line, now, hidden, payload) { DayModel.moment(line, now, hidden, payload?.lede) }
+    val event by viewModel.dayController.opened.collectAsState()
 
     // Fresh while on screen: on open / resume and every 60 s, stopped in the background (plus pushes and actions, see MainViewModel).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
-                Lifecycle.Event.ON_RESUME -> nc.startPolling()
+                Lifecycle.Event.ON_RESUME -> { ThemeSettings.load(context); nc.startPolling() }
                 Lifecycle.Event.ON_PAUSE -> nc.stopPolling()
                 else -> Unit
             }
@@ -154,19 +154,6 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         lifecycle.addObserver(obs)
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) nc.startPolling()
         onDispose { lifecycle.removeObserver(obs); nc.stopPolling() }
-    }
-
-    // An open card that left the queue (done, dismissed), a page whose run got its answer: closed.
-    LaunchedEffect(cards, live, pick, home) {
-        val cur = pick?.id
-        if (cur != null && cards != null) {
-            val gone = when {
-                cur == HOME_PICK -> home == null
-                cur.startsWith(LIVE_PICK) -> live.none { it.id == cur.removePrefix(LIVE_PICK) }
-                else -> (cards.cards + cards.rest).none { it.id == cur }
-            }
-            if (gone) shell.selectNow(null)
-        }
     }
 
     fun openClient(item: NowItem) {
@@ -198,7 +185,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
     val handlers = remember(viewModel, copyText) {
         NowHandlers(
             perform = { item, action, isPrimary -> perform(viewModel, item, action, isPrimary, ::openClient) },
-            open = { item -> shell.selectNow(item.id.takeIf { it != shell.now.value?.id }) },
+            open = { item -> shell.selectNow(item.id.takeIf { it != shell.now.value?.id } ?: DayPages.NEEDS) },
             ask = { item -> askAbout(viewModel, item) },
             reply = { item, text ->
                 val err = PhoneNotificationActions.reply(context, item.notification?.key, text)
@@ -224,7 +211,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
     }
     val liveHandlers = remember(viewModel) {
         LiveHandlers(
-            act = { row, action -> nc.actLive(row.id, action); if (shell.now.value?.id == LIVE_PICK + row.id) shell.selectNow(null) },
+            act = { row, action -> nc.actLive(row.id, action); if (shell.now.value?.id == LIVE_PICK + row.id) shell.selectNow(DayPages.NEEDS) },
             open = { row -> openLive(viewModel, row) },
             review = { row -> shell.selectNow(LIVE_PICK + row.id) }
         )
@@ -233,13 +220,15 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         line = line,
         cards = cards,
         needs = needs,
+        waiting = remember(line, hidden) { DayModel.waiting(line, hidden) },
+        moment = moment,
         someday = someday,
-        lede = payload?.lede,
         live = live,
         jobs = jobs,
-        home = home,
+        glances = payload?.glances.orEmpty(),
         drafts = drafts,
-        openId = pick?.id,
+        pick = pick?.id,
+        event = event,
         undoing = undoing,
         failed = failed,
         loading = loading,
@@ -249,11 +238,13 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         heldPaused = heldPaused,
         heldRefusals = heldRefusals
     )
+    val page: (String) -> Unit = remember(viewModel) { { id -> shell.closeThread(); shell.selectNow(id) } }
     val actions = remember(viewModel) {
         DayActions(
             refresh = { nc.refresh() },
+            page = page,
             openBriefing = { edition -> shell.openFullPage(FullPage.MORNING, edition) },
-            openRef = { title, ref -> openRef(viewModel, title, ref) },
+            openRef = { title, ref, from -> openRef(viewModel, title, ref, from) },
             undo = { e -> nc.undoEntry(e) },
             answer = { a -> nc.answerEntry(a) },
             openPath = { path -> shell.fromDay(item = false) { openPath(viewModel, path) } },
@@ -262,38 +253,51 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
                 shell.fromDay(item = false) { openPath(viewModel, know.open) }
             },
             quietAct = { q, a -> nc.actQuiet(q, a) },
-            home = homeState.handlers,
-            allHome = { shell.selectNow(HOME_PICK) },
             openReminders = { shell.fromDay(item = false) { shell.openRoute("reminders") } },
             openJob = { id -> shell.fromDay { shell.openJob(id) } },
             allJobs = { shell.fromDay(item = false) { shell.openJob(null) } },
+            loadEvent = { id, title -> viewModel.dayController.openEvent(id, title) },
+            directions = { place ->
+                val map = Intent(Intent.ACTION_VIEW, "geo:0,0?q=${android.net.Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { context.startActivity(map) }.isFailure) nc.notice("No maps app on this phone")
+            },
+            place = { i, at -> i.ref?.let { nc.place(it.id, i.title, at, viewModel.tasksController) } },
+            ask = { title ->
+                val text = "About “$title”: "
+                shell.askDraft = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
+                shell.openThread()
+                shell.askFocus++
+            },
             approveHeld = { call, read -> viewModel.heldController.approve(call, read) },
             denyHeld = { call -> viewModel.heldController.deny(call) }
         )
     }
 
-    val event by viewModel.dayController.opened.collectAsState()
-    event?.let { EventSheet(it, now.toLocalDate()) { viewModel.dayController.closeEvent() } }
-
-    // The two pages the Day opens; a card opens in place.
+    // A waiting run has a page of its own; every other pick is one of the Day's pages.
     val pickId = pick?.id
-    val back = { shell.selectNow(null) }
-    val stage: (@Composable () -> Unit)? = when {
-        pickId == HOME_PICK -> {
-            { HomeControlsPage(home, homeState.handlers, onBack = back) }
-        }
-        pickId?.startsWith(LIVE_PICK) == true -> live.firstOrNull { it.id == pickId.removePrefix(LIVE_PICK) }?.let { row ->
-            { NowLiveStage(row, liveHandlers, onBack = back) }
-        }
-        else -> null
+    val run = pickId?.takeIf { it.startsWith(LIVE_PICK) }?.let { id -> live.firstOrNull { it.id == id.removePrefix(LIVE_PICK) } }
+    val picked = DayPages.of(pickId, state)?.takeIf { DayPages.stands(it, state) }
+    // What was open is done (answered, over): folded back to the Day, unfolded to what matters now.
+    LaunchedEffect(pickId, run == null, picked == null, line == null) {
+        if (pickId != null && line != null && run == null && picked == null) shell.selectNow(null)
     }
-
+    val shown = picked ?: DayPages.first(state)
+    val back = { shell.selectNow(null) }
     return Destination(
         place = Place.DAY,
-        picked = stage != null,
+        picked = run != null || picked != null,
         onBack = back,
-        list = { DayPane(state, handlers, liveHandlers, actions) },
-        stage = stage
+        list = {
+            val wide = LocalShellLayout.current == ShellLayout.SPLIT
+            DayPane(state, actions, hero = !wide, selected = if (!wide) null else if (shell.dayReturn != null) shell.dayFrom else if (run != null) DayPages.NEEDS else shown)
+        },
+        stage = {
+            val wide = LocalShellLayout.current == ShellLayout.SPLIT
+            if (run != null) NowLiveStage(run, liveHandlers, onBack = back)
+            else DayPage(if (wide) shown else picked, state, handlers, liveHandlers, actions, onBack = if (wide) null else back, around = wide && picked == null)
+        },
+        hero = { DayHero(state, wide = true, onOpen = DayPages.ofMoment(state)?.let { p -> { page(p) } }) },
+        bleeds = true
     )
 }
 
@@ -302,18 +306,22 @@ internal fun draftContext(d: NowBlock.Draft): ThreadContext =
     if (d.loopId.isBlank()) ThreadContext("notification", d.notificationId, d.to) else ThreadContext("loop", d.loopId, d.to)
 
 /** Something on the day line tapped: where it lives; Back returns to the Day ([ShellController.fromDay][io.github.ronganam.dana.ui.viewmodels.ShellController.fromDay]). */
-private fun openRef(viewModel: MainViewModel, title: String, ref: NowRef) {
+private fun openRef(viewModel: MainViewModel, title: String, ref: NowRef, from: String?) {
     val shell = viewModel.shellController
     when (ref.type) {
-        "task" -> shell.fromDay { shell.openReminder(ref.id) }
-        "call" -> shell.fromDay { viewModel.openCall(ref.id) }
-        "watch" -> shell.fromDay {
+        "task" -> shell.fromDay(from = from) { shell.openReminder(ref.id) }
+        "call" -> shell.fromDay(from = from) { viewModel.openCall(ref.id) }
+        "watch" -> shell.fromDay(from = from) {
             shell.openRoute("watching")
             viewModel.watchingController.open(ref.id)
         }
-        "shopping" -> shell.fromDay(item = false) { shell.openRoute("shopping") }
+        "shopping" -> shell.fromDay(item = false, from = from) { shell.openRoute("shopping") }
         "transaction" -> shell.openThread(ThreadContext("transaction", ref.id, title))
-        "event" -> viewModel.dayController.openEvent(ref.id, title)
+        "event" -> {
+            shell.closeThread()
+            viewModel.dayController.openEvent(ref.id, title)
+            shell.selectNow(DayPages.EVENT + ref.id)
+        }
         "action" -> shell.fromDay(item = false) { shell.openRoute("actions") }
     }
 }
@@ -328,7 +336,8 @@ private fun perform(viewModel: MainViewModel, item: NowItem, action: NowAction, 
         return
     }
     if (!action.client) {
-        if (shell.now.value?.id == item.id) shell.selectNow(null)
+        // The next one opens in its place.
+        if (shell.now.value?.id == item.id) shell.selectNow(DayPages.NEEDS)
         viewModel.nowController.act(item, action, isPrimary)
         return
     }

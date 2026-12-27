@@ -25,18 +25,43 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.content.edit
 
-enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+/** [DAY] (the phone's own): light by day and dark at night, as the day's tone says. */
+enum class ThemeMode(val label: String) { DAY("Like the day"), SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
+/** The wall tablet and the TV keep Circuit's own night violet; the phone takes the day's [Tone]. */
+private val toned = !(BuildConfig.TV || BuildConfig.KIOSK)
 
 /** User theme preference, persisted in DanaPrefs ("theme_mode"). Observable from Compose. */
 object ThemeSettings {
     private const val KEY = "theme_mode"
-    /** Dana opens dark (Circuit is dark first) until the owner picks Light or System. */
-    var mode by mutableStateOf(ThemeMode.DARK)
+    private const val KEY_TONE = "theme_tone"
+    private const val KEY_TONE_AT = "theme_tone_at"
+    /** A tone the server said longer ago than this says nothing about now: the clock does. */
+    private const val TONE_MS = 90 * 60_000L
+    private val DEFAULT = if (toned) ThemeMode.DAY else ThemeMode.DARK
+
+    var mode by mutableStateOf(DEFAULT)
         private set
 
+    /** The day's tone: the server's word for it, else the clock's. */
+    var tone by mutableStateOf(clockTone())
+        private set
+
+    private fun clockTone() = Tone.at(java.time.LocalTime.now().hour)
+
     fun load(context: Context) {
-        val raw = ServerConfig.prefs(context).getString(KEY, null)
-        mode = ThemeMode.values().firstOrNull { it.name == raw } ?: ThemeMode.DARK
+        val prefs = ServerConfig.prefs(context)
+        val raw = prefs.getString(KEY, null)
+        mode = ThemeMode.entries.firstOrNull { it.name == raw && (toned || it != ThemeMode.DAY) } ?: DEFAULT
+        val fresh = System.currentTimeMillis() - prefs.getLong(KEY_TONE_AT, 0L) in 0..TONE_MS
+        tone = Tone.of(prefs.getString(KEY_TONE, null)).takeIf { fresh } ?: clockTone()
+    }
+
+    /** What the server says the moment is (null: nothing new). Kept, so what opens over other apps has it too. */
+    fun follow(context: Context, key: String?) {
+        val said = Tone.of(key) ?: return
+        tone = said
+        ServerConfig.prefs(context).edit { putString(KEY_TONE, said.key).putLong(KEY_TONE_AT, System.currentTimeMillis()) }
     }
 
     fun set(context: Context, value: ThemeMode) {
@@ -49,7 +74,13 @@ object ThemeSettings {
         ThemeMode.SYSTEM -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
+        ThemeMode.DAY -> tone == Tone.NIGHT
     }
+
+    /** The colours of now in [dark] or light, for what is drawn without Compose. */
+    fun circuit(dark: Boolean): CircuitColors = if (!toned) (if (dark) DarkCircuit else LightCircuit) else (if (dark) tone.dark else tone.light).circuit
+    internal fun scheme(dark: Boolean): androidx.compose.material3.ColorScheme =
+        if (!toned) (if (dark) DarkScheme else LightScheme) else (if (dark) tone.dark else tone.light).material
 }
 
 /**
@@ -123,10 +154,11 @@ fun DanaTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
+        ThemeMode.DAY -> ThemeSettings.tone == Tone.NIGHT
     },
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkScheme else LightScheme
+    val colorScheme = ThemeSettings.scheme(darkTheme)
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -147,7 +179,7 @@ fun DanaTheme(
         // Inside MaterialTheme: it would otherwise put its ripple back as the indication.
         CompositionLocalProvider(
             LocalHues provides if (darkTheme) DarkHues else LightHues,
-            LocalCircuitColors provides if (darkTheme) DarkCircuit else LightCircuit,
+            LocalCircuitColors provides ThemeSettings.circuit(darkTheme),
             LocalRichMotion provides !(BuildConfig.TV || BuildConfig.KIOSK),
             LocalIndication provides PressIndication,
             content = content

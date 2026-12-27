@@ -187,8 +187,8 @@ def way_home(leave: Optional[routine.Usual], arrive: Optional[routine.Usual], sh
     if arrive.at - leave.at > datetime.timedelta(hours=3):
         return None
     for item in [*shown["happening"], *(i for p in shown["ahead"] for i in p["items"])]:
-        end = _at(item.get("end"))
-        if item["kind"] == "event" and end and end > leave.at:
+        start, end = _at(item.get("start")), _at(item.get("end"))
+        if item["kind"] == "event" and start and end and start < arrive.at and end > leave.at:
             return None
     return {"key": "way_home", "title": "The way home", "kind": "trip", "start": leave.at, "end": arrive.at, "about": True,
             "note": f"You usually leave {_isolated(place)} about then"}

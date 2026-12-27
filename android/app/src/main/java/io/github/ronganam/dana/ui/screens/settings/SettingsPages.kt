@@ -628,9 +628,10 @@ internal fun DisplayPage(onBack: () -> Unit) {
                         mode.label,
                         selected = ThemeSettings.mode == mode,
                         supporting = when (mode) {
+                            ThemeMode.DAY -> "Light by day, dark at night"
                             ThemeMode.SYSTEM -> "Follows the phone"
-                            ThemeMode.DARK -> "Night violet"
-                            ThemeMode.LIGHT -> "Lavender paper"
+                            ThemeMode.LIGHT -> "Always light"
+                            ThemeMode.DARK -> "Always dark"
                         },
                         onClick = { ThemeSettings.set(context, mode) }
                     )

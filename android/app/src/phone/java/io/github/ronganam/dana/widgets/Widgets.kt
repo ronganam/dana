@@ -1,22 +1,9 @@
 package io.github.ronganam.dana.widgets
 
 import io.github.ronganam.dana.ui.components.isolate
-import io.github.ronganam.dana.ui.theme.AccentDark
-import io.github.ronganam.dana.ui.theme.AccentLight
 import io.github.ronganam.dana.ui.theme.DanaHues
-import io.github.ronganam.dana.ui.theme.DarkInk
-import io.github.ronganam.dana.ui.theme.DarkInkSoft
-import io.github.ronganam.dana.ui.theme.DarkMute
-import io.github.ronganam.dana.ui.theme.DarkSurface
-import io.github.ronganam.dana.ui.theme.DarkSurfaceHigh
 import io.github.ronganam.dana.ui.theme.Hue
-import io.github.ronganam.dana.ui.theme.LightInk
-import io.github.ronganam.dana.ui.theme.LightInkSoft
-import io.github.ronganam.dana.ui.theme.LightMute
-import io.github.ronganam.dana.ui.theme.LightSurface
-import io.github.ronganam.dana.ui.theme.LightSurfaceHigh
-import io.github.ronganam.dana.ui.theme.OnAccentDark
-import io.github.ronganam.dana.ui.theme.OnAccentLight
+import io.github.ronganam.dana.ui.theme.Tone
 import io.github.ronganam.dana.ui.theme.hueForName
 import io.github.ronganam.dana.data.network.ServerConfig
 import android.content.Context
@@ -67,15 +54,17 @@ import io.github.ronganam.dana.push.ShadeAct
 import io.github.ronganam.dana.push.ShadeWorker
 import androidx.core.net.toUri
 
-// ---- The app's tokens (day / night) and hues: surfaces, ink, the violet accent ----
+// ---- The app's tokens (day / night) and hues: by day the day's blue, by night the night's indigo ----
 internal object W {
-    val surface = ColorProvider(LightSurface, DarkSurface)
-    val surfaceHigh = ColorProvider(LightSurfaceHigh, DarkSurfaceHigh)
-    val ink = ColorProvider(LightInk, DarkInk)
-    val inkSoft = ColorProvider(LightInkSoft, DarkInkSoft)
-    val mute = ColorProvider(LightMute, DarkMute)
-    val accent = ColorProvider(AccentLight, AccentDark)
-    val onAccent = ColorProvider(OnAccentLight, OnAccentDark)
+    private val day = Tone.DAY.light
+    private val night = Tone.NIGHT.dark
+    val surface = ColorProvider(day.material.surfaceContainerLow, night.material.surfaceContainerLow)
+    val surfaceHigh = ColorProvider(day.material.surfaceContainerHighest, night.material.surfaceContainerHigh)
+    val ink = ColorProvider(day.circuit.ink, night.circuit.ink)
+    val inkSoft = ColorProvider(day.circuit.inkSoft, night.circuit.inkSoft)
+    val mute = ColorProvider(day.circuit.mute, night.circuit.mute)
+    val accent = ColorProvider(day.circuit.accent, night.circuit.accent)
+    val onAccent = ColorProvider(day.circuit.onAccentFilled, night.material.onPrimary)
     val danger = hueText(Hue.ROSE)
     val warning = hueText(Hue.AMBER)
     /** Needs you (EMBER): the only warm colour. */

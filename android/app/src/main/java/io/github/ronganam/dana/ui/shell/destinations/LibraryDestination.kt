@@ -80,8 +80,7 @@ import io.github.ronganam.dana.ui.viewmodels.ShellController
  * "The places"). Reminders, Watching, Shopping, Money and Projects (each only
  * with its addon), Jobs, Browser, People and Calls take over the place with
  * their own list and stage, and a back arrow to the Library; the others open
- * their screen in the stage (full screen on the cover). Settings takes the
- * whole place as one page, unfolded too; Signals, Dana's setup and What Dana
+ * their screen in the stage (full screen on the cover), Settings too; Signals, Dana's setup and What Dana
  * did open from it and come back to it. The old Memory screen only from a
  * "memory" route (previous-layout links), backing out to About you.
  */
@@ -110,13 +109,13 @@ fun rememberLibraryDestination(viewModel: MainViewModel): Destination {
         LibraryItem.JOBS -> takeOver(rememberJobsDestination(viewModel), shell, leave)
         LibraryItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), shell, leave)
         LibraryItem.CALLS -> takeOver(io.github.ronganam.dana.ui.screens.rememberCallsDestination(viewModel), shell, leave)
-        // Settings is a page of its own: it takes the whole place (one pane, its back arrow to the Library), unfolded as on the cover.
+        // Settings: a page over the Library on the cover, beside its list unfolded.
         LibraryItem.SETTINGS, LibraryItem.SIGNALS -> Destination(
             place = Place.LIBRARY,
             picked = true,
             onBack = { shell.clearPick(Place.LIBRARY) },
-            list = { SettingsPlace(viewModel, item!!) },
-            stage = null,
+            list = { LibraryList(viewModel, item) },
+            stage = { SettingsPlace(viewModel, item!!) },
             backable = true
         )
         else -> Destination(
@@ -128,6 +127,7 @@ fun rememberLibraryDestination(viewModel: MainViewModel): Destination {
         )
     }
     // One thing opened on the Day and closed any other way (its own arrow, Done, Delete): the Day, not that screen's list.
+    // Beside the Day it has one pane, as on the cover.
     val stacked = LocalShellLayout.current == ShellLayout.STACKED
     var open by remember(item) { mutableStateOf(false) }
     LaunchedEffect(item, stacked, dest.picked) {
@@ -138,9 +138,9 @@ fun rememberLibraryDestination(viewModel: MainViewModel): Destination {
 }
 
 /**
- * Settings (or its Signals page) in place of the Library: one pane with the page's
- * own header and back arrow (a Settings sub-page back to the hub, the hub
- * back to the Library), and Back doing the same.
+ * Settings (or its Signals page): the page's own header with its back arrow (a
+ * Settings sub-page back to the hub, the hub back to the Library), and Back
+ * doing the same.
  */
 @Composable
 private fun SettingsPlace(viewModel: MainViewModel, item: LibraryItem) {
@@ -173,8 +173,7 @@ private fun takeOver(inner: Destination, shell: ShellController, leave: () -> Un
     list = { CompositionLocalProvider(LocalPageBack provides leave) { inner.list() } },
     stage = inner.stage,
     backable = true,
-    dayView = inner.dayView,
-    listWidth = inner.listWidth
+    dayView = inner.dayView
 )
 
 /**
@@ -335,9 +334,11 @@ private fun LibraryList(viewModel: MainViewModel, selected: LibraryItem?) {
         } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
             val open = addonOpen?.takeIf { selected == LibraryItem.ADDON }
             val select = { r: LibraryRow -> if (r.screen != null) shell.openAddonScreen(r.screen.ref) else r.item?.let(shell::selectLibrary); Unit }
-            LibraryGroup("Your things", yours, selected, open, wide, 0, onSelect = select)
-            LibraryGroup("Your days", days, selected, open, wide, yours.size, Modifier.padding(top = 24.dp), select)
-            LibraryGroup("Dana", dana, selected, open, wide, yours.size + days.size, Modifier.padding(top = 24.dp), select)
+            // Unfolded the pane beside always shows something: with nothing picked, what Dana did.
+            val shown = selected ?: LibraryItem.ACTIONS.takeIf { wide }
+            LibraryGroup("Your things", yours, shown, open, wide, 0, onSelect = select)
+            LibraryGroup("Your days", days, shown, open, wide, yours.size, Modifier.padding(top = 24.dp), select)
+            LibraryGroup("Dana", dana, shown, open, wide, yours.size + days.size, Modifier.padding(top = 24.dp), select)
         }
     }
 }
@@ -433,15 +434,8 @@ private fun SearchField(value: TextFieldValue, onChange: (TextFieldValue) -> Uni
 @Composable
 private fun LibraryStage(viewModel: MainViewModel, item: LibraryItem?) {
     val stacked = LocalShellLayout.current == ShellLayout.STACKED
-    if (item == null) {
-        // Unfolded with nothing open: one plain line (docs/design.md §3, Empty state).
-        Text(
-            "What you pick in the Library opens here.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = circuitColors.inkSoft,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)
-        )
-    } else LibraryItemStage(viewModel, item, stacked)
+    // Unfolded with nothing picked: what Dana did, the page worth a look by itself ([LibraryList] marks it).
+    LibraryItemStage(viewModel, item ?: LibraryItem.ACTIONS, stacked)
 }
 
 /**

@@ -84,7 +84,7 @@ class ShellController(
     val place: StateFlow<Place> = _place.asStateFlow()
 
     private val _threadOpen = MutableStateFlow(false)
-    /** The conversation is open: a sheet over the place folded, a pane at the end unfolded. */
+    /** The conversation is open: a sheet over the place folded, the second pane unfolded. */
     val threadOpen: StateFlow<Boolean> = _threadOpen.asStateFlow()
 
     /** A picked item: [id] plus whether the layout picked it rather than the user. */
@@ -98,7 +98,7 @@ class ShellController(
     val library: StateFlow<LibraryItem?> = _library.asStateFlow()
 
     private val _now = MutableStateFlow<Pick?>(null)
-    /** The Day's card the owner opened in place (its id), or the page it shows (the home controls, a waiting run). */
+    /** The Day's page or card the owner opened (a card opens the page it is on), or a waiting run. */
     val now: StateFlow<Pick?> = _now.asStateFlow()
 
     private val _notifItem = MutableStateFlow<Pick?>(null)
@@ -199,14 +199,24 @@ class ShellController(
     enum class DayReturn { ITEM, LIST }
 
     /** What is open was opened on the Day, so Back returns there ([backToDay]); any other way of getting somewhere forgets it. */
-    var dayReturn: DayReturn? = null
+    var dayReturn by mutableStateOf<DayReturn?>(null)
         private set
 
+    /** What on the Day (a page's id) the open thing was opened from: it stays marked there while the pane beside shows it. */
+    var dayFrom by mutableStateOf<String?>(null)
+        private set
+
+    /** The Day is what the user is in: shown, or beside what was opened on it ([dayReturn]). */
+    val inDay: Boolean get() = _place.value == Place.DAY || dayReturn != null
+
     /** Open something of the Day's ([open]) elsewhere in the shell; [item]: one thing, not a list. */
-    fun fromDay(item: Boolean = true, open: () -> Unit) {
-        val here = _place.value == Place.DAY
+    fun fromDay(item: Boolean = true, from: String? = null, open: () -> Unit) {
+        val here = inDay
         open()
-        if (here && _place.value != Place.DAY) dayReturn = if (item) DayReturn.ITEM else DayReturn.LIST
+        if (here && _place.value != Place.DAY) {
+            dayReturn = if (item) DayReturn.ITEM else DayReturn.LIST
+            dayFrom = from
+        }
     }
 
     /** Back to the Day from what was opened on it; false when it was opened another way. */
@@ -223,6 +233,7 @@ class ShellController(
 
     private fun moveTo(place: Place) {
         dayReturn = null
+        dayFrom = null
         _place.value = place
     }
 
@@ -361,7 +372,9 @@ class ShellController(
         selectLibrary(item)
     }
 
+    /** Open a card or a page of the Day (null closes it), also while something opened on it shows beside it. */
     fun selectNow(id: String?, auto: Boolean = false) {
+        if (id != null && _place.value != Place.DAY && dayReturn != null) backToDay()
         _now.value = id?.let { Pick(it, auto) }
     }
 

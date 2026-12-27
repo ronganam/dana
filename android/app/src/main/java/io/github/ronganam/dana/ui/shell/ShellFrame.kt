@@ -31,18 +31,14 @@ import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
  * How a place is drawn, from its own width (not the device):
- *  STACKED  one pane: a pick drills down (Back returns). The whole cover screen, and unfolded when two panes don't fit
- *  SPLIT    list | stage side by side
+ *  STACKED  one pane: a pick drills down (Back returns). The whole cover screen, and what the Day opened in the pane beside it
+ *  SPLIT    two panes that meet at the crease: the list stays, the pick shows beside it ([PaneFrame])
  *  FULL     inside the conversation's pane (unfolded, tabletop): the thread is always there, no sheet
- * For the window itself: STACKED below 600dp gets the bottom bar, wider gets the rail ([PaneFrame]).
  */
 enum class ShellLayout { STACKED, SPLIT, FULL }
 
-fun shellLayoutFor(widthDp: Float): ShellLayout = when {
-    widthDp >= 900f -> ShellLayout.FULL
-    widthDp >= 600f -> ShellLayout.SPLIT
-    else -> ShellLayout.STACKED
-}
+/** Two panes need a small phone's width each. */
+fun shellLayoutFor(widthDp: Float): ShellLayout = if (widthDp >= 680f) ShellLayout.SPLIT else ShellLayout.STACKED
 
 /** The arrangement the current destination is drawn in (read it to adapt a pane's content). */
 val LocalShellLayout = compositionLocalOf { ShellLayout.STACKED }
@@ -53,7 +49,8 @@ val LocalShellLayout = compositionLocalOf { ShellLayout.STACKED }
  *
  * - [list]: the first pane. Its own header (`PlaceHeader`, or `PageHeader` inside the Library) scrolls with it.
  * - [stage]: what is picked, or the place's empty state. On the cover screen it replaces the list
- *   while [picked] is true; unfolded it is always shown next to the list. Null: [list] has the whole place.
+ *   while [picked] is true; unfolded it is always shown next to the list. Null: [list] has both
+ *   panes' width (the reminders board).
  * - [onBack]: what the cover screen's Back does while [backable] (usually clears the pick).
  * - [backable]: Back has something to close; by default while [picked] (a Library item that takes
  *   over the place is backable from its own list, back to the Library).
@@ -67,8 +64,10 @@ class Destination(
     val backable: Boolean = picked,
     /** Unfolded, the day view is a pane above the panes (Reminders: drop one on a time). */
     val dayView: Boolean = false,
-    /** Unfolded, the list pane's width beside the stage (null: the usual one): Watching's rows say what each watch does, so they get more room. */
-    val listWidth: Dp? = null
+    /** The place's top over both panes, up to the edge of the screen (the Day's scene); folded, [list] draws it itself and [bleeds]. */
+    val hero: (@Composable () -> Unit)? = null,
+    /** Folded, [list] draws under the status bar. */
+    val bleeds: Boolean = false
 )
 
 /**
@@ -110,10 +109,12 @@ internal fun Modifier.edgeRule(top: Boolean = false, bottom: Boolean = false, st
 class ShellSlots(
     val thread: @Composable (onClose: (() -> Unit)?) -> Unit,
     val ask: @Composable () -> Unit,
-    val nav: @Composable () -> Unit,
+    val nav: @Composable (Modifier) -> Unit,
     val strip: @Composable () -> Unit,
     /** The docked "Ask Dana" field ([AskDock]); it draws nothing while a keyboard or a page's own field to Dana is up. */
-    val dock: @Composable () -> Unit,
+    val dock: @Composable (Modifier) -> Unit,
+    /** The server can't be reached: over the bar at the bottom, so nothing above moves. */
+    val banner: @Composable () -> Unit,
     val snackbar: SnackbarHostState,
     /** Kept free under the snackbar (a place's own bar at the bottom of its content). */
     val snackbarLift: Dp = 0.dp
@@ -121,28 +122,42 @@ class ShellSlots(
 
 private const val STAGE_KEY = "stage"
 private const val LIST_KEY = "list"
+/** The bar at the bottom: the places and the docked field, side by side from this width. */
+private val BarInOne: Dp = 480.dp
+private val NavWidth: Dp = 236.dp
 
 /**
- * Cover screen: the content, the docked field, the places. The thread slides up over the content as
- * a page of its own: its ask bar takes the dock's place and the places step aside until it closes.
+ * Cover screen: the content, then one bar with the places and the docked field (on a narrow phone the field over the
+ * places). The thread slides up over the content as a page of its own: its ask bar takes the bar's place until it closes.
  */
 @Composable
 internal fun StackedFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolean, onCloseThread: () -> Unit, showNav: Boolean) {
     val holder = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            val stage = dest.stage
             // The list keeps its scroll position while a pick is open. Drilling in slides from the end, Back from the start.
+            val stage = dest.stage
             val drilled = stage != null && dest.picked
-            Box(Modifier.fillMaxSize().enterOnChange(drilled, if (drilled) 1 else -1)) {
+            Box(Modifier.fillMaxSize().then(if (dest.bleeds && !drilled) Modifier else Modifier.statusBarsPadding()).enterOnChange(drilled, if (drilled) 1 else -1)) {
                 if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage() }
                 else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
             }
             io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = slots.snackbarLift))
             ThreadSheet(threadOpen, onCloseThread) { slots.thread(onCloseThread) }
         }
-        if (threadOpen) slots.ask() else slots.dock()
-        if (showNav && !threadOpen) slots.nav()
+        slots.banner()
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val one = maxWidth >= BarInOne
+            when {
+                threadOpen -> slots.ask()
+                !showNav -> slots.dock(Modifier)
+                one -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    slots.nav(Modifier.width(NavWidth))
+                    slots.dock(Modifier.weight(1f))
+                }
+                else -> Column { slots.dock(Modifier); slots.nav(Modifier.fillMaxWidth()) }
+            }
+        }
     }
 }
 
@@ -157,113 +172,72 @@ private fun BoxScope.ThreadSheet(open: Boolean, onClose: () -> Unit, content: @C
         exit = slideOutVertically(Motion.leave(Motion.BASE)) { it / 3 } + fadeOut(Motion.leave(Motion.BASE)),
         modifier = Modifier.matchParentSize()
     ) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) { content() }
     }
 }
 
-/** A pane of the unfolded shell: a rounded surface on the shell's tinted canvas (docs/design.md §5). */
+/** The second pane: a rounded surface in the moment's tint, so what was picked reads as one thing beside the list. */
 @Composable
-internal fun Modifier.pane(): Modifier = clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-    .background(MaterialTheme.colorScheme.background)
+private fun Modifier.pane(): Modifier = clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+    .background(MaterialTheme.colorScheme.surfaceContainerLow)
 
-/** The width a two-pane place needs before its list and its stage sit side by side. */
-private val TwoPaneMin: Dp = 680.dp
-
-/** The list pane's width beside a stage, and the docked field's in every place: 40% of the place's width, 320–420dp. */
-private fun listPaneWidthFor(total: Dp): Dp = (total * 0.4f).coerceIn(320.dp, 420.dp)
+/** What the second pane shows, so a change of it arrives and a change inside it doesn't. */
+private enum class Beside { STAGE, OVER, THREAD }
 
 /**
- * Unfolded (any posture but tabletop): the place as rounded panes on the
- * tinted canvas beside the rail, and the conversation as a pane at the end
- * while it is open. A place with a stage shows list | stage when there is
- * room for both (680dp), else one pane that drills down like the cover screen
- * (Back returns). The docked field sits at the foot of the list pane, at the
- * same spot in every place; while the conversation is open its own field
- * stands in for it. Reminders keeps its day view as a pane on top.
+ * Unfolded (any posture but tabletop): two equal panes that meet at the crease, nothing across it but a place's own top
+ * ([Destination.hero]). The first is where you are and stays: the place's list, over the places. The second is what
+ * was picked, over the docked field: the place's stage; [over], what was opened from the Day while the Day stays
+ * beside it, drilling down inside the pane; or the conversation, whose field takes the docked one's spot.
  */
 @Composable
-internal fun PaneFrame(dest: Destination, slots: ShellSlots, conversationOpen: Boolean, onCloseConversation: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().padding(top = 8.dp, bottom = 8.dp, end = 8.dp)) {
-        // The conversation docks beside the place only while the place keeps a phone's width; else it slides over it.
-        val docked = maxWidth - ConversationWidth - 8.dp >= PlaceMinBesideConversation
-        val conversation = @Composable {
-            CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) {
-                Column(Modifier.width(ConversationWidth).fillMaxHeight().pane()) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) { slots.thread(onCloseConversation) }
-                    slots.ask()
-                }
+internal fun PaneFrame(dest: Destination, over: Destination?, slots: ShellSlots, conversationOpen: Boolean, onCloseConversation: () -> Unit, showNav: Boolean) {
+    val holder = rememberSaveableStateHolder()
+    Column(Modifier.fillMaxSize()) {
+        val hero = dest.hero
+        if (hero != null) hero() else Spacer(Modifier.statusBarsPadding())
+        if (dest.dayView) Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).pane()) { slots.strip() }
+        val whole = dest.stage == null && over == null && !conversationOpen
+        if (whole) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                CompositionLocalProvider(LocalShellLayout provides ShellLayout.SPLIT) { holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() } }
+                io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomEnd).padding(12.dp).widthIn(max = 400.dp))
             }
-        }
-        if (docked) Row(Modifier.fillMaxSize()) {
-            PlacePanes(dest, slots, conversationOpen, Modifier.weight(1f).fillMaxHeight())
-            androidx.compose.animation.AnimatedVisibility(
-                visible = conversationOpen,
-                enter = androidx.compose.animation.expandHorizontally(Motion.arrive(Motion.BASE)) + fadeIn(Motion.arrive(Motion.BASE)),
-                exit = androidx.compose.animation.shrinkHorizontally(Motion.leave(Motion.BASE)) + fadeOut(Motion.leave(Motion.BASE))
-            ) {
-                Row { Spacer(Modifier.width(8.dp)); conversation() }
+            slots.banner()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (showNav) slots.nav(Modifier.weight(1f).padding(horizontal = 12.dp))
+                slots.dock(Modifier.weight(1f))
             }
-        } else Box(Modifier.fillMaxSize()) {
-            PlacePanes(dest, slots, conversationOpen, Modifier.fillMaxSize())
-            // A scrim over the place closes it; the sheet slides in from the end.
-            androidx.compose.animation.AnimatedVisibility(conversationOpen, enter = fadeIn(Motion.arrive(Motion.BASE)), exit = fadeOut(Motion.leave(Motion.BASE))) {
-                Box(Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
-                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
-                    .clickable(interactionSource = null, indication = null, onClick = onCloseConversation))
-            }
-            androidx.compose.animation.AnimatedVisibility(
-                conversationOpen,
-                modifier = Modifier.align(Alignment.CenterEnd),
-                enter = androidx.compose.animation.slideInHorizontally(Motion.arrive(Motion.SLOW)) { it } + fadeIn(Motion.arrive(Motion.BASE)),
-                exit = androidx.compose.animation.slideOutHorizontally(Motion.leave(Motion.BASE)) { it } + fadeOut(Motion.leave(Motion.BASE))
-            ) { conversation() }
-            BackHandler(enabled = conversationOpen, onBack = onCloseConversation)
-        }
-    }
-}
-
-private val ConversationWidth: Dp = 400.dp
-/** The narrowest the place may get with the conversation docked beside it (a phone's width). */
-private val PlaceMinBesideConversation: Dp = 420.dp
-
-/** The place's panes: list | stage when both fit, else one pane that drills down. */
-@Composable
-private fun PlacePanes(dest: Destination, slots: ShellSlots, conversationOpen: Boolean, placeModifier: Modifier) {
-    BoxWithConstraints(placeModifier) {
-        val stage = dest.stage
-        val total = maxWidth
-        val two = stage != null && total >= TwoPaneMin
-        CompositionLocalProvider(LocalShellLayout provides if (two) ShellLayout.SPLIT else ShellLayout.STACKED) {
-            Column(Modifier.fillMaxSize()) {
-                if (dest.dayView) {
-                    Box(Modifier.fillMaxWidth().pane()) { slots.strip() }
-                    Spacer(Modifier.height(8.dp))
-                }
-                val holder = rememberSaveableStateHolder()
-                val dockWidth = listPaneWidthFor(total)
-                val dock = @Composable { if (!conversationOpen) Box(Modifier.widthIn(max = dockWidth)) { slots.dock() } }
-                if (two) Row(Modifier.weight(1f).fillMaxWidth()) {
-                    Column(Modifier.width(dest.listWidth ?: dockWidth).fillMaxHeight().pane()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
-                        }
-                        dock()
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f).fillMaxHeight().pane()) { stage() }
-                } else {
-                    val drilled = stage != null && dest.picked
-                    BackHandler(enabled = drilled && !conversationOpen) { dest.onBack() }
-                    Column(Modifier.weight(1f).fillMaxWidth().pane()) {
-                        Box(Modifier.weight(1f).fillMaxWidth().enterOnChange(drilled, if (drilled) 1 else -1)) {
-                            if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage() }
-                            else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
-                        }
-                        dock()
+        } else Row(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    CompositionLocalProvider(LocalShellLayout provides ShellLayout.SPLIT) {
+                        holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
                     }
                 }
+                slots.banner()
+                if (showNav) slots.nav(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+            }
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                val beside = when { conversationOpen -> Beside.THREAD; over != null -> Beside.OVER; else -> Beside.STAGE }
+                val drilled = beside == Beside.OVER && over?.picked == true
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = if (hero != null) 12.dp else 8.dp, bottom = 4.dp).pane()
+                        .enterOnChange(Triple(beside, over?.place, drilled), if (beside == Beside.STAGE) -1 else 1)
+                ) {
+                    when (beside) {
+                        Beside.THREAD -> CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) { slots.thread(onCloseConversation) }
+                        Beside.OVER -> CompositionLocalProvider(LocalShellLayout provides ShellLayout.STACKED) {
+                            if (drilled) over?.stage?.invoke() else over?.list?.invoke()
+                        }
+                        Beside.STAGE -> CompositionLocalProvider(LocalShellLayout provides ShellLayout.SPLIT) { dest.stage?.invoke() }
+                    }
+                    io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                }
+                CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) { if (conversationOpen) slots.ask() else slots.dock(Modifier) }
+                // Composed last, so Back closes the conversation before anything under it.
+                BackHandler(enabled = conversationOpen, onBack = onCloseConversation)
             }
         }
-        io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 80.dp).widthIn(max = 520.dp))
     }
 }

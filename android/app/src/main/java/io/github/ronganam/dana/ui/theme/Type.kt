@@ -9,10 +9,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.googlefonts.Font
 import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
+import io.github.ronganam.dana.BuildConfig
 import io.github.ronganam.dana.R
 
 /*
- * One face (Circuit): Roboto Flex, a Google Fonts downloadable font fetched
+ * One face: Figtree on the phone, Roboto Flex on the wall tablet and the TV, a Google Fonts downloadable font fetched
  * through Play services (certificates in res/values/font_certs.xml, `dana_font_certs`), with the
  * system sans as the fallback (no Play services, offline before the first
  * download, previews). Hebrew falls through to the system's Hebrew face.
@@ -26,13 +27,14 @@ private val GoogleFonts = GoogleFont.Provider(
     certificates = R.array.dana_font_certs
 )
 
-private val RobotoFlex = GoogleFont("Roboto Flex")
+/** The phone's own: round and friendly at 36, clear at 15. */
+private val Face = GoogleFont(if (BuildConfig.TV || BuildConfig.KIOSK) "Roboto Flex" else "Figtree")
 
 private val Weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
 
-/** Roboto Flex, then the system sans at the same weight. */
+/** Dana's face, then the system sans at the same weight. */
 val DanaSans = FontFamily(
-    Weights.map { Font(googleFont = RobotoFlex, fontProvider = GoogleFonts, weight = it) } +
+    Weights.map { Font(googleFont = Face, fontProvider = GoogleFonts, weight = it) } +
         Weights.map { Font(DeviceFontFamilyName("sans-serif"), weight = it) }
 )
 
@@ -56,10 +58,10 @@ fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 /**
  * A place's title (`PlaceHeader`: "Good evening", "Watching"): displaySmall's
- * size, a heavier cut of Roboto Flex and tighter tracking, so the place names
+ * size, a heavier cut and tighter tracking, so the place names
  * read with a little more voice than the rest of the display styles.
  */
-val PlaceTitle = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.75).sp)
+val PlaceTitle = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.75).sp)
 
 val DanaTypography = Typography(
     // Screen titles ("Watching", "Good morning") and big values.

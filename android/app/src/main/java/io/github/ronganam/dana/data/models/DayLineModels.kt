@@ -1,5 +1,7 @@
 package io.github.ronganam.dana.data.models
 
+import java.time.LocalDateTime
+
 /*
  * The day line (`line` of `GET /api/now`; server docs/day.md): the user's day
  * as one line, what happened, what is happening now and what comes next.
@@ -24,11 +26,48 @@ data class TodayLine(
     /** What needs the user, one per thing: the list every device shows (server docs/shade.md). Null from an older server. */
     val needs: List<LineNeed>? = null,
     /** What is good to know and not seen yet; null when there is nothing. */
-    val know: LineKnow? = null
+    val know: LineKnow? = null,
+    /** The day to scale, and the one sentence over it; null from an older server. */
+    val track: DayTrackData? = null,
+    val moment: DayMoment? = null
+)
+
+/**
+ * The day to scale (server docs/day.md, "Track"): [blocks] and [free] time between [from] and [to]. Today, or tomorrow
+ * once today is over ([today] false). Times are the user's own.
+ */
+data class DayTrackData(
+    val today: Boolean, val from: LocalDateTime, val to: LocalDateTime, val blocks: List<TrackBlock>, val free: List<FreeTime>
+)
+
+/**
+ * One thing on the track: from [start] to [end], or a point (no [end]). [lane] of [lanes]: what overlaps stands side by
+ * side. [on]: now; [about]: a usual time, not a set one; [label]: the moment it waits for ("When you leave Work").
+ */
+data class TrackBlock(
+    val key: String, val title: String, val kind: String, val start: LocalDateTime, val end: LocalDateTime?,
+    val lane: Int = 0, val lanes: Int = 1, val ref: NowRef? = null, val note: String? = null,
+    val on: Boolean = false, val about: Boolean = false, val label: String? = null
+)
+
+/** Free time in the server's [words] ("2½ hours free"); [fits]: reminders without a time that could go there. */
+data class FreeTime(val from: LocalDateTime, val to: LocalDateTime, val words: String, val fits: List<LineItem> = emptyList())
+
+/**
+ * What matters now (server docs/day.md, "Moment"): the app's [tone], the [scene] drawn behind [title] and [text].
+ * After [until] the sentence is no longer true. [card] / [block]: what it is about.
+ */
+data class DayMoment(
+    val tone: String, val scene: String, val title: String, val text: String, val until: LocalDateTime? = null,
+    val card: String? = null, val block: String? = null
 )
 
 /** One thing that needs the user: [card] is its Now card, null for a live activity; [acts] settle it (`POST /api/now/act`). */
-data class LineNeed(val key: String, val title: String, val card: String?, val text: String = "", val acts: List<PastEntry.Act> = emptyList())
+data class LineNeed(
+    val key: String, val title: String, val card: String?, val text: String = "", val acts: List<PastEntry.Act> = emptyList(),
+    /** The person who waits for an answer, and whether it is urgent. */
+    val who: String? = null, val urgent: Boolean = false
+)
 
 /** Good to know: [count] things with their [ids], the newest [titles] first, and the page with all of them ([open]). */
 data class LineKnow(val count: Int, val ids: List<String>, val titles: List<String>, val open: String)

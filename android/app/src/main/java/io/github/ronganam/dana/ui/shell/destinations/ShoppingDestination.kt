@@ -127,7 +127,7 @@ fun rememberShoppingDestination(viewModel: MainViewModel): Destination {
             if (wide) ShoppingSide(viewModel, onAisle = { index -> scope.launch { stageList.animateScrollToItem(index) } })
             else ShoppingCover(viewModel)
         },
-        stage = if (wide) ({ ShoppingStage(viewModel, stageList) }) else null
+        stage = { ShoppingStage(viewModel, stageList) }
     )
 }
 

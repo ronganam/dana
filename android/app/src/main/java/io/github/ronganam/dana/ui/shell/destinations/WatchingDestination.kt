@@ -81,6 +81,5 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
             }
         },
         // A row carries a switch beside its line in words: unfolded landscape gives the list a little more room.
-        listWidth = if (io.github.ronganam.dana.ui.adaptive.windowWidthDp() >= 1000) 400.dp else null,
     )
 }

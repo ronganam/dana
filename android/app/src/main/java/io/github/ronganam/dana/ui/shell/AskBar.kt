@@ -219,9 +219,13 @@ internal fun AskDockField(draft: String, listening: Boolean, heard: String, onTy
         modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
             .heightIn(min = 56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(role = Role.Button, onClickLabel = "Type to Dana", onClick = onType)
-            .padding(start = 20.dp, end = 4.dp),
+            .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accentFilled), contentAlignment = Alignment.Center) {
+            io.github.ronganam.dana.ui.components.DanaFigure(c.onAccentFilled, c.accentFilled, size = 22.dp)
+        }
+        Spacer(Modifier.width(12.dp))
         val text = if (listening) heard.ifBlank { "Listening…" } else draft.trim().ifEmpty { "Ask Dana" }
         Text(
             text,

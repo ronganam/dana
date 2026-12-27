@@ -3,26 +3,12 @@ package io.github.ronganam.dana.callcard
 import io.github.ronganam.dana.data.network.ServerConfig
 import android.annotation.SuppressLint
 import androidx.compose.ui.graphics.toArgb
-import io.github.ronganam.dana.ui.theme.AccentDark
-import io.github.ronganam.dana.ui.theme.AccentLight
-import io.github.ronganam.dana.ui.theme.DarkInk
-import io.github.ronganam.dana.ui.theme.DarkInkSoft
-import io.github.ronganam.dana.ui.theme.DarkMute
-import io.github.ronganam.dana.ui.theme.DarkSurfaceHigh
-import io.github.ronganam.dana.ui.theme.WarmDark
-import io.github.ronganam.dana.ui.theme.WarmLight
-import io.github.ronganam.dana.ui.theme.LightInk
-import io.github.ronganam.dana.ui.theme.LightInkSoft
-import io.github.ronganam.dana.ui.theme.LightMute
-import io.github.ronganam.dana.ui.theme.LightSurfaceHigh
-import io.github.ronganam.dana.ui.theme.ThemeMode
 import io.github.ronganam.dana.ui.theme.ThemeSettings
 import io.github.ronganam.dana.ui.theme.DanaHues
 import io.github.ronganam.dana.ui.theme.Hue
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -210,16 +196,18 @@ object CallerCardOverlay {
 
     /** Circuit tokens as View colours, picked per show() from the app's theme setting. */
     private class Palette(val dark: Boolean) {
-        val ink = (if (dark) DarkInk else LightInk).toArgb()
-        val inkSoft = (if (dark) DarkInkSoft else LightInkSoft).toArgb()
-        val mute = (if (dark) DarkMute else LightMute).toArgb()
+        private val c = ThemeSettings.circuit(dark)
+        private val scheme = ThemeSettings.scheme(dark)
+        val ink = c.ink.toArgb()
+        val inkSoft = c.inkSoft.toArgb()
+        val mute = c.mute.toArgb()
         /** The tonal card (surfaceContainerHigh), opaque: it sits over the dialer. */
-        val surface = (if (dark) DarkSurfaceHigh else LightSurfaceHigh).toArgb()
-        val accent = (if (dark) AccentDark else AccentLight).toArgb()
+        val surface = scheme.surfaceContainerHigh.toArgb()
+        val accent = c.accent.toArgb()
         /** The open items' group inside the card (surface highest, one step up). */
-        val group = (if (dark) io.github.ronganam.dana.ui.theme.DarkSurfaceHighest else io.github.ronganam.dana.ui.theme.LightSurfaceHighest).toArgb()
+        val group = scheme.surfaceContainerHighest.toArgb()
         /** Open loops: a ring in the warm hue (something waits on someone). */
-        val open = (if (dark) WarmDark else WarmLight).toArgb()
+        val open = c.warm.toArgb()
         private val hues = DanaHues(dark)
         /** The person's hue (as in People): its tint behind the initials, the letters in it. */
         fun personTint(key: String) = hues.tint(hues.forName(key)).toArgb()
@@ -228,11 +216,7 @@ object CallerCardOverlay {
 
     private fun isDark(context: Context): Boolean {
         ThemeSettings.load(context)
-        return when (ThemeSettings.mode) {
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-            ThemeMode.SYSTEM -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        }
+        return ThemeSettings.isDark(context.resources)
     }
 
     fun show(context: Context, card: PersonCard, incoming: Boolean) {

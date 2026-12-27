@@ -122,6 +122,16 @@ class NowController(
         }
     }
 
+    /** Put reminder [id] into free time at [at] (with Undo), then read the day again with it there. */
+    fun place(id: String, title: String, at: java.time.LocalDateTime, tasks: TasksController) {
+        val time = at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        tasks.setTriggers(
+            id, io.github.ronganam.dana.data.models.Triggers(time = io.github.ronganam.dana.ui.screens.reminders.formatTrigger(at)),
+            undoLabel = "${io.github.ronganam.dana.ui.components.quoted(title)} at $time"
+        )
+        ctx.scope.launch { kotlinx.coroutines.delay(900); refresh() }
+    }
+
     // --- Loading ------------------------------------------------------------------------
 
     /** Fetch the queue. A refresh asked for while one runs runs again after it. */
@@ -139,6 +149,7 @@ class NowController(
                     val raw = ctx.api.now.nowText()
                     val parsed = NowApi.parse(raw)
                     _payload.value = parsed
+                    io.github.ronganam.dana.ui.theme.ThemeSettings.follow(appContext, parsed.line?.moment?.tone)
                     _fresh.value = true
                     _failed.value = false
                     _updatedAt.value = System.currentTimeMillis()

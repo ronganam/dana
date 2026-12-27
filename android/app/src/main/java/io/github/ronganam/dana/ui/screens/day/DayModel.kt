@@ -2,25 +2,33 @@ package io.github.ronganam.dana.ui.screens.day
 
 import io.github.ronganam.dana.data.connector.HeldCall
 import io.github.ronganam.dana.data.models.CalendarEvent
+import io.github.ronganam.dana.data.models.DayMoment
 import io.github.ronganam.dana.data.models.DaySlotInfo
 import io.github.ronganam.dana.data.models.DaySlotItem
+import io.github.ronganam.dana.data.models.DayTrackData
+import io.github.ronganam.dana.data.models.FreeTime
 import io.github.ronganam.dana.data.models.LineBriefing
 import io.github.ronganam.dana.data.models.LineEarlier
 import io.github.ronganam.dana.data.models.LineItem
 import io.github.ronganam.dana.data.models.LinePoint
 import io.github.ronganam.dana.data.models.LineQueue
 import io.github.ronganam.dana.data.models.LineSomeday
+import io.github.ronganam.dana.data.models.NowGlance
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.models.NowRef
 import io.github.ronganam.dana.data.models.PastEntry
 import io.github.ronganam.dana.data.models.QuietEntry
 import io.github.ronganam.dana.data.models.TodayLine
+import io.github.ronganam.dana.data.models.TrackBlock
 import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.screens.now.NowModel
 import io.github.ronganam.dana.ui.screens.reminders.parseTriggerTime
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -194,6 +202,10 @@ object DayModel {
         else -> first
     }
 
+    fun somedayLine(s: LineSomeday): String = listOfNotNull(
+        s.count.takeIf { it > 0 }?.let { if (it == 1) "1 reminder" else "$it reminders" }, s.late.takeIf { it > 0 }?.let { "$it late" }
+    ).joinToString(", ")
+
     fun somedayWords(count: Int): String = if (count == 1) "1 reminder without a time" else "$count reminders without a time"
 
     /** When a calendar event is: "Today 20:00 to 20:45", "Tomorrow, all day"; null when it has no time to read. */
@@ -224,6 +236,74 @@ object DayModel {
     fun needWords(n: Int): String = if (n == 1) "1 thing needs you" else "$n things need you"
 
     fun waitWords(n: Int): String = "$n can wait"
+
+    // --- To scale (server docs/day.md, "Track" and "Moment") -----------------------------------------
+
+    /** The day to draw: the server's, else (an older server) the timed points of the line until 23:00. */
+    fun track(line: TodayLine, now: LocalDateTime): DayTrackData {
+        line.track?.let { return it }
+        val from = now.withSecond(0).withNano(0)
+        val blocks = line.ahead.flatMap { p ->
+            val at = minutesOf(p.time)?.let { from.toLocalDate().atStartOfDay().plusMinutes(it.toLong()) }
+            if (at == null || at.isBefore(from)) emptyList()
+            else p.items.filter { !it.byDana || isLeave(it) }.mapIndexed { i, item ->
+                val end = minutesOf(item.until)?.let { from.toLocalDate().atStartOfDay().plusMinutes(it.toLong()) }?.takeIf { it.isAfter(at) }
+                TrackBlock("${p.key}:$i", item.title, item.kind, at, end, ref = item.ref, note = item.note, about = p.about, label = p.label)
+            }
+        }
+        val last = blocks.maxOfOrNull { it.end ?: it.start } ?: from
+        return DayTrackData(true, from, maxOf(from.toLocalDate().atTime(23, 0), last.plusMinutes(15), from.plusHours(1)), blocks, emptyList())
+    }
+
+    /**
+     * The one sentence over the day: the server's while it is true (its time has not passed, what it is about was not
+     * answered here), else what comes next, else the day's own words.
+     */
+    fun moment(line: TodayLine?, now: LocalDateTime, hidden: Set<String>, lede: String?): DayMoment {
+        val said = line?.moment
+        if (said != null && said.until?.isAfter(now) != false && (said.card == null || said.card !in hidden)) return said
+        val tone = said?.tone.orEmpty()
+        val scene = said?.scene.orEmpty()
+        val next = line?.let { track(it, now) }?.takeIf { it.today }?.blocks?.firstOrNull { it.start.isAfter(now) && (it.kind == "event" || it.kind == "trip") }
+        return if (next != null) DayMoment(tone, scene, "Next at ${next.start.format(CLOCK)}", next.title, block = next.key)
+        else DayMoment(tone, scene, "Today", lede?.trim()?.trimEnd('.').orEmpty())
+    }
+
+    /** Something of today that has no time to stand at: [moment] is what it waits for, if anything. */
+    data class Untimed(val item: LineItem, val moment: String?)
+
+    fun untimed(line: TodayLine): List<Untimed> =
+        line.anytime.map { Untimed(it, null) } + line.ahead.filter { it.time == null }.flatMap { p -> p.items.filter { !it.byDana }.map { Untimed(it, p.label) } }
+
+    /** Who or what waits, in a few words under how many: "Gal, Send the signed form". */
+    fun needsLine(line: TodayLine?, cards: DayCards?): String {
+        val asking = cards?.let { c -> (c.approvals + c.cards).mapTo(HashSet()) { it.id } }
+        val needs = line?.needs?.filter { it.card == null || asking == null || it.card in asking || it.card.startsWith(HELD_ID) }
+            ?: return cards?.let { c -> c.approvals + c.cards }.orEmpty().joinToString(", ") { isolate(it.title) }
+        return needs.map { it.who ?: it.title }.distinct().joinToString(", ") { isolate(it) }
+    }
+
+    /** The first letter of each person who waits; "" for what is not from a person. */
+    fun waiting(line: TodayLine?, hidden: Set<String>): List<String> =
+        line?.needs.orEmpty().filter { it.card !in hidden }.map { n -> n.who?.trim()?.firstOrNull { it.isLetterOrDigit() }?.uppercase().orEmpty() }
+
+    /** "17:00 to 18:00", "About 18:15 to 19:45". */
+    fun blockWhen(b: TrackBlock): String =
+        (if (b.about) "About " else "") + b.start.format(CLOCK) + b.end?.let { " to ${it.format(CLOCK)}" }.orEmpty()
+
+    /** Whether a place's words lead somewhere on a map ("12 Harbour Street, Rivertown"), not to a room or a link. */
+    fun isAddress(place: String): Boolean = "://" !in place && place.length > 8 && (',' in place || place.any { it.isDigit() } && place.trim().count { it == ' ' } >= 2)
+
+    /** When a reminder dropped into [f] would be: its start, or the next quarter of an hour once it has begun; null when it is over. */
+    fun placeAt(f: FreeTime, now: LocalDateTime): LocalDateTime? {
+        val soonest = now.plusMinutes(5).withSecond(0).withNano(0)
+        val at = if (f.from.isAfter(soonest)) f.from else soonest.plusMinutes(((15 - soonest.minute % 15) % 15).toLong())
+        return at.takeIf { it.isBefore(f.to) }
+    }
+
+    /** A glance's moment on the user's own clock. */
+    fun glanceAt(g: NowGlance): LocalDateTime? =
+        runCatching { OffsetDateTime.parse(g.at).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime() }.getOrNull()
 
     // --- Opening -------------------------------------------------------------------------------
 
