@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.components.RollingText
 import io.github.ronganam.dana.ui.components.popOnRise
 import io.github.ronganam.dana.ui.theme.circuitColors
-import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.Place
 
 /** A place's icon in the nav: outlined, filled when it is the current place. */
@@ -56,26 +55,6 @@ private fun Place.spoken(count: Int): String = when (count) {
     0 -> label
     1 -> "$label, 1 person is waiting"
     else -> "$label, $count people are waiting"
-}
-
-/**
- * A place's own hue, softly on its nav item when it is the current place (the
- * pill's tint and the icon): the Day the accent, Messages teal; the Library
- * stays neutral. Never warm.
- */
-@Composable
-private fun Place.hue(): Color? = when (this) {
-    Place.DAY -> circuitColors.accent
-    Place.MESSAGES -> hues.teal
-    Place.LIBRARY -> null
-}
-
-/** The selected item's icon colour and pill: the place's hue (as text, for contrast) on its tint; the Library the neutral pill. */
-@Composable
-private fun Place.selectedColors(): Pair<Color, Color> {
-    val scheme = MaterialTheme.colorScheme
-    val h = hue() ?: return scheme.onSecondaryContainer to scheme.secondaryContainer
-    return hues.text(h) to hues.tint(h)
 }
 
 @Composable
@@ -110,7 +89,7 @@ private fun PlaceLabel(place: Place, selected: Boolean) {
 
 /**
  * The places, in one row at the bottom of the first pane (folded: of the screen), always at the same spot: a pill under
- * the current one's icon, tinted in the place's hue; the picked icon pops. Messages carries how many people wait for an
+ * the current one's icon; the picked icon pops. Messages carries how many people wait for an
  * answer (a warm badge that pops when it rises). Tapping the current place again goes back to its list.
  */
 @Composable
@@ -126,14 +105,13 @@ fun ShellNav(
         places.forEach { place ->
             val selected = place == current
             val count = if (place == Place.MESSAGES) waiting else 0
-            val (iconColor, pill) = place.selectedColors()
             Column(
                 Modifier.weight(1f).fillMaxHeight().selectable(selected, role = Role.Tab, interactionSource = null, indication = null) { onPlace(place) }
                     .semantics { contentDescription = place.spoken(count) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
             ) {
-                CompositionLocalProvider(LocalContentColor provides if (selected) iconColor else scheme.onSurfaceVariant) {
-                    Box(Modifier.size(56.dp, 32.dp).clip(RoundedCornerShape(16.dp)).background(if (selected) pill else Color.Transparent), contentAlignment = Alignment.Center) {
+                CompositionLocalProvider(LocalContentColor provides if (selected) circuitColors.accent else scheme.onSurfaceVariant) {
+                    Box(Modifier.size(56.dp, 32.dp).clip(RoundedCornerShape(16.dp)).background(if (selected) scheme.surfaceContainerHighest else Color.Transparent), contentAlignment = Alignment.Center) {
                         PlaceIcon(place, selected, count)
                     }
                 }

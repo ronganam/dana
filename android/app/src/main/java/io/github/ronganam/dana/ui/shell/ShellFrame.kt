@@ -54,6 +54,7 @@ val LocalShellLayout = compositionLocalOf { ShellLayout.STACKED }
  * - [onBack]: what the cover screen's Back does while [backable] (usually clears the pick).
  * - [backable]: Back has something to close; by default while [picked] (a Library item that takes
  *   over the place is backable from its own list, back to the Library).
+ * - [leave]: where Back goes from such an item unfolded, when nothing in it has its own Back.
  */
 class Destination(
     val place: Place,
@@ -62,6 +63,7 @@ class Destination(
     val list: @Composable () -> Unit,
     val stage: (@Composable () -> Unit)?,
     val backable: Boolean = picked,
+    val leave: (() -> Unit)? = null,
     /** Unfolded, the day view is a pane above the panes (Reminders: drop one on a time). */
     val dayView: Boolean = false,
     /** The place's top over both panes, up to the edge of the screen (the Day's scene); folded, [list] draws it itself and [bleeds]. */

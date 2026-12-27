@@ -1,5 +1,12 @@
 package io.github.ronganam.dana.ui.screens.day
 
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -175,6 +182,7 @@ private val EDGE = 20.dp
  * The top of the Day: the scene of the moment with its one sentence, up to the top of the screen. A tap opens what the
  * sentence is about. [wide]: over both panes.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DayHero(state: DayState, wide: Boolean, onOpen: (() -> Unit)?, modifier: Modifier = Modifier) {
     val tone = ThemeSettings.tone
@@ -183,12 +191,15 @@ fun DayHero(state: DayState, wide: Boolean, onOpen: (() -> Unit)?, modifier: Mod
     val m = state.moment
     val at = state.updatedAt
     val stale = if (state.line != null && state.failed && at != null) NowModel.updatedAgo(at, System.currentTimeMillis()) else null
+    // The keyboard takes half the screen: the scene gives the panes its room.
+    val low = wide && WindowInsets.isImeVisible
+    val height by animateDpAsState(if (low) 84.dp else if (wide) 214.dp else 208.dp, label = "hero")
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(top + if (wide) 214.dp else 208.dp)
+        modifier.fillMaxWidth().height(top + height).clipToBounds()
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open", onClick = onOpen) else Modifier)
     ) {
         val width = maxWidth
-        DayScene(m.scene, colors, Modifier.fillMaxSize().clearAndSetSemantics {})
+        DayScene(m.scene, colors, Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(top + if (wide) 214.dp else 208.dp).clearAndSetSemantics {})
         Column(Modifier.padding(start = if (wide) 28.dp else EDGE, end = EDGE, top = top + 12.dp).semantics(mergeDescendants = true) {}) {
             Text(
                 listOfNotNull(DayModel.dateWords(state.line, state.now.toLocalDate()), stale).joinToString(" · "),
@@ -199,7 +210,7 @@ fun DayHero(state: DayState, wide: Boolean, onOpen: (() -> Unit)?, modifier: Mod
                 overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 36.sp, stepSize = 2.sp),
                 modifier = Modifier.width(if (wide) width * 0.62f else width - EDGE * 2).heightIn(max = 80.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite }
             )
-            if (m.text.isNotBlank()) Text(
+            if (m.text.isNotBlank() && !low) Text(
                 m.text, style = DayText.plain.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left), color = colors.onSky, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp).width(if (wide) width * 0.6f else (width - EDGE * 2).coerceAtMost(380.dp))
             )
@@ -231,8 +242,9 @@ fun DayPane(state: DayState, actions: DayActions, hero: Boolean, selected: Strin
             )
         }
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val room = maxHeight
+        Box(Modifier.fillMaxSize()) {
+            // The day's scale is the screen's, whatever covers part of it (the keyboard) or stands over it.
+            val room = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp().value } - 76f
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 16.dp)) {
                 if (hero) DayHero(state, wide = false, onOpen = DayPages.ofMoment(state)?.let { p -> { actions.page(p) } }, Modifier.graphicsLayer { translationY = scroll.value * 0.4f })
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp).padding(top = 16.dp)) {
@@ -242,7 +254,7 @@ fun DayPane(state: DayState, actions: DayActions, hero: Boolean, selected: Strin
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
                     ) else {
                         if (state.asks) NeedsRow(state, selected == DayPages.NEEDS) { actions.page(DayPages.NEEDS) }
-                        DayBody(line, state, actions, selected, roomLeft = room.value - (if (hero) 250f else 0f) - (if (state.asks) 88f else 0f) - 92f, compact = !hero)
+                        DayBody(line, state, actions, selected, roomLeft = room - 250f - (if (state.asks) 88f else 0f) - 92f, compact = !hero)
                     }
                 }
             }

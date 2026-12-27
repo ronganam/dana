@@ -198,9 +198,9 @@ private fun Around(line: TodayLine, page: String?, state: DayState, actions: Day
 
 /** What could go in [f], each put there with one tap. */
 @Composable
-private fun Fits(f: FreeTime, state: DayState, actions: DayActions) {
+private fun Fits(f: FreeTime, state: DayState, actions: DayActions, items: List<LineItem> = f.fits) {
     val at = remember(f, state.now) { DayModel.placeAt(f, state.now) }
-    if (at != null) f.fits.forEach { i ->
+    if (at != null) items.forEach { i ->
         key(i.ref?.id ?: i.title) {
             ItemRow(i, i.note, actions, trailing = if (i.ref?.type == "task") ({ TextAction("At ${at.format(HM)}", circuitColors.accent, spoken = "${i.title}: at ${at.format(HM)}") { actions.place(i, at) } }) else null)
         }
@@ -317,9 +317,11 @@ private fun QuietRow(q: QuietEntry, actions: DayActions) {
 private fun Free(f: FreeTime, state: DayState, actions: DayActions) {
     val c = circuitColors
     val at = remember(f, state.now) { DayModel.placeAt(f, state.now) }
-    if (f.fits.isNotEmpty() && at != null) {
+    // Each suggestion stands in one free time only; one without any offers the others' too.
+    val items = f.fits.ifEmpty { state.line?.let { DayModel.track(it, state.now).free }.orEmpty().flatMap { it.fits } }
+    if (items.isNotEmpty() && at != null) {
         Label("Could go here")
-        Fits(f, state, actions)
+        Fits(f, state, actions, items)
     } else Text("Nothing planned.", style = DayText.plain, color = c.inkSoft, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
     state.someday?.let { s -> Box(Modifier.padding(start = 4.dp, top = 4.dp)) { TextAction(DayModel.somedayWords(s.count), c.accent) { actions.openReminders() } } }
 }

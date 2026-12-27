@@ -173,6 +173,7 @@ private fun takeOver(inner: Destination, shell: ShellController, leave: () -> Un
     list = { CompositionLocalProvider(LocalPageBack provides leave) { inner.list() } },
     stage = inner.stage,
     backable = true,
+    leave = leave,
     dayView = inner.dayView
 )
 
