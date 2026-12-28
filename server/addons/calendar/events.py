@@ -37,15 +37,18 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
 
     Raises:
         ValueError: no OAuth client / refresh token (:func:`client.credentials`).
+        Exception: Google's, when none of the calendars could be read: that is not a day without events.
     """
     service = client.service(conn)
     out: List[Dict[str, Any]] = []
-    for cid in client.selected_calendar_ids(conn):
+    chosen, failed = client.selected_calendar_ids(conn), []
+    for cid in chosen:
         try:
             items = service.events().list(calendarId=cid, timeMin=time_min.isoformat(), timeMax=time_max.isoformat(),
                                           singleEvents=True, orderBy="startTime", maxResults=limit).execute().get("items", [])
         except Exception as e:
             logger.warning(f"Calendar '{cid}' couldn't be read: {e}")
+            failed.append(e)
             continue
         for ev in items:
             if ev.get("status") == "cancelled":
@@ -64,6 +67,8 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
             if details:
                 item.update(description=ev.get("description") or "", created=ev.get("created") or "", updated=ev.get("updated") or "")
             out.append(item)
+    if failed and len(failed) == len(chosen):
+        raise failed[0]
     out.sort(key=lambda e: e["start"] or "")
     return out
 
