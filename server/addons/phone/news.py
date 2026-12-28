@@ -39,7 +39,7 @@ def _notifications(user: User, ctx: NewsContext) -> List[str]:
     skipped = {p for name, packages in READ_ELSEWHERE.items() if addon_store.get(user, name) is not None for p in packages}
     talks: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     for n in store.list_notifications(user, status="all", since=ctx.since.astimezone(clock.get_timezone()).isoformat(timespec="seconds"),
-                                      limit=500, with_suggestions=False):
+                                      limit=500):
         if n["package"] not in skipped and _matters(n):
             talks.setdefault((n["package"], n["conversation"] or n["sender"] or n["title"] or ""), []).append(n)
     return at_most([_talk(t, ctx.now) for t in talks.values()], CONVERSATIONS, "search_notifications, list_notifications")
@@ -135,6 +135,5 @@ def _where(r: Dict[str, Any]) -> str:
 
 
 def _suggestion(s: Dict[str, Any]) -> str:
-    call, note = s.get("call") or {}, s.get("notification") or {}
-    source = f"a call with {call.get('contact')}" if call else f"a message of {note.get('sender') or note.get('app_name')}" if note else ""
-    return f"Suggested, not answered: {suggestion_line(s)}" + (f", from {source}" if source else "") + f" [suggestion_id {s['id']}]"
+    call = s.get("call") or {}
+    return f"Suggested, not answered: {suggestion_line(s)}" + (f", from a call with {call.get('contact')}" if call else "") + f" [suggestion_id {s['id']}]"

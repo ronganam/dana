@@ -42,10 +42,8 @@ def _line(n: dict) -> str:
         n = {**n, "title": shown_to_app(n.get("title") or ""), "text": shown_to_app(n.get("text") or "")}
     text = (n.get("text") or "").replace("\n", " ")[:220]
     tags = f"{n.get('priority') or '?'}/{n.get('category') or 'untriaged'}"
-    sugg = f" · {len([s for s in n.get('suggestions') or [] if s['status'] == 'pending'])} pending suggestion(s)" \
-        if n.get("suggestions") else ""
     state = f"snoozed until {str(n['snoozed_until'])[:16].replace('T', ' ')}" if n.get("snoozed_until") else n.get("status")
-    return f"- {n['id']} [{when}] {n.get('app_name')}{who}: {n.get('title') or ''} — {text} [{tags}, {state}]{sugg}"
+    return f"- {n['id']} [{when}] {n.get('app_name')}{who}: {n.get('title') or ''} — {text} [{tags}, {state}]"
 
 
 @addon.tool(untrusted_result=True, connector=Connector("search_phone_notifications", "Search phone notifications",
@@ -92,8 +90,7 @@ async def list_notifications(conn: Connection, bucket: Optional[Bucket] = None, 
     if not items:
         return "No matching notifications."
     c = store.counts(conn.user)
-    head = (f"Active now: {c['needs_you']} need you, {c['normal']} normal, {c['dismiss']} suggested to dismiss; "
-            f"{c['pending_suggestions']} pending suggestion(s).\n")
+    head = (f"Active now: {c['needs_you']} need you, {c['normal']} normal, {c['dismiss']} suggested to dismiss.\n")
     return head + "\n".join(_line(n) for n in items)
 
 
@@ -196,8 +193,7 @@ async def dismiss_notifications(conn: Connection, notification_ids: str = "", bu
     user = conn.user
     ids = [i.strip() for i in (notification_ids or "").split(",") if i.strip()]
     if not ids and bucket:
-        ids = [n["id"] for n in store.list_notifications(user, status="active", bucket=bucket, limit=1000,
-                                                         with_suggestions=False)]
+        ids = [n["id"] for n in store.list_notifications(user, status="active", bucket=bucket, limit=1000)]
     if not ids:
         return ("Nothing to dismiss: no active notification in that bucket." if bucket
                 else "Error: give notification_ids or a bucket.")

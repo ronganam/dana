@@ -8,16 +8,15 @@ its actions, the briefing's section and the tick.
   tomorrow 08:00). ``loop:<id>`` acts on one loop like ``POST /api/loops/{id}/act``.
   An option of a question with a prepared answer carries it (``draft``, with their message in ``detail``);
   both cards take ``send_draft`` and ``redraft`` (addons/phone/drafts.py, written by a job of their own).
-- **Briefing** ``loops``: who is waiting on the user and what they wait for from
-  others; the push gets the ``loops`` count.
+- **Briefing** ``loops``: what waits on the user with a deadline, today or in the coming days.
 """
 from __future__ import annotations
 
 import datetime
 from typing import Any, Dict, List, Optional, Set
 
-from core import cards, clock, now as now_screen, undo
-from core.addons import BriefingContext, Card, NowContext, Section, helpers, isolate, minutes
+from core import briefing as briefings, cards, clock, now as now_screen, undo
+from core.addons import BriefingContext, Card, NowContext, Section, Soon, helpers, isolate, minutes
 from core.db import connection
 from core.text import norm_name
 from core.users import User
@@ -270,31 +269,13 @@ async def prepare_answers(user: User) -> int:
     return await drafts.prepare(user)
 
 
-@addon.provide("ready_answers")
-def ready_answers(user: User) -> int:
-    """How many of ``user``'s open questions have an answer ready to send (the briefing says it)."""
-    return drafts.ready(user)
-
-
 # --- Briefing -------------------------------------------------------------------------------
 
-@addon.briefing("loops", counts=("loops",), default={"waiting_on_me": 0, "waiting_on_them": 0, "top": []}, rank=42)
+@addon.briefing("loops", default={"top": []}, rank=42)
 def briefing_loops(user: User, ctx: BriefingContext) -> Section:
-    mine = loops.list_loops(user, "open", "waiting_on_me", limit=3, now=ctx.now)
-    theirs = loops.list_loops(user, "open", "waiting_on_them", limit=3, now=ctx.now)
-    c = loops.counts(user, ctx.now)
-    data = {"waiting_on_me": c["waiting_on_me"], "waiting_on_them": c["waiting_on_them"],
-            "top": [{"id": l["id"], "title": l["title"], "who": l["who"], "direction": l["direction"], "deadline": l["deadline"]}
-                    for l in mine + theirs]}
-    points = []
-    if mine:
-        points.append(f"Waiting on you: {'; '.join(l['title'] for l in mine)}")
-    if theirs:
-        points.append(f"You're waiting on {_names([l['who'] for l in theirs])}: {'; '.join(l['title'] for l in theirs)}")
-    return Section(data, points=points, counts={"loops": c["waiting_on_me"]})
-
-
-@addon.provide("open_loops")
-def open_loops_count(user: User) -> int:
-    """How many loops wait on ``user`` now (the evening briefing's count: core/briefing.py ``open_loops``)."""
-    return loops.counts(user)["waiting_on_me"]
+    """What waits on the user with a deadline: today's, and the coming days' as ``soon``."""
+    until = (ctx.now.date() + datetime.timedelta(days=max(briefings.REACH))).isoformat()
+    top = [{"id": l["id"], "title": l["title"], "who": l["who"], "deadline": l["deadline"]}
+           for l in loops.list_loops(user, "open", "waiting_on_me", now=ctx.now) if ctx.today <= (l["deadline"] or "")[:10] <= until]
+    return Section({"top": top}, points=[f"Today: {l['title']}" for l in top if l["deadline"][:10] == ctx.today],
+                   soon=[Soon(str(l["id"]), l["title"], l["deadline"][:10]) for l in top if l["deadline"][:10] > ctx.today])

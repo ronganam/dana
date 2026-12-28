@@ -1,5 +1,5 @@
 /* Messages', its Board's and the Loops page's pure part (globalThis.DanaInboxCore): what the rows say and how
- * they are grouped, from GET /api/notifications, /api/suggestions and /api/loops. No DOM; tested by
+ * they are grouped, from GET /api/notifications and /api/loops. No DOM; tested by
  * addons/phone/tests/test_web_inbox.mjs. docs/notifications.md, "Web Inbox"; docs/day.md, "The places".
  */
 (() => {
@@ -136,19 +136,18 @@
   };
 
   /** The default view's sections, in order: Waiting for you (a person's message of the last day that needs the user),
-   *  Worth knowing (what else needs them, and what Dana suggests: `suggestions`), Everything else (the rest, without what Dana
+   *  Worth knowing (what else needs them), Everything else (the rest, without what Dana
    *  suggests clearing), each only when it holds something; plus `clear`: how many Dana suggests clearing (a row that
    *  opens that view). */
-  function sections(items, suggestions, nowMs = Date.now()) {
+  function sections(items, nowMs = Date.now()) {
     const list = Array.isArray(items) ? items : [];
     const needs = list.filter((n) => n.bucket === "needs_you");
     const people = needs.filter((n) => waits(n, nowMs));
     const notices = needs.filter((n) => !waits(n, nowMs));
     const rest = list.filter((n) => n.bucket !== "needs_you" && n.bucket !== "dismiss");
-    const sugg = Array.isArray(suggestions) ? suggestions : [];
     const out = [];
     if (people.length) out.push({ key: "needs", title: "Waiting for you", items: people });
-    if (notices.length || sugg.length) out.push({ key: "know", title: "Worth knowing", items: notices, suggestions: sugg });
+    if (notices.length) out.push({ key: "know", title: "Worth knowing", items: notices });
     if (rest.length) out.push({ key: "rest", title: "Everything else", items: rest });
     return { sections: out, clear: list.filter((n) => n.bucket === "dismiss").length };
   }
@@ -168,42 +167,14 @@
     return (secs || []).flatMap((s) => s.items || []);
   }
 
-  /** The header's supporting line: "2 waiting for you · 2 suggestions · 6 in all" (zero parts left out). `waiting`:
+  /** The header's supporting line: "2 waiting for you · 6 in all" (zero parts left out). `waiting`:
    *  how many the "Waiting for you" group holds, so the line and the group never disagree. */
-  function kicker(counts, suggestions, waiting) {
+  function kicker(counts, waiting) {
     const c = counts || {};
     const bits = [];
     if (waiting) bits.push(`${waiting} waiting for you`);
-    const s = Number(suggestions != null ? suggestions : c.pending_suggestions) || 0;
-    if (s) bits.push(`${s} suggestion${s === 1 ? "" : "s"}`);
     if (c.active) bits.push(`${c.active} in all`);
     return bits.join(" · ") || "Nothing waiting";
-  }
-
-  /** A suggestion's row: {title, line, action}: what it would add, from where and when. */
-  function suggText(s, nowMs) {
-    const p = (s && s.payload) || {};
-    const t = p.triggers || {};
-    const kind = s && s.kind;
-    // task_update: a new detail for a reminder already on the list (addons/phone/known.py); other add-ons'
-    // kinds carry their button's words in payload.action_label.
-    const own = ["task", "event", "alert", "task_update"].includes(kind);
-    const bits = [kind === "event" ? "Event" : kind === "task_update" ? `Already on your list: ${p.task_title || "a reminder"}`
-      : own ? "Reminder" : "Suggestion"];
-    if (s && s.notification) {
-      const who = s.notification.sender || s.notification.title;
-      bits.push(`from ${[s.notification.app_name, who].filter(Boolean).join(" · ")}`);
-    } else if (s && s.call) bits.push(`from a call with ${s.call.contact || "someone"}`);
-    if (p.start) bits.push(whenLabel(p.start, nowMs));
-    if (t.time) bits.push(whenLabel(t.time, nowMs));
-    else if (p.due_date) bits.push(`due ${dateLabel(p.due_date, nowMs)}`);
-    if (t.wake) bits.push("on waking");
-    if (t.location) bits.push(`${t.location.event === "leave" ? "leaving" : "arriving"} ${t.location.location}`);
-    if (t.car) bits.push(t.car === "leave" ? "leaving the car" : "in the car");
-    if (t.train) bits.push(t.train === "leave" ? "getting off the train" : "on the train");
-    return { title: p.title || "Untitled", line: bits.filter(Boolean).join(" · "),
-             action: kind === "event" ? "Add to calendar" : kind === "task_update" ? "Add to the reminder"
-               : own ? "Add reminder" : (p.action_label || "Apply") };
   }
 
   // ---------- Loops ----------
@@ -284,7 +255,7 @@
 
   globalThis.DanaInboxCore = {
     VIEWS, viewId, hue, nameHue, initials, appName, rowText, parts, timeLabel, whenLabel, dateLabel,
-    sections, byApp, order, kicker, suggText, LOOP_VIEWS, ago, loopSections, loopLine, loopKicker,
+    sections, byApp, order, kicker, LOOP_VIEWS, ago, loopSections, loopLine, loopKicker,
     earlier, replyView,
   };
 })();

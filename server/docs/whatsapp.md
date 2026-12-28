@@ -19,7 +19,7 @@ old env names.
 | `contacts.py` | the user's saved contacts (table `whatsapp_contacts`): `resolve_rows` / `search_rows` (nicknames whose value is a chat id), `preferred(user, name)` (category `preferred`), `known_people(user)` (contact rows for the call-analysis prompt; empty without the addon) |
 | `accounts.py` | the account of each connection (one connection per account), the routing of inbound events (below), `blocked(conn)` |
 | `events.py` | inbound events: `handle_webhook(data)` → `process_event(conn, data)` |
-| `messages.py` | one message as a line of a read tool's result (below), the messages query, `history(conn, chat_id, limit=, after=, before=, query=)` (paged reading, below), `recent(conn, chat_id, limit)` (a chat's last messages as plain rows, nothing downloaded: the phone addon's suggestion context) |
+| `messages.py` | one message as a line of a read tool's result (below), the messages query, `history(conn, chat_id, limit=, after=, before=, query=)` (paged reading, below), `recent(conn, chat_id, limit)` (a chat's last messages as plain rows, nothing downloaded: the phone addon's burst context) |
 | `tools.py`, `latest.py` | the tools (`get_latest_messages` in `latest.py`, registered last so the order is unchanged) |
 
 Everything a tool, an event or a cache touches comes from the user's
@@ -204,7 +204,7 @@ Docs/knowledge.md → Sections, decisions and files.
   logged and skipped, the admins' `transcription` self-check says why, and a
   voice note read through the tools reads "not transcribed: the server needs
   a transcription model".
-- **Events for watches and suggestions** (`event_types.py`, `Addon(events=)`): every new
+- **Events for watches and open loops** (`event_types.py`, `Addon(events=)`): every new
   `message` event routed to a connection — 1:1 or group, incoming or the
   user's own from another device — is emitted once as
   `whatsapp.message.received` for that connection's user (an incoming 1:1
@@ -221,8 +221,8 @@ Docs/knowledge.md → Sections, decisions and files.
   empty when it quotes none), transcript (an incoming 1:1 voice note's text;
   empty otherwise or without a transcription model), has_media, media_type
   (voice | audio | image | video | sticker | document, or empty)}`. Besides
-  watches, the phone addon reads it: while WAHA covers the user, WhatsApp
-  suggestions come from these events (bursts per chat, with the chat's recent
+  watches, the phone addon reads it: while WAHA covers the user, the open
+  loops of WhatsApp come from these events (bursts per chat, with the chat's recent
   history read through `messages.recent`) instead of the phone's WhatsApp
   notifications (docs/notifications.md, "WhatsApp through WAHA"). Names come from
   the connection's chat-id map (`client.get_chat_id_to_name_map`, cached 5
@@ -231,14 +231,14 @@ Docs/knowledge.md → Sections, decisions and files.
   user's own messages only when its trigger names `from_me`. `whatsapp.message.reacted` `{message_id}`
   (inside Dana, not in the catalog): the user put a reaction on a message.
   The data is other people's text: the watches engine frames it
-  (`core.text.untrusted`), and so does the phone addon's extraction prompt.
+  (`core.text.untrusted`), and so does the phone addon's triage prompt.
   No history: Dana keeps no copy of messages (dry runs see none; the phone
-  addon keeps the burst rows it suggests from, like any notification, under
+  addon keeps the burst rows it reads, like any notification, under
   its retention).
 - Tests: `bin/test test_waha_voice` (the pipeline, all network calls mocked),
   `bin/test test_whatsapp_events` (`whatsapp.message.received`: shapes, groups,
   from_me, media, replies, transcripts, dedupe, two users),
-  `bin/test test_whatsapp_suggestions` (the phone addon's suggestions from it),
+  `bin/test test_whatsapp_triage` (the phone addon's bursts and loops from it),
   `bin/test test_whatsapp_users` (two fake WAHA instances: tools, caches,
   contacts, images, reading with ids and file names, forwarding, accounts,
   routing), `bin/test

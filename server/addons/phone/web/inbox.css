@@ -43,13 +43,6 @@
 .ibx-sub { display: block; text-align: left; }
 .ibx-sub > span { unicode-bidi: isolate; }
 .ibx-urgent { color: var(--warm); font-weight: 500; }
-.ibx-hasugg { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-support); color: var(--accent); min-width: 0; }
-.ibx-hasugg svg { width: 14px; height: 14px; flex-shrink: 0; }
-.ibx-ev {
-  font-size: var(--fs-support); color: var(--ink-soft); line-height: 1.45; margin-top: 2px;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
-}
-.ibx-ev::before { content: "“"; } .ibx-ev::after { content: "”"; }
 .ibx-row .dn-item-trail { gap: 2px; }
 .ibx-row .dn-pill { margin-inline-end: 2px; }
 
@@ -77,11 +70,6 @@
 @media (hover: hover) and (pointer: fine) { .ibx-row:hover .ibx-check { display: inline-flex; } }
 .ibx.selecting .ibx-row .ibx-check { display: inline-flex; }
 
-/* Suggestions: a tonal square in the kind's hue (sky an event, plum a reminder). */
-.ibx-sugg-lead { background: rgb(from var(--h) r g b / var(--tint-a)); color: var(--h); }
-@supports not (color: rgb(from red r g b)) { .ibx-sugg-lead { background: var(--surface-high); } }
-.ibx-showmore { min-height: 48px; justify-content: center; }
-.ibx-showmore-label { color: var(--accent); font-weight: 500; font-size: 14px; text-align: center; }
 .ibx-glance { padding: 16px 20px; }
 .ibx-appsum { padding: 0 4px; }
 .ibx-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -90,7 +78,6 @@
 .ibx-points.stale { opacity: .6; }
 .ibx-appsum .ibx-points li { font-size: var(--fs-support); color: var(--ink-soft); }
 
-.ibx-sugg .ibx-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 /* The folded rows: To clear, Open loops */
 .ibx-more .dn-item-lead { background: var(--surface-high); }
@@ -135,7 +122,6 @@
 .ibx-status.err { color: var(--error); }
 
 .ibx-detail .dn-group > * { background: var(--canvas); }
-.ibx-detail .ibx-sugg { padding-inline: 16px; }
 
 .ibx-signals { display: grid; grid-template-columns: max-content minmax(80px, 240px); gap: 10px 16px; align-items: center; font-size: var(--fs-support); color: var(--ink-soft); }
 .ibx-meter { height: 6px; border-radius: 3px; background: var(--surface-highest); overflow: hidden; }

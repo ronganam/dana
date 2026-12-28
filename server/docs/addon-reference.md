@@ -1335,14 +1335,11 @@ not read).
 
 ### BriefingContext
 
-What `@addon.briefing` gets besides the user: the moment the section speaks for
-and the briefing's `edition`: `morning` (`now` is the moment it is made), or `evening` (made the
-evening before: `now` is the next morning, so "today" is tomorrow).
+What `@addon.briefing` gets besides the user: the moment it is made.
 
 | Field | Type | Default |
 |---|---|---|
 | `now` | datetime | required |
-| `edition` | str | `'morning'` |
 
 ### News
 
@@ -1371,9 +1368,11 @@ What `@addon.news` gets besides the user: `since`, when Dana last went over ever
 
 An addon's part of a briefing (`@addon.briefing`), stored under the key its decorator declares.
 
-`data`: what goes in the stored briefing's data (and the model's prompt). `points` are the plain lines
-used when the model is not, `headline` is added to the plain headline, `counts` go to the phone push
-(only the keys the decorator declares).
+`data`: what goes in the stored briefing's data, for the apps. `points` are today's facts that change what
+the user does, a line each, the first ones first (the model picks and words at most three of all the sections';
+a line given yesterday too is left out; a line that counts what waits is not one), `soon` what is dated in the
+coming days (`Soon`), `headline` is added to the plain headline, `counts` go to the phone push (only
+the keys the decorator declares).
 
 `first` / `last`: briefing lines said word for word before / after the
 points the model writes. A section with either is never shown to the model
@@ -1387,10 +1386,23 @@ A briefing section whose source cannot be read raises `Unread`
 |---|---|---|
 | `data` | any | `None` |
 | `points` | list of str | `[]` |
+| `soon` | list of Soon | `[]` |
 | `headline` | str | `''` |
 | `counts` | dict of str → int | `{}` |
 | `first` | list of str | `[]` |
 | `last` | list of str | `[]` |
+
+### Soon
+
+Something with a date in the coming days that is worth getting ready for (`Section.soon`): its `id` in the
+section, its `title` ("Maya's birthday") and its `date` (YYYY-MM-DD). Give it every day: the briefing says it
+when it is 3 days away and once more the day before.
+
+| Field | Type | Default |
+|---|---|---|
+| `id` | str | required |
+| `title` | str | required |
+| `date` | str | required |
 
 ### Hit
 

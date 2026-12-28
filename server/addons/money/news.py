@@ -31,10 +31,15 @@ def news(user: User, ctx: NewsContext) -> Optional[News]:
     fresh = {key for key in prices if key.rsplit(":", 1)[-1] >= day}
     new = _unusual(user, ctx) + [prices[key] for key in prices if key in fresh] + [
         f"New regular charge: {c['merchant']}, {store.money_text(c['amount'])} {insights.cadence_text(c['cadence'])} [about {c['merchant']}]"
-        for c in book.charges if c["last_date"] >= day and c["count"] == next(x.min_buckets for x in insights.CADENCES if x.name == c["cadence"])]
+        for c in book.charges if c["last_date"] >= day and c["count"] == _first_seen(c["cadence"])]
     opened = [f"{n.title}: {n.text}" for n in known if n.kind not in ("price", "card_bill")]
     opened += [f"{n.title}: {n.text}" for n in known if n.kind == "card_bill" and n.data.get("bigger_than_usual") == "yes"]
     return News(new, opened + _expected(book, today) + _targets(items) + _savings(items) + [prices[key] for key in prices if key not in fresh])
+
+
+def _first_seen(cadence: str) -> int:
+    """How many charges make a regular one of this cadence: with exactly these it was just found."""
+    return next(c.min_buckets for c in insights.CADENCES if c.name == cadence)
 
 
 def _unusual(user: User, ctx: NewsContext) -> List[str]:

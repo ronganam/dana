@@ -1,6 +1,6 @@
 """What Dana already knows, before a suggestion reaches the user, and keeping suggestions current.
 
-A new task / event suggestion (from a call or a notification) is checked against
+A new task / event suggestion (from a call) is checked against
 what is already there: the user's open tasks, their pending suggestions and what
 they dismissed in the last :data:`HOLD_DAYS` days. Measured on a month of a
 real user's suggestions: about a third repeated something Dana already knew (the
@@ -9,7 +9,7 @@ list worded differently), and the old fuzzy title match caught almost none of it
 
 The check, cheapest first (``docs/notifications.md``, "What Dana already knows"):
 
-0. **The extraction points**: the prompt that made the suggestion listed the open
+0. **The analysis points**: the prompt that made the suggestion listed the open
    tasks and pending suggestions, numbered, and the item names the one it is about
    (``payload.points_at``: :func:`pointed_item`).
 1. **Candidates in code**: the item pointed at, then the known items that share a
@@ -381,7 +381,7 @@ def brings_a_date(payload: Dict[str, Any], item: Dict[str, Any]) -> bool:
 
 
 def pointed_item(payload: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """The known item (an open task, a pending suggestion) the extraction said the new suggestion
+    """The known item (an open task, a pending suggestion) the call analysis said the new suggestion
     is about (``payload.points_at``: addons/phone/calls/suggest.py), None when there is none."""
     pt = payload.get("points_at")
     if not isinstance(pt, dict) or not pt.get("id"):
@@ -393,7 +393,7 @@ def pointed_item(payload: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> Op
 
 
 def with_pointed(cands: List[Dict[str, Any]], pointed: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The candidates to judge: the item the extraction pointed at first (when the word / title match
+    """The candidates to judge: the item the analysis pointed at first (when the word / title match
     missed it), then the others, at most :data:`MAX_CANDIDATES`."""
     if pointed is None or any(c is pointed for c in cands):
         return cands
@@ -422,7 +422,7 @@ def decide(payload: Dict[str, Any], judged: Sequence[Tuple[Dict[str, Any], Optio
            pointed: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
     """``new`` | ``fold`` | ``update`` | ``supersede`` | ``hold`` for the new suggestion ``payload``,
     and the known item it is about. ``judged``: (item, answers) pairs (answers None: not answered).
-    ``pointed``: the item the extraction said it is about (:func:`pointed_item`); judged like the
+    ``pointed``: the item the analysis said it is about (:func:`pointed_item`); judged like the
     others, and when no judge answered about it, an update of that task / a newer version of that
     suggestion (shown: never hidden on the model's word alone)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -451,7 +451,7 @@ def decide(payload: Dict[str, Any], judged: Sequence[Tuple[Dict[str, Any], Optio
 
 
 def pointer_answer(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """The record (``payload.known``) of a decision taken on the extraction's pointer alone."""
+    """The record (``payload.known``) of a decision taken on the analysis' pointer alone."""
     return {"same": 0.0, "matter": 0.0, "by": "extract"}
 
 
@@ -514,20 +514,20 @@ def apply(user: User, row: Dict[str, Any], action: str, item: Optional[Dict[str,
     return True
 
 
-def _pending_of(user: User, source_type: str, source_id: str) -> List[Dict[str, Any]]:
+def _pending_of(user: User, call_id: str) -> List[Dict[str, Any]]:
     with connection() as conn:
-        rows = conn.execute("SELECT id, kind, payload FROM call_suggestions WHERE user_id = ? AND source_type = ? "
+        rows = conn.execute("SELECT id, kind, payload FROM call_suggestions WHERE user_id = ? AND source_type = 'call' "
                             "AND call_id = ? AND status = 'pending' AND kind IN ('task', 'event') ORDER BY rowid",
-                            (user.id, source_type, source_id)).fetchall()
+                            (user.id, call_id)).fetchall()
     return [{"id": r["id"], "kind": r["kind"], "payload": _loads(r["payload"])} for r in rows]
 
 
-async def screen(user: User, source_type: str, source_id: str) -> int:
-    """Check the new pending suggestions of ``user``'s call / notification ``source_id`` against
+async def screen(user: User, call_id: str) -> int:
+    """Check the new pending suggestions of ``user``'s call ``call_id`` against
     what they already have and act on each (:func:`decide`, :func:`apply`). Returns how many of
-    that source's suggestions (of any kind) are still pending. Never raises: a failure leaves them
+    that call's suggestions (of any kind) are still pending. Never raises: a failure leaves them
     as they were."""
-    rows = _pending_of(user, source_type, source_id)
+    rows = _pending_of(user, call_id)
     later = [r["id"] for r in rows]
     for row in rows:
         later.remove(row["id"])
@@ -548,8 +548,8 @@ async def screen(user: User, source_type: str, source_id: str) -> int:
         except Exception as e:
             logger.warning(f"Checking suggestion {row['id']} against what is known failed: {e}")
     with connection() as conn:
-        return conn.execute("SELECT COUNT(*) FROM call_suggestions WHERE user_id = ? AND source_type = ? "
-                            "AND call_id = ? AND status = 'pending'", (user.id, source_type, source_id)).fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM call_suggestions WHERE user_id = ? AND source_type = 'call' "
+                            "AND call_id = ? AND status = 'pending'", (user.id, call_id)).fetchone()[0]
 
 
 # --- Keeping suggestions current -------------------------------------------------------------
@@ -590,15 +590,15 @@ async def on_task_created(user: User, task_id: str) -> int:
     (``known:task:<id>``): they wrote it themselves, or accepted another suggestion of it. Judged:
     the suggestions that share a word with the task, then those made in the last
     :data:`RECENT_HOURS` hours (the same thing in other words), :data:`MAX_TASK_PAIRS` at most.
-    Those of the source the task came from are left alone. Returns how many were folded."""
+    Those of the call the task came from are left alone. Returns how many were folded."""
     from addons.tasks import service as tasks_service
     task = tasks_service.get_task(user, task_id)
     if not task:
         return 0
     with connection() as conn:
-        origins = {(r["ref_type"], r["ref_id"]) for r in conn.execute(
-            "SELECT ref_type, ref_id FROM task_links WHERE task_id = ?", (task_id,))}
-        rows = conn.execute("SELECT id, kind, payload, source_type, call_id, created_at FROM call_suggestions "
+        origins = {r["ref_id"] for r in conn.execute(
+            "SELECT ref_id FROM task_links WHERE task_id = ? AND ref_type = 'call'", (task_id,))}
+        rows = conn.execute("SELECT id, kind, payload, call_id, created_at FROM call_suggestions "
                             "WHERE user_id = ? AND status = 'pending' AND kind IN ('task', 'event') "
                             "ORDER BY created_at DESC LIMIT 30", (user.id,)).fetchall()
     item = {"type": "task", "id": task_id, "text": _bare(task["title"]), "state": "open task",
@@ -606,7 +606,7 @@ async def on_task_created(user: User, task_id: str) -> int:
     since = _recent_since()
     worded, recent = [], []
     for r in rows:
-        if (r["source_type"], r["call_id"]) in origins:
+        if r["call_id"] in origins:
             continue
         p = _loads(r["payload"])
         if candidates(p.get("title") or "", [item]):

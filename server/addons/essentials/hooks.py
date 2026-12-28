@@ -40,14 +40,15 @@ def open_meteo_source(user: User) -> str:
     return "" if zones.home(user) is not None else "Set your Home zone (Settings → Zones)"
 
 
+# The chance of rain (percent) from which the briefing may say it.
+RAIN_LIKELY = 50
+
+
 @addon.briefing("weather", default=None, rank=10)
 async def briefing_weather(user: User, ctx: BriefingContext) -> Section:
     w = await briefing.weather(user)
-    points = []
-    if w and w.get("temperature") is not None:
-        hi = f", high {w['high']}°" if w.get("high") is not None else ""
-        points.append(f"{w['condition'].capitalize()}, {w['temperature']}°{hi}")
-    return Section(w, points=points)
+    rain = (w or {}).get("rain_chance") or 0
+    return Section(w, points=[f"Rain likely, {rain}%"] if rain >= RAIN_LIKELY else [])
 
 
 @addon.widget("clock", title="Clock and weather", script="widgets.js", icon="clock", refresh=900,

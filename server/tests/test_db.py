@@ -90,11 +90,12 @@ def dump_data(path: str) -> dict:
 
 def without_migration_values(data: dict) -> dict:
     """``data`` (:func:`dump_data`) without what a migration makes anew each run: the ids of the devices it
-    moves, and the time it marks existing users' wizard finished."""
+    moves, the time it marks existing users' wizard finished, and when it dismisses a suggestion."""
     out = dict(data)
     for t in ("devices", "phone_push"):
         out[t] = sorted(r[1:] for r in data.get(t, []))
     out["user_wizard"] = sorted(r[:-1] for r in data.get("user_wizard", []))
+    out["call_suggestions"] = sorted((r[0], *(x for x in r if "dismissed" in x)) for r in data.get("call_suggestions", []))
     return out
 
 
@@ -428,6 +429,11 @@ def test_convert_9_0():
               and all(list(r[-2:]) == ["''", "''"] for r in rows),
               str(rows[:1]))
         expected[table] = rows
+    # phone m0009: a suggestion a notification made is no longer pending.
+    check("9.0: the open suggestion of a notification is dismissed, every other as it was",
+          sql(path, "SELECT id, status, result_ref FROM call_suggestions WHERE source_type = 'notification'") == [("cs2", "dismissed", "expired")]
+          and {r for r in after["call_suggestions"] if "'call'" in r} == {r for r in expected["call_suggestions"] if "'call'" in r})
+    expected["call_suggestions"] = after["call_suggestions"]
     changed = sorted(t for t in set(expected) | set(after) if expected.get(t) != after.get(t))
     check("9.0: every row kept with every value (FTS and sqlite_sequence included)", not changed, str(changed))
     check("9.0: the fixture's rows are there", after["users"] and after["tasks"] and after["phone_calls"])

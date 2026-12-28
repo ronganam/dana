@@ -5,7 +5,7 @@
 - the Now card asking about one proposal a day;
 - context chat for ``person``;
 - global search over the user's people;
-- morning briefing (birthdays, reach out);
+- morning briefing (birthdays, the pinned people not talked to in a while);
 - providers: ``person_cards_for_text`` (meeting context cards), ``known_names`` (names to mask: docs/style.md),
   ``spoken_words`` (names the user says: core/spoken_words.py).
 """
@@ -15,8 +15,8 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence
 
-from core import authorship, cards
-from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, may_see
+from core import authorship, briefing as briefings, cards
+from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, Soon, helpers, may_see
 from core.db import connection
 from core.users import User
 from addons.people import briefs, cadence, detail, proposals, store as people_store
@@ -106,6 +106,7 @@ def search_people(user: User, q: str, limit: int) -> List[Hit]:
 
 @addon.briefing("people", default={"birthdays": [], "reach_out": []}, rank=50)
 def briefing_people(user: User, ctx: BriefingContext) -> Section:
+    """Birthdays today and soon; ``reach_out``: the pinned people the user has not talked to for longer than usual."""
     try:
         everyone = cadence.list_people(user, sort="recent")
     except Exception as e:
@@ -114,19 +115,16 @@ def briefing_people(user: User, ctx: BriefingContext) -> Section:
     # A name a connected app wrote says so: the briefing's prompt frames it (core/authorship.py).
     bdays = [authorship.item_of(p, {"id": p["id"], "name": p["name"], "in_days": p["birthday_in_days"]},
                                 people_store.TEXT_COLUMNS)
-             for p in everyone if p.get("birthday_in_days") is not None and p["birthday_in_days"] <= 3]
+             for p in everyone if p.get("birthday_in_days") is not None and p["birthday_in_days"] <= max(briefings.REACH)]
     bdays.sort(key=lambda b: b["in_days"])
-    drifting = [p for p in everyone if p["stats"]["drifting"]]
-    drifting.sort(key=lambda p: (not p["pinned"], -(p["stats"]["contact_days"] or 0)))
-    reach = [authorship.item_of(p, {"id": p["id"], "name": p["name"], "days_since": p["stats"]["days_since"],
-                                    "typical_gap_days": p["stats"]["typical_gap_days"]}, people_store.TEXT_COLUMNS)
-             for p in drifting[:2]]
-    points = []
-    for b in bdays[:1]:
-        points.append(f"{b['name']}'s birthday " + ("today" if b["in_days"] == 0 else f"in {b['in_days']} days"))
-    for r in reach[:1]:
-        points.append(f"Haven't talked to {r['name']} in {r['days_since']} days")
-    return Section({"birthdays": bdays, "reach_out": reach}, points=points)
+    drifting = sorted((p for p in everyone if p["pinned"] and p["stats"]["drifting"]),
+                      key=lambda p: -(p["stats"]["contact_days"] or 0))
+    reach = [authorship.item_of(p, {"id": p["id"], "name": p["name"]}, people_store.TEXT_COLUMNS) for p in drifting[:2]]
+    return Section({"birthdays": bdays, "reach_out": reach},
+                   points=[*(f"{b['name']}'s birthday today" for b in bdays if b["in_days"] == 0),
+                           *(f"You have not talked to {r['name']} in a while" for r in reach[:1])],
+                   soon=[Soon(str(b["id"]), f"{b['name']}'s birthday",
+                              (ctx.now.date() + datetime.timedelta(days=b["in_days"])).isoformat()) for b in bdays if b["in_days"]])
 
 
 @addon.provide("person_cards_for_text")

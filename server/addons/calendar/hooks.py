@@ -1,7 +1,7 @@
 """The calendar addon's composer hooks:
 
 - self-check: ``calendar``;
-- morning briefing: ``events`` (today's events);
+- briefing: ``events`` (today's events; its facts are the first timed one and those that overlap);
 - providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards),
   ``calendar_range``, ``calendar_add``, ``calendar_move`` and ``calendar_remove`` (changes.py: what the user taps on
   a matter, docs/matters.md);
@@ -33,6 +33,11 @@ def _hhmm(iso: Optional[str]) -> str:
         return dt.strftime("%H:%M")
     except (TypeError, ValueError):
         return ""
+
+
+def _at(iso: str) -> datetime.datetime:
+    dt = datetime.datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=clock.get_timezone())
 
 
 @addon.job(every=datetime.timedelta(minutes=1), timeout=50.0)
@@ -80,11 +85,14 @@ def briefing_events(user: User, ctx: BriefingContext) -> Optional[Section]:
             continue
         out.append({"title": e["title"], "time": "all day" if e["all_day"] else _hhmm(e["start"]),
                     "end": "" if e["all_day"] else _hhmm(e["end"]), "location": e["location"][:80]})
-    points = []
-    if out:
-        first = out[0]
-        more = f" + {len(out) - 1} more" if len(out) > 1 else ""
-        points.append(f"{first['time']} {first['title']}{more}")
+    timed = [e for e in evs if not e["all_day"] and e["start"][:10] and _hhmm(e["start"])]
+    points = [f"{_hhmm(e['start'])} {e['title']}" for e in timed[:1]]
+    last = None                                        # of what already started, what ends last
+    for e in (e for e in timed if e["end"] and not e.get("free")):
+        if last and _at(e["start"]) < _at(last["end"]):
+            points.append(f"{e['title']} at {_hhmm(e['start'])} overlaps {last['title']}, which ends at {_hhmm(last['end'])}")
+        if not last or _at(e["end"]) > _at(last["end"]):
+            last = e
     return Section(out, points=points)
 
 

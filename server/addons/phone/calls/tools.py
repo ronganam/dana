@@ -203,12 +203,12 @@ def _call_extras(user: User, call_id: str, analysis_raw) -> str:
     return out
 
 
-# Suggestions are written by the model from calls and notifications (others' words).
+# Suggestions are written by the model from calls (others' words).
 @addon.tool(lookup=False, untrusted_result=True, connector=Connector("list_call_suggestions", "List call suggestions",
-            gives="the tasks and events Dana suggests from your calls and notifications"))
+            gives="the tasks and events Dana suggests from your calls"))
 async def list_call_suggestions(conn: Connection,
                                 status: Literal["pending", "accepted", "dismissed", "all"] = "pending") -> str:
-    """Tasks, calendar events and security alerts suggested from the user's calls and phone notifications (newest 50), each with its id and source; nothing is created until one is accepted.
+    """Tasks, calendar events and security alerts suggested from the user's calls (newest 50), each with its id and source; nothing is created until one is accepted.
 
     Args:
         status: pending (default), accepted, dismissed or all.
@@ -220,14 +220,9 @@ async def list_call_suggestions(conn: Connection,
         return f"No {status} suggestions."
     lines = []
     for s in items:
-        if s.get("source_type") == "notification":
-            n = s.get("notification") or {}
-            src = (f"from a {n.get('app_name')} notification ({str(n.get('posted_at') or '')[:16]}, "
-                   f"notification ID: {s['source_id']})")
-        else:
-            call = s.get("call") or {}
-            src = (f"from call with {call.get('contact')} ({str(call.get('call_timestamp') or '')[:16]}, "
-                   f"call ID: {s['call_id']})")
+        call = s.get("call") or {}
+        src = (f"from call with {call.get('contact')} ({str(call.get('call_timestamp') or '')[:16]}, "
+               f"call ID: {s['call_id']})")
         lines.append(f"- {s['id']} [{s['status']}] {suggestion_line(s)} — {src}")
     return f"{len(items)} suggestion(s):\n" + "\n".join(lines)
 
@@ -282,9 +277,6 @@ def _overrides(s: Optional[Dict[str, Any]], a: Dict[str, Any]) -> Dict[str, Any]
 
 def _source(s: Dict[str, Any]) -> str:
     """Where a suggestion came from, in words (the card's fact)."""
-    if s.get("source_type") == "notification":
-        n = s.get("notification") or {}
-        return f"a {n.get('app_name') or 'phone'} notification ({str(n.get('posted_at') or '')[:16]})"
     call = s.get("call") or {}
     return f"a call with {call.get('contact') or 'someone'} ({str(call.get('call_timestamp') or '')[:16]})"
 
@@ -292,7 +284,7 @@ def _source(s: Dict[str, Any]) -> str:
 def _describe_accept(user: Optional[User], a: Dict[str, Any]) -> Approval:
     """What accepting makes, whole: the kind (a task, a calendar event, another add-on's change), its title, time,
     place, text and reminders as they will be made (the suggestion with the changes asked), and where the
-    suggestion came from. Its words were written by a model from someone else's call or notification."""
+    suggestion came from. Its words were written by a model from someone else's call."""
     sid = suggestion_actions.resolve_suggestion_id(user, str(a.get("suggestion_id") or "")) if user else None
     s = phone_suggestions.get_suggestion(user, sid) if sid else None
     if s is None:
@@ -341,7 +333,7 @@ def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 @addon.tool(is_write=True, needs=("tasks",), describe=_describe_accept, connector=Connector(
     "accept_call_suggestion", "Accept a suggestion", stores={"title": "tasks.title", "description": "tasks.description", "location": "", "group": "", "priority": "", "time_trigger": "", "location_event": "", "car_trigger": ""}, gives="accepting a suggestion (making its task or event)", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
     model=True,
-    description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
+    description=("Create the task or calendar event that a suggestion from a call describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
                  "Dana. Pass only the fields that change: everything else comes from the suggestion."),
     params={"suggestion_id": "The suggestion ID (from list_call_suggestions)."}))
@@ -362,7 +354,7 @@ async def accept_call_suggestion(
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
 ) -> str:
-    """Create the task (or calendar event) a call or notification suggestion describes, optionally with changes. The task is linked to its source.
+    """Create the task (or calendar event) a call suggestion describes, optionally with changes. The task is linked to its source.
 
     Only call this when the user asked to create/accept it or approved your proposed version.
     Pass only the fields that change; everything else comes from the suggestion.
@@ -409,9 +401,7 @@ async def accept_call_suggestion(
     if result.get("kind") == "event":
         return f"Added to the calendar. {result.get('message', '')}"
     if result.get("kind") == "task":
-        src = (f"notification {s['source_id']}" if s and s.get("source_type") == "notification"
-               else f"call {s['call_id'] if s else ''}")
-        return f"Created task (ID: {result['task_id']}) from the suggestion, linked to {src}."
+        return f"Created task (ID: {result['task_id']}) from the suggestion, linked to call {s['call_id'] if s else ''}."
     if result.get("message"):  # another addon's kind (entry_update)
         return f"{result['message']}."
     return f"Suggestion {result.get('status')}."
@@ -419,7 +409,7 @@ async def accept_call_suggestion(
 
 @addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion", stores={}, gives="dismissing a suggestion", others_text=True))
 async def dismiss_call_suggestion(conn: Connection, suggestion_id: str) -> str:
-    """Dismiss a call or notification suggestion the user doesn't want.
+    """Dismiss a call suggestion the user doesn't want.
 
     Args:
         suggestion_id: The suggestion ID.

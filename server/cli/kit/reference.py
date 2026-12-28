@@ -73,7 +73,7 @@ CALLBACKS: Tuple[Tuple[str, str], ...] = (
 # The types hooks get and return (core/addons/hooks.py).
 RESULT_TYPES = (hook_types.Card, hook_types.DayItem, hook_types.Glance, hook_types.NowContext, hook_types.BriefingContext,
                 hook_types.News, hook_types.NewsContext,
-                hook_types.Section, hook_types.Hit, hook_types.Check, hook_types.Fix, hook_types.ContextRequest,
+                hook_types.Section, hook_types.Soon, hook_types.Hit, hook_types.Check, hook_types.Fix, hook_types.ContextRequest,
                 hook_types.Approval, hook_types.Connector,
                 hook_types.WidgetContext, hook_types.HmacSignature, hook_types.SharedSecret, hook_types.UrlToken,
                 hook_types.SecretRef)

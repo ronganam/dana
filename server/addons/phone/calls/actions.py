@@ -154,10 +154,7 @@ async def accept_suggestion(user: User, suggestion_id: str,
         return {"status": "accepted", "id": s["id"], "kind": s["kind"], "message": res.get("message") or "",
                 "result_ref": res.get("result_ref"), "undo_id": res.get("undo_id")}
 
-    if s.get("source_type") == "notification":
-        task_id = await create_task_record(user, payload, link=("notification", s["source_id"]))
-    else:
-        task_id = await create_task_record(user, payload, call_id=s["call_id"])
+    task_id = await create_task_record(user, payload, call_id=s["call_id"])
     _resolve(s["id"], "accepted", f"task:{task_id}", payload=payload)
     return {"status": "accepted", "id": s["id"], "kind": "task", "task_id": task_id}
 

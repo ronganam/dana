@@ -1,40 +1,24 @@
 {
  "briefing": {
   "date": "2026-12-09",
-  "edition": "morning",
   "headline": "Busy until 13:30, kids at 16:15",
   "points": [
-   "Standup at 09:30, then the dentist at 11:00 on Main St",
-   "Gal is waiting for the signed lease since Sunday",
-   "68% chance of rain from noon, take a jacket",
-   "Car insurance renews today, about ₪1,240",
-   "Robin turns 40 tomorrow",
-   "An unusual charge of ₪389 at Galaxy Parking"
+   "Leave at 10:35 for the dentist",
+   "Sign the lease, Gal needs it by tomorrow",
+   "Car insurance renews today, about ₪1,240"
   ],
   "about": [
    {
-    "section": "events",
-    "id": "Dentist"
+    "section": "travel",
+    "id": "e4"
    },
    {
     "section": "loops",
     "id": "l1"
    },
    {
-    "section": "weather",
-    "id": ""
-   },
-   {
     "section": "money",
     "id": "Car insurance"
-   },
-   {
-    "section": "people",
-    "id": "p1"
-   },
-   {
-    "section": "money",
-    "id": "x1"
    }
   ],
   "trigger": "wake",
@@ -42,7 +26,6 @@
   "delivered_at": "2026-12-09T07:12:06+02:00",
   "data": {
    "date": "2026-12-09",
-   "edition": "morning",
    "for_date": "2026-12-09",
    "weekday": "Wednesday",
    "calendar_ok": true,
@@ -128,49 +111,17 @@
       "title": "Water the plants",
       "time": "18:00"
      }
-    ]
-   },
-   "inbox": {
-    "needs_you": 16,
-    "active": 114,
-    "points": [
-     "Gal asks if Friday dinner is still on",
-     "The bank wants a new ID photo",
-     "כיתה ב׳: לאשר את הטיול עד מחר"
-    ]
+    ],
+    "soon": []
    },
    "loops": {
-    "waiting_on_me": 11,
-    "waiting_on_them": 2,
     "top": [
      {
       "id": "l1",
       "title": "Sign the lease",
       "who": "Gal",
-      "direction": "waiting_on_me",
       "deadline": "2026-12-10"
-     },
-     {
-      "id": "l2",
-      "title": "לשלוח תמונות מהטיול",
-      "who": "Maya",
-      "direction": "waiting_on_me",
-      "deadline": null
-     },
-     {
-      "id": "l3",
-      "title": "A quote for the kitchen",
-      "who": "Robin",
-      "direction": "waiting_on_them",
-      "deadline": null
      }
-    ]
-   },
-   "suggestions": {
-    "count": 2,
-    "top": [
-     "Dentist follow-up on Monday",
-     "Buy a gift for Robin"
     ]
    },
    "people": {
@@ -184,9 +135,7 @@
     "reach_out": [
      {
       "id": "p2",
-      "name": "Noa",
-      "days_since": 65,
-      "typical_gap_days": 19
+      "name": "Noa"
      }
     ]
    },
@@ -249,67 +198,133 @@
      }
     ]
    },
-   "changed": [
-    "16 notification(s) need you"
-   ],
-   "yesterday": [
-    "Quiet day"
-   ],
    "section_points": {
-    "weather": [
-     "Rainy, 10.8°, high 16.4°"
-    ],
     "events": [
-     "all day חנוכה + 5 more"
+     "09:30 Standup"
     ],
+    "travel": [
+     "Leave at 10:35 for Dentist"
+    ],
+    "weather": [
+     "Rain likely, 68%"
+    ],
+    "tasks": [
+     "Due today: Send the school form"
+    ],
+    "loops": [],
     "money": [
      "Car insurance about ₪1,240 due today"
-    ],
-    "jobs": [
-     "Job Find a plumber for Thursday: Two can come: pick one"
     ],
     "trains": [
      "Next train to Central: 08:47, platform 2, 4 min late"
     ],
-    "inbox": [
-     "16 notification(s) need you"
+    "people": [
+     "You have not talked to Noa in a while"
     ],
-    "loops": [
-     "Waiting on you: Sign the lease"
-    ],
-    "suggestions": [
-     "2 suggestion(s) waiting"
+    "jobs": [
+     "Job Find a plumber for Thursday: Two can come: pick one"
     ],
     "watches": [
      "Waiting for your OK: Reply to the courier about a time",
      "Watch fired: Parcel at the pickup point"
-    ],
-    "tasks": [
-     "3 due"
-    ],
-    "people": [
-     "Robin's birthday in 1 days"
     ]
    },
-   "model": true
-  }
+   "model": true,
+   "soon": [
+    "loops/l1@2026-12-10/1"
+   ],
+   "unread": {},
+   "travel": {
+    "leave": [
+     {
+      "id": "e4",
+      "title": "Dentist",
+      "at": "10:35",
+      "minutes": 18
+     }
+    ]
+   }
+  },
+  "ideas": [
+   {
+    "id": "i1",
+    "kind": "remind",
+    "title": "Use the bookshop voucher before Saturday",
+    "why": "It ends in 3 days and you pass the shop today.",
+    "sources": [
+     "Gmail"
+    ],
+    "state": "open",
+    "new": true,
+    "at": "2026-12-09T06:40:00+02:00",
+    "steps": [
+     {
+      "label": "Yes",
+      "button": "Remind me",
+      "sends": false,
+      "calls": [
+       {
+        "title": "Add a reminder",
+        "body_label": "",
+        "body": "",
+        "facts": [
+         [
+          "What",
+          "Use the bookshop voucher"
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "i2",
+    "kind": "reply",
+    "title": "Tell Gal Friday works at 19:30",
+    "why": "Gal asked this morning. You are free after 18:00.",
+    "sources": [
+     "WhatsApp"
+    ],
+    "state": "open",
+    "new": true,
+    "at": "2026-12-09T06:40:00+02:00",
+    "steps": [
+     {
+      "label": "Yes",
+      "button": "Send",
+      "sends": true,
+      "text": "Friday works, 19:30 at yours?",
+      "calls": [
+       {
+        "title": "Send a WhatsApp message to Gal",
+        "body_label": "Message",
+        "body": "Friday works, 19:30 at yours?",
+        "facts": [
+         [
+          "To",
+          "Gal"
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
  },
  "briefing_live": {
   "date": "2026-12-09",
-  "edition": "morning",
   "headline": "Busy until 13:30, kids at 16:15",
   "points": [
-   "Standup at 09:30, then the dentist at 11:00 on Main St",
-   "Gal is waiting for the signed lease since Sunday",
-   "68% chance of rain from noon, take a jacket",
-   "Car insurance renews today, about ₪1,240",
-   "Robin turns 40 tomorrow",
-   "An unusual charge of ₪389 at Galaxy Parking"
+   "Leave at 10:35 for the dentist",
+   "Sign the lease, Gal needs it by tomorrow",
+   "Car insurance renews today, about ₪1,240"
   ],
   "about": [
    {
-    "section": "events",
-    "id": "Dentist"
+    "section": "travel",
+    "id": "e4"
    },
    {
     "section": "loops",
@@ -317,20 +332,8 @@
     "gone": true
    },
    {
-    "section": "weather",
-    "id": ""
-   },
-   {
     "section": "money",
     "id": "Car insurance"
-   },
-   {
-    "section": "people",
-    "id": "p1"
-   },
-   {
-    "section": "money",
-    "id": "x1"
    }
   ],
   "trigger": "wake",
@@ -338,7 +341,6 @@
   "delivered_at": "2026-12-09T07:12:06+02:00",
   "data": {
    "date": "2026-12-09",
-   "edition": "morning",
    "for_date": "2026-12-09",
    "weekday": "Wednesday",
    "calendar_ok": true,
@@ -417,43 +419,11 @@
       "title": "Water the plants",
       "time": "18:00"
      }
-    ]
-   },
-   "inbox": {
-    "needs_you": 16,
-    "active": 114,
-    "points": [
-     "Gal asks if Friday dinner is still on",
-     "The bank wants a new ID photo",
-     "כיתה ב׳: לאשר את הטיול עד מחר"
-    ]
+    ],
+    "soon": []
    },
    "loops": {
-    "waiting_on_me": 10,
-    "waiting_on_them": 2,
-    "top": [
-     {
-      "id": "l2",
-      "title": "לשלוח תמונות מהטיול",
-      "who": "Maya",
-      "direction": "waiting_on_me",
-      "deadline": null
-     },
-     {
-      "id": "l3",
-      "title": "A quote for the kitchen",
-      "who": "Robin",
-      "direction": "waiting_on_them",
-      "deadline": null
-     }
-    ]
-   },
-   "suggestions": {
-    "count": 2,
-    "top": [
-     "Dentist follow-up on Monday",
-     "Buy a gift for Robin"
-    ]
+    "top": []
    },
    "people": {
     "birthdays": [
@@ -466,9 +436,7 @@
     "reach_out": [
      {
       "id": "p2",
-      "name": "Noa",
-      "days_since": 65,
-      "typical_gap_days": 19
+      "name": "Noa"
      }
     ]
    },
@@ -531,71 +499,132 @@
      }
     ]
    },
-   "changed": [
-    "16 notification(s) need you"
-   ],
-   "yesterday": [
-    "Quiet day"
-   ],
    "section_points": {
-    "weather": [
-     "Rainy, 10.8°, high 16.4°"
-    ],
     "events": [
-     "all day חנוכה + 5 more"
+     "09:30 Standup"
     ],
+    "travel": [
+     "Leave at 10:35 for Dentist"
+    ],
+    "weather": [
+     "Rain likely, 68%"
+    ],
+    "tasks": [
+     "Due today: Send the school form"
+    ],
+    "loops": [],
     "money": [
      "Car insurance about ₪1,240 due today"
-    ],
-    "jobs": [
-     "Job Find a plumber for Thursday: Two can come: pick one"
     ],
     "trains": [
      "Next train to Central: 08:47, platform 2, 4 min late"
     ],
-    "inbox": [
-     "16 notification(s) need you"
+    "people": [
+     "You have not talked to Noa in a while"
     ],
-    "loops": [
-     "Waiting on you: Sign the lease"
-    ],
-    "suggestions": [
-     "2 suggestion(s) waiting"
+    "jobs": [
+     "Job Find a plumber for Thursday: Two can come: pick one"
     ],
     "watches": [
      "Waiting for your OK: Reply to the courier about a time",
      "Watch fired: Parcel at the pickup point"
-    ],
-    "tasks": [
-     "3 due"
-    ],
-    "people": [
-     "Robin's birthday in 1 days"
     ]
    },
-   "model": true
+   "model": true,
+   "soon": [
+    "loops/l1@2026-12-10/1"
+   ],
+   "unread": {},
+   "travel": {
+    "leave": [
+     {
+      "id": "e4",
+      "title": "Dentist",
+      "at": "10:35",
+      "minutes": 18
+     }
+    ]
+   }
   },
-  "refreshed_at": "2026-12-09T08:20:00+02:00"
+  "refreshed_at": "2026-12-09T08:20:00+02:00",
+  "ideas": [
+   {
+    "id": "i1",
+    "kind": "remind",
+    "title": "Use the bookshop voucher before Saturday",
+    "why": "It ends in 3 days and you pass the shop today.",
+    "sources": [
+     "Gmail"
+    ],
+    "state": "open",
+    "new": true,
+    "at": "2026-12-09T06:40:00+02:00",
+    "steps": [
+     {
+      "label": "Yes",
+      "button": "Remind me",
+      "sends": false,
+      "calls": [
+       {
+        "title": "Add a reminder",
+        "body_label": "",
+        "body": "",
+        "facts": [
+         [
+          "What",
+          "Use the bookshop voucher"
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "i2",
+    "kind": "reply",
+    "title": "Tell Gal Friday works at 19:30",
+    "why": "Gal asked this morning. You are free after 18:00.",
+    "sources": [
+     "WhatsApp"
+    ],
+    "state": "open",
+    "new": true,
+    "at": "2026-12-09T06:40:00+02:00",
+    "steps": [
+     {
+      "label": "Yes",
+      "button": "Send",
+      "sends": true,
+      "text": "Friday works, 19:30 at yours?",
+      "calls": [
+       {
+        "title": "Send a WhatsApp message to Gal",
+        "body_label": "Message",
+        "body": "Friday works, 19:30 at yours?",
+        "facts": [
+         [
+          "To",
+          "Gal"
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
  },
  "briefing_quiet": {
   "date": "2026-12-09",
-  "edition": "morning",
   "headline": "Wednesday: a clear calendar",
-  "points": [
-   "Nothing new since yesterday"
-  ],
-  "about": [
-   {
-    "section": "",
-    "id": ""
-   }
-  ],
+  "points": [],
+  "about": [],
   "trigger": "wake",
   "created_at": "2026-12-09T07:12:04+02:00",
   "delivered_at": null,
   "data": {
    "date": "2026-12-09",
-   "edition": "morning",
    "for_date": "2026-12-09",
    "weekday": "Wednesday",
    "calendar_ok": true,
@@ -613,30 +642,10 @@
     "high_priority": [],
     "reminders_today": []
    },
-   "section_points": {}
-  }
- },
- "suggestions": [
-  {
-   "id": "s1",
-   "kind": "event",
-   "status": "pending",
-   "payload": {
-    "title": "Dentist follow-up on Monday"
-   },
-   "source_type": "call",
-   "call": {
-    "contact": "Dr. Levi"
-   }
+   "section_points": {},
+   "soon": [],
+   "unread": {}
   },
-  {
-   "id": "s2",
-   "kind": "task",
-   "status": "pending",
-   "payload": {
-    "title": "Buy a gift for Robin"
-   },
-   "source_type": "notification"
-  }
- ]
+  "ideas": []
+ }
 }

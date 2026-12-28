@@ -289,7 +289,6 @@ FIXTURE_IDS = {
     "entries": {"e1", "e2"},
     "people": {"pe1"},
     "calls": {"c1"},
-    "suggestions": {"cs1", "cs2"},
     "notifications": {"n1"},  # n2 is a muted app's notification: listed under the app, not active
     "facts": {"f1", "f2"},
 }
@@ -375,8 +374,8 @@ async def upgrade(c: Client) -> Dict[str, Any]:
     check("upgrade: call c1", FIXTURE_IDS["calls"] <= ids(r.body), r)
     r = await c.get("/api/calls/c1")
     check("upgrade: call c1 detail with transcript", r.status == 200 and "ladder" in r.text, r)
-    r = await c.get("/api/suggestions?status=pending&source=all")
-    check("upgrade: suggestions cs1 (call) cs2 (notification)", FIXTURE_IDS["suggestions"] <= ids(r.body), r)
+    r = await c.get("/api/suggestions?status=pending")
+    check("upgrade: the call's suggestion cs1 is there, the notification's (cs2) is not", ids(r.body) & {"cs1", "cs2"} == {"cs1"}, r)
     r = await c.get("/api/notifications")
     check("upgrade: notification n1", FIXTURE_IDS["notifications"] <= ids((r.body or {}).get("items")), r)
     r = await c.get("/api/notifications/n2")
@@ -549,7 +548,7 @@ WEB_LOAD = [
     ("/api/assistant/models", has("default", "models")),
     ("/api/calls", is_list("id", "title", "status", "labels", "call_timestamp")),
     ("/api/calls/labels", is_list("id", "name", "emoji")),
-    ("/api/suggestions?status=pending&source=all", is_list("id", "kind", "status", "payload", "source_type")),
+    ("/api/suggestions?status=pending", is_list("id", "kind", "status", "payload", "source_type")),
     ("/api/notifications?status=active&bucket=needs_you&limit=1", has("items")),
     ("/api/notifications?status=active&limit=50", has("items")),
     ("/api/notifications/apps", has("apps", "rules")),
@@ -834,7 +833,7 @@ async def second_user(c: Client, admin_id: str) -> Dict[str, str]:
         ("/api/projects", lambda b: b == []),
         ("/api/people", lambda b: b.get("people") == []),
         ("/api/calls", lambda b: b == []),
-        ("/api/suggestions?status=pending&source=all", lambda b: b == []),
+        ("/api/suggestions?status=pending", lambda b: b == []),
         ("/api/notifications", lambda b: b.get("items") == []),
         ("/api/sessions", lambda b: "s_web_1" not in ids(b, "session_id")),
         ("/api/sessions/main", lambda b: b.get("messages") == []),

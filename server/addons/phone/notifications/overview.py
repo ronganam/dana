@@ -298,10 +298,10 @@ def ids_for(user: User, package: Optional[str] = None, bucket: Optional[str] = N
     bucket; the ``dismiss`` bucket ("clear the noise") also covers quiet apps."""
     if package:
         return [n["id"] for n in store.list_notifications(
-            user, status="active", package=package, limit=1000, with_suggestions=False)]
+            user, status="active", package=package, limit=1000)]
     if bucket in BUCKETS:
         ids = [n["id"] for n in store.list_notifications(
-            user, status="active", bucket=bucket, limit=1000, with_suggestions=False)]
+            user, status="active", bucket=bucket, limit=1000)]
         if bucket == "dismiss":
             ids += [i for i in noise_ids(user) if i not in set(ids)]
         return ids

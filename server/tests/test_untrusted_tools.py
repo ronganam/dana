@@ -39,7 +39,7 @@ from core.text import carries_untrusted, framed_here, untrusted  # noqa: E402
 from addons.about import learner  # noqa: E402
 from addons.homeassistant import tools as ha_tools  # noqa: E402
 from addons.phone.calls import analysis  # noqa: E402
-from addons.phone.notifications import ingest, processing, summary  # noqa: E402
+from addons.phone.notifications import ingest, summary  # noqa: E402
 
 ROBIN = users.first_admin()
 GAL = users.create("Gal Bar")
@@ -75,6 +75,7 @@ ALLOWED = {
     # The Inbox's own writes and the suggestions' writes: counts, ids, the created task.
     "dismiss_notifications": "a count", "snooze_notifications": "a count and a time",
     "accept_call_suggestion": "the task or event the user accepted", "dismiss_call_suggestion": "a confirmation",
+    "look_now": "Dana's own fixed words: that she looks",
     "link_task_to_person": "a confirmation", "update_person": "what the user said about the person",
     # A number's chat id from WhatsApp, nothing anyone wrote.
     "check_whatsapp_number": "a chat id",
@@ -386,10 +387,6 @@ async def test_turns_without_a_tool() -> None:
 def test_prompts() -> None:
     a = analysis.build_analysis_prompt(ROBIN, f"Hello. {INJECTION}", {"contact": "Gal"}, {})
     check("calls analysis: the transcript is framed", carries_untrusted(a) and INJECTION in a.split("<<<UNTRUSTED_TEXT")[1])
-    n = processing.build_extraction_prompt(ROBIN, {"app_name": "WhatsApp", "title": "Gal", "sender": "Gal",
-                                                   "text": INJECTION, "posted_at": "2026-11-22T09:00"}, {})
-    check("notification suggestions: the notification is framed",
-          carries_untrusted(n) and INJECTION in n.split("<<<UNTRUSTED_TEXT")[1])
     s = summary.app_prompt(ROBIN, [{"app_name": "WhatsApp", "package": "com.whatsapp", "title": "Gal", "sender": "Gal",
                                     "text": INJECTION, "bucket": "normal", "posted_at": "2026-11-22T09:00"}])
     check("notification summary: the notifications are framed",

@@ -248,24 +248,21 @@ The morning briefing (`static/briefing.js`) is a **moment**, not a
 place: a core screen (`briefing`) drawn full screen over everything, the rail, the bottom bar and the
 conversation pane included (`.screen-panel.moment`, fixed, under menus, snackbars and dialogs). A quiet bar holds
 the moment's name, a "⋯" and the ✕; ✕ or Esc goes back to the screen before (`danaBack`, never to another moment).
-It has its own hash while open — `#briefing`, `#briefing/evening` — which is what the pushes open
+It has its own hash while open — `#briefing` — which is what the push opens
 (`core/webpush.py`; a click while Dana is open is routed by `notifications.js`) and what a link or a `hashchange`
 opens. At most one filled action.
 
 - **Layout**: a kicker line, Dana's headline in display type over the full width, then joined rows (`DanaMomentKit.row`
   / `fold` / `section`): a plain icon, the words, one action; the whole row opens what it is about. From 1000 px two
   columns, narrower one.
-- **Morning briefing** (`GET /api/briefing/today`, both editions; opens on the evening's once it is made, the morning's
-  rows read again with `&live=1`): the headline over the weather in one line (rain from 20%). **What matters today**:
-  Dana's points, each with the icon of what it is about (`about`) and its action; a point about the day or the weather,
-  which the page draws anyway, comes last, and one column shows four before "Show N more". **Today**: all-day titles,
-  then a time line with the time now, the free stretches of an hour or more, the next event in the accent, and what is
-  over folded into "N earlier". **Needs you**: jobs, watches waiting for an OK, reminders due, open loops, unusual
-  charges (five before "Show N more"), the loops and notifications it doesn't list. **Can wait**: the rest, one row per
-  kind that unfolds. Nothing is listed twice: an item a point is about isn't below. Done on a reminder or a loop
-  finishes it and the row stays with Undo; what was finished elsewhere says "Dealt with". Wide: the day | the rest.
-  Ask Dana in the bar; "⋯": the other edition, Make it again. None yet: "Make today's briefing" (`?generate=1`). The Day
-  draws a row for it at the top of its Now block from the payload's `briefing` (`docs/now.md`).
+- **Morning briefing** (`GET /api/briefing/today`, its rows read again with `?live=1`): the headline over the weather in
+  one line (rain from 20%). **Worth knowing**: the facts, at most three and Dana's own lines, each with the icon of what
+  it is about (`about`) and its action; done on a reminder finishes it and the row stays with Undo, what was finished
+  elsewhere says "Dealt with". **Dana suggests**: the morning look's ideas, title and why, each opening `/ideas/<id>`
+  (drawn by `window.DanaIdeas.briefing(el, ideas)` when that component is loaded). **Today**: all-day titles, then a time
+  line with the time now, the free stretches of an hour or more, the next event in the accent, and what is over folded
+  into "N earlier". What waits is not listed: the Day has it. Ask Dana in the bar; "⋯": Make it again. None yet: "Make
+  today's briefing" (`?generate=1`). The Day draws a row for it from the payload's `briefing` (`docs/now.md`).
 
 Rows in a moment keep the interface's left edge whatever their language (design.md §4). The pure part (routes, the
 briefing's plan) is `DanaMoments`.

@@ -419,22 +419,8 @@ def rows(shown: Dict[str, Any]) -> List[Dict[str, str]]:
 def _briefing(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
     """The day's briefing for the start of the line, once it is made (``core/briefing.py``)."""
     day = routine.day_of(now).isoformat()
-    for edition in (briefing.EVENING, briefing.MORNING):
-        b = briefing.get_day(user, day, edition)
-        if b and b.get("headline"):
-            return {"edition": edition, "date": day, "headline": b["headline"], "points": len(b.get("points") or [])}
-    return None
-
-
-def _ideas(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
-    """What Dana suggests now (provider ``day_ideas``, docs/looks.md); None when there is nothing."""
-    hook = registry.provider("day_ideas", user)
-    try:
-        found = hook.func(user, now) if hook is not None else None
-    except Exception as e:
-        logger.warning(f"The ideas for user {user.id} failed: {e}", exc_info=True)
-        return None
-    return found if found and found["count"] else None
+    b = briefing.get_day(user, day)
+    return {"date": day, "headline": b["headline"], "points": len(b.get("points") or [])} if b and b.get("headline") else None
 
 
 def _drawn(user: User, now: datetime.datetime, shown: Dict[str, Any], someday: Optional[Dict[str, Any]],
@@ -478,7 +464,7 @@ def line(user: User, now: datetime.datetime, *, items: List[Dict[str, Any]], hel
         except Exception as e:
             logger.warning(f"Someday of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
     shown = ahead(user, now, near, ctx, asked)
-    ideas = _ideas(user, now)
+    ideas = briefing.day_ideas(user, now)
     return {"day": routine.day_of(now).isoformat(), "queue": order,
             "needs": {"count": len(asking), "items": asking, **({"partial": True} if partial else {})}, "know": shade.known(user),
             **({"ideas": ideas} if ideas else {}), "briefing": _briefing(user, now),

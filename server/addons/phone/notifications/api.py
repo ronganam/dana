@@ -16,9 +16,8 @@ from aiohttp import web
 from core import cards, clock, undo
 from core.db import connection
 from core.same_origin import json_body
-from addons.phone import config as phone_config, loops, replies, suggestions as phone_suggestions
+from addons.phone import config as phone_config, loops, replies
 from addons.phone.access import phone_user
-from addons.phone.calls import actions as suggestion_actions
 from addons.phone.notifications import (
     actions as notification_actions,
     buckets as notification_buckets,
@@ -149,12 +148,6 @@ async def notifications_status_api(request: web.Request) -> web.Response:
         result = notification_shade.set_status(user, ids, status)
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
-    dismissed_sugg = []
-    if data.get("dismiss_suggestions") and ids:
-        for s in phone_suggestions.list_suggestions(user, "pending", source="notification", limit=1000):
-            if s["source_id"] in set(ids):
-                suggestion_actions.dismiss_suggestion(user, s["id"])
-                dismissed_sugg.append(s["id"])
     if result["updated"]:
         back = loops.dismiss_with(user, ids) if status == "dismissed" else None
 
@@ -162,12 +155,6 @@ async def notifications_status_api(request: web.Request) -> web.Response:
             notification_shade.restore(user, snap)
             if back:
                 back()
-            if dismissed_sugg:
-                with connection() as conn:
-                    for sid in dismissed_sugg:
-                        conn.execute("UPDATE call_suggestions SET status = 'pending', resolved_at = NULL "
-                                     "WHERE id = ? AND status = 'dismissed' AND user_id = ?", (sid, user.id))
-                    conn.commit()
         n = result["updated"]
         verb = {"dismissed": "Cleared", "archived": "Archived", "active": "Restored"}.get(status, "Updated")
         result["undo_id"] = undo.record(f"{verb} {n} notification{'s' if n != 1 else ''}", _undo,

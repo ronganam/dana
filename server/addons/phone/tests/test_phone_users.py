@@ -7,7 +7,7 @@ expiry, dead tokens, the first admin's seq continuing across the migration);
 ``send(user, …)`` reaches only that user's devices and queue (nothing stored
 for a user without the addon); notifications ingested, deduped, redacted,
 triaged (questions worded for their user), bucketed, escalated (rate limit
-per user), turned into suggestions, summarized (one model call per app per
+per user), summarized (one model call per app per
 user, the prompt naming only that user), accepted / dismissed / bulk
 dismissed, synced back to the shade, ruled / declined, searched (FTS),
 overviewed and used by the agent tools — each isolated in both directions;
@@ -208,7 +208,6 @@ push._access_token = fake_fcm_token
 
 
 _real_acompletion = litellm.acompletion
-TOMORROW = (clock.now() + datetime.timedelta(days=1)).date().isoformat()
 
 
 async def fake_acompletion(**kwargs):
@@ -226,11 +225,7 @@ async def fake_acompletion(**kwargs):
             kwargs["mock_response"] = json.dumps({field: [f"{field} {app} for {uid[:4]}"]})
     else:
         SEEN["model"].append({"user": uid, "field": "items", "prompt": prompt})
-        # Only the milk message holds an action item (the courier one must not get one,
-        # whichever order the background extractions finish in).
-        items = [{"text": "Buy milk", "owner": "me", "kind": "task", "due_date": TOMORROW, "priority": "medium",
-                  "confidence": 0.85, "evidence": "can you buy milk"}] if "milk" in prompt else []
-        kwargs["mock_response"] = json.dumps({"action_items": items})
+        kwargs["mock_response"] = json.dumps({"action_items": []})
     return await _real_acompletion(**kwargs)
 
 
@@ -254,9 +249,6 @@ def build_app() -> web.Application:
     setup_auth(app)
     r = app.router
     r.add_get("/api/suggestions", phone_api.get_suggestions_api)
-    r.add_post("/api/suggestions/bulk", phone_api.bulk_suggestions_api)
-    r.add_post("/api/suggestions/{id}/accept", phone_api.accept_suggestion_api)
-    r.add_post("/api/suggestions/{id}/dismiss", phone_api.dismiss_suggestion_api)
     r.add_post("/api/notifications/batch", notifications_api.notifications_batch_api)
     r.add_get("/api/notifications", notifications_api.notifications_list_api)
     r.add_delete("/api/notifications", notifications_api.notifications_delete_app_api)
@@ -566,29 +558,9 @@ async def test_notifications(client: TestClient) -> None:
     r = await client.get("/api/notifications", headers=auth(CARL))
     check("list: no phone addon → 403", r.status == 403)
 
-    # Suggestions from the shared message: one per user, each visible only to its user.
-    r = await client.get("/api/suggestions?source=notification", headers=auth(BOB))
-    bs = await r.json()
     r = await client.get("/api/suggestions?source=notification", headers=auth(ADMIN))
-    as_ = await r.json()
-    check("suggestions: extracted per user, visible only to the notification's user (the fixture's stays the "
-          "first admin's)", [s["source_id"] for s in bs] == [IDS["bob"]["g1"]]
-          and sorted(s["source_id"] for s in as_) == sorted([IDS["admin"]["g1"], "n1"]), (bs, as_))
-    extraction = [m for m in SEEN["model"] if m["field"] == "items"]
-    bob_x = [m["prompt"] for m in extraction if m["user"] == BOB.id]
-    check("suggestions: the extraction prompt names only its user",
-          bob_x and "Bob" in bob_x[0] and "Robin" not in bob_x[0] and "About " not in bob_x[0], bob_x[:1])
-    r = await client.post(f"/api/suggestions/{bs[0]['id']}/accept", headers=auth(ADMIN), json={})
-    check("suggestions: another user's → 404 on accept", r.status == 404)
-    r = await client.post(f"/api/suggestions/{bs[0]['id']}/dismiss", headers=auth(ADMIN))
-    check("suggestions: … and on dismiss", r.status == 404)
-    r = await client.post("/api/suggestions/bulk", headers=auth(ADMIN), json={"ids": [bs[0]["id"]], "action": "dismiss"})
-    check("suggestions: bulk dismiss skips another user's", (await r.json())["dismissed"] == 0)
-    r = await client.post(f"/api/suggestions/{bs[0]['id']}/accept", headers=auth(BOB), json={})
-    acc = await r.json()
-    with get_db_connection() as conn:
-        t = conn.execute("SELECT user_id FROM tasks WHERE id = ?", (acc.get("task_id"),)).fetchone()
-    check("suggestions: Bob accepts his own → his task", r.status == 200 and t and t["user_id"] == BOB.id, acc)
+    check("suggestions: none from a notification, nor the old one the database held",
+          [s for s in await r.json() if s["source_type"] != "call"] == [])
 
     # Status / bulk dismiss / shade sync.
     r = await client.post("/api/notifications/status", headers=auth(BOB),

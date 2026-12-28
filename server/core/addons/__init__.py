@@ -3,7 +3,7 @@
 
 - :mod:`.addon` — :class:`Addon` (declare an addon, ``@addon.tool``, ``@addon.job``…), :class:`Field`, :class:`PromptPart`.
 - :mod:`.hooks` — what the manifest and the hooks use: :class:`Page`, :class:`Nav`, :class:`Worker`,
-  :class:`LlmJob`, :class:`Need`, :class:`Touches`, :func:`minutes`, :class:`Card`, :class:`DayItem`, :class:`Glance`, :class:`Section`, :class:`Hit`, :class:`LearnItem`, :class:`StyleSource`, :class:`DraftAsk`,
+  :class:`LlmJob`, :class:`Need`, :class:`Touches`, :func:`minutes`, :class:`Card`, :class:`DayItem`, :class:`Glance`, :class:`Section`, :class:`Soon`, :class:`Hit`, :class:`LearnItem`, :class:`StyleSource`, :class:`DraftAsk`,
   :class:`Check`, :class:`Fix`, :class:`Approval`, :class:`Connector`, :class:`WidgetContext`, :class:`EventType`…
 - :mod:`.loader` — finding and importing every addon (official, site, image, installed).
 - :mod:`.scheduler` — running jobs and services.
@@ -22,7 +22,7 @@ from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon,
                                PromptPart, Tool)
 from core.addons.data import UserTable
 from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, Draft, DraftAsk, News, NewsContext,
-                               DraftOption, EventType, Fix, Follow, Glance, Hit, LearnItem, LlmJob, LoginError, MaybeSent, Nav, Need, NeedsUser, NowContext, Page, SayKind, Section, SessionOwner, SiteLogin, SiteLogins, StyleItem, StyleSource, Touches, Unread, WidgetContext, Worker,
+                               DraftOption, EventType, Fix, Follow, Glance, Hit, LearnItem, LlmJob, LoginError, MaybeSent, Nav, Need, NeedsUser, NowContext, Page, SayKind, Section, SessionOwner, SiteLogin, SiteLogins, Soon, StyleItem, StyleSource, Touches, Unread, WidgetContext, Worker,
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
@@ -41,6 +41,6 @@ def framed(row, column: str, what: str, text=None) -> str:
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Color", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext", "News", "NewsContext",
            "Draft", "DraftAsk", "DraftOption",
            "Emoji", "EventType", "Field", "Fix", "Follow", "Forbidden", "Addon", "Glance", "Hit", "InvalidValue", "LearnItem", "LlmJob", "LoginError", "MaybeSent", "NAME", "Nav", "Need", "NeedsUser", "NotConnected",
-           "NowContext", "Page", "PromptPart", "SayKind", "Section", "SessionOwner", "SiteLogin", "SiteLogins", "StyleItem", "StyleSource", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "Unread", "UserTable",
+           "NowContext", "Page", "PromptPart", "SayKind", "Section", "SessionOwner", "SiteLogin", "SiteLogins", "Soon", "StyleItem", "StyleSource", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "Unread", "UserTable",
            "WidgetContext", "Worker", "credential", "framed", "hmac_signature", "hours", "isolate", "may_see", "shown_to_app", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]

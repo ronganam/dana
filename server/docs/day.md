@@ -10,7 +10,7 @@ No model call: a line is plain reads (about 50 ms on a real year of data), built
 {"day": "2026-12-15",
  "queue": {"first": ["notif:…", "task:…"], "rest": ["money:…"]},
  "needs": {"count": 2, "items": [{"key": "notif:…", "card": "notif:…", "title": "Reply to Gal", …}]}, "know": {"count": 1, "ids": ["…"], "open": "/screens/essentials/told", "lines": [{"title": "…"}]},
- "briefing": {"edition": "morning", "date": "2026-12-15", "headline": "…", "points": 4},
+ "briefing": {"date": "2026-12-15", "headline": "…", "points": 4},
  "earlier": {"count": 5, "summary": "Dana did 2 things, 1 call", "entries": [Entry]},
  "happening": [LineItem],
  "ahead": [Point],

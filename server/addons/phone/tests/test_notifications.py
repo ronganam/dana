@@ -1,5 +1,5 @@
 """Notifications pipeline: batch ingest (dedupe, redaction, loop guards) →
-TypeSafe-judged triage (mocked) → buckets / escalation → model suggestions (mocked)
+TypeSafe-judged triage (mocked) → buckets / escalation
 → accept (task linked to the notification) / bulk dismiss, shade sync
 (removals + cancel_keys), rules, search, agent tools, digest, retention, and
 the truth table in addons/phone/notifications/triage.decide.
@@ -44,7 +44,7 @@ from addons.phone.notifications import api as notifications_api
 from addons.tasks import api as tasks_api
 from core.auth import setup_auth
 from core import clock, context_chats
-from addons.phone.calls import context as call_context, store as call_store
+from addons.tasks import service as tasks_service
 from core.db import get_db_connection
 from core.addons import registry, store
 from addons.phone import notification_tools as phone_tools, push as phone_push
@@ -61,7 +61,6 @@ def check(name, cond, detail=""):
 
 # --- Fakes -----------------------------------------------------------------------
 
-TOMORROW = (clock.now() + datetime.timedelta(days=1)).date().isoformat()
 seen = {"typesafe": 0, "model": 0, "push": [], "last_state": None}
 
 
@@ -151,10 +150,7 @@ async def fake_acompletion(**kwargs):
         # Echoes a needs-you tag the way the model sometimes did: it must never reach the owner.
         return reply({field: [f"[needs Robin] {text}", "- second point. [needs Robin]"]})
     seen["model"] += 1
-    items = [{"text": "Buy milk", "owner": "me", "kind": "task", "due_date": TOMORROW,
-              "time_trigger": f"{TOMORROW} 17:00", "car_trigger": "enter", "priority": "medium",
-              "confidence": 0.85, "evidence": "can you buy milk"}]
-    return reply({"action_items": items})
+    return reply({"action_items": []})
 
 
 litellm.acompletion = fake_acompletion
@@ -199,9 +195,6 @@ def build_app():
     app = web.Application()
     setup_auth(app)  # no API_TOKEN: a request without credentials is the first admin
     r = app.router
-    r.add_get("/api/suggestions", phone_api.get_suggestions_api)
-    r.add_post("/api/suggestions/bulk", phone_api.bulk_suggestions_api)
-    r.add_post("/api/suggestions/{id}/accept", phone_api.accept_suggestion_api)
     r.add_post("/api/notifications/batch", notifications_api.notifications_batch_api)
     r.add_get("/api/notifications", notifications_api.notifications_list_api)
     r.add_delete("/api/notifications", notifications_api.notifications_delete_app_api)
@@ -255,9 +248,9 @@ def row_by_key(key):
 async def main():
     # --- truth table (no network) ---
     d = triage.decide(answers_for("SALE"))
-    check("decide: promotion → dismiss", d["bucket"] == "dismiss" and not d["extract"], d)
+    check("decide: promotion → dismiss", d["bucket"] == "dismiss", d)
     d = triage.decide(answers_for("milk"))
-    check("decide: request from a person → needs_you + extract", d["bucket"] == "needs_you" and d["extract"], d)
+    check("decide: request from a person → needs_you", d["bucket"] == "needs_you", d)
     d = triage.decide(answers_for("door"))
     check("decide: courier at the door → urgent + escalate", d["priority"] == "urgent" and d["escalate"], d)
     d = triage.decide(answers_for("other"))
@@ -272,26 +265,13 @@ async def main():
             "priority": {"type": "score", "score": 3.9, "probabilities": {}},
             "needs_action": noul(0.8), "from_person": noul(0.2), "time_sensitive": noul(0.95), "promotional": noul(0.1)}
     d = triage.decide(hype)
-    check("decide: alarming social post → not needs_you, no escalation, no extract",
-          d["bucket"] == "normal" and not d["escalate"] and not d["extract"], d)
+    check("decide: alarming social post → not needs_you, no escalation",
+          d["bucket"] == "normal" and not d["escalate"], d)
     d = triage.decide(hype, rule="important")
     check("decide: feed app marked important → needs_you + escalate", d["bucket"] == "needs_you" and d["escalate"], d)
     dm = dict(hype, from_person=noul(0.95))
     d = triage.decide(dm)
-    check("decide: a person asking on a social app → needs_you", d["bucket"] == "needs_you" and d["extract"], d)
-    for flag, why in (("owner_wrote_it", "Robin's own message"), ("tracked_elsewhere", "a work tool keeps it"),
-                      ("record_only", "a receipt"), ("self_clearing", "a device state")):
-        d = triage.decide(dict(answers_for("milk"), **{flag: noul(0.9)}))
-        check(f"decide: no extraction for {why}", d["bucket"] == "needs_you" and not d["extract"], d)
-    d = triage.decide(dict(answers_for("milk"), addressed_to_owner=noul(0.1)))
-    check("decide: no extraction for a group message to someone else", not d["extract"], d)
-    check("decide: in a chat of one person with the user it is to them, whoever it speaks to",
-          triage.decide(dict(answers_for("milk"), addressed_to_owner=noul(0.1)), direct=True)["extract"])
-    d = triage.decide(dict(answers_for("milk"), addressed_to_owner=noul(0.5), tracked_elsewhere=noul(0.5)))
-    check("decide: unsettled gates don't block extraction", d["extract"], d)
-    cal = dict(answers_for("milk"), category={"type": "choice", "choice": "calendar_reminder", "confidence": 0.9,
-                                              "probabilities": {}})
-    check("decide: calendar reminder → no new event", not triage.decide(cal)["extract"])
+    check("decide: a person asking on a social app → needs_you", d["bucket"] == "needs_you", d)
     d = triage.decide(answers_for("other"), rule="alert")
     check("decide: alert rule → needs_you + escalate even when not urgent",
           d["bucket"] == "needs_you" and d["escalate"], d)
@@ -431,12 +411,8 @@ async def main():
         r = await client.post("/api/notifications/snooze", json={"ids": [ids["k4"]], "clear": True})
         check("snooze: clear wakes it", (await r.json())["updated"] == 1 and row(ids["k4"])["snoozed_until"] is None)
 
-        # --- suggestions ---
-        check("extract: the model only for the actionable ones", seen["model"] == 2, seen["model"])
-
-        # Old notifications delivered by the first sync: triaged, but neither
-        # announced nor turned into suggestions.
-        push_before, model_before = len(seen["push"]), seen["model"]
+        # Old notifications delivered by the first sync: triaged, but not announced.
+        push_before = len(seen["push"])
         old_ms = int((clock.now().timestamp() - 2 * 86400) * 1000)
         r = await client.post("/api/notifications/batch", json={"posted": [
             note("old1", "Second courier is at the door", title="Wolt", package="com.wolt", app="Wolt", posted_at=old_ms),
@@ -447,7 +423,7 @@ async def main():
         olds = [row(i) for i in old_ids]
         check("stale: triaged as usual", all(o["triage_status"] == "done" for o in olds), olds)
         check("stale: urgent one not announced", len(seen["push"]) == push_before and not olds[0]["escalated_at"], seen["push"])
-        check("stale: no model extraction", seen["model"] == model_before and olds[1]["action_status"] == "none", olds[1])
+        check("no model reads single notifications", seen["model"] == 0, seen["model"])
 
         # A newer app sends real app labels: older rows named after the package get fixed.
         r = await client.post("/api/notifications/batch", json={"posted": [
@@ -460,46 +436,10 @@ async def main():
         with get_db_connection() as conn:  # keep the later counts as they were
             conn.execute("DELETE FROM notifications WHERE device_key IN ('old1', 'old2', 'lbl1', 'lbl2')")
             conn.commit()
-        r = await client.get("/api/suggestions")
-        legacy = await r.json()
-        check("suggestions: default source=call hides notification ones", legacy == [], legacy)
-        r = await client.get("/api/suggestions?source=all")
-        allsugg = await r.json()
-        milk_s = [s for s in allsugg if s["source_id"] == ids["k1"]]
-        check("suggestions: notification suggestion created", len(milk_s) == 1 and milk_s[0]["source_type"] == "notification", allsugg)
-        check("suggestions: call_id null for notification source", milk_s and milk_s[0]["call_id"] is None)
-        check("suggestions: notification summary attached",
-              milk_s and (milk_s[0].get("notification") or {}).get("app_name") == "WhatsApp", milk_s)
-        check("suggestions: origin text mentions the app",
-              milk_s and "WhatsApp notification" in milk_s[0]["payload"]["description"], milk_s)
-        check("suggestions: one trigger per notification item (time wins over car)",
-              milk_s and milk_s[0]["payload"]["triggers"] == {"time": f"{TOMORROW} 17:00"}, milk_s)
-        door_s = [s for s in allsugg if s["source_id"] == ids["k3"]]
-        check("suggestions: repeated item deduped against pending", len(door_s) == 0, allsugg)
-        check("pop-up: notification suggestions don't pop up (they wait in Now)", pushes("suggestions") == [], pushes("suggestions"))
-
         r = await client.get("/api/notifications")
         lst = await r.json()
         check("list: active items with counts", lst["counts"]["active"] == 6 and lst["counts"]["needs_you"] == 2, lst["counts"])
-        n_milk = next(i for i in lst["items"] if i["id"] == ids["k1"])
-        check("list: suggestions embedded", len(n_milk["suggestions"]) == 1)
-
-        r = await client.post(f"/api/suggestions/{milk_s[0]['id']}/accept", json={"title": "Buy oat milk"})
-        acc = await r.json()
-        check("accept: task created", acc.get("kind") == "task" and acc.get("task_id"), acc)
-        fb = call_context.suggestion_feedback(OWNER)["notification"]
-        check("feedback: an edited accept shows the rewrite",
-              any("“Buy milk” → “Buy oat milk”" in line for line in fb), fb)
-        prompt_text = processing.build_extraction_prompt(OWNER, {"app_name": "WhatsApp", "text": "x"},
-                                              {"feedback": call_context.suggestion_feedback(OWNER), "open_tasks": []})
-        check("feedback: extraction prompt lists Robin's decisions", "Buy oat milk" in prompt_text, prompt_text[-400:])
-        r = await client.get("/api/tasks")
-        tasks = await r.json()
-        tasks = tasks if isinstance(tasks, list) else tasks.get("tasks", [])
-        t = next((t for t in tasks if t["id"] == acc.get("task_id")), {})
-        check("accept: task linked to the notification",
-              any(l["ref_type"] == "notification" and l["ref_id"] == ids["k1"] for l in t.get("links") or []), t)
-        check("call counts unaffected", call_store.pending_suggestion_counts(OWNER) == {})
+        tasks_service.create_task(OWNER, title="Buy milk", task_links=[("notification", ids["k1"], "origin")])
 
         # --- chat context ---
         r = await client.post("/api/chat/context", json={"kind": "notification", "id": ids["k1"]})
@@ -850,13 +790,6 @@ async def main():
         dg_push = pushes("notify")
         check("push: digest → notify event on the digest channel",
               dg_push and dg_push[-1]["data"]["channel"] == "digest" and dg_push[-1]["data"]["tag"] == "dana_digest", dg_push)
-
-        # --- bulk suggestion dismiss ---
-        r = await client.get("/api/suggestions?source=notification")
-        pend = await r.json()
-        r = await client.post("/api/suggestions/bulk", json={"ids": [s["id"] for s in pend], "action": "dismiss"})
-        bd = await r.json()
-        check("suggestions: bulk dismiss", bd["dismissed"] == len(pend), bd)
 
         # --- retention ---
         old = (clock.now() - datetime.timedelta(days=45)).isoformat(timespec="seconds")

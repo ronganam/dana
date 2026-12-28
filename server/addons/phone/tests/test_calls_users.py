@@ -511,8 +511,8 @@ async def test_suggestions(client: TestClient) -> None:
     bob_ids = {s["id"] for s in await r.json()}
     r = await client.get("/api/suggestions?source=all&status=all", headers=auth(ADMIN))
     admin_ids = {s["id"] for s in await r.json()}
-    check("list: each user sees only their own suggestions (both sources)",
-          {b_task, b_event} <= bob_ids and not bob_ids & admin_ids and {"cs1", "cs2", a_sug} <= admin_ids,
+    check("list: each user sees only their own suggestions, and none made from a notification",
+          {b_task, b_event} <= bob_ids and not bob_ids & admin_ids and {"cs1", a_sug} <= admin_ids and "cs2" not in admin_ids,
           (bob_ids, admin_ids))
 
     for method, path, kw in (("POST", f"/api/suggestions/{a_sug}/accept", {"json": {}}),
@@ -750,9 +750,7 @@ CTX = {
     "open_tasks": [{"id": "t1", "title": "Buy milk"}, {"id": "t2", "title": "Fix the gate"}],
     "groups": ["General", "Home", "Work"],
     "zones": ["Home", "Acme"],
-    "feedback": {"call": ["- accepted: “Call the plumber” (From the call with Sam)",
-                          "- dismissed: “Maybe buy a car” (From the call with Noa)"],
-                 "notification": ["- accepted, rewritten: “Pay bill” → “Pay the electricity bill” (From a Bank notification)"]},
+    "feedback": ["- accepted: “Call the plumber” (From the call with Sam)", "- dismissed: “Maybe buy a car” (From the call with Noa)"],
 }
 FX_CALL = {"id": "call-fx", "contact": "אמא", "phone_number": "0501234567", "direction": "incoming",
            "when": datetime.datetime(2026, 11, 8, 11, 41, 29), "duration_seconds": 95}
@@ -772,7 +770,6 @@ def test_prompt_fixtures() -> None:
             ADMIN, FX_TRANSCRIPT, {"contact": "Sam", "direction": "outgoing", "call_timestamp": "2026-11-08T09:00:00"}, {}),
         "analysis_prompt_missed.txt": analysis.build_analysis_prompt(ADMIN, FX_TRANSCRIPT,
                                                                      {"contact": "Sam", "direction": "missed"}, {}),
-        "feedback_notification.txt": call_context.feedback_prompt(ADMIN, CTX, "notification"),
     }
     with get_db_connection() as conn:
         conn.execute("INSERT INTO phone_calls (id, user_id, filename, caller, receiver, call_timestamp, transcript, "
@@ -796,16 +793,12 @@ def test_prompt_fixtures() -> None:
                      "('sug-ev-fx', ?, 'call-fx', 'call', 'event', ?, 'pending')",
                      (ADMIN.id, json.dumps({"title": "Vet", "start": "2026-11-12T16:15:00", "end": "2026-11-12T17:15:00",
                                             "location": "Clinic"})))
-        conn.execute("INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status, result_ref) "
-                     "VALUES ('sug-notif-fx', ?, 'notif-fx', 'notification', 'task', ?, 'accepted', 'task:x')",
-                     (ADMIN.id, json.dumps({"title": "Buy milk", "priority": "medium"})))
         conn.commit()
     task_id = tasks_service.create_task(ADMIN, title="Call the technician", description="from the call",
                                         priority="medium", due_date="2026-11-10", triggers="{}", group_id=None,
                                         task_links=[("call", "call-fx", "origin")])
     with users.acting_as(ADMIN):
         for kind, ref, name in (("suggestion", "sug-call-fx", "context_suggestion_call.txt"),
-                                ("suggestion", "sug-notif-fx", "context_suggestion_notification.txt"),
                                 ("call", "call-fx", "context_call.txt"),
                                 ("notification", "notif-fx", "context_notification.txt"),
                                 ("task", task_id, "context_task.txt")):
@@ -823,7 +816,7 @@ def test_prompt_fixtures() -> None:
     # The same prompts written for Bob: nothing of the first admin.
     bob_texts = [analysis.build_analysis_prompt(BOB, TRANSCRIPTS["bob"], {"contact": "Gilad Bob", "direction": "missed"},
                                                 {"zones": ["Home"]}),
-                 call_context.feedback_prompt(BOB, {"feedback": {"notification": ["- accepted: “x”"]}}, "notification")]
+                 call_context.feedback_prompt(BOB, {"feedback": ["- accepted: “x”"]})]
     leaks = [(w, i) for i, t in enumerate(bob_texts)
              for w in ("Robin", "רובין", "Gal (", "Gal'", "Pepper", " he ", " him", testenv.OWNER_CONTEXT[:30]) if w in t]
     check("Bob's analysis / feedback prompts: his name, nothing of the first admin", not leaks

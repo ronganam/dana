@@ -309,14 +309,12 @@ const named = ["tasks", "inbox", "calls", "calendar", "money", "people", "shoppi
 check("the Now screen names no addon page (it opens pages by the ref types they declare)", !named.length, named);
 
 // --- The briefing row (opens the full-screen briefing) --------------------------------------------
-const br = N.briefingRow({ briefing: { edition: "morning", date: "2026-12-07", headline: "יום עמוס" } });
+const br = N.briefingRow({ briefing: { date: "2026-12-07", headline: "יום עמוס" } });
 check("briefing row: the morning's headline, Open",
-      br && br.edition === "morning" && br.made && br.title === "Your morning briefing" && br.sub === "יום עמוס" && br.action === "Open", br);
-const notYet = N.briefingRow({ briefing: { edition: "morning", headline: null } });
+      br && br.made && br.title === "Your morning briefing" && br.sub === "יום עמוס" && br.action === "Open", br);
+const notYet = N.briefingRow({ briefing: { headline: null } });
 check("briefing row: not made yet → Make it", notYet && !notYet.made && notYet.action === "Make it");
-check("briefing row: the evening edition is tomorrow's; none without the field",
-      N.briefingRow({ briefing: { edition: "evening", headline: "Rain tomorrow" } }).title === "Tomorrow's briefing"
-      && N.briefingRow({}) === null && N.briefingRow({ briefing: null }) === null);
+check("briefing row: none without the field", N.briefingRow({}) === null && N.briefingRow({ briefing: null }) === null);
 
 // --- The day to scale (docs/day.md, "Track"; Android: TrackLayoutTest.kt) ------------------------------
 const T = (h, m = 0) => `2026-12-15T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+02:00`;

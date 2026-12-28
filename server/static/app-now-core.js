@@ -718,17 +718,14 @@
     return { package: pkg, src: ok ? `/api/phone/app-icons/${pkg}.png` : "", letter: (Array.from(name)[0] || "?").toUpperCase() };
   }
 
-  /** The briefing row under the header (the payload's `briefing`, docs/now.md): {edition, made, title, sub,
-   *  action}, or null without one. Not made yet: the row offers to make it (the full-screen briefing opens on
-   *  "Make today's briefing"). */
+  /** The briefing row under the header (the payload's `briefing`, docs/now.md): {made, title, sub, action}, or null
+   *  without one. Not made yet: the row offers to make it (the full-screen briefing opens on "Make today's briefing"). */
   function briefingRow(payload) {
     const b = payload && payload.briefing;
     if (!b || typeof b !== "object") return null;
-    const evening = b.edition === "evening";
     const head = typeof b.headline === "string" ? b.headline.trim() : "";
-    return { edition: evening ? "evening" : "morning", made: Boolean(head),
-             title: evening ? "Tomorrow's briefing" : "Your morning briefing",
-             sub: head || "Not made yet: Dana writes it in a few seconds", action: head ? "Open" : "Make it" };
+    return { made: Boolean(head), title: "Your morning briefing", sub: head || "Not made yet: Dana writes it in a few seconds",
+             action: head ? "Open" : "Make it" };
   }
 
   /** A text has right-to-left letters (Hebrew, Arabic). */

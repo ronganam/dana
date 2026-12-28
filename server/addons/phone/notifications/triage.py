@@ -7,13 +7,12 @@ the truth table that turns the answers into what the app shows:
 * ``priority``  (Score)  — how much it matters to the user, 0 (noise) … 4 (now).
 * ``needs_action`` / ``from_person`` / ``time_sensitive`` / ``promotional``
   (Nouls: probability of yes) — the atomic facts the decisions hang on, plus
-  the to-do gate (``owner_wrote_it`` … ``self_clearing``).
+  who it speaks to and what it is (``owner_wrote_it`` … ``record_only``).
 
 A judge (:mod:`.judges`: TypeSafe or the LLM) answers the questions; :func:`decide`
 maps the answers (plus the user's rules and how they usually treat the app) to
-``priority``, ``bucket`` (``needs_you`` | ``normal`` | ``dismiss``), ``extract``
-(worth asking the model for a task/event) and ``escalate``, the same whichever
-judge answered.
+``priority``, ``bucket`` (``needs_you`` | ``normal`` | ``dismiss``) and
+``escalate``, the same whichever judge answered.
 """
 from __future__ import annotations
 
@@ -125,7 +124,6 @@ def questions(me: str, pronoun: str = "they") -> Dict[str, Any]:
                 "false": f"A message, alert or update about something {me} did or owns, such as a receipt or a delivery update",
             },
         },
-        # --- Whether a to-do would help (feeds ``extract``; see decide()) ---
         "owner_wrote_it": {
             "type": "noul",
             "instructions": f"Did {me} {himself} write the message in `notification`?",
@@ -160,14 +158,6 @@ def questions(me: str, pronoun: str = "they") -> Dict[str, Any]:
                 "false": f"Something still open that waits for {me}, such as a bill {he} {pays} {himself}, a form to submit or a benefit to claim",
             },
         },
-        "self_clearing": {
-            "type": "noul",
-            "instructions": f"Is `notification` about a device or home state that {me} handles on the spot or that clears by itself?",
-            "criteria": {
-                "true": "A robot vacuum stuck, a water tank to empty, an alarm about to ring, a battery low, a door left open",
-                "false": f"Something {me} has to plan for or remember later, such as a payment, a reply, a pickup or a renewal",
-            },
-        },
     }
 
 
@@ -178,7 +168,7 @@ NOUL_QUESTIONS = tuple(q for q, spec in questions("").items() if spec["type"] ==
 
 # Asked in the same request, but older recorded answers may lack them; a
 # missing one counts as unsettled.
-OPTIONAL_QUESTIONS = ("urgent_request", "owner_wrote_it", "addressed_to_owner", "tracked_elsewhere", "record_only", "self_clearing")
+OPTIONAL_QUESTIONS = ("urgent_request", "owner_wrote_it", "addressed_to_owner", "tracked_elsewhere", "record_only")
 
 
 class TriageError(RuntimeError):
@@ -252,17 +242,10 @@ def decide(answers: Dict[str, Any], *, rule: Optional[str] = None,
     broadcast = cat in BROADCAST_CATEGORIES and not (person >= YES and has_action)
     if broadcast:
         has_action = False
-    # A to-do only helps when nothing else will remind the user: not their own
-    # message, not one meant for someone else, not an item a work tool or the
-    # calendar keeps showing, not a receipt, not a device state they fix on
-    # the spot. Unsettled answers (0.3–0.7) don't block.
     own = _noul(answers, "owner_wrote_it")
     to_me = 1.0 if direct else _noul(answers, "addressed_to_owner")
     tracked = _noul(answers, "tracked_elsewhere")
     record = _noul(answers, "record_only")
-    clears = _noul(answers, "self_clearing")
-    worth_a_task = (has_action and own < YES and to_me > NO and tracked < YES
-                    and record < YES and clears < YES)
 
     # A person telling the user, in their own chat, that it's urgent ("דחוף תתרגם לי
     # את זה") is urgent whatever "too late tomorrow?" scored.
@@ -304,9 +287,6 @@ def decide(answers: Dict[str, Any], *, rule: Optional[str] = None,
         "priority": priority,
         "priority_score": round(score, 3),
         "bucket": bucket,
-        # Ask the model for a concrete task/event only when there is one to find.
-        # (A calendar reminder is already in the calendar; a new event would duplicate it.)
-        "extract": worth_a_task and rule != "mute" and cat not in ("security", "promotion", "calendar_reminder"),
         # A calendar reminder is already the alarm; announcing it twice is noise.
         # "alert" rule: every notification from that app/sender gets the alert screen.
         "escalate": rule == "alert" or (priority == "urgent" and rule != "mute" and cat != "calendar_reminder"
@@ -315,7 +295,7 @@ def decide(answers: Dict[str, Any], *, rule: Optional[str] = None,
             "needs_action": round(action, 3), "from_person": round(person, 3),
             "time_sensitive": round(urgent_now, 3), "urgent_request": round(asks_now, 3), "promotional": round(promo, 3),
             "owner_wrote_it": round(own, 3), "addressed_to_owner": round(to_me, 3),
-            "tracked_elsewhere": round(tracked, 3), "record_only": round(record, 3), "self_clearing": round(clears, 3),
+            "tracked_elsewhere": round(tracked, 3), "record_only": round(record, 3),
             "category_probabilities": (answers.get("category") or {}).get("probabilities") or {},
             "priority_probabilities": pr.get("probabilities") or {},
         },
@@ -325,4 +305,4 @@ def decide(answers: Dict[str, Any], *, rule: Optional[str] = None,
 def decide_rule_only(rule: str) -> Dict[str, Any]:
     """A muted app/sender is not sent to the model at all."""
     return {"category": "other", "priority": "noise", "priority_score": 0.0, "bucket": "dismiss",
-            "extract": False, "escalate": False, "signals": {"rule": rule}}
+            "escalate": False, "signals": {"rule": rule}}

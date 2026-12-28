@@ -347,8 +347,8 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     d = data or {}
     if kind == "notify":
         title, body, tag = d.get("title") or "Dana", d.get("text") or "", d.get("tag") or ""
-        # The evening edition (core/briefing.py); a message that names a Dana path opens it (a job's nudge).
-        url = "/#briefing/evening" if tag == "briefing-evening" else (dana_path(d.get("open")) or "/")
+        # A message that names a Dana path opens it (a job's nudge).
+        url = dana_path(d.get("open")) or "/"
     elif kind == "reminder":
         several = [r for r in d.get("reminders") or [] if isinstance(r, dict)]
         tag, url = f"reminder-{d.get('task_id') or ''}", "/"
@@ -357,7 +357,7 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         else:
             title, body = "Reminder", d.get("task_title") or ""
     elif kind == "briefing":
-        title, body, tag, url = d.get("headline") or "Your briefing", "\n".join((d.get("points") or [])[:3]), \
+        title, body, tag, url = d.get("headline") or "Your briefing", "\n".join((d.get("points") or [])[:6]), \
             "briefing", "/#briefing"
     elif kind == "context_card":
         title = d.get("event_title") or "Coming up"

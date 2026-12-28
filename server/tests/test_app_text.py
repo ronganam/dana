@@ -171,6 +171,9 @@ check("in such a turn, unlocking a lock asks (Dana's own rule for an untrusted t
       if registry.has_tool(ROBIN, "call_ha_service") or True else True)
 
 # The briefing: its sections' data and its prompt.
+from core import clock  # noqa: E402
+with get_db_connection() as conn:
+    conn.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (clock.now().date().isoformat(), TASK["id"]))
 with users.acting_as(ROBIN):
     data = asyncio.run(briefing.gather(ROBIN))
 prompt = briefing.briefing_prompt(data, ROBIN)
