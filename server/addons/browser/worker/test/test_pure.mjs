@@ -232,7 +232,7 @@ test("a browser's languages, as a real one sends them", { skip: !hasPlaywright &
   assert.ok(launchArgs({ locale: 'en-US' }, []).includes('--disable-extensions'));
 });
 
-test('the policy names the ad blocker by the id Chromium gives its folder', async () => {
+test('the policy names the ad blocker by the id Chromium gives its folder', { skip: !hasPlaywright && 'no patchright-core' }, async () => {
   const { extensionId } = await import('../src/sessions.js');
   const policy = JSON.parse(await readFile(new URL('../policies/dana.json', import.meta.url), 'utf8'));
   assert.ok(policy['3rdparty'].extensions[extensionId('/opt/extensions/ublock')].noFiltering.includes('aliexpress.com'));
