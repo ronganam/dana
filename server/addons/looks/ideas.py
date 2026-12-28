@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from core import cards, clock, routine, shade, speak, undo
+from core import cards, clock, routine, shade, speak, undo, users
 from core.addons import registry
 from core.addons.helpers import when_phrase
 from core.users import User
@@ -17,7 +17,6 @@ KINDS = ("reply", "plan", "remind", "money", "family", "home", "health", "buy", 
 REASONS = ({"reason": "done", "label": "Already done"}, {"reason": "known", "label": "I know"},
            {"reason": "wrong", "label": "It's wrong"}, {"reason": "never", "label": "Nothing like this again"})
 _WORDS = {"done": "already done", "known": "they knew", "wrong": "it was wrong", "never": "nothing like this again", "": ""}
-PUSH_TEXT = 600
 
 
 def later_choices(now: datetime.datetime) -> List[Dict[str, Any]]:
@@ -37,11 +36,14 @@ def _by_words(by: Optional[datetime.datetime], now: datetime.datetime) -> str:
 
 def to_wire(i: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
     now = now or clock.now()
+    owner = users.get(i["user_id"])
     by = store.when(i["by_at"])
+    if i["state"] in (store.OPEN, store.LATER) and owner:
+        i = {**i, "steps": [steps.fresh(owner, s) for s in i["steps"]]}
     out: Dict[str, Any] = {"id": i["id"], "kind": i["kind"], "title": i["title"], "why": i["why"], "sources": list(i["sources"]),
                            "steps": [steps.to_wire(s) for s in i["steps"]], "state": i["state"], "new": not i["seen_at"],
                            "at": _iso(store.when(i["created_at"]))}
-    if by:
+    if by and by > now:
         out.update(by=_iso(by), by_text=_by_words(by, now))
     if i["page"]:
         out["page"] = i["page"]
@@ -62,10 +64,11 @@ def _iso(at: Optional[datetime.datetime]) -> Optional[str]:
 def for_push(i: Mapping[str, Any]) -> Dict[str, Any]:
     """The idea in a notification: its words, and the first step's button and text when they fit whole."""
     out: Dict[str, Any] = {"id": i["id"], "title": i["title"], "why": i["why"]}
-    if i["steps"] and steps.small(i["steps"][0]):
+    if i["steps"] and steps.small(i["steps"][0]):  # small: every word of it fits
         first = steps.to_wire(i["steps"][0])
-        out["step"] = {"n": 0, "button": first["button"], "title": first["calls"][0]["title"], "body": first["calls"][0]["body"][:PUSH_TEXT],
-                       "sends": first["sends"]}
+        call = first["calls"][0]
+        out["step"] = {"n": 0, "button": first["button"], "title": call["title"], "sends": first["sends"],
+                       "body": "\n".join([*([call["body"]] if call["body"] else []), *(f"{k}: {v}" for k, v in call["facts"])])}
     return out
 
 
@@ -83,11 +86,18 @@ async def gone(user: User, look_ids: Iterable[str]) -> None:
 
 async def settled(user: User, ref: str, why: str, *, sends: bool = False) -> None:
     """The user took care of ``ref`` (a chat's or a task's id) themselves: what is suggested about it is over (``sends``: only
-    ideas that write there). It stays under "Before", where it can be brought back."""
-    def about(i: Mapping[str, Any]) -> bool:
-        calls = [c for s in i["steps"] for c in s["calls"] if c["sends"] or not sends]
-        return (not sends and ref in i["key"].split(":")) or any(ref == value for c in calls for _, value in steps.strings(c["args"]))
-    closed = [i["look_id"] for i in store.ideas(user, (store.OPEN, store.LATER)) if about(i) and store.move(user, i["id"], store.OVER, reason=why)]
+    steps that write there; an idea with other steps left keeps those). It stays under "Before", where it can be brought back."""
+    def theirs(call: Mapping[str, Any]) -> bool:
+        return (call["sends"] or not sends) and any(ref == value for _, value in steps.strings(call["args"]))
+    closed = []
+    for i in store.ideas(user, (store.OPEN, store.LATER)):
+        left = [{**s, "calls": kept} for s in i["steps"] if (kept := [c for c in s["calls"] if not theirs(c)])]
+        touched = sum(len(s["calls"]) for s in left) < sum(len(s["calls"]) for s in i["steps"])
+        if touched and left:  # one of several reminders, or one of two ways
+            store.set_steps(user, i["id"], left)
+        elif touched or (not sends and ref in i["key"].split(":")):
+            if store.move(user, i["id"], store.OVER, reason=why):
+                closed.append(i["look_id"])
     if closed:
         await gone(user, closed)
         shade.touch(user)
@@ -107,13 +117,12 @@ async def _do(user: User, i: Dict[str, Any], args: Mapping[str, Any]) -> Dict[st
     if not store.move(user, i["id"], store.RUNNING):
         raise cards.ActError("This is done or gone already.", 409)
     try:
-        ok, ran, words, undos = await steps.run(user, step, text, str(args.get("surface") or ""))
+        ok, ran, words, undos = await steps.run(user, step, text, str(args.get("surface") or ""), lambda n: n < len(step["calls"]) and
+                                              store.set_steps(user, i["id"], [{**step, "calls": step["calls"][n:]}]))
     except BaseException:
         store.move(user, i["id"], store.OPEN, only=(store.RUNNING,), result="It was cut off, so look whether it happened first")
         raise
     if not ok:
-        if ran:  # what is done is not done twice
-            store.set_steps(user, i["id"], [{**step, "calls": step["calls"][ran:]}])
         store.move(user, i["id"], store.OPEN, only=(store.RUNNING,), result=words)
         raise cards.ActError(f"{ran} of {len(step['calls'])} done. {words}" if ran else words, 502)
     title = cards.clip(step["calls"][0]["card"]["title"], 120) if len(step["calls"]) == 1 else i["title"]
@@ -126,6 +135,7 @@ async def _do(user: User, i: Dict[str, Any], args: Mapping[str, Any]) -> Dict[st
     async def back() -> None:
         for u in reversed(undos):
             await undo.run(u["id"])
+        store.set_steps(user, i["id"], i["steps"])
         _again(user, i["id"], store.DONE)
     return cards.result(said, undo.record(title, back, source="looks"))
 
@@ -147,6 +157,7 @@ async def _act(user: User, i: Dict[str, Any], action: str, args: Mapping[str, An
         until = cards.until_from(dict(args), now) or datetime.datetime.fromisoformat(later_choices(now)[-2]["until"])
         if not store.move(user, idea_id, store.LATER, later=until):
             raise cards.ActError("This is done or gone already.", 409)
+        store.extend(user, idea_id, until)
         return cards.result(f"Back {when_phrase(until, now)}", undo.record("Put off", lambda: _again(user, idea_id, store.LATER), source="looks"))
     if action in ("no", "dismiss"):
         reason = str(args.get("reason") or "")
@@ -166,6 +177,7 @@ async def _act(user: User, i: Dict[str, Any], action: str, args: Mapping[str, An
     if action == "open":
         if not store.move(user, idea_id, store.OPEN, only=(store.LATER, store.NO, store.EXPIRED, store.OVER)):
             raise cards.ActError("This can't be brought back.", 409)
+        store.extend(user, idea_id, now)
         return cards.result("It is back")
     raise cards.ActError(f"'{action}' isn't something to do with an idea")
 

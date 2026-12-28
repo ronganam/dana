@@ -20,6 +20,7 @@ import httpx
 from core import clock, llm
 from core.addons import Approval, Connection, Connector, isolate, registry, store
 from core.addons import helpers
+from core.approval_text import BY_NAME
 from core.addons.hooks import clean, one_line
 from core.users import User
 from addons.whatsapp import client as waha, contacts as saved_contacts, messages as messages_fmt, resolve
@@ -126,7 +127,7 @@ def _by_name(user: Optional[User], chat_id: Any) -> Tuple[str, Optional[str]]:
     """The card's fact for a target that is still a name: WhatsApp picks the chat when it sends."""
     raw = one_line(chat_id)[:200].strip().strip("`")
     unresolved = bool(raw) and resolve.chat_of(raw) is None and _known_chat(user, raw) is None
-    return ("Chat", "picked by this name when it is sent" if unresolved else None)
+    return ("Chat", BY_NAME if unresolved else None)
 
 
 def _replying_to(user: Optional[User], message_id: Any) -> str:
@@ -492,7 +493,7 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
-        return str(ve)
+        return f"Error: {ve}"
     query = (query or "").strip()
     logger.info(f"Reading up to {limit} messages of chat {resolved_id}" + (" (search)" if query else ""))
     try:
@@ -561,7 +562,7 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
-        return str(ve)
+        return f"Error: {ve}"
     try:
         msg_id = await messages_fmt.send_text(conn, resolved_id, text, reply_to or "")
     except (messages_fmt.NotSent, messages_fmt.NoAnswer) as e:
@@ -643,7 +644,7 @@ async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption:
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
-        return str(ve)
+        return f"Error: {ve}"
     _, headers, session = waha.config(conn)
     if held is None:
         name = filename or target.split("?")[0].rstrip("/").rsplit("/", 1)[-1] or "file"
@@ -700,7 +701,7 @@ async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: s
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
-        return str(ve)
+        return f"Error: {ve}"
 
     payload = {"session": session, "chatId": resolved_id, "messageId": message_id}
     logger.info(f"Forwarding a WhatsApp message to {resolved_name} (ID: {resolved_id}) via WAHA session {session}")
@@ -745,7 +746,7 @@ async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
-        return str(ve)
+        return f"Error: {ve}"
 
     endpoint = waha.api_url(conn, session, "chats", resolved_id, "messages", message_id)
 
@@ -782,7 +783,7 @@ async def delete_whatsapp_message(conn: Connection, chat_id: str, message_id: st
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
-        return str(ve)
+        return f"Error: {ve}"
 
     endpoint = waha.api_url(conn, session, "chats", resolved_id, "messages", message_id)
 
@@ -815,7 +816,7 @@ async def _fetch_media(conn: Connection, chat_id: str, message_id: str) -> "_Med
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
-        return str(ve)
+        return f"Error: {ve}"
     _, headers, session = waha.config(conn)
     endpoint = waha.api_url(conn, session, "chats", resolved_id, "messages", message_id)
     try:

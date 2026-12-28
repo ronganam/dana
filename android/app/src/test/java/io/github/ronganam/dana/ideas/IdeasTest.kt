@@ -48,13 +48,14 @@ class IdeasTest {
     fun `the day's ideas read with every word of their steps`() {
         assertEquals(listOf(3, 3), listOf(ideas.count, ideas.new))
         val (reply, money, remind) = ideas.items
-        assertEquals("Tell Gal Friday works at 19:30", reply.title)
+        assertEquals("Tell Riley Friday works at 19:30", reply.title)
         assertEquals("WhatsApp, Google Calendar · By tonight 18:05", IdeaModel.quietLine(reply).filterNot { it in '\u2066'..'\u2069' || it == '\u200e' })
         assertEquals(listOf("Yes", "Another day"), reply.steps.map { it.label })
         assertTrue(reply.steps.all { it.sends && it.button == "Send" && it.text == it.calls.single().body })
         assertTrue(money.steps.isEmpty() && money.page.startsWith("**Bright Lamps"))
         assertNull("nothing to edit", remind.steps.single().text)
-        assertEquals("Thursday 31 December", IdeaModel.fact(remind.steps.single().calls.single().facts.single().second))
+        assertEquals("Thu", IdeaModel.fact(remind.steps.single().calls.single().facts.single().second))
+        assertEquals("Thursday 31 December", IdeaModel.fact("2026-12-31"))
         assertEquals(listOf("In 2 hours", "This evening", "Tomorrow morning", "Next week"), ideas.later.map { it.label })
         assertEquals(listOf("done", "known", "wrong", "never"), ideas.reasons.map { it.reason })
         assertNull("without ideas there is nothing", NowApi.parse("""{"line": {}}""").line!!.ideas?.items?.firstOrNull())
@@ -85,7 +86,7 @@ class IdeasTest {
 
     @Test
     fun `the assistant sheet and the watch have the ideas`() {
-        assertEquals("Tell Gal Friday works at 19:30", DayModel.sheet(day.line!!, emptyList()).idea?.title)
+        assertEquals("Tell Riley Friday works at 19:30", DayModel.sheet(day.line!!, emptyList()).idea?.title)
         assertNull("what needs the user goes first", DayModel.sheet(day.line!!, listOf("Allow it?")).idea)
         val (reply, money, remind) = WatchLiveBridge.ideasOf(day)
         assertTrue(reply.words.contains("Friday works, 19:30 at yours?") && reply.button == "Send" && !reply.cut)

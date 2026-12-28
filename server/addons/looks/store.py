@@ -119,7 +119,8 @@ def start(user: User, kind: str, since: datetime.datetime, about: str = "") -> s
     with connection() as conn:
         conn.execute("INSERT INTO looks (id, user_id, kind, since, started_at, about) VALUES (?, ?, ?, ?, ?, ?)",
                      (look_id, user.id, kind, iso(since), iso(clock.now()), about))
-        conn.execute("DELETE FROM looks WHERE user_id = ? AND started_at < ?", (user.id, iso(clock.now() - KEPT)))
+        # a look with a refused idea stays, for the "no" to count
+        conn.execute("DELETE FROM looks WHERE user_id = ? AND started_at < ? AND id NOT IN (SELECT look_id FROM ideas WHERE state = 'no')", (user.id, iso(clock.now() - KEPT)))
         conn.commit()
     return look_id
 
@@ -198,6 +199,21 @@ def move(user: User, idea_id: str, state: str, *, only: Sequence[str] = (OPEN, L
                          (state, iso(clock.now()), reason, cards.clip(result, 300), iso(later), idea_id, user.id, *only)).rowcount
         conn.commit()
     return bool(n)
+
+
+def extend(user: User, idea_id: str, shown_from: datetime.datetime) -> None:
+    """The user wants it from then on: an end that falls before the next day is a day later."""
+    day = iso(shown_from + datetime.timedelta(days=1))
+    with connection() as conn:
+        conn.execute("UPDATE ideas SET until_at = ? WHERE id = ? AND user_id = ? AND until_at < ?", (day, idea_id, user.id, day))
+        conn.commit()
+
+
+def refused(user: User, key: str) -> List[Dict[str, Any]]:
+    """Every idea about ``key`` the user did not want, newest first, however long ago."""
+    with connection() as conn:
+        return [_row(r) for r in conn.execute("SELECT * FROM ideas WHERE user_id = ? AND state = 'no' AND lower(key) = lower(?) ORDER BY state_at DESC",
+                                              (user.id, key))]
 
 
 def seen(user: User, idea_ids: Sequence[str]) -> int:

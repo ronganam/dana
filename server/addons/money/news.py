@@ -9,7 +9,7 @@ from core import cards
 from core.addons import News, NewsContext
 from core.addons.helpers import on_day
 from core.users import User
-from addons.money import alerts, dashboard, insights, plan, queries, savings, store
+from addons.money import alerts, dashboard, insights, plan, savings, store
 from addons.money.addon import addon
 
 AHEAD = 10              # days of expected charges
@@ -31,7 +31,7 @@ def news(user: User, ctx: NewsContext) -> Optional[News]:
     fresh = {key for key in prices if key.rsplit(":", 1)[-1] >= day}
     new = _unusual(user, ctx) + [prices[key] for key in prices if key in fresh] + [
         f"New regular charge: {c['merchant']}, {store.money_text(c['amount'])} {insights.cadence_text(c['cadence'])} [about {c['merchant']}]"
-        for c in book.charges if c["last_date"] >= day and c["count"] == queries._min_count(c["cadence"])]
+        for c in book.charges if c["last_date"] >= day and c["count"] == next(x.min_buckets for x in insights.CADENCES if x.name == c["cadence"])]
     opened = [f"{n.title}: {n.text}" for n in known if n.kind not in ("price", "card_bill")]
     opened += [f"{n.title}: {n.text}" for n in known if n.kind == "card_bill" and n.data.get("bigger_than_usual") == "yes"]
     return News(new, opened + _expected(book, today) + _targets(items) + _savings(items) + [prices[key] for key in prices if key not in fresh])

@@ -1104,12 +1104,11 @@ TOOL_CALLERS = {
     "core/telegram_bot.py:handle_memory": "the user's own /memory command and its buttons (recall, forget, remember)",
     "core/telegram_bot.py:handle_memory_callback": "the user's own Telegram buttons (recall, forget)",
     "core/addons/registry.py:call": "registry.execute itself",
-    "core/reader.py:call": "looking things up, unasked: only the tools offered to it, which only read "
-                             "(Tool.looks_up: never one that writes, asks or acts); any other name is refused",
+    "core/reader.py:work": "looking things up, unasked: only the tools offered to it, which only read "
+                             "(Tool.looks_up: never one that writes, asks or acts); any other name is refused. A kept answer's calls too, while it is planned and "
+                             "at each refresh (checked again each time)",
     "addons/looks/look.py:_draft": "draft_as_me while Dana goes over what is new: it writes a text and sends nothing",
     "addons/looks/steps.py:_one": "a prepared step the user tapped, on the cards that show all of it; no model",
-    "core/kept.py:work": "a kept answer's calls, while it is planned and at each refresh: only tools that only read "
-                             "(Tool.looks_up, checked again each time); nothing but the user's own screen gets the result",
     "addons/essentials/tools.py:call_tool": "run_code's calls: never acts_outside, confirm or wary tools",
     "addons/watches/actions.py:create_task": "a watch's task action (the owner's watch; an app's: may_see)",
     "addons/watches/actions.py:complete_task": "a watch's task action",

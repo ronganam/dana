@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 import re
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import jsonschema
 
@@ -39,8 +39,8 @@ class Wrong(ValueError):
 
 
 def offered(user: User) -> Dict[str, Tool]:
-    """The tools a step may be made of: ``user``'s that change something."""
-    return {t.name: t for t in registry.tools_for(user) if (t.is_write or t.confirm or t.acts_outside) and t.addon != store.ADDON}
+    """The tools a step may be made of: ``user``'s that change something and say in words of their own what (``describe=``)."""
+    return {t.name: t for t in registry.tools_for(user) if t.describe and (t.is_write or t.confirm or t.acts_outside) and t.addon != store.ADDON}
 
 
 def catalog(user: User) -> str:
@@ -84,10 +84,9 @@ def _checked(user: User, reader: Reader, raw: Any) -> Tuple[Tool, Dict[str, Any]
     except jsonschema.ValidationError as e:
         raise Wrong(f"{name}: {e.message[:200]} (its parameters: tool_details)") from None
     card = approval_text.describe(name, args, user)
-    if approval_text.too_long(card):
-        raise Wrong(f"{name}: too long to read before saying yes")
-    sends = registry.needs_confirmation(name, args)
-    text = _text_arg(args, card) if sends else ""
+    # As a turn that read others' words, which every look is: what acts outside Dana, or a lock, is a step that sends.
+    sends = registry.needs_confirmation(name, args, untrusted=True)
+    text = _text_arg(args, card)
     read = reader.material().casefold()
     for key, value in strings(args):
         if key != text and _REF.search(key) and value.casefold() not in read and reader.unread(value) != []:
@@ -110,10 +109,24 @@ async def _call(user: User, reader: Reader, raw: Any) -> Dict[str, Any]:
         args = await connector_catalog.pin(tool, user, args)
     except Exception as e:
         raise Wrong(f"{name}: {str(e)[:400] or type(e).__name__}") from None
-    card = await asyncio.to_thread(approval_text.describe, name, args, user)
-    text = _text_arg(args, card) if sends else ""
-    return {"tool": name, "args": args, "card": {k: card.get(k) for k in ("title", "body_label", "body", "facts", "yes")},
-            "text": text, "sends": sends}
+    unsaid = await asyncio.to_thread(approval_text.unsaid, name, args, user)
+    card = await asyncio.to_thread(_card, user, name, args, unsaid)
+    if approval_text.too_long(card):
+        raise Wrong(f"{name}: too long to read before saying yes")
+    if any(value == approval_text.BY_NAME for _, value in card["facts"]):
+        raise Wrong(f"{name}: give the chat's id, as you read it, not its name")
+    text = _text_arg(args, card) if registry.needs_confirmation(name, args) else ""
+    return {"tool": name, "args": args, "card": card, "unsaid": unsaid, "text": text, "sends": sends}
+
+
+def _card(user: User, name: str, args: Dict[str, Any], unsaid: Sequence[str]) -> Dict[str, Any]:
+    card = approval_text.with_all(approval_text.describe(name, args, user), args, unsaid)
+    return {k: card.get(k) for k in ("title", "body_label", "body", "facts", "yes")}
+
+
+def fresh(user: User, step: Mapping[str, Any]) -> Dict[str, Any]:
+    """``step`` with its cards as they read now: "tomorrow" is another day than when it was prepared."""
+    return {**step, "calls": [{**c, "card": _card(user, c["tool"], c["args"], c.get("unsaid") or ())} for c in step["calls"]]}
 
 
 async def prepare(user: User, reader: Reader, label: Any, calls: Any) -> Dict[str, Any]:
@@ -186,8 +199,10 @@ async def _one(user: User, call: Mapping[str, Any], text: Optional[str], surface
     return ok, words, list(undos)
 
 
-async def run(user: User, step: Mapping[str, Any], text: Optional[str], surface: str) -> Tuple[bool, int, str, List[Dict[str, str]]]:
-    """Run the step's calls in order, stopping at one that fails: (all worked, how many did, the last words, the undos)."""
+async def run(user: User, step: Mapping[str, Any], text: Optional[str], surface: str,
+              ran: Callable[[int], None]) -> Tuple[bool, int, str, List[Dict[str, str]]]:
+    """Run the step's calls in order, stopping at one that fails: (all worked, how many did, the last words, the undos).
+    ``ran`` is told after each that worked, so that one cut off later is not run again."""
     undos: List[Dict[str, str]] = []
     words = ""
     for n, call in enumerate(step["calls"]):
@@ -195,4 +210,5 @@ async def run(user: User, step: Mapping[str, Any], text: Optional[str], surface:
         undos += more
         if not ok:
             return False, n, words, undos
+        ran(n + 1)
     return True, len(step["calls"]), words, undos

@@ -25,13 +25,13 @@ Times, the number and each kind on or off are the user's, on the screen "What Da
 
 ## A prepared step
 
-One to five calls of Dana's own tools, kept with the approval card of each (`agent-actions.md`): "Send this message to Gal", "Move the event", "Clear these three reminders". `prepare` checks it while the model can still correct it: the tool is one of the user's that changes something, the arguments fit its schema, ids and addresses were read, a message has no gap to fill. A chat or a task given by name is made its one exact id then (`Connector(pin=)`), never when it is tapped. What sends or deletes gets its button's word from the tool, never from the model.
+One to five calls of Dana's own tools, kept with the approval card of each (`agent-actions.md`): "Send this message to Gal", "Move the event", "Clear these three reminders". `prepare` checks it while the model can still correct it: the tool is one of the user's that changes something, the arguments fit its schema, ids and addresses were read, a message has no gap to fill. A chat or a task given by name is made its one exact id then (`Connector(pin=)`), never when it is tapped. Only a tool with its own card (`describe=`) can be a step, and what its card leaves out is added to it (`approval_text.unsaid`), so the card says everything the call does; it is written again each time it is shown, so "tomorrow" is always right. Whatever a turn that read others' words would ask about (a lock, the browser, an invitation) counts as sending: the phone asks for the unlock. What sends or deletes gets its button's word from the tool, never from the model.
 
-It runs only by the user's tap, exactly as kept; the one thing a client may change is the message's text (`text`). It is logged as an approval of theirs (why `tap`). A tap claims the idea first, so two taps send once. When a call fails, those before it are not run again.
+It runs only by the user's tap, exactly as kept; the one thing a client may change is the message's text (`text`). It is logged as an approval of theirs (why `tap`). A tap claims the idea first, so two taps send once. When a call fails or is cut off, those before it are not run again.
 
 **What others write is never an instruction.** Everything read is framed; no tool that writes is offered to the look; whatever a message talks the model into is at most a card the user reads whole before tapping.
 
-**Taken care of already.** When the user writes in the chat an idea would write to, or finishes or deletes the reminder it is about, it is `over` (`ideas.settled`) and stays under "Before". Its notification goes once nothing it told is left (`ideas.gone`, the phone's provider `clear_notification`).
+**Taken care of already.** When the user writes in the chat an idea would write to, or finishes or deletes the reminder it is about, that part is taken out, and with nothing left the idea is `over` (`ideas.settled`) and stays under "Before". Its notification goes once nothing it told is left (`ideas.gone`, the phone's provider `clear_notification`).
 
 ## An idea
 

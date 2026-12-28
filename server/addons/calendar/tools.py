@@ -330,6 +330,8 @@ def _when(value: Any) -> str:
     raw = clean(value, 40)
     if not raw:
         return ""
+    if re.fullmatch(r"\d{4}-\d\d-\d\d", raw):
+        return f"{helpers.fmt_date(raw)}, all day"
     try:
         dt = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00").replace(" ", "T", 1))
         if dt.tzinfo is None:
@@ -341,6 +343,8 @@ def _when(value: Any) -> str:
 
 def _approval_span(start: Any, end: Any) -> str:
     a, b = _when(start), _when(end)
+    if a and b and "all day" in a + b:
+        return a if a == b else f"{a.removesuffix(', all day')} – {b}"
     if a and b:
         head, _, a_hm = a.rpartition(" ")
         b_head, _, b_hm = b.rpartition(" ")
@@ -372,7 +376,7 @@ def _describe_add_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 
 def _describe_update_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    name = a.get("summary") or _event_title(user, a.get("event_id")) or ""
+    name = _event_title(user, a.get("event_id")) or a.get("summary") or ""
     invites = clean(a.get("attendees") or a.get("add_attendees"), 300)
     title = f"Change {quoted(name)} in the calendar" if name else "Change a calendar event"
     if invites:
@@ -380,8 +384,9 @@ def _describe_update_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "Change calendar event", "📅", title + "?", yes="Change", no="Leave it",
                     body_label="Description",
                     body=a.get("description"),
-                    facts=[("When", _approval_span(a.get("start_time"), a.get("end_time"))), ("Where", a.get("location")),
-                           ("New title", a.get("summary"))])
+                    facts=[("When", _approval_span(a.get("start_time"), a.get("end_time"))),
+                           ("Where", "removed" if a.get("location") == "" else a.get("location")),
+                           ("Description", "removed" if a.get("description") == "" else ""), ("New title", a.get("summary"))])
 
 
 def _describe_delete_event(user: Optional[User], a: Dict[str, Any]) -> Approval:

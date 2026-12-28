@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core import users
 from core.addons.addon import find_tool
@@ -51,6 +51,8 @@ from core.text import HIDDEN, escape_markdown, secret_key
 logger = logging.getLogger(__name__)
 
 Fact = Tuple[str, str]
+# The fact of a card whose target is still a name: the tool picks the chat when it sends.
+BY_NAME = "picked by this name when it is sent"
 
 
 def _label(key: str) -> str:
@@ -81,6 +83,29 @@ def describe(tool_name: str, tool_args: Optional[Dict[str, Any]],
         except Exception:
             logger.warning(f"describe= of {t} failed; showing the default card", exc_info=True)
     return _generic(t, a)
+
+
+def unsaid(tool_name: str, args: Dict[str, Any], user: users.User) -> List[str]:
+    """The arguments of the call its card says nothing about: without them it would read the same."""
+    tool = find_tool(tool_name)
+    if tool is None or tool.describe is None:
+        return []  # the default card says every one
+
+    def said(a: Dict[str, Any]) -> Any:
+        try:
+            return tool.describe(user, a).to_json()
+        except Exception:  # it can't do without the argument
+            return None
+    card = said(dict(args))
+    return [k for k in args if card is not None and said({n: v for n, v in args.items() if n != k}) == card]
+
+
+def with_all(card: Dict[str, Any], args: Dict[str, Any], keys: Sequence[str]) -> Dict[str, Any]:
+    """``card`` with a fact for each of ``keys`` (:func:`unsaid`), so that it says everything the call does; an empty one
+    is what the call removes."""
+    more = [(one_line(_label(k)), HIDDEN if secret_key(k) else clean(one_line(args[k]), CARD_MAX + 1) or "removed")
+            for k in keys if args.get(k) is not None]
+    return {**card, "facts": [*(card.get("facts") or []), *more]}
 
 
 def with_why(card: Dict[str, Any], why: Any) -> Dict[str, Any]:

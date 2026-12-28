@@ -328,6 +328,7 @@ async def add_task(
 
 @addon.tool(is_write=True, describe=approvals.update_task, standing=_nobody_else_updates, connector=Connector(
     "update_task", "Update a task", stores={"summary": "tasks.title", "description": "tasks.description", "group": "", "location": "", "item": "", "time_trigger": "", "car_trigger": "", "train_trigger": "", "priority": ""}, gives="changing and completing your tasks", others_text=True, model=True,
+    pin=lambda user, args: _pin_task(user, args),
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(

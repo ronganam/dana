@@ -48,6 +48,15 @@ def _when(value: Any) -> str:
     return helpers.when_phrase(dt)
 
 
+def _day(value: Any) -> str:
+    return helpers.fmt_date(clean(value, 40)) if value else ""
+
+
+def _removed(a: Dict[str, Any], key: str) -> str:
+    """"removed" for an argument given empty, which clears what was there."""
+    return "removed" if a.get(key) == "" else ""
+
+
 def delete_task(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _title(user, a.get("item"))
     title = f"Delete the reminder {_quote(name)}" if name else "Delete a reminder"
@@ -64,7 +73,7 @@ def add_task(user: Optional[User], a: Dict[str, Any]) -> Approval:
     loc = a.get("location")
     title = f"Add the reminder {_quote(a.get('title') or 'Untitled')}"
     return Approval(title, "New reminder", "📋", title + "?", yes="Add", no="Don't add", body_label="Note", body=a.get("description"),
-                    facts=[("Due", a.get("due_date")), ("Remind", _when(a.get("time_trigger"))),
+                    facts=[("Due", _day(a.get("due_date"))), ("Remind", _when(a.get("time_trigger"))),
                            ("Place", f"{loc} ({a.get('location_event') or 'arrive'})" if loc else ""),
                            ("Car", a.get("car_trigger")), ("Train", a.get("train_trigger")), ("On waking", "yes" if a.get("wake_trigger") else ""),
                            ("Priority", a.get("priority"))])
@@ -74,5 +83,11 @@ def update_task(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _title(user, a.get("item"))
     title = f"Change the reminder {_quote(name)}" if name else "Change a reminder"
     return Approval(title, "Change reminder", "🔄", title + "?", yes="Change", no="Leave it", body_label="Note", body=a.get("description"),
-                    facts=[("New title", a.get("summary") or a.get("title")), ("Status", a.get("status")),
-                           ("Place", a.get("location"))])
+                    facts=[("New title", a.get("summary") or a.get("title")),
+                           ("Status", {"completed": "done", "needs_action": "open again"}.get(str(a.get("status")), a.get("status"))),
+                           ("Note", _removed(a, "description")), ("Remind", _removed(a, "time_trigger") or _when(a.get("time_trigger"))),
+                           ("Due", _removed(a, "due_date") or _day(a.get("due_date"))),
+                           ("Place", _removed(a, "location") or " ".join(x for x in (a.get("location"), f"({a['location_event']})" if a.get("location_event") else "") if x)),
+                           ("Car", _removed(a, "car_trigger") or a.get("car_trigger")), ("Train", _removed(a, "train_trigger") or a.get("train_trigger")),
+                           ("On waking", None if a.get("wake_trigger") is None else "yes" if a["wake_trigger"] else "no"),
+                           ("Priority", a.get("priority")), ("List", "General" if a.get("group") == "" else a.get("group"))])

@@ -15,7 +15,8 @@ from unittest.mock import patch
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("looks_test")
 
-from core import cards, clock, db, llm, notify, now as now_screen, screens, users  # noqa: E402
+from core import cards, clock, db, llm, notify, speak, now as now_screen, screens, users  # noqa: E402
+from addons.people import store as people_store  # noqa: E402
 from core.addons import Addon, Approval, News, store as addon_store  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
 from addons.looks import hooks, ideas, look, store  # noqa: E402
@@ -111,6 +112,7 @@ def step(text: str = "Friday works, 19:30!", to: str = "500@c.us", tool: str = "
 async def main() -> None:
     addon_store.connect(ROBIN, "looks")
     addon_store.connect(ROBIN, "lab")
+    addon_store.connect(ROBIN, "people")
     noon = clock.now().replace(hour=12, minute=5, second=0, microsecond=0)
     with patch.object(notify, "send", send), patch.object(clock, "now", lambda: noon):
         FRESH.clear()
@@ -152,6 +154,7 @@ async def main() -> None:
         except cards.ActError as e:
             failed = str(e)
         check("a step that fails says so and leaves the idea", failed and store.idea(ROBIN, shown[0]["id"])["state"] == store.OPEN, failed)
+        check("what was told is known, to take the notification back", speak.told(ROBIN, "looks.ideas", shown[0]["look_id"]))
         done = await asyncio.gather(*(now_screen.act(ROBIN, item, "do", {"step": 0, "text": "Yes! 19:30"}) for _ in range(2)), return_exceptions=True)
         check("two taps send once, with the user's own text, to the kept chat", SENT == [("500@c.us", "Yes! 19:30")] and sum(isinstance(d, cards.ActError) for d in done) == 1, (SENT, done))
 
@@ -171,6 +174,18 @@ async def main() -> None:
         await ideas.settled(ROBIN, "500@c.us", "you wrote there yourself", sends=True)
         check("the user answered there themselves: the reply is over, what was agreed there is not",
               [store.idea(ROBIN, i)["state"] for i in (mine, agreed)] == [store.OVER, store.OPEN])
+
+        def two(tasks: List[str]) -> str:
+            return store.add_idea(ROBIN, weak, {**samples()[2], "key": "task:t1:clear", "steps": [{"label": "Clear", "button": "Clear", "calls": [
+                {"tool": "lab_send", "args": {"chat_id": t, "text": "x"}, "text": "", "sends": False, "card": {"title": "x"}} for t in tasks]}]})
+        both = two(["t1", "t2"])
+        await ideas.settled(ROBIN, "t1", "the reminder is done")
+        left = store.idea(ROBIN, both)
+        check("one of two reminders done: the idea keeps the other", left["state"] == store.OPEN and [c["args"]["chat_id"] for c in left["steps"][0]["calls"]] == ["t2"], left)
+        ended = store.add_idea(ROBIN, weak, {**samples()[2], "until": noon + datetime.timedelta(hours=1)})
+        await now_screen.act(ROBIN, f"idea:{ended}", "later", {})
+        store.tidy(ROBIN, noon + datetime.timedelta(hours=21))
+        check("put off past its end, it still comes back", store.idea(ROBIN, ended)["state"] == store.OPEN)
 
         store.start(ROBIN, store.EVENING, noon)
         with patch.object(clock, "now", lambda: noon):
@@ -202,6 +217,7 @@ def payload(at: datetime.datetime) -> Dict[str, Any]:
     """The day line's ``ideas`` for the demo household."""
     for i in store.ideas(ROBIN, (store.OPEN,)):
         store.move(ROBIN, i["id"], store.OVER)
+    people_store.create_person(ROBIN, "Riley Brooks", phones=["+15555550101"])
     look_id = store.start(ROBIN, store.MIDDAY, at)
     for n, i in enumerate(samples()):
         new = store.add_idea(ROBIN, look_id, i)

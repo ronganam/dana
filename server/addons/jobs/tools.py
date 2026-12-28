@@ -6,7 +6,8 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from core import clock
-from core.addons import Connection
+from core.addons import Approval, Connection, helpers
+from core.addons.hooks import quoted
 from core.runs import current_run
 from core.text import untrusted
 from core.users import User
@@ -56,9 +57,15 @@ def _line(user: User, job: Dict[str, Any], now: dt.datetime) -> str:
     return " · ".join(parts)
 
 
+def _describe_start(user: Optional[User], a: Dict[str, Any]) -> Approval:
+    title = f"Have Dana take care of {quoted(a.get('title') or 'this')}"
+    return Approval(title, "New job", "🧰", title + "?", yes="Start", no="Don't start", body_label="Goal", body=a.get("goal"),
+                    facts=[("Due", helpers.fmt_date(a["due"]) if a.get("due") else "")])
+
+
 # Not acts_outside: starting a job acts on nothing; every job turn counts as having read others' text (its goal
 # is framed so), so anything the job later does outside Dana asks first.
-@addon.tool(stores={"title": "jobs.title", "goal": "jobs.goal", "due": ""}, is_write=True, wary=True)  # a job acts for days: asks in a turn carrying others' words (core/trust.py)
+@addon.tool(stores={"title": "jobs.title", "goal": "jobs.goal", "due": ""}, is_write=True, wary=True, describe=_describe_start)  # a job acts for days: asks in a turn carrying others' words (core/trust.py)
 async def start_job(conn: Connection, title: str, goal: str, due: str = "") -> str:
     """Hand Dana something to take care of over days until it is done ('get the dishwasher fixed', 'get the ₪89 back from the internet company', 'find Maya a gift and have it here by Thursday'). Dana works on it in the background, waits for people, looks again when it should and asks before it sends, pays or books anything.
 

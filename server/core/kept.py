@@ -13,7 +13,6 @@ import asyncio
 import copy
 import dataclasses
 import datetime
-import inspect
 import json
 import logging
 import re
@@ -22,7 +21,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core import answer_ui, budget, cards, clock, llm, reader, text_guard, tool_failure, user_profile, users
-from core.addons import registry
 from core.addons.addon import Tool, find_tool, get_addon
 from core.agent import for_model, limit_tool_output
 from core.db import connection
@@ -36,7 +34,6 @@ ASK_CHARS, TITLE_CHARS, ERROR_CHARS = 300, 40, 200
 MAX_BLOCKS = 2
 STALE = datetime.timedelta(minutes=5)
 WAIT_SECONDS = 10.0             # how long a reader waits for a refresh; it goes on after that
-CALL_SECONDS = 30.0
 PLAN_SECONDS = 120.0
 STEPS = 8                       # model calls of one plan; the last one can only finish
 CALLS = 5                       # tool calls of one step
@@ -129,18 +126,9 @@ def _reads(user: User) -> Dict[str, Tool]:
 
 
 async def _execute(user: User, tool: Tool, args: Mapping[str, Any]) -> Tuple[Any, List[answer_ui.Dataset]]:
-    """Run ``tool`` for ``user``: what it returned and the datasets it offered. One that blocks runs in a thread, so that
-    the time limit holds and nobody else waits.
-
-    Raises:
-        Exception: the tool's, or it took longer than :data:`CALL_SECONDS`.
-    """
-    def work() -> Any:
-        return registry.execute(user, tool.name, dict(args))
-
+    """Run ``tool`` for ``user``: what it returned and the datasets it offered (:func:`core.reader.run`)."""
     with answer_ui.keep() as offered:
-        ran = work() if inspect.iscoroutinefunction(tool.func) else asyncio.to_thread(lambda: asyncio.run(work()))
-        return await asyncio.wait_for(ran, CALL_SECONDS), offered
+        return await reader.run(user, tool, args), offered
 
 
 @dataclass(frozen=True)

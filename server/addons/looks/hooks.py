@@ -102,7 +102,7 @@ def idea_context(user: User, ref_id: str, req: ContextRequest) -> Optional[str]:
     i = store.idea(user, ref_id)
     if i is None:
         return None
-    prepared = "\n".join(f"Prepared ({s['button']}): {steps.shown(s)}\nIts calls: {[{'tool': c['tool'], 'args': c['args']} for c in s['calls']]}" for s in i["steps"])
+    prepared = "\n".join(f"Prepared ({s['button']}): {steps.shown(steps.fresh(user, s))}\nIts calls: {[{'tool': c['tool'], 'args': c['args']} for c in s['calls']]}" for s in i["steps"])
     about = "\n".join(x for x in (f"{i['title']}\n{i['why']}", f"Read in: {', '.join(i['sources'])}" if i["sources"] else "", prepared, i["page"]) if x)
     return ("The user opened this chat from an idea of yours: something you suggested they do, after going over what is new. Help them with it: "
             "look up what they ask, change what you prepared, and do it with your ordinary tools when they say so.\n"

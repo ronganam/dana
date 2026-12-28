@@ -13,7 +13,7 @@ def get_ideas(conn: Connection) -> str:
     shown = store.ideas(conn.user, (store.OPEN,))
     out = []
     for i in shown:
-        out.append(f"- {i['title']}: {i['why']}" + "".join(f"\n  Prepared ({s['button']}): {steps.shown(s)}" for s in i["steps"]))
+        out.append(f"- {i['title']}: {i['why']}" + "".join(f"\n  Prepared ({s['button']}): {steps.shown(steps.fresh(conn.user, s))}" for s in i["steps"]))
     later = store.ideas(conn.user, (store.LATER,))
     if later:
         out.append("Put off: " + "; ".join(i["title"] for i in later))

@@ -10,6 +10,7 @@ card numbers are hidden (``core.text_guard``); it is bounded in steps, calls and
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -77,6 +78,18 @@ def parse_call(call: Mapping[str, Any]) -> Tuple[str, str, Dict[str, Any]]:
     return str(call.get("id") or ""), str(fn.get("name") or ""), args if isinstance(args, dict) else {}
 
 
+async def run(user: User, tool: Tool, args: Mapping[str, Any]) -> Any:
+    """What the reading ``tool`` returns. One that blocks runs in a thread, so that the time limit holds and nobody else waits.
+
+    Raises:
+        Exception: the tool's, or it took longer than :data:`CALL_SECONDS`.
+    """
+    def work() -> Any:
+        return registry.execute(user, tool.name, dict(args))
+    ran = work() if inspect.iscoroutinefunction(tool.func) else asyncio.to_thread(lambda: asyncio.run(work()))
+    return await asyncio.wait_for(ran, CALL_SECONDS)
+
+
 class Reader:
     """One run: what was read, by number. ``given``: what the model was given to read at the start."""
 
@@ -96,7 +109,7 @@ class Reader:
             return f"There is no tool {name} here."
         self.tried.append(f"{name}({cards.clip(', '.join(str(v) for v in args.values()), 80)})")
         try:
-            value = await asyncio.wait_for(registry.execute(self.user, name, args), CALL_SECONDS)
+            value = await run(self.user, tool, args)
         except Exception as e:
             logger.info(f"Reading: {name} failed for user {self.user.id}: {type(e).__name__}")
             return f"That did not work: {type(e).__name__}. Try another way."

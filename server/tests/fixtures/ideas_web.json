@@ -5,8 +5,8 @@
   {
    "id": "idea1",
    "kind": "reply",
-   "title": "Tell Gal Friday works at 19:30",
-   "why": "Gal asked about dinner this morning. Your Friday is free after the dentist, which ends at 18:00.",
+   "title": "Tell Riley Friday works at 19:30",
+   "why": "Riley asked about dinner this morning. Your Friday is free after the dentist, which ends at 18:00.",
    "sources": [
     "WhatsApp",
     "Google Calendar"
@@ -18,7 +18,7 @@
      "sends": true,
      "calls": [
       {
-       "title": "Send a WhatsApp message to ⁨Gal⁩",
+       "title": "Send a WhatsApp message to ⁨Riley Brooks⁩ (+15555550101)",
        "body_label": "Message",
        "body": "Friday works, 19:30 at yours?",
        "facts": []
@@ -32,7 +32,7 @@
      "sends": true,
      "calls": [
       {
-       "title": "Send a WhatsApp message to ⁨Gal⁩",
+       "title": "Send a WhatsApp message to ⁨Riley Brooks⁩ (+15555550101)",
        "body_label": "Message",
        "body": "Friday is hard for me. Saturday evening?",
        "facts": []
@@ -86,7 +86,7 @@
        "facts": [
         [
          "Due",
-         "2026-12-31"
+         "Thu"
         ]
        ]
       }

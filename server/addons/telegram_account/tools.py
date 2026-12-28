@@ -15,6 +15,7 @@ from core import llm, user_profile
 from core.text import untrusted
 from core.addons import Approval, Connection, Connector, isolate, registry, shown_to_app, store
 from core import text_guard
+from core.approval_text import BY_NAME
 from core.addons.hooks import one_line
 from core.users import User
 from addons.telegram_account import client as tg
@@ -177,7 +178,7 @@ def _by_name(chat: Any) -> Optional[str]:
     """The card's fact for a chat given by name or @username: Telegram picks it when it sends."""
     given = one_line(chat).strip("`")
     exact = given.startswith(EXACT_ID) or given.lstrip("-").isdigit()
-    return "picked by this name when it is sent" if given and not exact else None
+    return BY_NAME if given and not exact else None
 
 
 def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:

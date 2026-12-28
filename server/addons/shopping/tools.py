@@ -14,7 +14,7 @@ from pydantic import WithJsonSchema
 
 from core import authorship, users
 from core.users import User
-from core.addons import Connection, Connector
+from core.addons import Approval, Connection, Connector
 from addons.shopping import aisles, items as store_items, lists
 from addons.shopping.addon import addon
 from addons.shopping.lists import ShoppingList
@@ -76,7 +76,14 @@ async def get_shopping_list(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(is_write=True, connector=Connector("add_shopping_items", "Add to the shopping list", stores={"items": "shopping_items.name, shopping_items.quantity, shopping_items.note"}, gives="adding items", model=True))
+def _describe_add(user: Optional[User], a: Dict[str, Any]) -> Approval:
+    wanted = [x for x in (item_input(v) for v in a.get("items") or []) if x is not None]
+    lines = [" ".join(x for x in (i.quantity, i.name, f"({i.note})" if i.note else "") if x) for i in wanted]
+    title = "Add to the shopping list"
+    return Approval(title, "Shopping list", "🛒", title + "?", yes="Add", no="Don't add", body_label="Items", body="\n".join(lines))
+
+
+@addon.tool(is_write=True, describe=_describe_add, connector=Connector("add_shopping_items", "Add to the shopping list", stores={"items": "shopping_items.name, shopping_items.quantity, shopping_items.note"}, gives="adding items", model=True))
 async def add_shopping_items(conn: Connection, items: ItemList) -> str:
     """Add groceries and supermarket products to the shopping list, each with its own quantity and note when the user gave them. A product already on the list is not added twice (a quantity or note given now replaces the old one); one bought before comes back to buy.
 

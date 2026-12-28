@@ -34,11 +34,11 @@ D.take(fresh());
 check("the Day's row: the first idea, how many more, something new", JSON.stringify(D.row()) === JSON.stringify({ title: reply.title, more: 2, fresh: true }));
 const html = D.ideaHtml(reply, true, NOW);
 check("a message: whom it goes to, its words in a field, both steps, one filled button, the quiet ones",
-  html.includes("To <bdi>⁨Gal⁩</bdi> on WhatsApp") && />Friday works, 19:30 at yours\?<\/textarea>/.test(html) && (html.match(/data-idea-step/g) || []).length === 2
+  html.includes("To <bdi>⁨Riley Brooks⁩</bdi> (+15555550101) on WhatsApp") && />Friday works, 19:30 at yours\?<\/textarea>/.test(html) && (html.match(/data-idea-step/g) || []).length === 2
   && (html.match(/btn-primary/g) || []).length === 1 && />Send<\/button>/.test(html) && ["ask", "later", "no"].every((b) => html.includes(`data-idea-${b}`)), html);
 const remind = D.ideaHtml(framing, true, NOW);
-check("anything else: all it will do stands before the button", remind.includes("Add the reminder") && remind.indexOf("Thursday, 31 December") > 0
-  && remind.indexOf("Thursday, 31 December") < remind.indexOf("data-idea-do"), remind);
+check("anything else: all it will do stands before the button", remind.includes("Add the reminder") && remind.indexOf("Thu") > 0
+  && remind.indexOf("Thu") < remind.indexOf("data-idea-do"), remind);
 const page = D.ideaHtml(warranty, true, NOW);
 check("something to read and nothing to do: the page, and Done", page.includes("BL-20418") && page.includes("data-idea-done") && !page.includes("btn-primary"));
 check("folded: one line, with its time only when that is near", D.ideaHtml(reply, false, NOW).includes(">by 18:05<") && !D.ideaHtml(warranty, false, NOW).includes("idea-by"));

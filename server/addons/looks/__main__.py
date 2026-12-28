@@ -19,7 +19,9 @@ async def main() -> None:
     loader.load()
     from addons.looks import ideas, look, store
     from core.addons import NewsContext
-    user = users.get_user(a.user) if a.user else users.list_users()[0]
+    user = users.get(a.user) if a.user else users.first_admin()
+    if user is None:
+        raise SystemExit("There is no such user")
     with users.acting_as(user):
         if a.news:
             now = clock.now()
