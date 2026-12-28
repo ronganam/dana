@@ -11,8 +11,7 @@ Times:
 - :func:`when_phrase` — a moment as "19:40" / "tonight 20:00" / "tomorrow
   09:00" / "Thu 18:00" / "3 Dec 10:00" (the Now screen's wording);
 - :func:`fmt_date` — a date as "today" / "tomorrow" / "Thu" / "3 Dec";
-- :func:`age_days` — whole days since a stored time;
-- :func:`next_weekday` / :func:`valid_future_date` — dates the weekly review proposes.
+- :func:`age_days` — whole days since a stored time.
 
 People:
 
@@ -145,20 +144,6 @@ def at_most(lines: Sequence[str], most: int, see: str) -> List[str]:
     if len(lines) <= most:
         return list(lines)
     return [*lines[:most - 1], f"… and {len(lines) - most + 1} more: {see}"]
-
-
-def next_weekday(base: datetime.date, weekday: int) -> datetime.date:
-    """The next ``weekday`` (Monday 0 … Sunday 6) after ``base`` (a week on when ``base`` is one)."""
-    return base + datetime.timedelta(days=(weekday - base.weekday()) % 7 or 7)
-
-
-def valid_future_date(v: Any, today: datetime.date) -> Optional[str]:
-    """``v`` as an ISO date when it is one after ``today``, else None."""
-    try:
-        d = datetime.date.fromisoformat(str(v or "")[:10])
-        return d.isoformat() if d > today else None
-    except ValueError:
-        return None
 
 
 # --- People -----------------------------------------------------------------------------

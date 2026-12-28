@@ -878,54 +878,6 @@ def briefing_section(user: User, ctx: BriefingContext) -> Optional[Section]:
     return Section(data={"thirsty": due}, points=[f"Water {', '.join(due)}"], counts={"thirsty_plants": len(due)})
 ```
 
-### `@addon.review(key, *, title='', max_items=8)`
-
-`def f(user, ctx: BriefingContext) -> Section | None`: this addon's
-section of the weekly review (`key` unique across addons): its
-`items` are the decisions, acted on by its `@addon.review_action`
-(every item can also be snoozed, which core keeps), its `data` joins
-the review's facts. `title`: the section's heading (default: the key);
-`max_items`: at most this many of its items in one review, in the
-order given (the rest are counted as `more`).
-
-Example: under `@addon.review_action`.
-
-### `@addon.review_action(item_type, actions, *, primary=True, ask=())`
-
-`async def f(user, item, action, decision, today) -> str`: applying
-a weekly-review item of `item_type` (`actions`: what the model may
-propose for it; `keep` is always allowed). `primary=False` marks a
-type that enriches a review without making a user eligible on its own.
-`ask`: the actions never ticked for the user, each listed for their
-yes or no (`delete` always is).
-Returns the result's words.
-
-From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
-
-```python
-@addon.review("plants")
-def review_section(user: User, ctx: BriefingContext) -> Optional[Section]:
-    """The weekly review: plants not watered for two weeks, to keep or forget."""
-    cutoff = ctx.now - datetime.timedelta(days=14)
-    stale = [p for p in store.plants(user)
-             if p["last_watered"] and datetime.datetime.fromisoformat(p["last_watered"]) < cutoff]
-    if not stale:
-        return None
-    return Section(data={"stale_plants": len(stale)},
-                   items=[{"ref": str(p["id"]), "type": "plant", "title": p["name"],
-                           "why": "Not watered for two weeks", "facts": {"every_days": p["every_days"]}}
-                          for p in stale])
-
-
-@addon.review_action("plant", ("forget",))
-async def apply_review(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                       today: datetime.date) -> str:
-    """Apply the review's decision on a plant item: ``forget`` it (``keep`` changes nothing)."""
-    if action == "forget" and str(item.get("ref", "")).isdigit() and store.remove(user, int(item["ref"])):
-        return f"Forgot {item.get('title')}"
-    return "Kept"
-```
-
 ### `@addon.search`
 
 `def f(user, query, limit) -> list[Hit]`: at most `limit` results in
@@ -1383,7 +1335,7 @@ not read).
 
 ### BriefingContext
 
-What `@addon.briefing` and `@addon.review` get besides the user: the moment the section speaks for
+What `@addon.briefing` gets besides the user: the moment the section speaks for
 and the briefing's `edition`: `morning` (`now` is the moment it is made), or `evening` (made the
 evening before: `now` is the next morning, so "today" is tomorrow).
 
@@ -1417,16 +1369,11 @@ What `@addon.news` gets besides the user: `since`, when Dana last went over ever
 
 ### Section
 
-An addon's part of a briefing (`@addon.briefing`) or weekly review
-(`@addon.review`), stored under the key its decorator declares.
+An addon's part of a briefing (`@addon.briefing`), stored under the key its decorator declares.
 
-`data`: what goes in the stored briefing / review data (and the model's
-prompt). Briefing: `points` are the plain lines used when the model is
-not, `headline` is added to the plain headline, `counts` go to the
-phone push (only the keys the decorator declares). Weekly review:
-`items` are things to decide (each with `ref`, `type`, `title`,
-`why`, `facts`), acted on by the addon's `@addon.review_action(type)`;
-`points` are plain lines added after the model's summary, word for word.
+`data`: what goes in the stored briefing's data (and the model's prompt). `points` are the plain lines
+used when the model is not, `headline` is added to the plain headline, `counts` go to the phone push
+(only the keys the decorator declares).
 
 `first` / `last`: briefing lines said word for word before / after the
 points the model writes. A section with either is never shown to the model
@@ -1442,7 +1389,6 @@ A briefing section whose source cannot be read raises `Unread`
 | `points` | list of str | `[]` |
 | `headline` | str | `''` |
 | `counts` | dict of str → int | `{}` |
-| `items` | list of dict of str → any | `[]` |
 | `first` | list of str | `[]` |
 | `last` | list of str | `[]` |
 

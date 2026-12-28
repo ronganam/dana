@@ -1,6 +1,6 @@
 """Who a composer's background work runs for (docs/access.md, "The current user").
 
-Composers (Now, the wake flow, the briefing, meeting cards, the weekly review,
+Composers (Now, the wake flow, the briefing, meeting cards,
 search, the self-checks) combine several addons for one user. Their loops run
 once per user who has the addons the work needs, as that user, one after
 another; one user's failure is logged and the next one still runs.

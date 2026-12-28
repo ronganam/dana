@@ -223,7 +223,7 @@ function trackPageHtml(page) {
     const v = C.pageOf(nowState.data, page);
     if (!v) return null;
     const track = nowState.data.line.track;
-    const more = nowState.line.someday && nowState.line.someday.text && panelOpening("task")
+    const more = nowState.line.someday && panelOpening("task")
         ? `<button type="button" class="btn-text" data-ref-type="task" data-ref-id="">${escapeHtml(nowState.line.someday.text)}</button>` : "";
     if (v.free) {
         const items = (v.free.fits || []).length ? v.free.fits : track.free.flatMap(f => f.fits || []);

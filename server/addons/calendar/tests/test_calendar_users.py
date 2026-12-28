@@ -9,7 +9,7 @@ Bob connects his own account; Carl has no calendar.
 Checked: nothing reads the old env names, the import tables or the memory;
 tools, ``/api/calendar/*``, the selection, undo of added / changed events, accepting a suggestion (HTTP and
 Now, with Now's undo), Now's events and approval card names, the briefing,
-meeting cards, the weekly review and the self-check use only the acting
+meeting cards and the self-check use only the acting
 user's calendar with their own token; the credential cache per connection;
 Carl: no tools, 403 on every endpoint, composers skip. No network.
 """
@@ -61,7 +61,6 @@ testenv.connect_admin("calendar", credentials={"refresh_token": "robin-refresh"}
 from addons.calendar import api as calendar_api  # noqa: E402
 from addons.phone import api as phone_api  # noqa: E402
 from core import actions_api, approval_text, briefing, checks, clock, now as now_mod, now_api, undo  # noqa: E402
-from core import weekly_review  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.calendar import client as cal_client, events as calendar_events, today as cal_today  # noqa: E402
@@ -662,21 +661,19 @@ async def test_composers() -> None:
     requests()
     with users.acting_as(BOB):
         brief_bob = await briefing.gather(BOB)
-        week_bob = await weekly_review.next_week(BOB)
     hit = requests()
     with users.acting_as(CARL):
         brief_carl = await briefing.gather(CARL)
-        week_carl = await weekly_review.next_week(CARL)
-    check("briefing / weekly review: Bob's own calendar only",
+    check("briefing: Bob's own calendar only",
           [e["title"] for e in brief_bob["events"]] == ["Bob dentist"] and brief_bob["calendar_ok"]
-          and week_bob is not None and hit and all(r[0] == "bob" for r in hit), (brief_bob, hit))
+          and hit and all(r[0] == "bob" for r in hit), (brief_bob, hit))
     with patch.object(calendar_events, "list_events", side_effect=RuntimeError("503")), users.acting_as(BOB):
         broken = await briefing.gather(BOB)
     check("briefing: a calendar that cannot be read is said to its user; having none is not",
           broken["unread"] == {"events": "Your calendar"} and not broken["calendar_ok"] and brief_carl["unread"] == {}
           and brief_bob["unread"] == {}, broken["unread"])
-    check("briefing / weekly review: skipped without a calendar (no Google call)",
-          not brief_carl["calendar_ok"] and brief_carl["events"] == [] and week_carl is None and not requests())
+    check("briefing: skipped without a calendar (no Google call)",
+          not brief_carl["calendar_ok"] and brief_carl["events"] == [] and not requests())
 
     from addons.phone import push as phone_push
     from core import devices

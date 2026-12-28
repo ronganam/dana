@@ -22,20 +22,20 @@
 
 // The shell's own screens (core/addons/hooks.py, CORE_SCREENS: no addon page may take one of these ids);
 // every other screen is an addon's page (app-panels.js).
-const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "connector", "household", "usage", "debug", "review", "briefing", "more", "screens"];
+const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "connector", "household", "usage", "debug", "briefing", "more", "screens"];
 
 // Screens that are no place, and the place each shows as current: the admin screens live in Settings.
 const SETTINGS_SCREENS = ["attention", "actions", "addons", "devices", "connector", "household", "usage", "debug"];
-const SCREEN_OWNERS = Object.fromEntries([...SETTINGS_SCREENS.map(id => [id, "settings"]), ["review", "now"], ["briefing", "now"]]);
+const SCREEN_OWNERS = Object.fromEntries([...SETTINGS_SCREENS.map(id => [id, "settings"]), ["briefing", "now"]]);
 
 // Core pieces an addon page can host in an element of its own (api.piece(name, el), static/dana.js).
 const CORE_PIECES = {
-    // The morning briefing and the weekly-review banner (static/review.js).
+    // The morning briefing in a few lines (static/today.js).
     today: (el) => window.DanaToday?.show(el),
 };
 
 // Core screens drawn full-screen over the navigation (static/moments.js): no place is current under them.
-const MOMENT_SCREENS = ["briefing", "review"];
+const MOMENT_SCREENS = ["briefing"];
 
 let previousTab = null;
 const visitedScreens = new Set();   // screens opened once: their rows rise in only the first time
@@ -419,7 +419,6 @@ function switchTab(tabId, arg = null) {
     // Trigger screen data loading
     if (tabId !== "debug") stopDebugPolling();
     switchPanels(tabId, arg);
-    if (tabId === "review") window.DanaReview?.show(); else window.DanaReview?.hide();
     if (tabId === "briefing") window.DanaBriefing?.show(arg); else window.DanaBriefing?.hide();
     if (tabId === "usage") window.DanaUsage?.show(); else window.DanaUsage?.hide();
     if (tabId === "attention") window.DanaAttention?.show(arg); else window.DanaAttention?.hide();
@@ -451,7 +450,7 @@ function openScreen(id, arg = null) {
     return openPanelById(id, arg);
 }
 
-// A chat about something (a notification, a person, a review) opens here: in the pane when it shows.
+// A chat about something (a notification, a person) opens here: in the pane when it shows.
 // `words`: put in the empty composer, for the user to send.
 window.danaOpenSession = (sid, words = "") => {
     if (chatPaneOn()) openConversation(); else switchTab("chat");
@@ -462,7 +461,7 @@ window.danaOpenSession = (sid, words = "") => {
     chatTextInput.focus();
 };
 window.danaSwitchTab = openScreen;
-// Back to the screen shown before this one (a full-screen moment's close: the briefing, the weekly review).
+// Back to the screen shown before this one (a full-screen moment's close: the briefing).
 window.danaBack = () => openScreen(previousTab && previousTab !== activeTab && !MOMENT_SCREENS.includes(previousTab) ? previousTab : "now");
 
 // A place in the rail or the bar opens its screen (the buttons are drawn again and again: one listener each).

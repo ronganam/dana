@@ -401,8 +401,6 @@ async def upgrade(c: Client) -> Dict[str, Any]:
     r = await c.get("/api/usage?range=all")
     check("upgrade: usage history (daily roll-up + raw rows) counted", r.status == 200 and
           (r.body or {}).get("totals", {}).get("calls", 0) >= 12, r)
-    r = await c.get("/api/review/wr1")
-    check("upgrade: weekly review wr1", r.status == 200 and (r.body or {}).get("review", r.body or {}).get("id") == "wr1", r)
     r = await c.get("/api/phone/devices")
     devices = (r.body or {}).get("devices") or []
     # 9.0's phone_devices row became a core device with a new id (phone migration 0002_push_on_devices).
@@ -559,7 +557,6 @@ WEB_LOAD = [
     ("/api/people", has("people")),
     ("/api/people/merge-candidates", has("pairs")),
     ("/api/people/pe1", has("id", "name", "phones")),
-    ("/api/review/latest", has("review")),
     ("/api/briefing/today", has("briefing")),
     ("/api/usage?range=30d", has("totals", "by_day", "previous")),
     ("/api/usage/events?sort=recent&limit=50", has("events", "next")),
@@ -607,7 +604,7 @@ async def existing_clients(c: Client) -> None:
     index, sw = await c.get("/"), await c.get("/sw.js")
     at = [index.text.find(f'"{s}"') for s in APP_SCRIPTS]
     check("web: the page loads the app's scripts in order, before the core screens' scripts",
-          0 < max(at) < index.text.find('"/static/review.js"') and at == sorted(at), at)
+          0 < max(at) < index.text.find('"/static/today.js"') and at == sorted(at), at)
     check("web: the service worker pre-caches every app script", all(f'"{s}"' in sw.text for s in APP_SCRIPTS), sw.status)
     listed = {p["panel"] for a in ((await c.get("/api/addons")).body or {}).get("addons", []) for p in a.get("web") or []}
     check("web: /api/addons lists the Tasks, Inbox and Calls pages by those files",
@@ -705,7 +702,7 @@ ADMIN_IDS_404 = [
     ("POST", "/api/suggestions/cs1/accept", {}), ("POST", "/api/suggestions/cs1/dismiss", {}), ("PUT", "/api/suggestions/cs1", {"payload": {}}),
     ("PATCH", "/api/shopping/items/s1", {"checked": True}), ("DELETE", "/api/shopping/items/s1", None),
     ("PUT", "/api/about/facts/f1", {"text": "x"}), ("DELETE", "/api/about/facts/f1", None),
-    ("DELETE", "/api/shortcuts/sc1", None), ("GET", "/api/review/wr1", None),
+    ("DELETE", "/api/shortcuts/sc1", None),
     ("GET", "/api/sharing/task_list/general", None), ("GET", "/api/sharing/project/p1", None),
 ]
 
@@ -847,7 +844,6 @@ async def second_user(c: Client, admin_id: str) -> Dict[str, str]:
         ("/api/phone/devices", lambda b: b.get("devices") == []),
         ("/api/search?q=Sam", lambda b: b.get("results") == []),
         ("/api/search?q=Tomato", lambda b: b.get("results") == []),
-        ("/api/review/latest", lambda b: b.get("review") is None),
         ("/api/now", lambda b: not any(str(i.get("id", "")).endswith(("n1", "cs1", "cs2")) for i in b.get("items", []))),
         ("/api/notifications/apps", lambda b: b.get("rules") == [] and b.get("apps") == []),
     ]

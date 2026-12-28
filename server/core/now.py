@@ -4,7 +4,7 @@
 (calendar + weather via addon providers, never awaited for long) and each
 active addon's ``@addon.now_cards`` / ``@addon.day_items`` hooks, so it is fast
 and makes no model call. ``act()`` carries out ``POST /api/now/act`` — core's
-own cards (``approval``, ``check``, ``review``, ``budget``) here, and every addon's card
+own cards (``approval``, ``check``, ``budget``) here, and every addon's card
 through its ``@addon.now_action(<prefix>)`` — registering an undo
 (``core/undo.py``) for every reversible action.
 
@@ -12,7 +12,7 @@ A connected app's calls waiting for the user's OK (core/connector/held.py) are a
 cards of their own key, ``held`` (:func:`held_items`): old clients, which answer an
 approval through its session, never see them.
 
-Cards without a snooze of their own (checks, review, suggestions) are hidden
+Cards without a snooze of their own (checks, suggestions) are hidden
 until a time in ``now_hidden`` (per user: core/now_hidden.py). The contract is
 in docs/now.md.
 """
@@ -27,10 +27,10 @@ import time
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from core import (approval_text, briefing, budget, cards, checks, clock, day, followup, live, now_hidden, shade, undo, users,
-                  wake, weekly_review, zones)
+                  wake, zones)
 from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
-from core.addons.helpers import ago, fmt_date, parse_time, when_phrase
+from core.addons.helpers import ago, parse_time, when_phrase
 from core.connector import (apps as connector_apps, asks as connector_asks, held as held_calls,
                             record as connector_record, scope as connector_scope)
 from core.db import connection
@@ -180,7 +180,7 @@ def _event_start(e: Dict[str, Any]) -> Optional[datetime.datetime]:
 
 
 # ---------------------------------------------------------------------------
-# Core items: approvals, checks, weekly review
+# Core items: approvals, checks
 # ---------------------------------------------------------------------------
 
 def _approval_items(now: datetime.datetime, user: User, failed: Optional[List[str]] = None) -> List[Dict[str, Any]]:
@@ -430,55 +430,6 @@ def _budget_items(user: User, now: datetime.datetime, hidden: Dict[str, Any]) ->
     }]
 
 
-_REVIEW_PHRASE = {"complete": "mark done", "delete": "delete", "keep": "keep", "accept": "add it",
-                  "dismiss": "dismiss"}
-
-
-def _review_label(i: Dict[str, Any]) -> str:
-    a = i.get("action")
-    if a == "reschedule":
-        what = f"move to {fmt_date(i.get('due_date'))}"
-    elif a == "move_group":
-        what = f"move to {i.get('group')}"
-    elif a == "reach_out":
-        what = f"remind me to reach out {fmt_date(i.get('due_date'))}"
-    else:
-        what = _REVIEW_PHRASE.get(a, a or "keep")
-    return f"{i.get('title')} → {what}"
-
-
-def _review_items(user: User, hidden: Dict[str, Any]) -> List[Dict[str, Any]]:
-    r = weekly_review.latest(user)
-    if not r or r["status"] != "pending" or f"review:{r['id']}" in hidden:
-        return []
-    items = r["items"]
-    proposed = [i for i in items if i.get("action") != "keep"]
-    st = r.get("stats") or {}
-    title = f"{len(items)} items, {len(proposed)} worth changing" if proposed else f"{len(items)} items to look at"
-    blocks: List[Dict[str, Any]] = []
-    if st:
-        blocks.append({"type": "facts", "label": "This week",
-                       "items": [f"{st.get('done', 0)} reminders done · {st.get('created', 0)} added · "
-                                 f"{st.get('open', 0)} open"] + list(r.get("summary") or [])[:2]})
-    mlines = weekly_review.money_lines(r.get("money"))
-    if mlines:
-        blocks.append({"type": "facts", "label": "Money", "items": mlines})
-    if proposed:
-        blocks.append({"type": "checks", "label": "Proposed", "key": "items",
-                       "options": [{"label": cards.clip(_review_label(i), 140), "value": i["ref"],
-                                    "checked": bool(i.get("enabled"))} for i in proposed]})
-    return [{
-        "id": f"review:{r['id']}", "kind": "review", "source": "Weekly review",
-        "title": title, "why": r.get("headline") or "", "can_wait": True,
-        # Opened, never applied from a list: applying changes many things at once and has no undo.
-        "primary": cards.action("open", "Review", client=True),
-        "secondary": [cards.action("skip", "Skip this week")],
-        "schedulable": True,
-        "ref": {"type": "review", "id": r["id"]},
-        "blocks": blocks,
-    }]
-
-
 # --- Day strip -----------------------------------------------------------------
 
 def day_hours(now: datetime.datetime) -> List[int]:
@@ -658,7 +609,6 @@ async def _build(user: User) -> Dict[str, Any]:
             items += _budget_items(user, now, hidden)
             checked = _check_items(user, now, hidden)
             items += [c for c in checked if c["kind"] != "check"]
-            items += _review_items(user, hidden)
             fewer_kinds = now_hidden.fewer_kinds(user, hidden)
             items = fewer(items, fewer_kinds)
             setup = fewer([c for c in checked if c["kind"] == "check"], fewer_kinds)
@@ -746,7 +696,7 @@ async def overview_for(user: User, addons: Iterable[str]) -> Dict[str, Any]:
     the rest of today from their day items, their running live activities and the weather when
     one of them provides it. Nothing that cannot be told to be one of theirs: the chat's
     approvals, the briefing and the lede (made from every add-on), the calendar, the setup and
-    budget cards, the weekly review, the jobs."""
+    budget cards, the jobs."""
     wanted = set(addons)
     with users.acting_as(user):
         now = clock.now()
@@ -811,7 +761,7 @@ async def act(user: User, item_id: str, action: str, args: Optional[Dict[str, An
         raise cards.ActError("id must look like '<kind>:<id>'")
     try:
         with users.acting_as(user):
-            handler = {"check": _act_check, "review": _act_review, "approval": _act_approval,
+            handler = {"check": _act_check, "approval": _act_approval,
                        "budget": _act_budget, shade.CARD: _act_note}.get(kind)
             if handler:
                 return await handler(user, ref, action, args, clock.now())
@@ -932,41 +882,3 @@ async def _act_budget(user, month, action, args, now):
     until = datetime.datetime.combine(nxt, datetime.time(0, 0), clock.get_timezone())
     msg = "Budget card dismissed for this month"
     return cards.result(msg, cards.hide_with_undo(user, f"budget:{month}", until, msg, reason="dismiss"))
-
-
-async def _act_review(user, rid, action, args, now):
-    weekly_review.require(user)
-    r = weekly_review.get_review(user, rid)
-    if not r:
-        raise cards.ActError("Review not found", 404)
-    if action == "apply":
-        if r["status"] != "pending":
-            raise cards.ActError(f"This review is already {r['status']}.", 409)
-        decisions = None
-        chosen = args.get("items")
-        if isinstance(chosen, list):
-            picked = {str(x) for x in chosen}
-            decisions = [{"ref": i["ref"], "enabled": i["ref"] in picked} for i in r["items"]]
-        try:
-            res = await weekly_review.apply(user, rid, decisions)
-        except (LookupError, ValueError) as e:
-            raise cards.ActError(str(e))
-        n = res["applied"]
-        msg = f"Review applied · {n} change{'s' if n != 1 else ''}" + (f", {res['failed']} failed" if res["failed"] else "")
-        return cards.result(msg, None, applied=n, failed=res["failed"])
-    if action in ("skip", "dismiss"):
-        if not weekly_review.dismiss(user, rid):
-            raise cards.ActError(f"This review is already {r['status']}.", 409)
-
-        def _undo():
-            if not weekly_review.restore_pending(user, rid):
-                raise RuntimeError("The review changed since, so it was left as it is.")
-        return cards.result("Skipped this week", undo.record("Skipped the weekly review", _undo, source="now.skip"))
-    if action in ("snooze", "schedule"):
-        slot = str(args.get("slot") or "")
-        until = hide_until_for_slot(slot, now) if slot else cards.until_from(args, now)
-        if not until:
-            raise cards.ActError("snooze needs minutes, until or slot")
-        msg = f"Hidden until {when_phrase(until, now)}"
-        return cards.result(msg, cards.hide_with_undo(user, f"review:{rid}", until, msg))
-    raise cards.ActError(f"'{action}' isn't an action for the weekly review")

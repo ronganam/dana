@@ -12,8 +12,8 @@ accept (as is, edited, an invalid edit refused) writes the person and its Undo
 puts the person and the proposal back; dismissed ones stay listed and are
 restorable; another user's proposal is 404 / None both ways; 403
 ``not_connected`` without ``people``; the Now card once a day (Save / Not
-today) and the ``proposals`` setting (off: none made, page: no card); the
-weekly review's proposal items and their action; a merge keeps the choices;
+today) and the ``proposals`` setting (off: none made, page: no card); a
+merge keeps the choices;
 the brief is rewritten after a new call or a burst of messages, and at most
 once a day for a few messages or an edit; the payloads in
 ``tests/fixtures/people_proposals_web.json``.
@@ -49,7 +49,7 @@ from addons import bootstrap as addons_bootstrap
 addons_bootstrap.bootstrap()
 
 from core.auth import setup_auth
-from core.addons import BriefingContext, NowContext, store
+from core.addons import NowContext, store
 from core.db import get_db_connection
 from addons.people import api as people_api, briefs, hooks, linking, merge, proposals
 from addons.people import store as people_store
@@ -272,21 +272,17 @@ def test_now_card() -> None:
     check("setting now: the new fact is proposed", proposals.refresh(BOB) == 1)
 
 
-def test_review_and_merge() -> None:
-    section = hooks.review_people(BOB, BriefingContext(now=NOW))
-    items = [i for i in section.items if i["type"] == "person_proposal"]
-    check("review: pending proposals are items", items and all(i["why"] == "proposal" for i in items), section.items)
-    out = run(hooks.apply_review_proposal(BOB, items[0], "dismiss", {}, NOW.date()))
-    check("review: dismiss acts on the proposal", out == "dismissed" and proposals.get(BOB, items[0]["ref"])["status"]
-          == "dismissed")
+def test_merge() -> None:
+    mine = proposals.list_proposals(BOB)[0]["id"]
+    proposals.dismiss(BOB, mine)
     other = people_store.create_person(BOB, "Gal B", phones=["0501113333"])
     with get_db_connection() as conn:
-        conn.execute("UPDATE person_proposals SET person_id = ? WHERE id = ?", (other["id"], items[0]["ref"]))
+        conn.execute("UPDATE person_proposals SET person_id = ? WHERE id = ?", (other["id"], mine))
         conn.commit()
     merge.merge_people(BOB, GAL, other["id"])
     check("merge: the other person's proposals (and choices) come along",
-          proposals.get(BOB, items[0]["ref"])["person_id"] == GAL
-          and proposals.get(BOB, items[0]["ref"])["status"] == "dismissed")
+          proposals.get(BOB, mine)["person_id"] == GAL
+          and proposals.get(BOB, mine)["status"] == "dismissed")
 
 
 def test_brief_staleness() -> None:
@@ -410,7 +406,7 @@ async def http_tests() -> None:
 test_candidates()
 run(http_tests())
 test_now_card()
-test_review_and_merge()
+test_merge()
 test_brief_staleness()
 test_tidy()
 passed = sum(1 for _, ok in results if ok)

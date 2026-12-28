@@ -1,5 +1,5 @@
-"""The money numbers: one engine behind the Money page, Dana's money tools, Now
-and the weekly review (docs/money.md, "Page API and insights").
+"""The money numbers: one engine behind the Money page, Dana's money tools and Now
+(docs/money.md, "Page API and insights").
 
 Spending is the rows whose flow is in ``categories.SPENDING_FLOWS``, shown as
 a positive number (−sum of the amounts: refunds reduce it); income the
@@ -16,7 +16,6 @@ import datetime
 import hashlib
 import json
 import re
-import statistics
 from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 from core import clock
@@ -538,13 +537,6 @@ def overview(user: User, month: Optional[str] = None) -> Dict[str, Any]:
 
 # --- Months ---------------------------------------------------------------------------------
 
-def _first_purchase(user: User) -> Optional[datetime.date]:
-    with store.db() as conn:
-        row = conn.execute(f"SELECT MIN(t.purchase_date) AS d {store.TXN_FROM} AND t.status != 'unmatched'",
-                           (user.id,)).fetchone()
-    return datetime.date.fromisoformat(row["d"]) if row and row["d"] else None
-
-
 def months(user: User, n: int = 12, end: Optional[str] = None) -> Dict[str, Any]:
     """Spending per month, stacked by group: ``{months: [{month, label, total,
     count, groups: {group key: agorot}}] (oldest first, ending with ``end`` or
@@ -594,57 +586,6 @@ def changes(user: User, since: Optional[str] = None) -> Dict[str, Any]:
         parts.append(f"{r['n']}:{r['u']}")
     cursor = hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]
     return {"changed": cursor != (since or ""), "cursor": cursor}
-
-
-# --- The weekly review ----------------------------------------------------------------------
-
-def week(user: User, now: Optional[datetime.date] = None, history: int = 8) -> Dict[str, Any]:
-    """This week (its first day to today) for the weekly review: ``{start, end, spent,
-    usual (median of the ``history`` whole weeks before that have data, None
-    without any), weeks, top: [{key, label, total}] (3 groups), new_recurring,
-    price_changes: [recurring items]}`` — recurring charges first seen as such
-    this week (their third charge) or whose price changed this week."""
-    now = now or periods.today()
-    p = periods.resolve("this_week", now=now)
-    spent = summary(user, p, group_by="group")
-    since = _first_purchase(user)
-    totals = []
-    for k in range(1, history + 1):
-        first = p.start - datetime.timedelta(days=7 * k)
-        if since is None or first + datetime.timedelta(days=7) <= since:
-            continue
-        conds, args = _where(user, start=first, end_exclusive=first + datetime.timedelta(days=7),
-                             flows=categories.SPENDING_FLOWS)
-        totals.append(_total(user, conds, args, -1)[0])
-    usual = int(round(statistics.median(totals))) if totals else None
-    rec = insights.recurring(user, now)
-    start = p.start.isoformat()
-    fresh = [i for i in rec["items"] if i["last_date"] >= start and i["count"] == _min_count(i["cadence"])]
-    changed = [i for i in rec["items"] if i["price_change"] and i["price_change"]["since"] >= start]
-    return {"start": start, "end": p.end.isoformat(), "currency": store.home_currency(), "spent": spent["total"], "usual": usual, "weeks": len(totals),
-            "top": [{"key": b["key"], "label": b["label"], "total": b["total"]} for b in spent["breakdown"][:3]],
-            "new_recurring": fresh, "price_changes": changed}
-
-
-def _min_count(cadence: str) -> int:
-    return next(c.min_buckets for c in insights.CADENCES if c.name == cadence)
-
-
-def week_lines(w: Dict[str, Any]) -> List[str]:
-    """:func:`week` in a few short lines ("Spent 1,240.00 this week (a usual week: 980.00)", …), with the
-    savings line the weekly review adds (``savings``) last."""
-    lines = [f"Spent {store.money_text(w['spent'])} this week"
-             + (f" (a usual week: {store.money_text(w['usual'])})" if w["usual"] is not None else "")]
-    if w["top"]:
-        lines.append("Most on " + ", ".join(f"{t['label']} {store.money_text(t['total'])}" for t in w["top"]))
-    for i in w["new_recurring"]:
-        lines.append(f"New recurring charge: {i['merchant']} {store.money_text(i['amount'])} {insights.cadence_text(i['cadence'])}")
-    for i in w["price_changes"]:
-        ch = i["price_change"]
-        lines.append(f"Price change: {i['merchant']} {store.money_text(ch['from'])} → {store.money_text(ch['to'])}")
-    if w.get("savings"):
-        lines.append(w["savings"])
-    return lines
 
 
 # --- Ask Dana about a transaction (core/context_chats.py) -------------------------------------

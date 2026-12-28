@@ -293,7 +293,7 @@
       },
       /** A short message at the bottom of the screen. */
       toast: (text) => shell && shell.toast(text),
-      /** Opens a screen: a core one ("now", "chat", "settings", "addons", "review", "usage") or a page by its id
+      /** Opens a screen: a core one ("now", "chat", "settings", "addons", "usage") or a page by its id
        *  (its own addon's or another's); `arg` reaches that page's mount. Resolves false when there is none. */
       open: (id, arg) => shell && shell.open(id, arg === undefined ? null : arg),
       /** Opens a chat session in Chat. */
@@ -304,7 +304,7 @@
       /** Whether this page is the one on screen. */
       visible: () => Boolean(shell && shell.visible(page)),
       /** Draws a core piece into an element of the page, which keeps it up to date there: "today" (the
-       *  morning briefing and the weekly-review banner). False for a piece this shell does not have. */
+       *  morning briefing in a few lines). False for a piece this shell does not have. */
       piece: (name, el) => Boolean(shell && shell.piece(name, el)),
       /** Draws the icons (`<i data-lucide="name">`) added since. */
       icons() { try { root.lucide?.createIcons(); } catch (_) { /* ignore */ } },

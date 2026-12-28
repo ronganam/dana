@@ -160,7 +160,7 @@ A microphone the user opened (the phone's power button or mic button, the watch,
 
 ## On-screen context
 
-- A message may carry `screen: {kind, id}` — `kind` ∈ `suggestion | call | task | person | notification | loop | review | transaction | saving` — "I'm looking at this while asking". That turn's system message gets an `## ON SCREEN NOW (this message only)` section built with the context-chat prompt builders (`core/context_chats.context_prompt(user, …)` from `session_runner.screen_context_prompt`, through a throwaway context that is never stored; another user's item gives nothing), so "move this to nine" works.
+- A message may carry `screen: {kind, id}` — `kind` ∈ `suggestion | call | task | person | notification | loop | transaction | saving` — "I'm looking at this while asking". That turn's system message gets an `## ON SCREEN NOW (this message only)` section built with the context-chat prompt builders (`core/context_chats.context_prompt(user, …)` from `session_runner.screen_context_prompt`, through a throwaway context that is never stored; another user's item gives nothing), so "move this to nine" works.
 - It applies to that turn only (and to its continuation after an approval); it is not stored as the session's `context`. Invalid kinds/ids are ignored. `POST /api/chat/context` (a new chat with the item attached) is unchanged.
 
 ## The shared phone screen (`device_screen`, untrusted)

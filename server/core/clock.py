@@ -9,10 +9,8 @@ match wins, resolved once and cached): ``TIMEZONE`` env var → the one an
 admin chose in the app (the wizard's Home step: ``server_settings['timezone']``,
 :func:`set_server_timezone`) → ``TZ`` env var → UTC.
 
-The week (money's "this week", the weekly review's week) starts on one day
-for the whole server too (:func:`week_start_day`): ``WEEK_START`` ("mon",
-"sun", …), else the day after the weekly review's day (``WEEKLY_REVIEW_AT``,
-default "sat 20:00": the review closes the week, so weeks start on Sunday).
+The week (money's "this week") starts on one day for the whole server too
+(:func:`week_start_day`): ``WEEK_START`` ("mon", "sun", …), else Sunday.
 
 The user's day ends when they sleep, not at midnight (:func:`late_night`):
 after midnight, until they wake (core/wake_window.py ``still_up``: their wake
@@ -36,8 +34,6 @@ logger = logging.getLogger(__name__)
 # Weekday names as settings write them (their first three letters), Monday first like ``date.weekday()``.
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEK_START_ENV = "WEEK_START"
-REVIEW_AT_ENV = "WEEKLY_REVIEW_AT"
-DEFAULT_REVIEW_AT = "sat 20:00"
 
 TIMEZONE_SETTING = "timezone"
 _timezone: Optional[zoneinfo.ZoneInfo] = None
@@ -149,18 +145,15 @@ def describe_now(user: Optional[User] = None) -> str:
 
 
 def weekday_of(spec: str) -> Optional[int]:
-    """The weekday (Monday 0 … Sunday 6) a setting starts with ("sun", "Sunday", "sat 20:00"), None for none."""
+    """The weekday (Monday 0 … Sunday 6) a setting starts with ("sun", "Sunday"), None for none."""
     word = (spec or "").strip().lower()[:3]
     return DAYS.index(word) if word in DAYS else None
 
 
 def week_start_day() -> int:
-    """The weekday weeks start on: ``WEEK_START``, else the day after ``WEEKLY_REVIEW_AT``'s day (Sunday by default)."""
+    """The weekday weeks start on: ``WEEK_START``, else Sunday."""
     own = weekday_of(os.getenv(WEEK_START_ENV, ""))
-    if own is not None:
-        return own
-    review = weekday_of(os.getenv(REVIEW_AT_ENV, DEFAULT_REVIEW_AT))
-    return ((review if review is not None else DAYS.index("sat")) + 1) % 7
+    return DAYS.index("sun") if own is None else own
 
 
 def week_start(d: datetime.date) -> datetime.date:

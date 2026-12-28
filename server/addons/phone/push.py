@@ -107,7 +107,6 @@ TTL = {
     "notify_clear": 24 * 3600,
     "briefing": 14 * 3600,
     "context_card": 20 * 60,
-    "weekly_review": 3 * 24 * 3600,
     "shopping": 10 * 60,
     "live": 6 * 3600,
     "shade": 24 * 3600,

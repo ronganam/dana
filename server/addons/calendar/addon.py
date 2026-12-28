@@ -25,7 +25,7 @@ addon = Addon(
            Need("env", "PUBLIC_URL", "The sign-in's return address, when requests reach Dana through a proxy", optional=True)),
     touches=Touches(hosts=("www.googleapis.com", "oauth2.googleapis.com"), acts_outside=True, stores_credentials=True),
     description="Your events in chat, on the Now screen and in the briefing",
-    features=("Your events in chat, on the Now screen, in the morning briefing and the weekly review",
+    features=("Your events in chat, on the Now screen and in the morning briefing",
               "Add and move events, with Undo (asks first when it invites people)"),
     setup=oauth.SETUP,
     examples=("What's on my calendar tomorrow?", "Move my dentist appointment to Thursday at 10"),

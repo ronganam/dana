@@ -9,12 +9,10 @@
   (``money_save:<key>``; this month's move first), and monthly target warnings/results
   (``money_target:<key>:<YYYY-MM>``);
 - morning briefing: bills due today and unusual charges (``money``);
-- weekly review: money spending & savings summary, and the best open savings ideas as items (``saving``:
-  accept / dismiss / target);
 - global search: transactions by merchant, description, note or amount (``transaction``);
 - context chats for ``transaction`` and ``saving``;
 - self-check: ``money`` (each bank/card source syncs cleanly);
-- providers: ``money_week_lines``, ``telegram_reply``, ``money_moves`` (evidence.py);
+- providers: ``telegram_reply``, ``money_moves`` (evidence.py);
 - the dashboard's Money widget (``money``: the month so far, where it is
   heading, the bank balance forecast; drawn by ``web/widget.js``).
 """
@@ -257,79 +255,6 @@ async def act_money_target(user: User, ref: str, action: str, args: Dict[str, An
     return await _hide_saving_card(user, key, f"money_target:{ref}", action, args, now)
 
 
-# --- Briefing, weekly review & providers ----------------------------------------------------
-
-@addon.review("money")
-def review_money(user: User, ctx: BriefingContext) -> Optional[Section]:
-    try:
-        week = queries.week(user, ctx.now.date())
-    except Exception as e:
-        logger.warning(f"Review money section for user {user.id} failed: {e}")
-        return None
-    try:
-        week["savings"] = savings.week_line(user, ctx.now.date())
-    except Exception as e:
-        logger.warning(f"Review savings line for user {user.id} failed: {e}")
-        week["savings"] = None
-    items = review_items(user, ctx.now.date())
-    if not (week["spent"] or week["usual"] or week["new_recurring"] or week["price_changes"] or week["savings"]
-            or items):
-        return None
-    return Section({"money": week}, items=items)
-
-
-REVIEW_SAVINGS = 3
-
-
-def review_items(user: User, today: datetime.date) -> List[Dict[str, Any]]:
-    """The best open savings ideas (a way to save, or spending to watch with a suggested target) as weekly-review
-    items of type ``saving``."""
-    try:
-        items = savings.overview(user, today)["items"]
-    except Exception as e:
-        logger.warning(f"Review savings items for user {user.id} failed: {e}")
-        return []
-    sh = money_store.money_text
-    out = []
-    for i in items:
-        if not i["active"] or i["status"] != "open":
-            continue
-        s = i.get("saving")
-        if i["group"] == "save" and s:
-            facts = [f"saves {sh(s['low'])}–{sh(s['high'])} a year" if s["low"] != s["high"]
-                     else f"saves {sh(s['high'])} a year"]
-        elif i["group"] == "watch" and i.get("suggested_target"):
-            facts = [f"{sh(i['at_stake'])} a year at stake" if i.get("at_stake") else "spending to watch",
-                     f"a target of {sh(i['suggested_target'])} a month"]
-        else:
-            continue
-        if i.get("steps"):
-            facts.append(f"first step: {i['steps'][0]['text']}")
-        out.append({"ref": i["key"], "type": "saving", "title": i["title"], "why": "saving_idea", "facts": facts,
-                    "group": None})
-        if len(out) >= REVIEW_SAVINGS:
-            break
-    return out
-
-
-@addon.review_action("saving", ("accept", "dismiss", "target"), primary=False,
-                     ask=("accept", "target"))
-async def apply_review_saving(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                              today: datetime.date) -> str:
-    """accept: on it (a way to save) or worth it (spending to watch); dismiss: not for the user; target: watch it
-    with the suggested monthly target."""
-    found = await asyncio.to_thread(savings.get_item, user, item["ref"], today)
-    if found is None:
-        raise LookupError("that saving is gone")
-    status = {"accept": "doing" if found["group"] == "save" else "accepted", "dismiss": "dismissed",
-              "target": "watching"}[action]
-    try:
-        await asyncio.to_thread(savings.update, user, item["ref"], status=status, today=today)
-    except savings.Invalid as e:
-        raise ValueError(str(e))
-    return {"doing": "on it", "accepted": "worth it", "dismissed": "dismissed", "watching": "watching with a target"}[status]
-
-
 # --- Briefing & search ----------------------------------------------------------------------
 
 @addon.briefing("money", default=None, rank=35)
@@ -372,11 +297,6 @@ def search_money(user: User, q: str, limit: int) -> List[Hit]:
                        " · ".join(x for x in (t["account_label"], when, t.get("note") or "") if x), score=score,
                        extra={"amount": t["amount"], "purchase_date": t["purchase_date"]}))
     return sorted(out, key=lambda h: -h.score)[:limit]
-
-
-@addon.provide("money_week_lines")
-def provide_week_lines(week: Dict[str, Any]) -> List[str]:
-    return queries.week_lines(week)
 
 
 @addon.provide("money_moves")

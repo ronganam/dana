@@ -2,10 +2,10 @@
 
 - every ``PEOPLE_BRIEF_INTERVAL_SECONDS`` (600): refresh people briefs;
 - daily at 05:10: proposals to fill people in from their calls (``proposals.refresh``);
-- the Now card asking about one proposal a day, and pending proposals in the weekly review;
+- the Now card asking about one proposal a day;
 - context chat for ``person``;
 - global search over the user's people;
-- morning briefing (birthdays, reach out) and weekly review (drifting people + ``reach_out``);
+- morning briefing (birthdays, reach out);
 - providers: ``person_cards_for_text`` (meeting context cards), ``known_names`` (names to mask: docs/style.md),
   ``spoken_words`` (names the user says: core/spoken_words.py).
 """
@@ -16,7 +16,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence
 
 from core import authorship, cards
-from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, may_see, store
+from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, may_see
 from core.db import connection
 from core.users import User
 from addons.people import briefs, cadence, detail, proposals, store as people_store
@@ -127,55 +127,6 @@ def briefing_people(user: User, ctx: BriefingContext) -> Section:
     for r in reach[:1]:
         points.append(f"Haven't talked to {r['name']} in {r['days_since']} days")
     return Section({"birthdays": bdays, "reach_out": reach}, points=points)
-
-
-@addon.review("people", title="People to reach out to")
-def review_people(user: User, ctx: BriefingContext) -> Section:
-    items: List[Dict[str, Any]] = []
-    try:
-        for p in cadence.list_people(user, sort="drifting")[:3]:
-            st = p["stats"]
-            # a name or relation a connected app wrote says so: the prompts frame it (core/authorship.py)
-            items.append(authorship.item_of(p, {
-                "ref": p["id"], "type": "person", "title": p["name"], "why": "drifting",
-                "facts": [f"last contact {st['days_since']} days ago",
-                          f"usually every ~{st['typical_gap_days']} days", p.get("relation") or ""]},
-                people_store.TEXT_COLUMNS, title="name", facts="relation"))
-    except Exception as e:
-        logger.debug(f"Review people failed: {e}")
-    try:
-        for p in proposals.list_proposals(user)[:5]:
-            items.append({"ref": p["id"], "type": "person_proposal", "title": proposals.card_title(p),
-                          "why": "proposal", "facts": [p["reason"], f"{p['field']}: {p['value']}"]})
-    except Exception as e:
-        logger.debug(f"Review people proposals failed: {e}")
-    return Section(items=items)
-
-
-@addon.review_action("person_proposal", ("accept", "dismiss"), primary=False)
-async def apply_review_proposal(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                                today: datetime.date) -> str:
-    if action == "accept":
-        out = proposals.accept(user, item["ref"])
-        return f"saved to {out['person']['name']}"
-    proposals.dismiss(user, item["ref"])
-    return "dismissed"
-
-
-@addon.review_action("person", ("reach_out", "keep"), primary=False)
-async def apply_review_person(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                              today: datetime.date) -> str:
-    from addons.tasks import groups as task_groups, service as tasks_service, titles as task_titles
-    store.require(user, tasks_service.ADDON)
-    due = helpers.valid_future_date(decision.get("due_date"), today) or helpers.next_weekday(today, 6).isoformat()
-    title = await task_titles.sanitize_task_title(f"📞 Reach out to {item['title']}")
-    g = task_groups.find_group(user, "Personal")
-    group_id = g["id"] if g else await task_titles.resolve_task_group(user, "Personal", title)
-    # A name a connected app wrote stays that app's words in the task made from it (core/authorship.py).
-    carries = {authorship.MARKS: {"title": item["app_id"]}} if item.get("app_id") and "title" in (
-        item.get("app_columns") or ()) else None
-    return tasks_service.create_task(user, title=title, priority="low", due_date=due, triggers="{}",
-                                     group_id=group_id, task_links=[("person", item["ref"], "origin")], carries=carries)
 
 
 @addon.provide("person_cards_for_text")

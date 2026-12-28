@@ -167,7 +167,7 @@ async def main() -> None:
               llm.model("chat") == "openai/gpt-5.5" and llm.model("search") == "openai/gpt-5.5"
               and llm.model("calls") == "openai/gpt-5.4-mini"
               and llm.transcriber() == llm.Transcriber("openai/gpt-4o-transcribe", "provider"))
-        check("purposes follow their profile", llm.model_for("weekly_review") == "openai/gpt-5.4-mini"
+        check("purposes follow their profile", llm.model_for("wake_briefing") == "openai/gpt-5.4-mini"
               and llm.model_for("chat") == "openai/gpt-5.5")
         profiles = models.list_profiles()
         check("the chat profiles are the provider's (deep thinks hard), Auto first on its fast model",

@@ -4,7 +4,7 @@ Covers: the queue (what asks, what can wait, a card the day already tells left o
 finished by the user and by Dana with its way back, a watch's fire), what comes in one order (events and reminders at
 their time, when to leave for one, moments where the routine puts them and said only when firm, once each), what Dana
 noticed with its answers, today without a time, tomorrow,
-the day turning at 04:00, usual times out of noisy transitions; Someday's one offer a day with its actions and undos;
+the day turning at 04:00, usual times out of noisy transitions; the reminders without a time;
 the same day for a model. WRITE_WEB_FIXTURE=1 rewrites tests/fixtures/day_web.json (read by the web's and the
 Android app's tests).
 
@@ -22,7 +22,7 @@ testenv.isolate("day_test")
 os.environ["TIMEZONE"] = "Asia/Jerusalem"
 os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
-from core import clock, day as day_mod, db, now as now_mod, now_hidden, routine, speak_store, undo, users, zones
+from core import clock, day as day_mod, db, now as now_mod, now_hidden, routine, speak_store, users, zones
 from core.db import get_db_connection
 from addons import bootstrap as addons_bootstrap
 from addons.tasks.groups import ensure_default_groups_for_everyone
@@ -252,37 +252,10 @@ async def test_times():
 
 async def test_someday():
     stand(at(15, 17))
-    s = (await line())["someday"]
-    card = s["suggestion"]
-    check("someday: one offered with the next natural moment (the phone reports no places here: this evening)",
-          s["count"] == 2 and card["id"] == "someday:t-worn" and card["worn"] and "Still want it?" in card["why"]
-          and card["primary"]["args"]["triggers"] == {"time": "2026-12-15 19:00"}, s)
-
-    def row(tid):
-        with get_db_connection() as conn:
-            r = conn.execute("SELECT triggers, snooze_count FROM tasks WHERE id = ?", (tid,)).fetchone()
-        return dict(r) if r else None
-
-    async def act(action, args=None):
-        return await now_mod.act(OWNER, "someday:t-worn", action, args)
-    res = await act("accept", card["primary"]["args"])
     l = await line()
-    check("accept: it has its moment, is not counted as put off, and nothing more is offered today",
-          row("t-worn")["snooze_count"] == 0 and "Fix the shelf" in sum((titles(p) for p in l["ahead"]), [])
-          and l["someday"]["count"] == 1 and l["someday"]["suggestion"] is None, (row("t-worn"), l["someday"]))
-    await undo.run(res["undo_id"])
-    check("accept, undone: as it was, offered again", row("t-worn")["triggers"] == "{}"
-          and (await line())["someday"]["suggestion"], row("t-worn"))
-    res = await act("later")
-    check("later: tomorrow offers another one", (await line())["someday"]["suggestion"] is None)
-    stand(at(16, 19))
-    check("later: not this one for a week", (await line())["someday"]["suggestion"]["id"] != "someday:t-worn")
-    stand(at(15, 17))
-    await undo.run(res["undo_id"])
-    res = await act("drop")
-    check("drop: deleted", row("t-worn") is None)
-    await undo.run(res["undo_id"])
-    check("drop, undone: back with today's offer", row("t-worn") and (await line())["someday"]["suggestion"])
+    check("someday: how many have no time, no card of theirs", l["someday"] == {"count": 2, "late": 0}, l["someday"])
+    fits = [f["title"] for free in l["track"]["free"] for f in free.get("fits", [])]
+    check("someday: they fit the evening's free time", "Fix the shelf" in fits, fits)
 
 
 def test_trains():
@@ -311,7 +284,6 @@ def test_trains():
 async def main():
     seed()
     shown = await test_line()
-    shown["someday"]["suggestion"] = None  # whose turn it is changes with the seed: the clients' tests make their own
     n = 0
     for e in shown["earlier"]["entries"]:  # their ids are random
         if e.get("answers"):

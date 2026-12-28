@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from core import clock, speak, speak_store, undo
 from core.addons.hooks import MOMENT, NEVER, NOW, QUIET, SayKind
 from core.db import connection
-from core.speak_store import DROPPED, HELD, MESSAGES, PER_DAY_MAX, SAID, URGENT
+from core.speak_store import DROPPED, HELD, MESSAGES, PER_DAY_MAX, URGENT
 from core.users import User
 
 USEFUL, KNEW, LATER, LESS, OPEN = "useful", "knew", "later", "less", "open"
@@ -190,13 +190,3 @@ def offers(user: User) -> List[Tuple[str, SayKind, int, int]]:
                 if last.count(USEFUL) >= OFFER_USEFUL:
                     out.append((name, k, last.count(USEFUL), len(last)))
     return out
-
-
-def week_line(user: User, now: datetime.datetime) -> str:
-    """The weekly review's line on what Dana told ``user`` by herself: "" when it was nothing."""
-    rows = speak_store.listed(user, states=(SAID,), since=now - datetime.timedelta(days=7))
-    if not rows:
-        return ""
-    useful, knew = (sum(1 for r in rows if r["answer"] == a) for a in (USEFUL, KNEW))
-    said = [w for n, w in ((useful, f"{useful} useful"), (knew, f"{knew} you knew")) if n]
-    return f"Dana told you {len(rows)} thing{'s' if len(rows) != 1 else ''}" + (f": {', '.join(said)}" if said else "")

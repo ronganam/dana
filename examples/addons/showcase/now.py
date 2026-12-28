@@ -1,6 +1,5 @@
 """The ``showcase`` composer hooks (a module the manifest names in ``modules=``): a Now card and
-its action, a day item, what Dana reads when she goes over everything, what happened today, a briefing section,
-a weekly-review section and its action, search results, a self-check, context for a chat about a plant, a named capability and a
+its action, a day item, what Dana reads when she goes over everything, what happened today, a briefing section, search results, a self-check, context for a chat about a plant, a named capability and a
 dashboard widget.
 
 Composer hooks are plain functions (the composers call them in a worker thread);
@@ -104,31 +103,6 @@ def briefing_section(user: User, ctx: BriefingContext) -> Optional[Section]:
     if not due:
         return None
     return Section(data={"thirsty": due}, points=[f"Water {', '.join(due)}"], counts={"thirsty_plants": len(due)})
-# --- end ---
-
-
-# --- reference: review ---
-@addon.review("plants")
-def review_section(user: User, ctx: BriefingContext) -> Optional[Section]:
-    """The weekly review: plants not watered for two weeks, to keep or forget."""
-    cutoff = ctx.now - datetime.timedelta(days=14)
-    stale = [p for p in store.plants(user)
-             if p["last_watered"] and datetime.datetime.fromisoformat(p["last_watered"]) < cutoff]
-    if not stale:
-        return None
-    return Section(data={"stale_plants": len(stale)},
-                   items=[{"ref": str(p["id"]), "type": "plant", "title": p["name"],
-                           "why": "Not watered for two weeks", "facts": {"every_days": p["every_days"]}}
-                          for p in stale])
-
-
-@addon.review_action("plant", ("forget",))
-async def apply_review(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                       today: datetime.date) -> str:
-    """Apply the review's decision on a plant item: ``forget`` it (``keep`` changes nothing)."""
-    if action == "forget" and str(item.get("ref", "")).isdigit() and store.remove(user, int(item["ref"])):
-        return f"Forgot {item.get('title')}"
-    return "Kept"
 # --- end ---
 
 

@@ -49,8 +49,6 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("news", ("news",), ""),
     ("still_true", ("says",), ""),
     ("briefing", ("briefing",), ""),
-    ("review", (), "review_action"),
-    ("review_action", ("review",), ""),
     ("search", ("search",), ""),
     ("selfcheck", ("selfcheck",), ""),
     ("fix", ("fix",), ""),
@@ -270,7 +268,7 @@ def render() -> str:
             out.append(example(key, found))
     out.append("## Hooks\n")
     out.append("Declared with a decorator on the `addon` object, in any module the loader imports. Composer "
-               "hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; "
+               "hooks (`now_cards`, `day_items`, `day_past`, `glance`, `search`, `selfcheck`, `context*`) are plain functions; "
                "jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `news`, "
                "`provide`, "
                "`widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across "
