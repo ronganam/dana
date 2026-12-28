@@ -95,11 +95,7 @@ def suggestion_card(user: Optional[User], ref_id: str) -> Dict[str, Any]:
         raise LookupError("Suggestion not found")
     p = s["payload"]
     emoji = {"event": "📅", "alert": "🔐"}.get(s["kind"], "✅")
-    if s.get("source_type") == "notification":
-        subtitle_bits = [f"From a {(s.get('notification') or {}).get('app_name') or 'phone'} notification"]
-    else:
-        contact = (s.get("call") or {}).get("contact") or "the call"
-        subtitle_bits = [f"From call with {contact}"]
+    subtitle_bits = [f"From call with {(s.get('call') or {}).get('contact') or 'the call'}"]
     if s["kind"] == "task":
         if p.get("due_date"):
             subtitle_bits.append(f"due {p['due_date']}")
@@ -169,14 +165,11 @@ def suggestion_prompt(user: Optional[User], ref: str) -> Optional[str]:
     if not s:
         return None
     who = user_profile.for_user(user)
-    if s.get("source_type") == "notification":
-        source_title, source_block = "Opened from a notification suggestion", _notification_block(user, s["source_id"])
-    else:
-        source_title, (_, source_block) = "Opened from a call suggestion", call_block(user, s["call_id"])
+    _, source_block = call_block(user, s["call_id"])
     state_line = {"pending": "still pending", "accepted": f"ALREADY ACCEPTED ({s.get('result_ref')})",
                   "dismissed": "dismissed"}.get(s["status"], s["status"])
     return (
-        f"## {source_title}\n"
+        "## Opened from a call suggestion\n"
         f"{who.first_name} opened this chat from suggestion {s['id']} ({state_line}): {suggestion_line(s)}.\n"
         f"Full suggestion JSON: {json.dumps(s['payload'], ensure_ascii=False)}\n"
         f"Help {who.obj} adjust it. When {who.pronoun} {who.agree('asks', 'ask')} to create/add it (or "
@@ -192,13 +185,11 @@ def suggestion_prompt(user: Optional[User], ref: str) -> Optional[str]:
 
 def notification_prompt(user: Optional[User], ref: str) -> str:
     who = user_profile.for_user(user)
-    pending = phone_suggestions.list_suggestions(user, "pending", source="notification", source_id=ref)
-    sugg = "\n".join(f"- {s['id']}: {suggestion_line(s)}" for s in pending) or "- (none)"
     return (
         "## Opened from a phone notification\n"
-        f"{who.first_name} opened this chat from notification {ref}. Answer about it directly. To take a pending "
-        "suggestion use accept_call_suggestion; for a new task use add_task.\n"
-        f"Pending suggestions:\n{sugg}\n\n### The notification\n{_notification_block(user, ref)}"
+        f"{who.first_name} opened this chat from notification {ref}. Answer about it directly; for a new "
+        "task use add_task.\n"
+        f"\n### The notification\n{_notification_block(user, ref)}"
     )
 
 

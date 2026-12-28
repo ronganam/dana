@@ -336,10 +336,10 @@ async def test_tracked() -> None:
     check("…and a rule change does not put it back", note_row(n1)["bucket"] == "normal")
 
     with get_db_connection() as conn:
-        suggest.add_suggestions(conn, ROBIN, n1, [
+        suggest.add_suggestions(conn, ROBIN, "call-1", [
             {"kind": "task_update", "payload": {"title": "The parcel is at locker 12", "task_id": tid}},
             {"kind": "task", "payload": {"title": "Collect the order", "points_at": {"type": "task", "id": tid}}},
-            {"kind": "task", "payload": {"title": "Book the vet for Pepper"}}], source_type="notification")
+            {"kind": "task", "payload": {"title": "Book the vet for Pepper"}}])
         conn.commit()
     with users.acting_as(ROBIN), patch.object(events, "emit", wraps=events.emit) as emitted:
         service.save_task(ROBIN, tid, {"status": "completed"})  # what PUT /api/tasks/{id} does
@@ -359,7 +359,7 @@ async def test_tracked() -> None:
           and sugg["Book the vet for Pepper"][0] == "pending", sugg)
     check("…which is not the user's own decision in the prompts' feedback",
           not any("locker 12" in line or "Collect the order" in line
-                  for lines in call_context.suggestion_feedback(ROBIN).values() for line in lines))
+                  for line in call_context.suggestion_feedback(ROBIN)))
 
     clear(ROBIN)
     n4 = notification(ROBIN, "Your booking at the garage is confirmed for Sunday")

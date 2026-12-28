@@ -68,7 +68,7 @@ The first that matches wins (`speak.decide`):
 
 At a moment everything that waits is asked `still_true`, and what holds goes out as **one** message ("3 things"). When the day's number is used up it waits for one more moment, then is only shown; one whose `by` is still ahead goes on waiting, and is said as one that cannot wait (rule 8) when its last moment before `by` has come. While a briefing is being written nothing is said at a moment, also when it began after `still_true` was asked: the briefing says it, or the next moment does. Each moment is used once, also across a restart (`system_marks`, `speak:<user id>:<moment>`; they go with the user). `speak.tick(user)` does this every minute.
 
-A **briefing** that was never delivered told nothing: what waited is then said at the first moment. The briefing's section is `noticed`: up to 6 things that waited, each its own point before those the model writes, and one last point, "Also noticed: …", with the quiet ones of the last 2 days the user has not seen (the evening edition has only that one). *Seen* means told in a delivered briefing, answered or opened.
+A **briefing** that was never delivered told nothing: what waited is then said at the first moment. The briefing's section is `noticed`: up to 6 things that waited, each its own point before those the model writes, and one last point, "Also noticed: …", with the quiet ones of the last 2 days the user has not seen. *Seen* means told in a delivered briefing, answered or opened.
 
 ## Answers
 
@@ -128,7 +128,7 @@ Every other sender goes straight to `core.notify.send` (or the phone's `push`), 
 | `addons/watches/actions.py` | The user's own watches; that a watch was paused because its app is gone | They asked to be told each time; a watch that stopped would be missed |
 | `core/followup.py` | Approvals and what became of them | Dana cannot go on without the answer |
 | `addons/jobs/runner.py`, `addons/browser/agent.py` | A job or a browser task that needs the user or ended | The user started it |
-| `core/briefing.py`, `core/weekly_review.py` | The briefing, the evening edition, the weekly review | They have times of their own, and the briefing says what waited here |
+| `core/briefing.py`, `core/weekly_review.py` | The briefing, the weekly review | They have times of their own, and the briefing says what waited here |
 | `core/briefing.py` | Meeting cards | Tied to the minute the meeting starts, and shown, not told |
 | `addons/phone/notifications/digest.py` | The digest of notifications, on Telegram | At the hours of its setting; the phone's app shows none (what needs the user is there by itself, `docs/shade.md`) |
 | `addons/phone/notifications/escalation.py` | Urgent notifications, said again when not seen | Someone else said it, and it is urgent now |

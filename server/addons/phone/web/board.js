@@ -1,7 +1,7 @@
 /* Board — Messages as columns, for clearing notifications fast on a wide screen (docs/notifications.md, "Board").
  *
  * Every active notification on one screen, in columns grouped by Dana's sort (Needs you / Can wait / Noise /
- * Snoozed, plus Dana's suggestions), app, person, category or age. Click a card to preview it beside the
+ * Snoozed), app, person, category or age. Click a card to preview it beside the
  * columns; select many (click the box, Ctrl/⌘-click, Shift-click a range, a column's box) and act on them at
  * once; drag cards onto another of Dana's columns (moves them: POST /api/notifications/bucket) or onto the
  * action dock that rises while dragging (dismiss, snooze, quiet the app). Everything has its key (? lists them)
@@ -9,7 +9,7 @@
  *   GET  /api/notifications?status=active|snoozed      (+ counts)
  *   POST /api/notifications/status | /snooze | /bucket | /rules   (each with undo)
  *   POST /api/notifications/{id}/act, GET /api/notifications/requests/{rid}   (the phone's buttons)
- *   GET  /api/notifications/summaries | /apps, GET /api/suggestions?source=all
+ *   GET  /api/notifications/summaries | /apps
  */
 (() => {
   "use strict";
@@ -44,7 +44,6 @@
     items: [],
     snoozed: [],
     counts: {},
-    suggestions: [],
     summaries: null,
     rules: [],
     focus: null,           // the card the keyboard is on (and the preview shows)
@@ -145,7 +144,6 @@
   const appName = (n) => n.app_name || (n.package || "").split(".").pop() || "App";
   const person = (n) => n.sender || (n.is_group ? "" : n.conversation) || "";
   const who = (n) => [n.sender, n.conversation && n.conversation !== n.sender ? n.conversation : null].filter(Boolean).join(" · ");
-  const pendingSuggs = (n) => (n.suggestions || []).filter((s) => s.status === "pending");
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const all = () => S.items.concat(S.snoozed);
   const byId = (id) => all().find((n) => n.id === id) || null;
@@ -157,15 +155,13 @@
     S.loading = true;
     try {
       const q = S.q ? `&q=${encodeURIComponent(S.q)}` : "";
-      const [list, snoozed, sugg] = await Promise.all([
+      const [list, snoozed] = await Promise.all([
         api(`/api/notifications?status=active&limit=1000${q}`),
         api(`/api/notifications?status=snoozed&limit=500${q}`).catch(() => ({ items: [] })),
-        api("/api/suggestions?status=pending&source=all").catch(() => null),
       ]);
       S.items = list.items || [];
       S.snoozed = snoozed.items || [];
       S.counts = list.counts || {};
-      S.suggestions = Array.isArray(sugg) ? sugg : sugg ? (sugg.items || sugg.suggestions || []) : [];
       if (S.startActive === null && !S.q) S.startActive = S.counts.active || 0;
       const ids = new Set(all().map((n) => n.id));
       for (const id of [...S.selected]) if (!ids.has(id)) S.selected.delete(id);
@@ -317,7 +313,6 @@
 
   function cardHtml(n, col) {
     const sel = S.selected.has(n.id);
-    const sug = pendingSuggs(n)[0];
     const showApp = !(col.kind === "app") && !(col.kind === "person" && col.isApp);
     const meta = [];
     if (showApp) meta.push(esc(appName(n)));
@@ -345,38 +340,12 @@
         <div class="bd-c-top"><span class="bd-c-title" dir="auto">${esc(title)}</span><span class="bd-c-age">${esc(age(n.posted_at))}</span></div>
         ${meta.length ? `<div class="bd-c-meta" dir="auto">${meta.join(" · ")}</div>` : ""}
         ${n.text && n.text !== title ? `<div class="bd-c-text" dir="auto">${esc(n.text)}</div>` : ""}
-        ${sug ? `<div class="bd-c-sugg" dir="auto">${esc(sug.payload?.title || "A suggestion")}</div>` : ""}
       </div>
       <div class="bd-c-acts">
         <button class="bd-act primary" data-act="dismiss" title="Dismiss (e)"><i data-lucide="check"></i></button>
         ${moveBtns}
       </div>
     </article>`;
-  }
-
-  function suggColumn() {
-    if (S.group !== "sort" || !S.suggestions.length || S.q) return "";
-    const rows = S.suggestions.map((s) => {
-      const p = s.payload || {};
-      const t = window.DanaInboxCore.suggText(s, Date.now());
-      return `<article class="bd-sugg" data-sugg="${esc(s.id)}">
-        <div class="bd-c-top"><span class="bd-c-title" dir="auto">${esc(t.title)}</span></div>
-        <div class="bd-c-meta" dir="auto">${esc(t.line)}</div>
-        ${p.evidence ? `<div class="bd-sugg-ev" dir="auto">“${esc(p.evidence)}”</div>` : ""}
-        <div class="bd-sugg-acts">
-          <button type="button" class="dn-pill small" data-act="sugg-accept">${esc(t.action)}</button>
-          <span class="grow"></span>
-          <button type="button" class="dn-overflow" data-act="sugg-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(t.title)}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>
-        </div>
-      </article>`;
-    }).join("");
-    return `<section class="bd-col bd-col-sugg" data-col="_sugg" style="--col-hue:var(--plum)">
-      <header class="bd-col-head">
-        <div class="bd-col-title"><div class="bd-col-name"><span>Dana suggests</span><span class="bd-count">${S.suggestions.length}</span></div></div>
-        ${S.suggestions.length > 1 ? `<button type="button" class="ibx-link" data-act="sugg-dismiss-all">Dismiss all</button>` : ""}
-      </header>
-      <div class="bd-col-body">${rows}</div>
-    </section>`;
   }
 
   function emptyCol(col) {
@@ -394,7 +363,7 @@
       icons();
       return;
     }
-    if (!S.items.length && !S.snoozed.length && !S.suggestions.length) {
+    if (!S.items.length && !S.snoozed.length) {
       $.board.innerHTML = S.q
         ? `<p class="dn-empty center">Nothing matches “<bdi>${esc(S.q)}</bdi>”.</p>`
         : `<p class="dn-empty center">No notifications waiting${S.cleared ? `: you cleared ${S.cleared}` : ""}.</p>`;
@@ -402,7 +371,7 @@
       return;
     }
     const fit = S.group !== "sort";
-    let html = suggColumn();
+    let html = "";
     for (const col of COLS) {
       const hueVar = col.hue ? `var(--${col.hue})` : col.pkg ? `var(--${hue(col.pkg)})` : `var(--${hue(col.name)})`;
       const droppable = col.kind === "bucket";
@@ -444,7 +413,6 @@
     const n = S.preview && S.focus ? byId(S.focus) : null;
     $.root.classList.toggle("previewing", !!n);
     if (!n) { $.preview.innerHTML = ""; return; }
-    const sug = pendingSuggs(n);
     const sig = n.signals || {};
     const tags = [];
     if (n.priority === "urgent") tags.push('<span class="ibx-tag urgent">Urgent</span>');
@@ -481,9 +449,6 @@
       ${snoozed ? "" : `<div class="bd-pv-block"><div class="ibx-block-label">Sorted as</div>
         <div class="bd-seg small">${["needs_you", "normal", "dismiss"].map((b) => `<button class="bd-seg-btn${n.bucket === b ? " active" : ""}" data-act="bucket" data-bucket="${b}">${BUCKET_NAME[b]}</button>`).join("")}</div></div>`}
       ${phoneHtml(n)}
-      ${sug.length ? `<div class="bd-pv-block"><div class="ibx-block-label">Dana suggests</div>${sug.map((s) => `<div class="bd-sugg inline" data-sugg="${esc(s.id)}" style="--hue:var(--${s.kind === "event" ? "sky" : "plum"})">
-          <div class="bd-c-top"><span class="bd-sugg-dot"></span><span class="bd-c-title" dir="auto">${esc(s.payload?.title || "(untitled)")}</span></div>
-          <div class="bd-sugg-acts"><button class="dn-pill small" data-act="sugg-accept">${s.kind === "event" ? "Add to calendar" : "Create task"}</button><span class="grow"></span><button class="bd-act" data-act="sugg-dismiss" title="Dismiss suggestion"><i data-lucide="x"></i></button></div></div>`).join("")}</div>` : ""}
       <div class="bd-pv-block"><div class="ibx-block-label">Clean up more like this</div>
         <div class="bd-pv-more">
           ${sameApp.length > 1 ? `<button class="bd-more" data-act="select-app"><span>All ${sameApp.length} from ${esc(appName(n))}</span><span class="bd-more-acts"><span data-act="select-app">Select</span><span data-act="clear-app">Dismiss</span></span></button>` : ""}
@@ -523,7 +488,6 @@
   let hoverHide = null;
   let hoverId = null;
   function hoverHtml(n) {
-    const sug = pendingSuggs(n);
     const tags = [];
     if (n.priority === "urgent") tags.push('<span class="bd-hv-tag urgent">Urgent</span>');
     else if (n.priority === "important") tags.push('<span class="bd-hv-tag important">Important</span>');
@@ -535,7 +499,6 @@
       ${n.title ? `<div class="bd-hv-title" dir="auto">${esc(n.title)}</div>` : ""}
       ${n.text ? `<div class="bd-hv-text" dir="auto">${esc(n.text)}</div>` : ""}
       ${n.sub_text ? `<div class="bd-hv-sub" dir="auto">${esc(n.sub_text)}</div>` : ""}
-      ${sug.length ? `<div class="bd-hv-sugg">${sug.map((x) => `<div dir="auto">${esc(x.payload?.title || "A suggestion")}</div>`).join("")}</div>` : ""}
       <div class="bd-hv-tags">${tags.join("")}</div>
       <div class="bd-hv-keys"><span><kbd>Click</kbd> open</span><span><kbd>e</kbd> dismiss</span><span><kbd>s</kbd> snooze</span><span><kbd>x</kbd> select</span></div>`;
   }
@@ -709,36 +672,6 @@
     if (req?.status === "done") setTimeout(() => load({ quiet: true }), 2500);
   }
 
-  async function suggAction(act, id, btn) {
-    const s = S.suggestions.find((x) => x.id === id) || all().flatMap((n) => n.suggestions || []).find((x) => x.id === id);
-    if (act === "sugg-menu") {
-      return A.menu(btn, [
-        { label: "Ask Dana", icon: "sparkles", onSelect: () => suggAction("sugg-ask", id) },
-        { label: "Dismiss", icon: "x", onSelect: () => suggAction("sugg-dismiss", id) },
-      ], { label: "Suggestion actions" });
-    }
-    try {
-      if (act === "sugg-accept") {
-        await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: {} });
-        toast(s?.kind === "event" ? `Added ‘${s?.payload?.title || "it"}’ to your calendar` : `Added ‘${s?.payload?.title || "it"}’`);
-      } else if (act === "sugg-dismiss") {
-        S.suggestions = S.suggestions.filter((x) => x.id !== id);
-        render();
-        await api(`/api/suggestions/${encodeURIComponent(id)}/dismiss`, { body: {} });
-        toast("Suggestion dismissed");
-      } else if (act === "sugg-ask") return askDana("suggestion", id);
-    } catch (e) { toast(`Failed: ${e.message}`); }
-    load({ quiet: true });
-  }
-  async function dismissAllSuggs() {
-    const ids = S.suggestions.map((s) => s.id);
-    if (!ids.length || !confirm(`Dismiss all ${ids.length} suggestions?`)) return;
-    S.suggestions = [];
-    render();
-    try { await api("/api/suggestions/bulk", { body: { ids, action: "dismiss" } }); toast(`${plural(ids.length, "suggestion")} dismissed`); } catch (e) { toast(`Failed: ${e.message}`); }
-    load({ quiet: true });
-  }
-
   function snoozeChoices() {
     const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d; };
     const now = new Date();
@@ -820,9 +753,6 @@
     const act = actEl?.dataset.act;
     const colEl = t.closest(".bd-col");
     const col = colEl && COLS.find((c) => c.key === colEl.dataset.col);
-    const sugg = t.closest("[data-sugg]")?.dataset.sugg;
-    if (sugg && act) return suggAction(act, sugg, actEl);
-    if (act === "sugg-dismiss-all") return dismissAllSuggs();
     if (col && t.closest(".bd-col-head")) {
       if (act === "col-select") {
         const ids = col.items.map((n) => n.id);
@@ -863,8 +793,6 @@
     if (!b) return;
     const n = byId(S.focus);
     const act = b.dataset.act;
-    const sugg = b.closest("[data-sugg]")?.dataset.sugg;
-    if (sugg) return suggAction(act, sugg, b);
     if (act === "pv-close") { S.preview = false; return render(); }
     if (!n) return;
     const sameApp = () => S.items.filter((x) => x.package === n.package).map((x) => x.id);

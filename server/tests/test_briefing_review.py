@@ -1,4 +1,4 @@
-"""The briefing's editions and the weekly review's sections (docs/people.md), per user.
+"""The briefing's facts and the weekly review's sections (docs/people.md), per user.
 
 Robin has the phone (a paired phone: a device a channel reaches) and tasks;
 Gal has the phone add-on and tasks but only a browser signed in; Maya has
@@ -6,14 +6,9 @@ tasks only. No model is configured, so both are their plain versions; the
 phone's pushes are captured at ``core.notify``.
 
 Checks: who gets one composed on their own (``notify.has_device_channel``,
-``briefing.reachable``: Robin, not Gal or Maya); its own lines (what could not be read,
-once per outage; how many answers are ready, when it changed); since yesterday (a section's
-line said yesterday drops, a changed number stays, a section with only old
-lines is named unchanged and its data left out of the prompt; the plain
-version says only what changed); the evening edition (its setting, GET / PUT
-``/api/briefing/settings`` per user, made once the time has come for reachable
-users only, speaking for tomorrow, delivered as a notification, read with
-``?edition=evening``); the weekly review (the tasks section capped at its
+``briefing.reachable``: Robin, not Gal or Maya); what could not be read, said once per outage; the facts (a line
+given yesterday drops, what is dated soon is said at 3 days and the day before, a point of the model naming no fact is
+dropped, at most three); what Dana suggests, attached when read and a line each in the push; the weekly review (the tasks section capped at its
 ``max_items`` with the rest counted, every item with its actions, snooze for
 two weeks keeps it out of the next review, a new review supersedes the
 pending one of an earlier week, the schedule skips a user with nothing to
@@ -50,7 +45,7 @@ addons_bootstrap.bootstrap()
 from core import briefing, briefing_api, clock, devices, notify, undo, weekly_review  # noqa: E402
 from addons.phone import push as phone_push  # noqa: E402
 from addons.tasks import service  # noqa: E402
-from core.addons import Addon, Unread, store  # noqa: E402
+from core.addons import Addon, Soon, Unread, store  # noqa: E402
 from core.addons.hooks import Section  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
@@ -141,122 +136,92 @@ def test_reachable() -> None:
           and not weekly_review.reachable(MAYA))
 
 
-# --- 2. Since yesterday -------------------------------------------------------------------------
+# --- 2. The facts -------------------------------------------------------------------------------
 
-def test_since_yesterday() -> None:
-    parts = {"tasks": Section({"due": 3}, points=["3 tasks due today", "Pay rent is overdue"]),
-             "inbox": Section({"needs_you": 2}, points=["2 notifications need you"]),
-             "quiet": Section({}, points=[])}
-    before = {"data": {"section_points": {"tasks": ["2 tasks due today", "Pay rent is overdue"],
-                                          "inbox": ["2 notifications need you"]}}}
-    changed, unchanged = briefing.since_yesterday(parts, before)
-    check("since yesterday: a changed number stays, a line said yesterday drops, in section order",
-          changed == ["3 tasks due today"], changed)
-    check("since yesterday: a section with only old lines is unchanged (an empty one is not)",
-          unchanged == ["inbox"], unchanged)
-    check("since yesterday: with no briefing yesterday everything is new",
-          briefing.since_yesterday(parts, None) == (["3 tasks due today", "Pay rent is overdue",
-                                                     "2 notifications need you"], []))
-    d = {"date": TODAY.isoformat(), "weekday": "Monday", "edition": "morning", "calendar_ok": True,
-         "tasks": {"due": 3}, "inbox": {"needs_you": 2}, "changed": changed, "yesterday": ["Old line"],
-         "section_points": {}, briefing.SECTIONS: parts, briefing.UNCHANGED: unchanged}
+SOON = datetime.date(2026, 12, 9)
+
+
+def test_facts() -> None:
+    parts = {"tasks": Section({"due": [{"id": "t1", "title": "Pay rent"}]}, points=["Due today: Pay rent", "Due today: Old one"],
+                              soon=[Soon("t2", "Use the voucher", "2026-12-12"), Soon("t3", "Far away", "2026-12-14")]),
+             "waited": Section({"items": []}, first=["Word for word"])}
+    got = briefing.facts(parts, {"tasks": ["Due today: Old one"]}, [], SOON)
+    check("facts: a line given yesterday drops, what is soon enough is said with its day, a section with its own lines gives none",
+          [f["text"] for f in got] == ["Due today: Pay rent", "Use the voucher, in 3 days, on Saturday"]
+          and [f["about"]["id"] for f in got] == ["t1", "t2"], got)
+    mark = got[1]["mark"]
+
+    def soon(days: int, said: List[str]) -> List[str]:
+        return [f["text"] for f in briefing.facts({"tasks": Section(soon=parts["tasks"].soon[:1])}, {}, said, SOON + datetime.timedelta(days=days))]
+
+    check("facts: said at 3 days, it waits for the day before", soon(1, [mark]) == []
+          and soon(2, [mark]) == ["Use the voucher, tomorrow"] and soon(3, [mark]) == [])
+    check("facts: one that was not said is offered again", soon(1, []) == ["Use the voucher, in 2 days, on Saturday"])
+    many = [{"text": f"Fact {n}", "about": {"section": "tasks", "id": str(n)}, "mark": f"m{n}"} for n in range(1, 6)]
+    d = {"date": "2026-12-09", "weekday": "Wednesday", "calendar_ok": True, "events": [], briefing.FACTS: many, briefing.SECTIONS: parts}
     plain = briefing.plain_briefing(d)
-    check("plain: only what changed", plain["points"] == ["3 tasks due today"], plain)
-    check("plain: nothing changed says so",
-          briefing.plain_briefing({**d, "changed": []})["points"] == ["Nothing new since yesterday"])
+    check("plain: the first three, remembered as said", plain["points"] == ["Fact 1", "Fact 2", "Fact 3"] and plain["marks"] == ["m1", "m2", "m3"], plain)
     prompt = briefing.briefing_prompt(d, ROBIN)
-    check("prompt: the unchanged section named, its data left out; the new lines lead",
-          "Unchanged since yesterday's briefing (do not mention them): inbox" in prompt
-          and '"needs_you"' not in prompt and '"due": 3' in prompt and "3 tasks due today" in prompt
-          and "Old line" in prompt, prompt[:600])
-    evening = briefing.briefing_prompt({**d, "edition": "evening", "for_date": "2026-12-06", "open_loops": 4}, ROBIN)
-    check("prompt: the evening edition speaks of tomorrow and the open loops",
-          "evening note for tomorrow" in evening and "open_loops" in evening, evening[:300])
-    late = datetime.datetime(2026, 12, 5, 21, 30, tzinfo=NOW.tzinfo)
-    check("speaks_for: the evening's sections speak for the next morning",
-          briefing.speaks_for(late, "evening") == datetime.datetime(2026, 12, 6, 8, 0, tzinfo=NOW.tzinfo)
-          and briefing.speaks_for(late, "morning") == late)
+    check("prompt: the facts numbered; what is said word for word is not there", "2. Fact 2" in prompt and "Word for word" not in prompt, prompt[-900:])
 
 
-async def test_gather_twice() -> None:
-    add_overdue(ROBIN, "File the tax form")
-    first = await briefing.gather(ROBIN)
-    pts = first["section_points"]
-    check("gather: Robin's sections have lines to say", any(pts.values()), pts)
-    with get_db_connection() as conn:
-        conn.execute("INSERT INTO briefings (user_id, date, edition, headline, points, data, trigger, created_at) "
-                     "VALUES (?, ?, 'morning', 'Yesterday', '[\"Old\"]', ?, 'wake', ?)",
-                     (ROBIN.id, (TODAY - datetime.timedelta(days=1)).isoformat(),
-                      json.dumps({"section_points": pts}), NOW.isoformat()))
-        conn.commit()
-    again = await briefing.gather(ROBIN)
-    check("gather: the same lines as yesterday's → nothing changed, those sections unchanged",
-          again["changed"] == [] and set(again[briefing.UNCHANGED]) == {k for k, v in pts.items() if v}
-          and again["yesterday"] == ["Old"], (again["changed"], again[briefing.UNCHANGED]))
-    b = await briefing.build_and_store(ROBIN, "wake")
-    check("the stored briefing says nothing is new (plain)", b["points"] == ["Nothing new since yesterday"]
-          and b["edition"] == "morning", b["points"])
-    gals = await briefing.gather(GAL)
-    check("Gal's yesterday is not Robin's", gals["yesterday"] == [], gals["yesterday"])
+async def test_model() -> None:
+    offered = [{"text": t, "about": {"section": "tasks", "id": i}, "mark": m} for t, i, m in (("One", "a", ""), ("Two", "b", "k"))]
+    d = {"date": "2026-12-09", "weekday": "Wednesday", "events": [], briefing.FACTS: offered, briefing.SECTIONS: {}}
+
+    async def answer(*a: Any, **kw: Any) -> Dict[str, Any]:
+        return {"headline": "Quiet day.", "points": [{"text": "- You have 5 things.", "facts": []}, {"text": "Two.", "facts": [2]},
+                                                     {"text": "Nine", "facts": [9]}]}
+
+    with patch.object(briefing.llm, "configured", lambda *_: True), patch.object(briefing.llm, "complete_json", answer):
+        got = await briefing.compose(d, ROBIN)
+    check("the model's: a point that names no fact is dropped, the rest know what they are about and what was said",
+          got == {"headline": "Quiet day", "points": ["Two"], "about": [{"section": "tasks", "id": "b"}], "marks": ["k"], "model": True}, got)
 
 
-probe = Addon("probe", title="Probe", description="A calendar and answers")
-READ: Dict[str, Any] = {"unread": False, "answers": None}
+probe = Addon("probe", title="Probe", description="A calendar, a date and an idea")
+READ: Dict[str, Any] = {"unread": False, "soon": []}
 
 
 @probe.briefing("events", default=[], rank=20)
 def _events(user: Any, ctx: Any) -> Any:
     if READ["unread"]:
         raise Unread("Your calendar")
-    return Section([])
+    return Section([], soon=READ["soon"])
 
 
-@probe.provide("ready_answers")
-def _ready(user: Any) -> Any:
-    return READ["answers"]
+@probe.provide("day_ideas")
+def _ideas(user: Any, now: Any) -> Dict[str, Any]:
+    return {"count": 1, "new": 1, "items": [{"id": "i1", "title": "Tell Gal Friday works", "why": "Gal asked", "steps": []}], "later": [], "reasons": []}
 
 
-async def test_own_lines() -> None:
+async def test_mornings() -> None:
     noa = users.create("Noa")
     store.connect(noa, "probe")
 
-    async def morning(days: int, unread: bool, answers: Any, edition: str = "morning") -> Dict[str, Any]:
-        READ.update(unread=unread, answers=answers)
+    async def said(days: int, unread: bool = False) -> List[str]:
+        READ.update(unread=unread)
         with patch.object(clock, "now", lambda: NOW + datetime.timedelta(days=days)):
-            return await briefing.build_and_store(noa, "wake", edition)
+            return (await briefing.build_and_store(noa, "wake"))["points"]
 
-    async def said(*args: Any) -> List[str]:
-        return (await morning(*args))["points"]
-
-    nothing, cal = ["Nothing new since yesterday"], "Your calendar could not be read"
-    check("own lines: an ordinary morning stays one line", await said(10, False, 0) == nothing)
-    b = await morning(11, True, 2)
-    check("own lines: what could not be read, and the answers that are ready, each about its section; no clear calendar",
-          b["points"] == [cal, "2 answers are ready"] and [a["section"] for a in b["about"]] == ["events", "loops"]
-          and "clear calendar" not in b["headline"], b)
-    check("own lines: made again the same morning they stay", await said(11, True, 2) == [cal, "2 answers are ready"])
-    check("own lines: said once per outage and while the number is the same, in either edition",
-          await said(11, True, 2, "evening") == nothing and await said(12, True, 2) == nothing)
-    check("own lines: read again, then not: said again; another number is said",
-          await said(13, False, 1) == ["1 answer is ready"] and await said(14, True, 1) == [cal])
-    d = await briefing.gather(noa)
-    check("own lines: the model gets neither", cal not in briefing.briefing_prompt(d, noa)
-          and "ready_answers" not in briefing.briefing_prompt(d, noa))
-    READ.update(unread=False, answers=None)
+    cal = "Your calendar could not be read"
+    check("an ordinary morning says nothing more than its headline", await said(10) == [])
+    check("what could not be read is said, also when made again the same morning", await said(11, True) == [cal] == await said(11, True))
+    check("what could not be read: once per outage", await said(12, True) == [] and await said(13) == [] and await said(14, True) == [cal])
+    READ["soon"] = [Soon("v", "Voucher", (NOW + datetime.timedelta(days=23)).date().isoformat())]
+    check("soon: at 3 days, not at 2, the day before, not on the day", [len(await said(n)) for n in (19, 20, 21, 22, 23)] == [0, 1, 0, 1, 0])
+    b = briefing.get_day(noa, (NOW + datetime.timedelta(days=22)).date().isoformat())
+    check("the stored briefing keeps no ideas", b is not None and "ideas" not in b and b["about"] == [{"section": "events", "id": "v"}], b)
+    with_them = await briefing.with_ideas(noa, b)
+    pushed = briefing.push_payload(with_them, {"due": 2})
+    check("the ideas come with it as they are, and in the push a line each",
+          [i["id"] for i in with_them["ideas"]] == ["i1"] and pushed["points"][-1] == "Tell Gal Friday works"
+          and pushed["ideas"] == [{"id": "i1", "title": "Tell Gal Friday works", "why": "Gal asked"}] and pushed["due"] == 2, pushed)
+    READ.update(unread=False, soon=[])
 
 
 async def test_points_and_live(client: Any) -> None:
-    d = {"date": "x", "events": [{"title": "Dentist", "time": "11:00"}], "weather": {"condition": "rain"},
-         "tasks": {"due": [{"id": "t1", "title": "Pay rent"}]}, "money": {"due": [{"label": "Rent"}]}}
-    points, about = briefing.sourced_points(
-        ["- Dentist at 11:00.", "", "Pay the rent", "Rain", "Rent is due", "A thought"],
-        ["events/Dentist", "", "tasks/t1", "weather/noon", "money/Rent", "date/x"], d)
-    check("points: cleaned, each naming its section and the item it is about (an unknown one named empty)",
-          points == ["Dentist at 11:00", "Pay the rent", "Rain", "Rent is due", "A thought"]
-          and [(a["section"], a["id"]) for a in about] == [("events", "Dentist"), ("tasks", "t1"), ("weather", ""),
-                                                           ("money", "Rent"), ("", "")], (points, about))
-    check("points: a model without sources still gives its points",
-          briefing.sourced_points(["One"], None, d) == (["One"], [{"section": "", "id": ""}]))
+    d = {"events": [{"title": "Dentist", "time": "11:00"}]}
     was, less = {"tasks": {"due": [{"id": "a"}, {"id": "b"}]}}, {"tasks": {"due": [{"id": "b"}]}}
     swapped = {"tasks": {"due": [{"id": "b"}, {"id": "c"}]}}
     at = {"section": "tasks", "id": "a"}
@@ -272,7 +237,7 @@ async def test_points_and_live(client: Any) -> None:
     now = {t["id"] for t in live["data"]["tasks"]["due"]}
     check("live=1: what was done since is gone, the words stay, nothing is stored",
           (tid in was or len(was) >= 3) and tid not in now and live["headline"] == body["headline"] and live["refreshed_at"]
-          and len(body["about"]) == len(body["points"])
+          and len(body["about"]) == len(body["points"]) and body["ideas"] == []
           and "refreshed_at" not in briefing.get_today(ROBIN), (was, now))
 
 
@@ -305,49 +270,7 @@ async def test_review_undo() -> None:
         conn.commit()
 
 
-# --- 3. The evening edition ---------------------------------------------------------------------
-
-async def test_evening(client: TestClient) -> None:
-    check("evening: off by default", briefing.evening_time(ROBIN) == "")
-    try:
-        briefing.set_evening_time(ROBIN, "25:00")
-        check("evening: a bad time is refused", False)
-    except ValueError:
-        check("evening: a bad time is refused", True)
-    r = await client.put("/api/briefing/settings", json={"evening": "21:00"}, headers=auth(ROBIN))
-    check("PUT /api/briefing/settings sets the time", r.status == 200 and (await r.json()) == {"evening": "21:00"})
-    r = await client.put("/api/briefing/settings", json={"evening": "late"}, headers=auth(ROBIN))
-    check("PUT with a bad time → 400", r.status == 400)
-    r = await client.get("/api/briefing/settings", headers=auth(GAL))
-    check("GET /api/briefing/settings is per user (Gal's is off)", r.status == 200 and (await r.json())["evening"] == "")
-    await client.put("/api/briefing/settings", json={"evening": "21:00"}, headers=auth(GAL))
-    r = await client.get("/api/briefing/settings", headers=auth(MAYA))
-    check("settings: Maya gets no briefing → 403", r.status == 403)
-
-    early = NOW.replace(hour=20, minute=0)
-    check("evening: nothing before the time", await briefing.evening_once(early) == {})
-    PUSHED.clear()
-    late = NOW.replace(hour=21, minute=5)
-    made = await briefing.evening_once(late)
-    check("evening: made once the time came, for Robin (Gal set one but nothing reaches her phone)",
-          made == {ROBIN.id: True}, made)
-    b = briefing.get_today(ROBIN, "evening")
-    check("evening: stored as its own edition, speaking for tomorrow, delivered as a notification",
-          b is not None and b["edition"] == "evening"
-          and b["data"]["for_date"] == (TODAY + datetime.timedelta(days=1)).isoformat()
-          and b["headline"].startswith("Tomorrow") and b["delivered_at"]
-          and PUSHED == [(ROBIN.id, "briefing-evening", b["headline"])], (b, PUSHED))
-    check("evening: the morning's is still there", briefing.get_today(ROBIN, "morning") is not None)
-    check("evening: not made twice", await briefing.evening_once(late) == {})
-    r = await client.get("/api/briefing/today?edition=evening", headers=auth(ROBIN))
-    body = await r.json()
-    check("GET /api/briefing/today?edition=evening", r.status == 200 and (body.get("briefing") or body).get("edition")
-          == "evening", body)
-    r = await client.get("/api/briefing/today?edition=noon", headers=auth(ROBIN))
-    check("GET with an unknown edition → 400", r.status == 400)
-
-
-# --- 4. The weekly review -----------------------------------------------------------------------
+# --- 3. The weekly review -----------------------------------------------------------------------
 
 async def test_review() -> None:
     ids = [add_overdue(ROBIN, f"Overdue chore {i}", days=2 + i) for i in range(18)]
@@ -356,7 +279,7 @@ async def test_review() -> None:
     shown = [i for i in c["items"] if i["section"] == "tasks"]
     check("review: the tasks section capped at its max_items, the rest counted, its title",
           tasks is not None and tasks["title"] == "Tasks" and len(shown) == 15 and tasks["count"] == 15
-          and tasks["more"] == 4, tasks)
+          and tasks["more"] == 3, tasks)
     first = await weekly_review.generate(ROBIN, week="2026-W40")
     check("review: every item carries its actions, snooze and keep last", first["items"] and all(
         i["actions"][-2:] == ["snooze", "keep"] and "reschedule" in i["actions"] for i in first["items"]),
@@ -492,12 +415,11 @@ async def test_passed_over_and_worn_out() -> None:
 
 async def main() -> None:
     test_reachable()
-    test_since_yesterday()
-    await test_gather_twice()
-    await test_own_lines()
+    test_facts()
+    await test_model()
+    await test_mornings()
     async with TestClient(TestServer(build_app())) as client:
         await test_points_and_live(client)
-        await test_evening(client)
     await test_review_undo()
     await test_review()
     await test_schedule()

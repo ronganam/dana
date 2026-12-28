@@ -52,7 +52,7 @@ from typing import Any, Dict, List, Optional
 
 from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, shade, undo, undoable
 from core import authorship, user_locale
-from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
+from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, Soon, WidgetContext
 from core.addons import helpers, registry, scheduler
 from core.db import connection
 from core.text import untrusted
@@ -604,14 +604,8 @@ def _briefing(user: User, today: str) -> Section:
     data = {"due": due, "high_priority": [authorship.item_of(r, {"id": r["id"], "title": r["title"]},
                                                              service.TEXT_COLUMNS) for r in high],
             "reminders_today": timed[:6]}
-    overdue = [x for x in due if x["overdue"]]
     today_due = [x for x in due if not x["overdue"]]
-    points = []
-    if today_due:
-        points.append("Due today: " + ", ".join(x["title"] for x in today_due[:3]))
-    if overdue:
-        points.append(f"{len(overdue)} overdue: " + ", ".join(x["title"] for x in overdue[:2]))
-    return Section(data, points=points, headline=f", {len(today_due)} due" if today_due else "",
+    return Section(data, points=[f"Due today: {x['title']}" for x in today_due[:3]], headline=f", {len(today_due)} due" if today_due else "",
                    counts={"due": len(today_due)})
 
 
@@ -687,8 +681,19 @@ def _review(user: User, now: datetime.datetime) -> Section:
 
 @addon.briefing("tasks", counts=("due",))
 def briefing_section(user: User, ctx: BriefingContext) -> Section:
-    """Due or overdue tasks, high priority ones, today's reminders."""
-    return _briefing(user, ctx.today)
+    """What is due today; overdue tasks, high priority ones and today's reminders in its data; ``soon``: what is due in
+    the next days, but for low priority."""
+    section = _briefing(user, ctx.today)
+    where, args = service.visible_sql(user, "")
+    until = (ctx.now.date() + datetime.timedelta(days=max(briefings.REACH))).isoformat()
+    with connection() as conn:
+        rows = conn.execute("SELECT id, title, due_date, written_by_app, app_text FROM tasks WHERE status = 'needs_action' "
+                            f"AND substr(due_date, 1, 10) > ? AND substr(due_date, 1, 10) <= ? AND priority != 'low' AND {where} "
+                            "ORDER BY due_date LIMIT 5", (ctx.today, until, *args)).fetchall()
+    section.data["soon"] = [authorship.item_of(r, {"id": r["id"], "title": r["title"], "due_date": r["due_date"][:10]},
+                                               service.TEXT_COLUMNS) for r in rows]
+    section.soon = [Soon(str(r["id"]), f"Due: {r['title']}", r["due_date"][:10]) for r in rows]
+    return section
 
 
 # The morning's briefing shows on the Reminders widget until this hour.

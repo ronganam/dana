@@ -11,7 +11,7 @@ the background jobs):
 
   chat           ``MODEL``                                   Telegram, triggers, small helpers
   calls          ``CALL_ANALYSIS_MODEL`` → ``BACKGROUND_MODEL``  call analysis
-  notifications  ``NOTIFICATION_MODEL``  → ``BACKGROUND_MODEL``  suggestion extraction + Inbox summaries
+  notifications  ``NOTIFICATION_MODEL``  → ``BACKGROUND_MODEL``  triage when TypeSafe is not set + Inbox summaries
   briefs         ``BRIEFING_MODEL``      → ``BACKGROUND_MODEL``  people briefs, wake briefing, weekly review
   shopping       ``SHOPPING_MODEL``      → ``BACKGROUND_MODEL``  shopping-list aisles
   money          ``MONEY_MODEL``         → ``BACKGROUND_MODEL``  transaction categories and merchant names
@@ -96,7 +96,7 @@ _DEFAULTS: Dict[str, str] = {
 # job → effort when neither the caller nor the purpose sets one (see effort_for). The chat
 # job's helpers (task emoji/group, name matching, summaries) are short and simple.
 _JOB_EFFORT: Dict[str, str] = {"chat": "low", "search": "medium"}
-# Background work (summaries, briefs, triage, extraction, the learner, watch checks) is
+# Background work (summaries, briefs, triage, the learner, watch checks) is
 # simple and frequent: it thinks at low effort unless its purpose says otherwise.
 BACKGROUND_EFFORT = "low"
 # The wait before retrying a failed call, times the attempt (the tests set DANA_LLM_RETRY_SECONDS=0).

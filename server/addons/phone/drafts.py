@@ -207,15 +207,6 @@ def _waiting(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows if not draft_block.is_group(r["channel"], r["chat_id"])]
 
 
-def ready(user: User) -> int:
-    """How many of ``user``'s open questions have an answer ready to send."""
-    with connection() as conn:
-        rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' "
-                            "AND COALESCE(draft, '') != ''",
-                            (user.id,)).fetchall()
-    return sum(1 for r in rows if draft_block.ready(r))
-
-
 def _set(user: User, loop_id: str, **values: Any) -> None:
     with connection() as conn:
         # scoped: the user's own loop
@@ -455,7 +446,7 @@ async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key
     data = {"title": title, "text": text, "tag": tag(loop_id), "channel": "messages", "open": "/loops"}
     # Also with something missing: the text is then what one says for now (style/compose.py), never one with a gap.
     data["answer"] = {"loop_id": loop_id, "to": block["to"], "made_at": block["made_at"], "options": block["options"]}
-    asked = loops._parse(row["opened_at"]) or now
+    asked = loops._parse(row["opened_at"]) or clock.now()
     by = loops.last_moment(row["deadline"]) if due else loops.last_moment(d["by"]) if d.get("by") else None
     return await speak.say(user, speak.Say(
         READY, key=key, title=title, text=row["detail"],

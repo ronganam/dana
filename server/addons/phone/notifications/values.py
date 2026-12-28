@@ -16,9 +16,8 @@ ESCALATE = os.getenv("NOTIFICATION_ESCALATE", "1").strip().lower() not in ("0", 
 ESCALATIONS_PER_HOUR = int(os.getenv("NOTIFICATION_ESCALATIONS_PER_HOUR", "6"))
 DIGEST_TIMES = os.getenv("NOTIFICATION_DIGEST_TIMES", "08:30,20:30")
 ESCALATION_PREFIX = "⚡ Dana:"
-# Only fresh notifications are announced / turned into suggestions.
+# Only fresh notifications are announced.
 ESCALATE_MAX_AGE_SECONDS = int(os.getenv("NOTIFICATION_ESCALATE_MAX_AGE_SECONDS", "900"))
-EXTRACT_MAX_AGE_HOURS = float(os.getenv("NOTIFICATION_EXTRACT_MAX_AGE_HOURS", "12"))
 MAX_BATCH = 200
 STATUSES = ("active", "dismissed", "archived")
 BUCKETS = ("needs_you", "normal", "dismiss")

@@ -57,8 +57,7 @@ def suggestion(user, title: str, source: str = "n1", kind: str = "task", status:
                resolved_at: Optional[str] = None, **payload: Any) -> str:
     with get_db_connection() as conn:
         suggest.add_suggestions(conn, user, source, [{"kind": kind, "payload": {
-            "title": title, "description": "From a WhatsApp notification (Maya):\n“…”", **payload}}],
-                                source_type="notification")
+            "title": title, "description": "From a call with Maya:\n“…”", **payload}}])
         sid = conn.execute("SELECT id FROM call_suggestions WHERE user_id = ? ORDER BY rowid DESC LIMIT 1",
                            (user.id,)).fetchone()[0]
         if status != "pending":
@@ -167,7 +166,7 @@ async def test_screen_typesafe() -> None:
             patch.object(known.llm, "complete_json", fake_llm(Answers({("concert", "concert"): {"same": 0.9, "matter": 0.9}}), llm_calls)):
         s1 = suggestion(ROBIN, "Order two rechargeable soap pumps for Dad", "n1", due_date="2031-03-02",
                         evidence="can you order the soap pumps")
-        left = await known.screen(ROBIN, "notification", "n1")
+        left = await known.screen(ROBIN, "n1")
         r = row(s1)
         check("typesafe: a new item about an open task becomes an update of it",
               r["kind"] == "task_update" and r["status"] == "pending" and r["payload"]["task_id"] == soap, r)
@@ -178,14 +177,14 @@ async def test_screen_typesafe() -> None:
         check("…and screen() counts it as still pending", left == 1, left)
 
         s2 = suggestion(ROBIN, "Renew the passport photos", "n2")
-        await known.screen(ROBIN, "notification", "n2")
+        await known.screen(ROBIN, "n2")
         r = row(s2)
         check("typesafe: surely the same as an open task, nothing new → folded (dismissed, restorable, its reason kept)",
               r["status"] == "dismissed" and r["result_ref"].startswith("known:task:") and r["payload"]["known"]["by"] == "typesafe", r)
 
         old = suggestion(ROBIN, "Buy concert tickets", "n3")
         s3 = suggestion(ROBIN, "Pay for the concert tickets", "n4")
-        await known.screen(ROBIN, "notification", "n4")
+        await known.screen(ROBIN, "n4")
         check("typesafe: an unsettled answer gets the deeper look (the background model)",
               llm_calls == ["suggestion_match"], llm_calls)
         check("…which settles it: the newer suggestion supersedes the pending one",
@@ -206,7 +205,7 @@ async def test_screen_llm_and_failures() -> None:
     calls: List[str] = []
     with patch.object(judges, "api_key", lambda: ""), patch.object(known.llm, "complete_json", fake_llm(ans, calls)):
         s1 = suggestion(ROBIN, "Call the vet about Pickle's shots", "n5")
-        await known.screen(ROBIN, "notification", "n5")
+        await known.screen(ROBIN, "n5")
         check("llm (no TypeSafe key): one call answers the pairs; the item becomes an update",
               calls == ["suggestion_match"] and row(s1)["kind"] == "task_update", (calls, row(s1)))
         calls.clear()
@@ -214,19 +213,19 @@ async def test_screen_llm_and_failures() -> None:
             conn.execute("UPDATE tasks SET created_at = datetime('now', '-3 days') WHERE user_id = ?", (ROBIN.id,))
             conn.commit()
         s2 = suggestion(ROBIN, "Water the plants", "n6")
-        await known.screen(ROBIN, "notification", "n6")
+        await known.screen(ROBIN, "n6")
         check("nothing in common with a task of days ago: no model call, the suggestion stays as it is",
               calls == [] and row(s2)["kind"] == "task" and row(s2)["status"] == "pending", (calls, row(s2)))
         recent = task(ROBIN, "Pick up the parcel")
         ans.table[("package", "parcel")] = {"same": 0.95, "matter": 0.95}
         s2b = suggestion(ROBIN, "Collect the Oak Books package before it is returned", "n6b")
-        await known.screen(ROBIN, "notification", "n6b")
+        await known.screen(ROBIN, "n6b")
         check("no word in common with a task made minutes ago: judged anyway, folded into it when the judge says same",
               calls == ["suggestion_match"] and row(s2b)["status"] == "dismissed"
               and row(s2b)["result_ref"] == f"known:task:{recent}", (calls, row(s2b)))
         suggestion(ROBIN, "Book a haircut", "n7", status="dismissed")
         s3 = suggestion(ROBIN, "Book a haircut for Thursday", "n8")
-        await known.screen(ROBIN, "notification", "n8")
+        await known.screen(ROBIN, "n8")
         check("a repeat of what the user dismissed yesterday is held back (dismissed, known:dismissed:…)",
               row(s3)["status"] == "dismissed" and row(s3)["result_ref"].startswith("known:dismissed:"), row(s3))
 
@@ -234,7 +233,7 @@ async def test_screen_llm_and_failures() -> None:
         raise RuntimeError("model down")
     with patch.object(judges, "api_key", lambda: ""), patch.object(known.llm, "complete_json", down):
         s4 = suggestion(ROBIN, "Book the vet again", "n9")
-        left = await known.screen(ROBIN, "notification", "n9")
+        left = await known.screen(ROBIN, "n9")
         check("a failed judge hides nothing: the suggestion stays pending as it was",
               row(s4)["status"] == "pending" and row(s4)["kind"] == "task" and left == 1, row(s4))
 
@@ -247,7 +246,7 @@ async def test_isolation() -> None:
     with patch.object(judges, "api_key", lambda: ""), \
             patch.object(known.llm, "complete_json", fake_llm(Answers({("cake", "cake"): {"same": 0.95, "matter": 0.95}}), calls)):
         s = suggestion(ROBIN, "Order the birthday cake for Maya", "n10")
-        await known.screen(ROBIN, "notification", "n10")
+        await known.screen(ROBIN, "n10")
     check("isolation: another user's tasks are never compared (nothing asked, stays a task)",
           calls == [] and row(s)["kind"] == "task" and row(s)["status"] == "pending", (calls, row(s)))
 
@@ -261,7 +260,7 @@ async def test_accept_update() -> None:
             patch.object(known.llm, "complete_json", fake_llm(Answers({("insur", "insur"): {"same": 0.5, "matter": 0.9}}), [])):
         sid = suggestion(ROBIN, "Decide on the dog insurance before Thursday's call", "n11", due_date="2031-03-06",
                          evidence="let's talk Thursday")
-        await known.screen(ROBIN, "notification", "n11")
+        await known.screen(ROBIN, "n11")
     check("setup: the suggestion is an update of the task", row(sid)["kind"] == "task_update", row(sid))
     res = await actions.accept_suggestion(ROBIN, sid)
     t = tasks_service.get_task(ROBIN, tid)
@@ -276,7 +275,7 @@ async def test_accept_update() -> None:
     with patch.object(judges, "api_key", lambda: ""), \
             patch.object(known.llm, "complete_json", fake_llm(Answers({("insur", "insur"): {"same": 0.5, "matter": 0.9}}), [])):
         sid2 = suggestion(ROBIN, "Ask the vet which insurance covers Pickle", "n12")
-        await known.screen(ROBIN, "notification", "n12")
+        await known.screen(ROBIN, "n12")
     res = await actions.accept_suggestion(ROBIN, sid2, {"as_new": True})
     new_id = (res.get("task_id") or "")
     t2 = tasks_service.get_task(ROBIN, new_id)
@@ -293,7 +292,7 @@ def test_restore_and_feedback() -> None:
         conn.execute("UPDATE call_suggestions SET result_ref = 'known:task:t9' WHERE id = ?", (folded,))
         conn.commit()
     suggestion(ROBIN, "Pick up the drill from Gal", "n14", status="dismissed")
-    fb = call_context.suggestion_feedback(ROBIN)["notification"]
+    fb = call_context.suggestion_feedback(ROBIN)
     check("feedback: what Dana set aside is not the user's decision", not any("photos" in x for x in fb)
           and any("drill" in x for x in fb), fb)
     check("restore: a folded suggestion comes back to pending", actions.restore_suggestion(ROBIN, folded) is True
@@ -324,7 +323,7 @@ async def test_task_written_by_the_user() -> None:
     with patch.object(judges, "api_key", lambda: ""), patch.object(known.llm, "complete_json", fake_llm(ans, calls)):
         pending = suggestion(ROBIN, "Order two soap pumps for Dad", "n20")
         own = suggestion(ROBIN, "Order soap refills", "n21")
-        tid = tasks_service.create_task(ROBIN, title="🧼 Buy a soap dispenser for Dad", task_links=[("notification", "n21", "origin")])
+        tid = tasks_service.create_task(ROBIN, title="🧼 Buy a soap dispenser for Dad", task_links=[("call", "n21", "origin")])
         folded = await known.on_task_created(ROBIN, tid)
     check("a task the user writes folds the pending suggestion of the same errand into it",
           folded == 1 and row(pending)["status"] == "dismissed" and row(pending)["result_ref"] == f"known:task:{tid}", row(pending))
@@ -348,7 +347,6 @@ async def test_task_written_by_the_user() -> None:
 async def test_extraction_points() -> None:
     """The extraction sees what the user has, numbered, and may point at it; screen() takes it from there."""
     from addons.phone.calls import analysis
-    from addons.phone.notifications import processing
     clear(ROBIN)
     ins = task(ROBIN, "🐶 Get insurance for the dog")
     old = suggestion(ROBIN, "Buy a gift for Maya's housewarming", "n30")
@@ -356,13 +354,9 @@ async def test_extraction_points() -> None:
     refs = ctx["refs"]
     check("context: open tasks and pending suggestions are numbered (t…, s…) with their ids",
           refs.get("t1", {}).get("id") == ins and refs.get("s1", {}).get("id") == old, refs)
-    prompt = processing.build_extraction_prompt(ROBIN, {"id": "n31", "app_name": "WhatsApp", "title": "Maya",
-                                                        "text": "did you sort the policy?"}, ctx)
-    check("the notification prompt lists them by number and asks which one an item is about",
-          "- t1: 🐶 Get insurance for the dog" in prompt and "- s1: Buy a gift for Maya's housewarming" in prompt
-          and "set about to its number" in prompt, prompt[-900:])
     call_prompt = analysis.build_analysis_prompt(ROBIN, "…", {"contact": "Maya"}, ctx)
-    check("…and so does the call analysis prompt", "- t1: 🐶 Get insurance for the dog" in call_prompt
+    check("the call analysis prompt lists them by number and asks which one an item is about",
+          "- t1: 🐶 Get insurance for the dog" in call_prompt and "- s1: Buy a gift for Maya's housewarming" in call_prompt
           and "set about to its number" in call_prompt)
     props = analysis.analysis_schema()["properties"]["action_items"]["items"]["properties"]
     unions = [k for k, v in props.items() if "anyOf" in v or isinstance(v.get("type"), list)]
@@ -376,7 +370,7 @@ async def test_extraction_points() -> None:
     items = norm["action_items"]
     check("normalize: a number from the list becomes the item it names; an unknown number is dropped",
           items[0].get("about") == {"type": "task", "id": ins} and "about" not in items[1], items)
-    rows = suggest.suggestions_from_analysis(ROBIN, {"contact": "Maya"}, norm, origin="From a WhatsApp notification")
+    rows = suggest.suggestions_from_analysis(ROBIN, {"contact": "Maya"}, norm)
     check("suggestions carry the pointer (points_at: type, id)",
           rows[0]["payload"].get("points_at") == {"type": "task", "id": ins}
           and "points_at" not in rows[1]["payload"], rows)
@@ -391,7 +385,7 @@ async def test_extraction_points() -> None:
     ans = Answers({("policy", "insurance"): {"same": 0.8, "matter": 0.9}})
     with patch.object(judges, "api_key", lambda: "ts-key"), patch.object(judges, "send", fake_typesafe(ans)):
         s1 = suggestion(ROBIN, "Sign the policy papers", "n32", points_at={"type": "task", "id": ins})
-        await known.screen(ROBIN, "notification", "n32")
+        await known.screen(ROBIN, "n32")
     check("screen: the pointed task is judged even with no word in common → an update of it",
           ("Sign the policy papers", "Get insurance for the dog") in ans.asked and row(s1)["kind"] == "task_update"
           and row(s1)["payload"]["task_id"] == ins, (ans.asked, row(s1)))
@@ -401,7 +395,7 @@ async def test_extraction_points() -> None:
     with patch.object(judges, "api_key", lambda: "ts-key"), patch.object(judges, "send", down), \
             patch.object(known.llm, "complete_json", down):
         s2 = suggestion(ROBIN, "Pick a wrapping paper", "n33", points_at={"type": "suggestion", "id": old})
-        await known.screen(ROBIN, "notification", "n33")
+        await known.screen(ROBIN, "n33")
     check("screen: judges down, a pointer at a pending suggestion → the newer one supersedes it (both visible)",
           row(old)["status"] == "dismissed" and row(old)["result_ref"] == f"superseded:{s2}"
           and row(s2)["status"] == "pending" and row(s2)["payload"]["known"]["by"] == "extract",
@@ -409,7 +403,7 @@ async def test_extraction_points() -> None:
     with patch.object(judges, "api_key", lambda: "ts-key"), patch.object(judges, "send", down), \
             patch.object(known.llm, "complete_json", down):
         s3 = suggestion(ROBIN, "Water the ferns", "n34", points_at={"type": "task", "id": "not-mine"})
-        await known.screen(ROBIN, "notification", "n34")
+        await known.screen(ROBIN, "n34")
     check("screen: a pointer at something the user does not have is ignored",
           row(s3)["status"] == "pending" and row(s3)["kind"] == "task", row(s3))
 

@@ -1,14 +1,12 @@
-"""WhatsApp suggestions through WAHA (addons/phone/notifications/whatsapp.py): a chat's burst of messages becomes one hidden notification row (with quoted text, transcripts and the chat's history from WAHA) that is triaged and suggested from; the phone's WhatsApp notifications then make no suggestions, and are the only ones escalated; users without WAHA keep the phone path; isolation.
+"""WhatsApp through WAHA (addons/phone/notifications/whatsapp.py): a chat's burst of messages becomes one hidden notification row (with quoted text, transcripts and the chat's history from WAHA) that is triaged and opens the question that waits; the phone's WhatsApp notifications then open none, and are the only ones escalated; users without WAHA keep the phone path; isolation.
 
 Ann has phone + WhatsApp (fake WAHA), Bob has phone only, Carl has WhatsApp
-only. The judge and the extraction model are fakes. Every name, number and
-message is made up.
+only. The judge is a fake. Every name, number and message is made up.
 
-Run: bin/test test_whatsapp_suggestions
+Run: bin/test test_whatsapp_triage
 """
 
 import asyncio
-import json
 import os
 import sys
 import time
@@ -16,7 +14,7 @@ from typing import Any, Dict, List, Tuple
 from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
-testenv.isolate("whatsapp_suggestions_test")
+testenv.isolate("whatsapp_triage_test")
 from cryptography.fernet import Fernet
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()  # a throwaway key for the fake credentials
 os.environ["WAHA_WEBHOOK_SECRET"] = "test-secret"
@@ -55,7 +53,7 @@ ACTION = {"category": {"choice": "personal_message"}, "priority": {"score": 3.0}
           "needs_action": {"noul": 0.95}, "from_person": {"noul": 0.95}, "time_sensitive": {"noul": 0.2},
           "urgent_request": {"noul": 0.1}, "promotional": {"noul": 0.02}, "owner_wrote_it": {"noul": 0.02},
           "addressed_to_owner": {"noul": 0.95}, "tracked_elsewhere": {"noul": 0.05},
-          "record_only": {"noul": 0.05}, "self_clearing": {"noul": 0.05}}
+          "record_only": {"noul": 0.05}}
 URGENT = {**ACTION, "urgent_request": {"noul": 0.95}}
 
 
@@ -70,15 +68,6 @@ class FakeJudge:
         return {n["id"]: self.answers for n in notes}
 
 
-PROMPTS: List[str] = []
-
-
-async def fake_complete_json(prompt: str, schema: Dict[str, Any], **kw: Any) -> Dict[str, Any]:
-    PROMPTS.append(prompt)
-    return {"action_items": [{"text": "Bring Noa the blue folder on Sunday", "owner": "me", "kind": "task",
-                              "priority": "medium", "confidence": 0.9, "evidence": "bring the blue folder"}]}
-
-
 def body(**payload: Any) -> Dict[str, Any]:
     return {"event": "message", "session": "default", "engine": "NOWEB", "me": {"id": A_ACCOUNT, "pushName": "Ann"},
             "payload": {"timestamp": int(time.time()), "fromMe": False, "hasMedia": False, "from": NOA,
@@ -91,10 +80,9 @@ def rows(user, source: str) -> List[Dict[str, Any]]:
                                               "ORDER BY created_at", (user.id, source)).fetchall()]
 
 
-def suggestions_of(user, nid: str) -> List[Dict[str, Any]]:
+def questions_of(user) -> List[str]:
     with get_db_connection() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM call_suggestions WHERE user_id = ? AND call_id = ? "
-                                              "AND source_type = 'notification'", (user.id, nid)).fetchall()]
+        return [r["who"] for r in conn.execute("SELECT who FROM phone_loops WHERE user_id = ? AND state = 'open'", (user.id,)).fetchall()]
 
 
 async def settle() -> None:
@@ -126,7 +114,6 @@ async def test_covered() -> None:
 
 
 async def test_burst() -> None:
-    PROMPTS.clear()
     await wa_events.handle_webhook(body(id=f"false_{NOA}_B1", body="Hi!"))
     await wa_events.handle_webhook(body(id=f"false_{NOA}_B2", body="Can you bring the blue folder on Sunday?",
                                         replyTo={"id": "q", "body": "What do you need from me?"}))
@@ -150,15 +137,8 @@ async def test_burst() -> None:
     check("burst row: the context read from Ann's WAHA with her key only",
           any(c[2] == "key-a" and "/messages" in c[1] for c in WA_A.calls())
           and not any("/messages" in c[1] for c in WA_C.calls()))
-    check("burst row: triaged, suggestions extracted (action_status done), never escalated",
-          (r.get("triage_status"), r.get("escalated_at")) == ("done", None)
-          and rows(ANN, "whatsapp")[0]["action_status"] == "done", rows(ANN, "whatsapp"))
-    sug = suggestions_of(ANN, r.get("id"))
-    check("burst row: its suggestion is Ann's, an ordinary notification suggestion",
-          len(sug) == 1 and json.loads(sug[0]["payload"])["title"].startswith("Bring Noa"), sug)
-    check("extraction prompt: says it is the chat itself (new messages first, earlier for context)",
-          PROMPTS and "read from the chat itself" in PROMPTS[-1] and "Earlier in this chat" in PROMPTS[-1],
-          PROMPTS[-1:] if PROMPTS else None)
+    check("burst row: triaged, never escalated, and Ann's question waits",
+          (r.get("triage_status"), r.get("escalated_at")) == ("done", None) and len(questions_of(ANN)) == 1, (r, questions_of(ANN)))
     listed = notif_store.list_notifications(ANN, status="all")
     check("Inbox: the WhatsApp row is not listed, even under Everything",
           all(n["id"] != r.get("id") for n in listed), [n["id"] for n in listed])
@@ -170,7 +150,7 @@ async def test_burst() -> None:
 
 
 async def test_phone_path() -> None:
-    PROMPTS.clear()
+    waiting = questions_of(ANN)
     announced: List[Tuple[str, str]] = []
     emit = processing.events.emit
 
@@ -183,15 +163,12 @@ async def test_phone_path() -> None:
     await settle()
     with get_db_connection() as conn:
         r = dict(conn.execute("SELECT * FROM notifications WHERE id = ?", (nid,)).fetchone())
-    check("Ann's phone WhatsApp notification: triaged and in the Inbox, but no suggestion (WAHA makes it)",
-          r["triage_status"] == "done" and r["status"] == "active" and r["action_status"] == "none"
-          and not suggestions_of(ANN, nid) and not PROMPTS, (r["action_status"], len(PROMPTS)))
-    check("its triage records why", json.loads(r["triage"]).get("suggested_from") == "waha", r["triage"])
+    check("Ann's phone WhatsApp notification: triaged and in the Inbox, but no question of its own (WAHA opens it)",
+          r["triage_status"] == "done" and r["status"] == "active" and questions_of(ANN) == waiting, r)
 
     nid = phone_whatsapp(BOB, "Can you bring the red folder on Monday?")
     await settle()
-    check("Bob (no WAHA): his phone's WhatsApp notification still makes the suggestion",
-          len(suggestions_of(BOB, nid)) == 1 and len(PROMPTS) == 1, suggestions_of(BOB, nid))
+    check("Bob (no WAHA): his phone's WhatsApp notification opens the question", len(questions_of(BOB)) == 1, questions_of(BOB))
     processing.events.emit = emit
     check("other add-ons hear of Bob's only: Ann's chat comes to them whole from WhatsApp", announced == [(BOB.name, nid)], announced)
 
@@ -252,8 +229,6 @@ async def test_restart() -> None:
               and new == ['[voice note]: "it is on your desk"\nDana, remind her to bring the blue folder'], (read, new))
         check("restart: the user's own message counts as their answer", len(own) == 1 and own[0][0] == NOA, own)
         check("restart: a watch is not told again", "whatsapp.message.received" not in seen, seen)
-        check("in the chat of one person, words to Dana are read for something to do", [r["action_status"] for r in got
-              if r["message_id"].endswith("_R3")] == ["done"], got)
         check("restart again: nothing twice", await phone_hooks.read_missed_whatsapp(ANN) == 0
               and len(rows(ANN, "whatsapp")) == before + 1 and len(calls) == 1)
     check("restart: Bob, without WhatsApp, has nothing to read", await notif_wa.missed(BOB) == [])
@@ -299,8 +274,7 @@ async def main() -> None:
     wa_client._name_maps.clear()
     WA_A.calls(), WA_C.calls()
     try:
-        with patch.object(judges, "judge", lambda: FakeJudge()), \
-                patch.object(processing.llm, "complete_json", fake_complete_json):
+        with patch.object(judges, "judge", lambda: FakeJudge()):
             await test_covered()
             await test_burst()
             await test_phone_path()

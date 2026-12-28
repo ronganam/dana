@@ -176,7 +176,7 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
                            only_future=not recent_call(call, CALL_SUGGESTIONS_MAX_AGE_DAYS * 24))
     if count:
         # Already known (an open task, a pending or just-dismissed suggestion)? (addons/phone/known.py)
-        count = await phone_known.screen(owner, "call", call_id)
+        count = await phone_known.screen(owner, call_id)
     logger.info(f"Call {call_id} analysed: labels={analysis['labels']} suggestions={count}")
     if not row["analysis"]:
         event_types.announce_call(owner, call_id)

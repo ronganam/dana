@@ -1,7 +1,5 @@
 ## Opened from a phone notification
-Robin opened this chat from notification notif-fx. Answer about it directly. To take a pending suggestion use accept_call_suggestion; for a new task use add_task.
-Pending suggestions:
-- (none)
+Robin opened this chat from notification notif-fx. Answer about it directly; for a new task use add_task.
 
 ### The notification
 Notification notif-fx from the app WhatsApp at 2026-11-08T10:00:00

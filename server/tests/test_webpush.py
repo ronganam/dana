@@ -192,10 +192,8 @@ async def test_send_and_routing() -> None:
             check("Robin chose briefings on his browser: it goes there too",
                   out.get("webpush") is True and service.got[-1][0] == "/robin"
                   and robin_browser.read(service.got[-1][2])["title"] == "Sunny", out)
-            check("a briefing opens the full-screen briefing; the evening edition its own; a review the review",
+            check("a briefing opens the full-screen briefing; a review the review",
                   robin_browser.read(service.got[-1][2])["url"] == "/#briefing"
-                  and webpush.render("notify", {"title": "Tomorrow", "text": "x", "tag": "briefing-evening"})["url"]
-                  == "/#briefing/evening"
                   and webpush.render("notify", {"title": "Hi", "text": "x"})["url"] == "/"
                   and webpush.render("weekly_review", {"headline": "A calm week"})["url"] == "/#review")
 

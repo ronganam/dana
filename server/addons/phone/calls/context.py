@@ -1,4 +1,4 @@
-"""What the call and notification prompts know about their user: their saved
+"""What the call analysis prompt knows about its user: their saved
 contacts, open tasks and pending suggestions (numbered, so an extracted item
 can point at the one it is about), task lists, active projects,
 zones and recent decisions on suggestions.
@@ -139,21 +139,21 @@ BULK = 4
 
 
 def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
-                        dismissed: int = 12) -> Dict[str, List[str]]:
-    """The user's recent decisions on their suggestions, as short lines for the
-    prompts: what they accepted (and how they rewrote it) and what they dismissed.
+                        dismissed: int = 12) -> List[str]:
+    """The user's recent decisions on their calls' suggestions, as short lines for the
+    prompt: what they accepted (and how they rewrote it) and what they dismissed.
     Not decisions, so left out: suggestions that expired unanswered or whose moment
     passed, those Dana set aside as already known (addons/phone/known.py:
     ``known:…``, ``superseded:…``) and those cleared in bulk (``BULK`` or more
     resolved in the same second)."""
     since = (clock.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
-    out: Dict[str, List[str]] = {"call": [], "notification": []}
+    out: List[str] = []
     if user is None:
         return out
     try:
         with connection() as conn:
             rows = conn.execute(
-                "SELECT source_type, status, payload FROM call_suggestions s WHERE user_id = ? "
+                "SELECT status, payload FROM call_suggestions s WHERE user_id = ? AND source_type = 'call' "
                 "AND status IN ('accepted', 'dismissed') AND COALESCE(result_ref, '') NOT IN ('expired', 'passed') "
                 "AND COALESCE(result_ref, '') NOT LIKE 'known:%' AND COALESCE(result_ref, '') NOT LIKE 'superseded:%' "
                 "AND kind != 'alert' AND COALESCE(resolved_at, created_at) >= ? "
@@ -163,13 +163,10 @@ def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
     except Exception as e:
         logger.warning(f"Couldn't read suggestion feedback: {e}")
         return out
-    counts: Dict[tuple, int] = {}
+    counts: Dict[str, int] = {}
     for r in rows:
-        src = r["source_type"] or "call"
-        if src not in out:
-            continue
         cap = accepted if r["status"] == "accepted" else dismissed
-        if counts.get((src, r["status"]), 0) >= cap:
+        if counts.get(r["status"], 0) >= cap:
             continue
         try:
             p = json.loads(r["payload"] or "{}")
@@ -183,14 +180,14 @@ def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
             line = f"- accepted, rewritten: “{p['suggested_title']}” → “{title}” ({origin})"
         else:
             line = f"- {r['status']}: “{title}” ({origin})"
-        out[src].append(line)
-        counts[(src, r["status"])] = counts.get((src, r["status"]), 0) + 1
+        out.append(line)
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
     return out
 
 
-def feedback_prompt(user: Optional[User], ctx: Dict[str, Any], source: str) -> str:
-    """The prompts' block of ``user``'s recent decisions ("" when there are none)."""
-    lines = (ctx.get("feedback") or {}).get(source) or []
+def feedback_prompt(user: Optional[User], ctx: Dict[str, Any]) -> str:
+    """The prompt's block of ``user``'s recent decisions ("" when there are none)."""
+    lines = ctx.get("feedback") or []
     if not lines:
         return ""
     who = user_profile.for_user(user)

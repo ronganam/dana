@@ -278,8 +278,7 @@ async def test_night_briefing() -> None:
     check("its words never reach the model", "refund" not in prompt and "noticed" not in prompt)
     at("06:59", 2)
     tomorrow = await briefing.gather(ROBIN)
-    check("nor does tomorrow's prompt quote them as yesterday's", tomorrow["yesterday"] == again["points"][1:-1]
-          and "refund" not in briefing.briefing_prompt(tomorrow, ROBIN), tomorrow["yesterday"])
+    check("nor tomorrow's", "refund" not in briefing.briefing_prompt(tomorrow, ROBIN))
     at("07:00", 2)
     await wake._fire_wake(ROBIN, _now[0].date().isoformat(), "test")
     check("the next morning says neither again", not any("refund" in p or "noticed" in p for p in briefing.get_today(ROBIN)["points"]))
@@ -362,7 +361,7 @@ async def test_counted_apart() -> None:
     with patch.object(speak.briefing, "composing", lambda user: True):
         await wake._fire_wake(ROBIN, _now[0].date().isoformat(), "test")
     SENT.clear()
-    first = (await speak.for_briefing(ROBIN, briefing.MORNING) or {}).get("first")
+    first = (await speak.for_briefing(ROBIN) or {}).get("first")
     await speak.tick(ROBIN)
     check("it came at night: not a line of the briefing, a message of its own once they are up", held.moment == "morning" and first == ["Thing other"]
           and titles() == ["Thing night"], (held, first, titles()))

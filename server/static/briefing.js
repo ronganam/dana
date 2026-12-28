@@ -1,15 +1,14 @@
-/* The morning briefing as a full-screen moment (core screen `briefing`; `#briefing`, `#briefing/evening`).
+/* The morning briefing as a full-screen moment (core screen `briefing`; `#briefing`).
  *
- *   GET  /api/briefing/today?edition=morning|evening (&generate=1 makes the morning's; &live=1 reads its rows again)
+ *   GET  /api/briefing/today (&generate=1 makes it; &live=1 reads its rows again)
  *   POST /api/briefing/generate (Make it again)
- *   GET  /api/suggestions?status=pending&source=all · POST /api/suggestions/{id}/accept | /dismiss | /restore
  *   PUT  /api/tasks/{id} · POST /api/loops/{id}/act (Done on a row) · POST /api/undo/{id}
  * Opens from Now's briefing row, the briefing push (core/webpush.py) and the Today strip. The day's headline and the
- * weather, then: what matters (Dana's points, each with the item it is about), the day on a time line with its free
- * stretches, what needs you (finished on the spot), and what can wait, folded by kind. Wide: the day on the left,
- * the rest on the right; a phone: one column. What it shows is worked out by DanaMoments (static/moments-core.js);
- * the frame (✕, Esc, the hash, snackbars, rows) is DanaMomentKit (static/moments.js).
- * Exposes window.DanaBriefing = {show(edition), hide}.
+ * weather, then the facts (each with the item it is about, finished on the spot), what Dana suggests (static/app-ideas.js;
+ * plain rows opening `/ideas/<id>` without it) and the day on a time line with its free stretches. Wide: the day on
+ * the left, the rest on the right; a phone: one column. What it shows is worked out by DanaMoments
+ * (static/moments-core.js); the frame (✕, Esc, the hash, snackbars, rows) is DanaMomentKit (static/moments.js).
+ * Exposes window.DanaBriefing = {show, hide}.
  */
 (() => {
   "use strict";
@@ -17,32 +16,21 @@
   const M = window.DanaMoments;
   const K = window.DanaMomentKit;
   const { esc, icon } = K;
-  const S = { asked: null, edition: "morning", b: null, other: null, live: null, state: "idle", error: "", making: false, gone: new Set(),
-              handled: new Map(), open: new Set() };
+  const S = { b: null, state: "idle", error: "", making: false, handled: new Map(), open: new Set() };
   let $ = {};
 
-  const fetchEdition = async (ed) => (await K.api(`/api/briefing/today?edition=${ed}`)).briefing;
+  const fetchToday = async (query) => (await K.api(`/api/briefing/today${query || ""}`)).briefing;
 
-  async function load(asked) {
-    S.asked = asked || null;
+  async function load() {
     S.state = "loading";
     S.error = "";
     render();
     try {
-      const [morning, evening] = await Promise.all([fetchEdition("morning"), fetchEdition("evening").catch(() => null)]);
-      S.edition = asked || (evening ? "evening" : "morning");
-      S.b = S.edition === "evening" ? evening : morning;
-      S.other = S.edition === "evening" ? morning : evening;
-      S.live = null;
-      S.gone = new Set();
+      S.b = await fetchToday();
       S.handled = new Map();
       S.open = new Set();
-      if (S.b && Number(((S.b.data || {}).suggestions || {}).count) > 0) {
-        S.live = await K.api("/api/suggestions?status=pending&source=all&limit=20").catch(() => null);
-      }
       S.state = "ready";
-      if (S.b && S.edition === "morning" && S.b.date === M.isoDay(new Date())) refreshDay();
-      if (S.visible && !asked && S.edition === "evening") K.opened("briefing", "evening");
+      if (S.b) refreshDay();
     } catch (e) {
       S.state = "error";
       S.error = e.message;
@@ -53,18 +41,17 @@
   /** The rows as they are now (a reminder finished since the briefing was made); Dana's words stay. */
   async function refreshDay() {
     const was = S.b;
-    const now = await K.api("/api/briefing/today?edition=morning&live=1").then((r) => r.briefing).catch(() => null);
+    const now = await fetchToday("?live=1").catch(() => null);
     if (now && S.b === was) { S.b = now; render(); }
   }
 
-  /** "Make today's briefing": GET …?generate=1 (the morning's; the evening's is made at its time). */
+  /** "Make today's briefing" (generate=1), or again. */
   async function make(again) {
     S.making = true;
     render();
     try {
-      const b = again ? (await K.api("/api/briefing/generate", { body: {} })).briefing
-        : (await K.api("/api/briefing/today?generate=1")).briefing;
-      if (b) { S.b = b; S.edition = "morning"; S.handled = new Map(); }
+      const b = again ? (await K.api("/api/briefing/generate", { body: {} })).briefing : await fetchToday("?generate=1");
+      if (b) { S.b = b; S.handled = new Map(); }
       else K.toast($.toast, "Dana couldn't make a briefing right now.", null, { sticky: true });
     } catch (e) {
       K.toast($.toast, `Couldn't make the briefing: ${e.message}`, null, { sticky: true });
@@ -77,34 +64,30 @@
 
   function leadHtml(v) {
     const weather = v.weather ? `<p class="mb-weather">${icon(v.weather.icon)}<span>${esc(v.weather.text)}</span></p>` : "";
-    const missing = v.made ? "" : v.evening
-      ? `<p class="mb-sub">Tonight's briefing isn't ready yet.</p>
-         ${S.other ? `<div class="mb-acts"><button type="button" class="btn-tonal" data-edition="morning">Open this morning's</button></div>` : ""}`
-      : `<p class="mb-sub">Today's briefing isn't made yet. Dana reads your calendar, reminders, messages and people, and writes it in a few seconds.</p>
+    const missing = v.made ? "" : `<p class="mb-sub">Today's briefing isn't made yet. Dana reads your calendar, reminders and people, and writes it in a few seconds.</p>
          <div class="mb-acts"><button type="button" class="btn-primary" data-make ${S.making ? "disabled" : ""}>${S.making ? "Making it…" : "Make today's briefing"}</button></div>`;
     return `<header class="mo-head"><p class="mo-kicker">${esc(v.kicker)}</p>
         <h1 class="mo-headline" tabindex="-1" dir="auto">${esc(v.headline)}</h1>${weather}${missing}</header>`;
   }
 
-  /** A row of the plan; `i` finds it again when it is pressed. */
+  /** A fact's row; `i` finds it again when it is pressed. */
   function rowHtml(r) {
     const i = S.rows.push(r) - 1;
     const acts = r.here ? `<button type="button" class="btn-text" data-undo="${i}" aria-label="Undo: ${esc(r.title)}">Undo</button>`
-      : r.handled ? ""
-      : r.suggestion ? `<button type="button" class="dn-pill" data-accept="${i}" aria-label="Add ${esc(r.title)}">Add</button><button type="button" class="dn-overflow" data-sugg-more="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(r.title)}" title="More">${icon("more-horizontal")}</button>`
-      : r.done ? `<button type="button" class="dn-pill" data-done="${i}" aria-label="Done: ${esc(r.done.title)}">Done</button>` : "";
-    return K.row({ icon: r.handled ? "check" : r.icon, warm: r.warm, off: r.handled, title: r.title, value: r.handled ? "" : r.value,
-                   lines: r.here ? ["Done"] : r.handled ? ["Dealt with"] : r.lines || [r.sub], open: r.act ? `data-go="${i}"` : "", trail: acts });
+      : !r.handled && r.done ? `<button type="button" class="dn-pill" data-done="${i}" aria-label="Done: ${esc(r.done.title)}">Done</button>` : "";
+    return K.row({ icon: r.handled ? "check" : r.icon, warm: r.warm, off: r.handled, title: r.title,
+                   lines: r.here ? ["Done"] : r.handled ? ["Dealt with"] : [r.sub], open: r.act ? `data-go="${i}"` : "", trail: acts });
   }
 
-  const moreHtml = (key, n) => `<li class="mo-more"><button type="button" class="btn-text" data-more="${key}">Show ${n} more</button></li>`;
   const group = (rows) => `<ul class="dn-group">${rows}</ul>`;
+  const factsHtml = (v) => v.facts.length ? K.section("facts", "Worth knowing", group(v.facts.map(rowHtml).join(""))) : "";
 
-  function mattersHtml(v, wide) {
-    if (!v.matters.length) return "";
-    const cut = !wide && !S.open.has("matters") && v.matters.length > M.POINTS_SHOWN + 1 ? M.POINTS_SHOWN : v.matters.length;
-    return K.section("matters", v.evening ? "What matters tomorrow" : "What matters today",
-                     group(v.matters.slice(0, cut).map(rowHtml).join("") + (cut < v.matters.length ? moreHtml("matters", v.matters.length - cut) : "")));
+  /** What Dana suggests: static/app-ideas.js draws it, else a row each. */
+  function ideasHtml(v) {
+    if (!v.ideas.length) return "";
+    const rows = window.DanaIdeas?.briefing ? `<div id="mb-ideas"></div>`
+      : group(v.ideas.map((i) => K.row({ icon: "sparkles", title: i.title, lines: [i.why || ""], open: `data-idea="${esc(i.id)}"` })).join(""));
+    return K.section("ideas", "Dana suggests", rows);
   }
 
   function lineHtml(l) {
@@ -118,7 +101,7 @@
     const d = v.day;
     const allDay = d.allDay.length ? `<p class="mb-allday">${icon("calendar")}<span>${d.allDay.map((t) => `<bdi>${esc(t)}</bdi>`).join(" · ")}</span></p>` : "";
     if (!d.entries.length && !d.earlier.length) {
-      const line = v.calendar ? `Nothing ${d.allDay.length ? "else " : ""}on the calendar ${v.evening ? "tomorrow" : "today"}` : "The calendar couldn't be read for this briefing";
+      const line = v.calendar ? `Nothing ${d.allDay.length ? "else " : ""}on the calendar today` : "The calendar couldn't be read for this briefing";
       return K.section("day", v.dayTitle, `<div class="mb-dayroom">${allDay}<p class="mb-allday">${icon(v.calendar ? "calendar-check" : "calendar-x")}<span>${esc(line)}</span></p></div>`);
     }
     const open = S.open.has("earlier");
@@ -130,29 +113,9 @@
     return K.section("day", v.dayTitle, `<div class="mb-dayroom">${allDay}<ol class="mb-timeline">${earlier}${rows}</ol></div>`);
   }
 
-  function needsHtml(v) {
-    const links = [];
-    if (v.moreLoops) links.push({ icon: "reply", title: `${v.moreLoops} more open ${v.moreLoops === 1 ? "loop" : "loops"}`, sub: "Waiting on you", act: { opens: "loops" } });
-    if (v.inbox) links.push(v.inbox);
-    if (!v.needs.length && !links.length) return "";
-    const cut = !S.open.has("needs") && v.needs.length > M.NEEDS_SHOWN + 1 ? M.NEEDS_SHOWN : v.needs.length;
-    return K.section("needs", v.evening ? "Waiting for tomorrow" : "Needs you",
-                     group(v.needs.slice(0, cut).map(rowHtml).join("") + (cut < v.needs.length ? moreHtml("needs", v.needs.length - cut) : "") + links.map(rowHtml).join("")));
-  }
-
-  function alsoHtml(v) {
-    if (!v.also.length) return "";
-    return K.section("also", "Can wait", group(v.also.map((g) => {
-      if (g.rows.length === 1) return rowHtml(g.rows[0]);
-      const open = S.open.has(g.key);
-      return K.fold(g.key, { icon: g.rows[0].icon, title: g.title, sub: open ? "" : g.sub }, open) + (open ? g.rows.map(rowHtml).join("") : "");
-    }).join("")));
-  }
-
   function render() {
     if (!$.root) return;
-    $.title.textContent = S.edition === "evening" ? "Evening briefing" : "Morning briefing";
-    $.more.hidden = S.state !== "ready" || !(S.other || (S.edition === "morning" && S.b));
+    $.more.hidden = S.state !== "ready" || !S.b;
     if ($.ask) $.ask.hidden = S.state !== "ready" || !S.b;
     if (S.state === "loading" || S.state === "idle") {
       $.root.innerHTML = `<div class="mb-skel" aria-hidden="true"><div class="mb-skel-line short dn-shimmer"></div><div class="mb-skel-line big dn-shimmer"></div>
@@ -166,24 +129,25 @@
       return;
     }
     const now = new Date(), wide = K.wide();
-    const v = M.briefingView(S.b, { edition: S.edition, today: M.isoDay(now), hour: now.getHours(), nowMinutes: now.getHours() * 60 + now.getMinutes(),
-                                    live: S.live, handled: new Set(S.handled.keys()), gone: S.gone });
+    const v = M.briefingView(S.b, { today: M.isoDay(now), hour: now.getHours(), nowMinutes: now.getHours() * 60 + now.getMinutes(),
+                                    handled: new Set(S.handled.keys()) });
     S.rows = [];
     const made = v.madeAt ? `<p class="mb-made">${esc(v.madeAt)}</p>` : "";
     const body = !v.made ? "" : wide
-      ? `<div class="mo-cols"><div class="mo-col">${dayHtml(v)}${made}</div><div class="mo-col">${mattersHtml(v, true)}${needsHtml(v)}${alsoHtml(v)}</div></div>`
-      : `<div class="mo-col">${mattersHtml(v, false)}${dayHtml(v)}${needsHtml(v)}${alsoHtml(v)}${made}</div>`;
+      ? `<div class="mo-cols"><div class="mo-col">${dayHtml(v)}${made}</div><div class="mo-col">${factsHtml(v)}${ideasHtml(v)}</div></div>`
+      : `<div class="mo-col">${factsHtml(v)}${ideasHtml(v)}${dayHtml(v)}${made}</div>`;
     K.paint($.root, leadHtml(v) + body);
+    const ideas = document.getElementById("mb-ideas");
+    if (ideas) window.DanaIdeas.briefing(ideas, v.ideas);
   }
 
   // ── Acting ───────────────────────────────────────────────────────────
 
   function askDana() {
-    const text = S.edition === "evening" ? "Walk me through tomorrow." : "Walk me through my day.";
     K.close();
     if (typeof openConversation === "function") openConversation(); else window.danaSwitchTab?.("chat");
     const input = document.getElementById("chat-text-input");
-    if (input && typeof sendChatMessage === "function") { input.value = text; sendChatMessage(); }
+    if (input && typeof sendChatMessage === "function") { input.value = "Walk me through my day."; sendChatMessage(); }
   }
 
   const post = (path, body) => K.api(path, { body: body || {} });
@@ -219,60 +183,12 @@
     catch (e) { K.toast($.toast, `Couldn't undo: ${e.message}`, null, { sticky: true }); }
   }
 
-  async function accept(id, title) {
-    S.gone.add(id);
-    render();
-    try {
-      const res = await K.api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: {} });
-      const undo = res && res.undo_id;
-      K.toast($.toast, res && res.message ? res.message : `Added ‘${title}’`, undo ? { label: "Undo", run: async () => {
-        try { await K.api(`/api/undo/${encodeURIComponent(undo)}`, { body: {} }); S.gone.delete(id); await refreshLive(); K.toast($.toast, "Undone"); }
-        catch (e) { K.toast($.toast, e.message); }
-      } } : null);
-    } catch (e) {
-      S.gone.delete(id);
-      render();
-      K.toast($.toast, `Couldn't add it: ${e.message}`, null, { sticky: true });
-    }
-  }
-
-  async function dismiss(id) {
-    S.gone.add(id);
-    render();
-    try {
-      await K.api(`/api/suggestions/${encodeURIComponent(id)}/dismiss`, { body: {} });
-      K.toast($.toast, "Dismissed", { label: "Undo", run: async () => {
-        try { await K.api(`/api/suggestions/${encodeURIComponent(id)}/restore`, { body: {} }); S.gone.delete(id); await refreshLive(); }
-        catch (e) { K.toast($.toast, e.message); }
-      } });
-    } catch (e) {
-      S.gone.delete(id);
-      render();
-      K.toast($.toast, `Couldn't dismiss it: ${e.message}`, null, { sticky: true });
-    }
-  }
-
-  async function refreshLive() {
-    S.live = await K.api("/api/suggestions?status=pending&source=all&limit=20").catch(() => S.live);
-    render();
-  }
-
   function moreMenu(btn) {
-    const items = [];
-    if (S.other) items.push({ label: S.edition === "evening" ? "This morning's briefing" : "Tonight's briefing, for tomorrow",
-                              icon: S.edition === "evening" ? "sunrise" : "moon", onSelect: () => switchEdition(S.edition === "evening" ? "morning" : "evening") });
-    if (S.edition === "morning" && S.b) items.push({ label: "Make it again", icon: "refresh-cw", onSelect: () => make(true) });
-    window.Dana?.menu(btn, items, { label: "More for the briefing" });
-  }
-
-  function switchEdition(ed) {
-    load(ed);
-    K.opened("briefing", ed === "evening" ? "evening" : null);
+    window.Dana?.menu(btn, [{ label: "Make it again", icon: "refresh-cw", onSelect: () => make(true) }], { label: "More for the briefing" });
   }
 
   function init() {
-    $ = { root: document.getElementById("mb-root"), title: document.getElementById("mb-bar-title"),
-          more: document.getElementById("mb-more"), ask: document.getElementById("mb-ask"), toast: document.getElementById("mb-toast") };
+    $ = { root: document.getElementById("mb-root"), more: document.getElementById("mb-more"), ask: document.getElementById("mb-ask"), toast: document.getElementById("mb-toast") };
     if (!$.root) return;
     document.getElementById("mb-close")?.addEventListener("click", K.close);
     $.more.addEventListener("click", (ev) => moreMenu(ev.currentTarget));
@@ -283,21 +199,12 @@
       if (!b) return;
       const d = b.dataset;
       if ("make" in d) return make(false);
-      if ("retry" in d) return load(S.asked);
-      if (d.edition) return switchEdition(d.edition);
-      if (d.more) { S.open.add(d.more); return render(); }
+      if ("retry" in d) return load();
       if (d.fold) { if (!S.open.delete(d.fold)) S.open.add(d.fold); return render(); }
       if (d.task) return K.openThing({ opens: "task", id: d.task });
       if (d.done) return finish(rowAt(b, "done"));
       if (d.undo) return undoRow(rowAt(b, "undo").ref);
-      if (d.accept) { const r = rowAt(b, "accept"); return accept(r.suggestion, r.title); }
-      if (d.suggMore) {
-        const r = rowAt(b, "suggMore");
-        window.Dana?.menu(b, [{ label: "Dismiss", icon: "x", onSelect: () => dismiss(r.suggestion) },
-                              { label: "Open in Messages", icon: "messages-square", onSelect: () => K.openThing({ page: "inbox", opens: "notification" }) }],
-                          { label: "More for this suggestion" });
-        return;
-      }
+      if (d.idea) { K.close(); location.assign(`/ideas/${encodeURIComponent(d.idea)}`); return; }
       if (d.go && !K.openThing(rowAt(b, "go").act)) K.toast($.toast, "That page isn't on this Dana.");
     });
     window.matchMedia("(min-width: 1000px)").addEventListener?.("change", () => { if (S.visible) render(); });
@@ -306,11 +213,10 @@
   }
 
   window.DanaBriefing = {
-    show(edition) {
-      const ed = edition === "evening" || edition === "morning" ? edition : null;
+    show() {
       S.visible = true;
-      load(ed);
-      K.opened("briefing", ed === "evening" ? "evening" : null);
+      load();
+      K.opened("briefing");
     },
     hide() { if (S.visible) K.closed("briefing"); S.visible = false; },
   };

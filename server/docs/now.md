@@ -18,7 +18,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 {
   "now": "2026-11-14T18:40:00+02:00",
   "lede": "Noa at 19:30, rain after nine.",
-  "briefing": {"edition": "morning", "date": "2026-11-14", "for_date": "2026-11-14", "headline": "A busy day"},
+  "briefing": {"date": "2026-11-14", "headline": "A busy day"},
   "items": [Item],
   "held": [Item],
   "setup": [Item],
@@ -33,8 +33,8 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 
 - `line`: the user's day as one line, which every current client draws (**`docs/day.md`**: the contract, the queue's rules, what each surface shows); `items`, `held` and `quiet` hold the cards it names by id. `day`, `setup` and the older keys stay for clients that do not know it.
 - `lede`: one line that never contradicts the queue under it. Today's briefing headline (with a final period) while it is fresh — made today, less than `LEDE_BRIEFING_HOURS` (3) ago — and `items` isn't empty; otherwise, from data at hand (no model): "<next event today> at HH:MM", else `null` — never a bare count, the queue header already has it. ", rain likely (60%)" is appended when the cached weather says so (on its own: "Rain likely (60%).").
-- `briefing` (`now.briefing_row`): the briefing row the web draws under the header, which opens the full-screen briefing (`docs/web-design.md`, "Moments"). Today's evening edition once it is made (`for_date` tomorrow), else the morning's until `BRIEFING_ROW_UNTIL_HOUR` (14:00), with `headline` null while it is not made yet (the row offers to make it); `null` after that or for a user who gets no briefing (`briefing.available`). The web leaves the `lede` out when it only repeats this headline.
-- `quiet`: pending suggestions that never pop up: every suggestion that came from a notification, call suggestions with `confidence` < `NOW_QUIET_CONFIDENCE` (0.7), and call suggestions beyond the queue's cap. At most 20; `quiet_total` is the full count.
+- `briefing` (`now.briefing_row`): the briefing row the web draws under the header, which opens the full-screen briefing (`docs/web-design.md`, "Moments"). Today's, until `BRIEFING_ROW_UNTIL_HOUR` (14:00), with `headline` null while it is not made yet (the row offers to make it); `null` after that or for a user who gets no briefing (`briefing.available`). The web leaves the `lede` out when it only repeats this headline.
+- `quiet`: pending suggestions that never pop up: call suggestions with `confidence` < `NOW_QUIET_CONFIDENCE` (0.7), and call suggestions beyond the queue's cap. At most 20; `quiet_total` is the full count.
 - `notifications`: same numbers as `GET /api/notifications/overview` `counts` (`total` = active, not snoozed; `noise` = `dismiss` bucket + anything from a quiet app; `needs_you`; `people` = conversations waiting for the user's answer from the last 24 h: the Messages place's badge).
 - `day.calendar`: false when the calendar couldn't be read (events are then missing from the slots).
 - `setup`: Dana's own failing self-checks (`kind` "check", `source` "Dana check": no wake signal yet, no briefing today, no phone registered for push…), every one not hidden, in the same Item shape and with the same actions as before; they are **not** in `items` (the queue is what needs the user: approvals, notifications, loops, suggestions, late reminders, money, reconnects, the review). Clients show them after the queue as one row ("Dana needs setup · 3") that opens the list. Connections to reconnect (`kind` "reconnect") stay in `items`. Before this change the checks were the last cards of `items` (at most 3).
@@ -68,7 +68,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 
 ### Notification cards: title, source, why
 
-`addons/phone/notifications/format.py::notification_parts` (also used for search results and for the source of notification suggestions):
+`addons/phone/notifications/format.py::notification_parts` (also used for search results):
 
 - **Chats** (the notification has a sender or a conversation — WhatsApp, Slack, SMS): `title` = the newest message (a "Name: " prefix in groups is dropped), `source` = "App · Sender · age", or "App · Sender in Group · age" for groups.
 - **Everything else** (mail, GitHub, banks, …): `title` = the first meaningful line of the text (for Gmail, the subject) and the notification's title goes to `source` as the sender ("Gmail · Bright Data · 3 min ago"), unless it reads as the message itself (ends in punctuation, ≥ 5 words, or ≥ 3 words and longer than the text's first line: "Your package has arrived" over "Tap to track") — then it is the `title`. The sender is left out when it's the app's name, a count ("3 new messages") or already in the title. The rest of the text is the `text` block, labelled with the sender.
@@ -166,7 +166,7 @@ Time args, wherever `snooze` / `schedule` take them: `{minutes}`, `{until: ISO}`
 
 | id | action | args | does | undo |
 |---|---|---|---|---|
-| `sug:` | `accept` | `triggers`, `title`, `due_date`, `priority`, `group`, `description`, `start`, `end`, `location` (overrides), or `slot` | Same path as `POST /api/suggestions/{id}/accept`: creates the task (linked to its call / notification) or the calendar event; an alert is dismissed | ✓ deletes the task / the event (through the calendar's own undo when it registered one, else `delete_event`) and puts the suggestion back to pending; refused when the task was completed meanwhile |
+| `sug:` | `accept` | `triggers`, `title`, `due_date`, `priority`, `group`, `description`, `start`, `end`, `location` (overrides), or `slot` | Same path as `POST /api/suggestions/{id}/accept`: creates the task (linked to its call) or the calendar event; an alert is dismissed | ✓ deletes the task / the event (through the calendar's own undo when it registered one, else `delete_event`) and puts the suggestion back to pending; refused when the task was completed meanwhile |
 | `sug:` | `dismiss` | | `dismiss_suggestion` | ✓ |
 | `sug:` | `schedule` | `slot` | Task suggestions only: accept with that slot's trigger | ✓ |
 | `sug:` | `snooze` | time | Hides the card until then (suggestions have no snooze of their own) | ✓ |
@@ -260,7 +260,7 @@ Tests: `test_now_hidden.py`.
 
 ### Suggestion pop-up
 
-The `suggestions` push (full-screen review on the phone) is sent for calls that just ended (`docs/calls.md`). A notification's suggestions wait in `quiet`.
+The `suggestions` push (full-screen review on the phone) is sent for calls that just ended (`docs/calls.md`).
 
 ## Self-check
 

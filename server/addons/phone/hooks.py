@@ -16,7 +16,7 @@
   suggestions about it go to the dismissed list (``tracked.py``);
 - ``whatsapp.message.received``: the user's own message closes their open loops
   with that person (``loops.py``), voice notes' transcripts go on their Inbox row
-  (``notifications/voice.py``), others' make WhatsApp suggestions;
+  (``notifications/voice.py``), others' open the questions that wait;
 - the ``push`` channel of ``core.notify.send``: a message's ``kind`` and
   ``data`` as a push event to the user's phone (addons/phone/push.py),
   reminders that arrive together as one event (addons/phone/reminder_group.py);
@@ -43,7 +43,6 @@
 
 import asyncio
 import datetime
-import json
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -62,7 +61,7 @@ from addons.phone.calls import (actions as suggestion_actions, chat as phone_cha
 from addons.phone.config import TOKEN_FETCH, mark_key
 from addons.phone.notifications import (digest, escalation, format as notif_format, judges,
                                         processing as notification_processing, retention as notification_retention,
-                                        store as notification_store, summary as notification_summary,
+                                        store as notification_store,
                                         voice as notification_voice, whatsapp as notification_whatsapp)
 
 logger = logging.getLogger(__name__)
@@ -199,8 +198,8 @@ def _own_whatsapp(user: User, data: Dict[str, Any]) -> None:
 async def whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     """A WhatsApp message through WAHA: the user's own closes their open loops with that
     person (loops.py); a voice note's transcript goes on its Inbox row and in one phone
-    notification; others' are the source of WhatsApp suggestions while WAHA covers the
-    user (notifications/whatsapp.py)."""
+    notification; others' open the questions that wait while WAHA covers the user
+    (notifications/whatsapp.py)."""
     _own_whatsapp(user, data)
     await notification_voice.on_message(user, data)
     await notification_whatsapp.on_message(user, data)
@@ -250,36 +249,6 @@ async def live_action(user: User, current: live.Current, action: str, choice: st
 
 
 # --- Briefing & weekly review ---------------------------------------------------------------
-
-@addon.briefing("inbox", counts=("needs_you",), default={"needs_you": 0, "active": 0, "points": []}, rank=40)
-def briefing_inbox(user: User, ctx: BriefingContext) -> Section:
-    try:
-        c = notification_store.counts(user)
-        s = notification_summary.get_summaries(user, refresh=False)
-        overall = (s.get("overall") or {}).get("points") or []
-        data = {"needs_you": c.get("needs_you", 0), "active": c.get("active", 0), "points": overall[:3]}
-    except Exception as e:
-        logger.debug(f"Briefing inbox failed: {e}")
-        data = {"needs_you": 0, "active": 0, "points": []}
-    pts = [f"{data['needs_you']} notification(s) need you"] if data["needs_you"] else []
-    return Section(data, points=pts, counts={"needs_you": data["needs_you"]})
-
-
-@addon.briefing("suggestions", default={"count": 0, "top": []}, rank=45)
-def briefing_suggestions(user: User, ctx: BriefingContext) -> Section:
-    with connection() as conn:
-        rows = conn.execute("SELECT payload FROM call_suggestions WHERE status = 'pending' AND user_id = ? "
-                            "ORDER BY created_at DESC", (user.id,)).fetchall()
-    titles = []
-    for r in rows[:3]:
-        try:
-            titles.append(json.loads(r["payload"] or "{}").get("title") or "")
-        except Exception:
-            pass
-    data = {"count": len(rows), "top": [t for t in titles if t]}
-    pts = [f"{data['count']} suggestion(s) waiting"] if data["count"] else []
-    return Section(data, points=pts)
-
 
 @addon.briefing("calls", rank=42)
 def briefing_calls(user: User, ctx: BriefingContext) -> Optional[Section]:
@@ -425,7 +394,7 @@ def _search_calls(user: User, q: str, limit: int) -> List[Hit]:
 
 def _search_notifications(user: User, q: str, limit: int) -> List[Hit]:
     out: List[Hit] = []
-    for n in notification_store.list_notifications(user, status="active", q=q, limit=30, with_suggestions=False):
+    for n in notification_store.list_notifications(user, status="active", q=q, limit=30):
         parts = notif_format.notification_parts(n)
         title = " ".join((parts["headline"] or "").split())[:140]
         score = max(helpers.match_score(title, q) if q.casefold() in title.casefold() else 0.5,

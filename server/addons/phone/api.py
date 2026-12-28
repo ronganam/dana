@@ -1,4 +1,4 @@
-"""HTTP routes of the phone addon: suggestions (from calls and notifications)
+"""HTTP routes of the phone addon: suggestions (from calls)
 and direct push to the phone (docs/calls.md, docs/notifications.md).
 
 - ``GET /api/suggestions``, ``POST /api/suggestions/bulk``, ``PUT /api/suggestions/{id}``,
@@ -41,16 +41,11 @@ logger = logging.getLogger(__name__)
 
 
 async def get_suggestions_api(request: web.Request) -> web.Response:
-    """GET /api/suggestions?status=pending|accepted|dismissed|all&call_id=&source=call|notification|all
-
-    ``source`` defaults to ``call`` so app versions that predate notification
-    suggestions keep seeing only call suggestions. Only the caller's own."""
+    """GET /api/suggestions?status=pending|accepted|dismissed|all&call_id= — the caller's own, from their calls"""
     user = phone_user(request)
     status = request.query.get("status", "pending")
-    source = request.query.get("source", "call")
     items = phone_suggestions.list_suggestions(user, None if status == "all" else status,
                                                call_id=request.query.get("call_id") or None,
-                                               source=None if source == "all" else source,
                                                limit=int(request.query.get("limit", "100") or 100))
     return web.json_response(items)
 

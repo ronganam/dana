@@ -1,12 +1,12 @@
-"""WhatsApp messages from WAHA as the source of WhatsApp suggestions (docs/notifications.md,
+"""WhatsApp messages from WAHA, as the triage reads them (docs/notifications.md,
 "WhatsApp through WAHA").
 
-The phone's WhatsApp notification is a poor source for suggestions: Android
-folds a chat into "Dor: …" / "3 new messages", cuts long text, never shows the
-message being replied to, and says nothing about what was said before. When the
-user's WhatsApp is connected through WAHA (:func:`covered`), the
-``whatsapp.message.received`` events of the ``whatsapp`` addon become the
-source instead:
+The phone's WhatsApp notification says little: Android folds a chat into
+"Dor: …" / "3 new messages", cuts long text, never shows the message being
+replied to, and says nothing about what was said before. When the user's
+WhatsApp is connected through WAHA (:func:`covered`), the
+``whatsapp.message.received`` events of the ``whatsapp`` addon open the
+questions that wait (addons/phone/loops.py) instead:
 
 * :func:`on_message` collects a chat's incoming messages into a **burst**
   (people write "hey" / "can you…" / "tomorrow at 5" as three messages) and
@@ -18,14 +18,13 @@ source instead:
   and the last message's, so an open loop knows where its answer goes): the new
   messages, with the text they quote and voice notes' transcripts, then the
   chat's last messages read from WAHA as context (so a request the user
-  already answered or did is not suggested again). The row is archived at once
+  already answered or did is seen as one). The row is archived at once
   (``removed_reason='whatsapp'``) and never listed in the Inbox; it goes
-  through the same triage and extraction as any notification, and its
-  suggestions are ordinary notification suggestions. It is never escalated:
-  the phone's own notification still does that.
+  through the same triage as any notification. It is never escalated: the
+  phone's own notification still does that.
 
 While WAHA covers the user, their phone's WhatsApp notifications stay in the
-Inbox (triaged, with their buttons) but no longer make suggestions
+Inbox (triaged, with their buttons) but open no question
 (:func:`suppresses`), so one message never makes two.
 """
 from __future__ import annotations
@@ -47,7 +46,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 SOURCE = "whatsapp"
-# The phone's WhatsApp apps: their notifications stop making suggestions while WAHA covers the user.
+# The phone's WhatsApp apps: their notifications open no question while WAHA covers the user.
 PACKAGES = ("com.whatsapp", "com.whatsapp.w4b")
 PACKAGE = "com.whatsapp"
 APP_NAME = "WhatsApp"
@@ -106,7 +105,7 @@ def covered(user: User) -> bool:
 
 
 def suppresses(user: User, n: Mapping[str, Any]) -> bool:
-    """Whether the phone notification ``n`` should make no suggestions because WAHA's copy does."""
+    """Whether the phone notification ``n`` opens no question because WAHA's copy does."""
     return (n.get("source") or "phone") == "phone" and n.get("package") in PACKAGES and covered(user)
 
 

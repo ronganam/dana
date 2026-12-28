@@ -183,7 +183,7 @@ function dayRest() {
     const any = C.untimed(v);
     if (any.length) out.push({ page: "anytime", icon: "circle", title: "Any time today", text: any.map(u => u.item.title).join(", ") });
     const brief = C.briefingRow(d);
-    if (brief) out.push({ act: "brief", arg: brief.edition, icon: brief.edition === "evening" ? "moon" : "sun", title: brief.title, text: brief.sub });
+    if (brief) out.push({ act: "brief", icon: "sun", title: brief.title, text: brief.sub });
     const know = C.knowRow(d);
     if (know) out.push({ act: "know", icon: "info", title: know.title, text: know.sub });
     const rest = nowState.items.filter(i => nowState.rest.has(i.id));

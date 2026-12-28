@@ -47,7 +47,7 @@ async def parked(user: User, data: Dict[str, Any]) -> None:
 
 @addon.briefing(speak.SECTION, rank=5)
 async def noticed_section(user: User, ctx: BriefingContext) -> Optional[Section]:
-    found = await speak.for_briefing(user, ctx.edition)
+    found = await speak.for_briefing(user)
     return Section({"items": found["items"]}, first=found["first"], last=found["last"]) if found else None
 
 

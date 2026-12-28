@@ -1,4 +1,4 @@
-"""Open loops (addons/phone/loops.py): questions unanswered after 2 h, missed calls, reply items and what the other side of a call owes become loops; the user's reply, a call or a later message clear them (or propose "done?"); the API, the Now section, the briefing and weekly review, the tick (nudge once, expiry); suggestions with a moment, expiring into the dismissed list, the richer call and missed-call events; isolation (two users with phone, one without).
+"""Open loops (addons/phone/loops.py): questions unanswered after 2 h, missed calls and what the other side of a call owes become loops; the user's reply, a call or a later message clear them (or propose "done?"); the API, the Now section, the briefing and weekly review, the tick (nudge once, expiry); suggestions with a moment, expiring into the dismissed list, the richer call and missed-call events; isolation (two users with phone, one without).
 
 Ann has phone + people, Bob has phone, Carl has neither. The judge and the
 extraction model are fakes. Every name and number is made up.
@@ -57,7 +57,7 @@ BASE = {"category": {"choice": "personal_message"}, "priority": {"score": 2.0},
         "needs_action": {"noul": 0.1}, "from_person": {"noul": 0.95}, "time_sensitive": {"noul": 0.2},
         "urgent_request": {"noul": 0.05}, "promotional": {"noul": 0.02}, "owner_wrote_it": {"noul": 0.02},
         "addressed_to_owner": {"noul": 0.9}, "tracked_elsewhere": {"noul": 0.05},
-        "record_only": {"noul": 0.05}, "self_clearing": {"noul": 0.05}}
+        "record_only": {"noul": 0.05}}
 QUESTION = {**BASE, "priority": {"score": 3.0}, "needs_action": {"noul": 0.95}}
 OWN = {**BASE, "owner_wrote_it": {"noul": 0.95}, "from_person": {"noul": 0.9}}
 MISSED = {**BASE, "category": {"choice": "other"}, "priority": {"score": 3.0}, "needs_action": {"noul": 0.8},
@@ -77,14 +77,6 @@ class FakeJudge:
             out[n["id"]] = (MISSED if n.get("android_category") == "missed_call" else OWN if text.startswith("Me:")
                             else QUESTION if "?" in text else BASE)
         return out
-
-
-async def fake_complete_json(prompt: str, schema: Dict[str, Any], **kw: Any) -> Dict[str, Any]:
-    if "send me the contract?" in prompt or "send the contract?" in prompt:
-        return {"action_items": [{"text": "Send Gal the signed contract", "owner": "me", "kind": "reply",
-                                  "due_date": (clock.now() + datetime.timedelta(days=2)).strftime("%Y-%m-%d"),
-                                  "priority": "medium", "confidence": 0.9, "evidence": "send me the contract?"}]}
-    return {"action_items": []}
 
 
 EMITTED: List[tuple] = []
@@ -130,28 +122,20 @@ def rows(user) -> List[Dict[str, Any]]:
                                               (user.id,)).fetchall()]
 
 
-def suggestions_of(user, source_id: str) -> List[Dict[str, Any]]:
-    with get_db_connection() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM call_suggestions WHERE user_id = ? AND call_id = ?",
-                                              (user.id, source_id)).fetchall()]
-
-
 # --- Sources and counter-events ---------------------------------------------------------------
 
-async def test_question_and_reply_item() -> None:
-    nid = await notify(ANN, title="Gal Example", sender="Gal Example", text="Can you send me the contract?")
+async def test_question() -> None:
+    await notify(ANN, title="Gal Example", sender="Gal Example", text="Can you send me the contract?")
     got = rows(ANN)
-    check("question: one waiting_on_me loop, from the chat, merged with the reply item the extraction found",
+    check("question: one waiting_on_me loop, from the chat",
           len(got) == 1 and got[0]["direction"] == "waiting_on_me" and got[0]["source"] == "notification"
-          and got[0]["title"] == "Send Gal the signed contract" and got[0]["deadline"], got)
-    check("reply item: no task suggestion for it", suggestions_of(ANN, nid) == [], suggestions_of(ANN, nid))
+          and got[0]["title"] == "Reply to Gal Example", got)
     check("nothing shows before 2 hours", loops.list_loops(ANN) == [] and loops.counts(ANN)["waiting_on_me"] == 0)
     shown = loops.list_loops(ANN, now=later(2.1))
-    check("after 2 hours it shows", [l["title"] for l in shown] == ["Send Gal the signed contract"], shown)
+    check("after 2 hours it shows", [l["title"] for l in shown] == ["Reply to Gal Example"], shown)
     await notify(ANN, title="Gal Example", sender="Gal Example", text="And can you call me about it?")
-    check("a second question in the chat updates the same loop (its more specific title kept)",
-          len(rows(ANN)) == 1 and rows(ANN)[0]["title"] == "Send Gal the signed contract"
-          and "call me about it" in rows(ANN)[0]["detail"], rows(ANN))
+    check("a second question in the chat updates the same loop",
+          len(rows(ANN)) == 1 and "call me about it" in rows(ANN)[0]["detail"], rows(ANN))
     check("Bob sees none of Ann's loops", loops.list_loops(BOB, now=later(3)) == [])
 
     await phone_hooks.whatsapp_message(ANN, {"from_me": True, "chat": "Gal Example", "chat_id": "972500000401@c.us",
@@ -378,8 +362,12 @@ async def test_now_briefing_review() -> None:
     loops.act(ANN, new_id, "dismiss")
 
     sec = loops_hooks.briefing_loops(ANN, BriefingContext(now=now))
-    check("briefing: who waits on Ann and what she waits for", sec.data["waiting_on_me"] + sec.data["waiting_on_them"] >= 1
-          and sec.points and sec.counts == {"loops": sec.data["waiting_on_me"]}, (sec.data, sec.points))
+    check("briefing: nothing for a question without a deadline", sec.data == {"top": []} and not sec.points and not sec.soon, sec)
+    owed = [{"id": str(n), "title": f"Send form {n}", "who": "Gal", "deadline": (now.date() + datetime.timedelta(days=n)).isoformat()} for n in (0, 2, 9)]
+    with patch.object(loops, "list_loops", lambda *a, **k: owed):
+        sec = loops_hooks.briefing_loops(ANN, BriefingContext(now=now))
+    check("briefing: one due today is a fact, one of the coming days is told in time",
+          sec.points == ["Today: Send form 0"] and [s.id for s in sec.soon] == ["2"], sec)
     review = loops_hooks.review_loops(ANN, BriefingContext(now=now + datetime.timedelta(days=4)))
     check("weekly review: loops open for 3+ days are items to decide",
           review.items and all(i["type"] == "loop" for i in review.items), review.items)
@@ -394,14 +382,17 @@ async def test_tick() -> None:
         nudged.append(row["title"])
 
     nid = await notify(BOB, title="Gal Example", sender="Gal Example", text="Can you send the contract?", hours_ago=3)
-    loop = next(l for l in loops.list_loops(BOB) if l["source"] == "notification")
-    check("Bob's reply-item loop carries the deadline", loop["deadline"], loop)
+    with get_db_connection() as conn:
+        conn.execute("UPDATE phone_loops SET deadline = ? WHERE user_id = ? AND source_id = ?",
+                     ((clock.now() + datetime.timedelta(days=2)).strftime("%Y-%m-%d"), BOB.id, nid))
+        conn.commit()
+    loop = next(l for l in loops.list_loops(BOB) if l["source_id"] == nid)
     due_at = loops.deadline_moment(loop["deadline"]) + datetime.timedelta(minutes=5)
     await loops.tick(BOB, now=due_at - datetime.timedelta(days=1), nudge=fake_nudge)
     check("no nudge before the deadline", nudged == [])
     await loops.tick(BOB, now=due_at, nudge=fake_nudge)
     await loops.tick(BOB, now=due_at + datetime.timedelta(hours=1), nudge=fake_nudge)
-    check("one nudge at the deadline, never a second", nudged == ["Send Gal the signed contract"], nudged)
+    check("one nudge at the deadline, never a second", nudged == ["Reply to Gal Example"], nudged)
     out = await loops.tick(BOB, now=due_at + datetime.timedelta(days=8), nudge=fake_nudge)
     expired = loops.list_loops(BOB, "dismissed", now=due_at + datetime.timedelta(days=8))
     check("left open past the expiry: to the dismissed list (expired), restorable",
@@ -495,7 +486,7 @@ async def test_suggestion_expiry() -> None:
           and suggestion_actions.phone_suggestions.get_suggestion(BOB, "bob-old")["status"] == "pending", s)
     fb = call_context.suggestion_feedback(ANN)
     check("feedback: expired and bulk-dismissed suggestions are not few-shot decisions",
-          not any("Old thing" in l or "Bulk" in l for l in fb["call"]), fb)
+          not any("Old thing" in l or "Bulk" in l for l in fb), fb)
     app = web.Application()
     setup_auth(app)
     phone_api.setup(app)
@@ -575,9 +566,8 @@ async def main() -> None:
     setup_auth(app)
     loops_api.setup(app)
     try:
-        with patch.object(judges, "judge", lambda: FakeJudge()), \
-                patch.object(processing.llm, "complete_json", fake_complete_json):
-            await test_question_and_reply_item()
+        with patch.object(judges, "judge", lambda: FakeJudge()):
+            await test_question()
             await test_reply_after_shown()
             await test_missed_calls()
             await test_call_loops()

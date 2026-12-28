@@ -11,7 +11,7 @@ from their own row (``core/user_profile.py``). Checked here:
 - a second user with a profile (she, her own context) and every addon a member
   may have: the agent's instructions, the shared phone screen, the on-screen
   line, the briefing, the weekly review, call analysis, notification
-  extraction / triage / summaries, people briefs, the About learner and the
+  triage / summaries, people briefs, the About learner and the
   call labels carry her name, pronoun and context and nothing of the first
   admin's (their name, context or pronoun);
 - labels: the generic wording for a user whose context does not name the
@@ -62,7 +62,7 @@ from addons.homeassistant import home_map  # noqa: E402
 from addons.people import briefs  # noqa: E402
 from addons.people import store as people_store  # noqa: E402
 from addons.phone.calls import analysis, context, labels  # noqa: E402
-from addons.phone.notifications import processing, summary, triage  # noqa: E402
+from addons.phone.notifications import summary, triage  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -206,18 +206,10 @@ prompt = analysis.build_analysis_prompt(MAYA, "Noa: hi. Maya: hi.", call, ctx)
 own("call analysis", prompt, needs=("Maya", MAYA_CONTEXT))
 check("Maya: call analysis — her people, generic labels", "Noa" in prompt and "Partner" in prompt
       and "Pepper" not in prompt)
-check("Maya: call feedback block", not words(context.feedback_prompt(MAYA, ctx, "call"), *ADMIN_MARKS))
+check("Maya: call feedback block", not words(context.feedback_prompt(MAYA, ctx), *ADMIN_MARKS))
 
 note = {"id": "n1", "app_name": "WhatsApp", "title": "Noa", "sender": "Noa", "text": "Can you call mom?",
         "posted_at": "2026-03-14T10:00:00"}
-extract = processing.build_extraction_prompt(MAYA, note, ctx)
-own("notification extraction", extract, needs=("Maya Katz", MAYA_CONTEXT), forms=("her", "herself", "she"))
-check("Maya: extraction — verbs agree ('she does', 'Maya herself has')", "work she does at work" in extract
-      and "Maya herself has to do" in extract)
-admin_extract = processing.build_extraction_prompt(ADMIN, note, ctx)
-check("first admin: extraction wording unchanged", "a person asking him to do something" in admin_extract
-      and "Messages Robin wrote himself" in admin_extract and "work he does at work" in admin_extract
-      and "Only things Robin himself has to do" in admin_extract)
 qs = str(triage.questions("Maya", "she"))
 check("Maya: triage questions name her with her pronoun", "Maya" in qs and "Did Maya herself write" in qs
       and "a bill she pays herself" in qs and not words(qs, "his", "him", "himself", "Robin"),

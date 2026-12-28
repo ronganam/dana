@@ -428,16 +428,14 @@ def _settle(user: User, now: datetime.datetime) -> None:
     open_ids = {r["id"] for r in _held(user)} | {r["id"] for r in speak_store.listed(user, states=(QUIET,), unseen=True)}
     if not open_ids:
         return
-    for days in (0, 1):  # an evening edition may be delivered just before midnight
-        for edition in briefing.EDITIONS:
-            b = briefing.get_day(user, (now.date() - datetime.timedelta(days=days)).isoformat(), edition)
-            at = speak_store.when((b or {}).get("delivered_at"))
-            told = [i["id"] for i in _told(b) if i["id"] in open_ids]
-            if at is None or not told:
-                continue
-            with speak_store.write() as conn:
-                speak_store.move(conn, user, told, SAID, "It was in your briefing", BRIEFING, at)
-                speak_store.seen(conn, user, told, at)
+    b = briefing.get_today(user)
+    at = speak_store.when((b or {}).get("delivered_at"))
+    told = [i["id"] for i in _told(b) if i["id"] in open_ids]
+    if at is None or not told:
+        return
+    with speak_store.write() as conn:
+        speak_store.move(conn, user, told, SAID, "It was in your briefing", BRIEFING, at)
+        speak_store.seen(conn, user, told, at)
 
 
 def _told(b: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -570,16 +568,16 @@ SAID_AT = {"wake": "Waited until you were up", "home": "Waited until you were ho
 SECTION = "noticed"
 
 
-async def for_briefing(user: User, edition: str) -> Optional[Dict[str, Any]]:
+async def for_briefing(user: User) -> Optional[Dict[str, Any]]:
     """What ``user``'s briefing says word for word: ``{items: [{id, title, waited}], first: [line], last: [line]}``.
-    The morning after waking: each thing that waited (``first``); any edition: the quiet ones not seen yet, on one
+    After waking: each thing that waited (``first``); always: the quiet ones not seen yet, on one
     line (``last``). One that was delivered keeps saying what it said. None for nothing."""
-    before = briefing.get_today(user, edition)
+    before = briefing.get_today(user)
     if before and before.get("delivered_at"):
         return _lines(_told(before))
     now = clock.now()
     waited: List[Row] = []
-    if edition == briefing.MORNING and wake.done_today(user, now.date().isoformat()):
+    if wake.done_today(user, now.date().isoformat()):
         _expire(user, now)
         rows = [r for r in _held(user) if r["kind"] not in apart()]  # those come right after, each with its buttons
         good = await _sift(user, rows, now) if rows else []

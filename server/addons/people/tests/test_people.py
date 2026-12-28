@@ -122,7 +122,7 @@ async def fake_acompletion(**kwargs):
     """The model, at the LiteLLM boundary (core/llm.py runs for real)."""
     props = set(kwargs["response_format"]["json_schema"]["schema"]["properties"])
     prompt = kwargs["messages"][0]["content"]
-    kind = "brief" if props == {"points", "open"} else "briefing" if props == {"headline", "points", "about"} else \
+    kind = "brief" if props == {"points", "open"} else "briefing" if props == {"headline", "points"} else \
         "review" if props == {"headline", "summary", "items"} else "?"
     seen["model"].append((kind, prompt))
     if kind in seen["fail"]:
@@ -131,7 +131,7 @@ async def fake_acompletion(**kwargs):
         return model_reply({"points": ["Planning the wedding venue.", "- Asked about Friday dinner"],
                             "open": ["Robin to send the caterer quote"]})
     if kind == "briefing":
-        return model_reply({"headline": "Busy morning, free after 2.", "points": ["09:00 Standup", "Rain later"]})
+        return model_reply({"headline": "Busy morning, free after 2.", "points": [{"text": "09:00 Standup", "facts": [1]}]})
     if kind == "review":
         refs = json.loads(prompt.split("Items that need a decision:\n", 1)[1].split("\n\nFor every item", 1)[0])
         items = []
@@ -451,7 +451,7 @@ async def main():
               and any(t["overdue"] for t in d["tasks"]["due"]) and any(not t["overdue"] for t in d["tasks"]["due"])
               and d["weather"]["high"] == 24 and d["weather"]["condition"] == "rainy")
         plain = briefing.plain_briefing(d)
-        check("briefing: plain version", plain["headline"].startswith(d["weekday"]) and any("Renew passport" in p for p in plain["points"]))
+        check("briefing: plain version", plain["headline"].startswith(d["weekday"]) and plain["points"] and not any("Renew passport" in p for p in plain["points"]), plain)
         seen["fail"].add("briefing")
         b = await briefing.build_and_store(OWNER, "manual")
         check("briefing: model failure → plain version stored", b["headline"] == plain["headline"] and not b["data"]["model"])

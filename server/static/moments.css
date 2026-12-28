@@ -61,7 +61,6 @@
 .mo-row .dn-item-trail { margin-inline-end: -4px; }
 .mo-row .dn-item-trail :is(button) { position: relative; z-index: 1; }
 .mo-value { flex-shrink: 0; font-size: var(--fs-row); color: var(--ink); font-variant-numeric: tabular-nums; }
-.mo-more { padding: 6px 8px 6px 48px; }
 .screen-panel.moment .dn-item-sub.dn-warm { color: var(--warm); }
 
 /* --- Morning briefing: the day, one surface with a time line through it --- */
@@ -143,7 +142,6 @@
   .mo-headline { font-size: 30px; }
   .mo-col { gap: 28px; }
   .screen-panel.moment .dn-item { padding-inline: 16px 12px; gap: 14px; }
-  .mo-more { padding-inline-start: 42px; }
   .rv-item { flex-wrap: wrap; row-gap: 2px; }
   .rv-item .dn-item-text { flex: 1 0 100%; padding-inline-start: 38px; }
   .rv-item .rv-ctl { max-width: 100%; padding-inline-start: 26px; }

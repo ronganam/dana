@@ -235,16 +235,13 @@ def message_groups(conn: sqlite3.Connection, user: User, person_id: str, days: i
 
 
 def suggestions_for(conn: sqlite3.Connection, user: User, person_id: str) -> List[Dict[str, Any]]:
-    """Pending suggestions from their calls and messages, newest first."""
+    """Pending suggestions from their calls, newest first."""
     cw, ca = calls_sql(user, "c")
-    nw, na = notifications_sql(user, "n")
     rows = conn.execute(
         "SELECT s.id, s.kind, s.payload, s.created_at FROM call_suggestions s "
-        "LEFT JOIN phone_calls c ON (COALESCE(s.source_type, 'call') = 'call' AND c.id = s.call_id) "
-        "LEFT JOIN notifications n ON (s.source_type = 'notification' AND n.id = s.call_id) "
-        f"WHERE s.status = 'pending' AND ((c.person_id = ? AND {cw}) OR (n.person_id = ? AND {nw})) "
-        "ORDER BY s.created_at DESC LIMIT 10",
-        (person_id, *ca, person_id, *na)).fetchall()
+        "JOIN phone_calls c ON (s.source_type = 'call' AND c.id = s.call_id) "
+        f"WHERE s.status = 'pending' AND c.person_id = ? AND {cw} ORDER BY s.created_at DESC LIMIT 10",
+        (person_id, *ca)).fetchall()
     return [{"id": r["id"], "kind": r["kind"], "title": loads(r["payload"], {}).get("title") or "",
              "created_at": r["created_at"]} for r in rows]
 

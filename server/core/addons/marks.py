@@ -600,12 +600,15 @@ def mark_section(addon_name: str, user: Any, section: Any, read: Optional[List[s
 
     section.data = walk(section.data)
     section.items = [walk(i) for i in section.items or []]
-    framed_points = []
-    for point in section.points or []:
-        app = app_in(point)
-        framed_points.append(authorship._frame(app, authorship.app_name(app) or "a connected app",
-                                               "a line holding text a connected app wrote", point) if app else point)
-    section.points = framed_points
+
+    def framed(line: str) -> str:
+        app = app_in(line)
+        return authorship._frame(app, authorship.app_name(app) or "a connected app", "a line holding text a connected app wrote",
+                                 line) if app else line
+
+    section.points = [framed(p) for p in section.points or []]
+    for soon in section.soon or []:
+        soon.title = framed(soon.title)
     if section.headline and app_in(section.headline):
         section.headline = ""
     return section

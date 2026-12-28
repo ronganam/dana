@@ -529,12 +529,11 @@ async def main():
               ev and ev["primary"]["label"].startswith("Add to calendar") and not ev["schedulable"], ev)
 
         quiet_ids = [q["id"] for q in p["quiet"]]
-        check("quiet: notification suggestion and low-confidence one, never in the queue",
-              f"sug:{IDS['sug_notif']}" in quiet_ids and f"sug:{IDS['sug_low']}" in quiet_ids
-              and not item(p, f"sug:{IDS['sug_notif']}") and not item(p, f"sug:{IDS['sug_low']}"), quiet_ids)
-        q_notif = next(q for q in p["quiet"] if q["id"] == f"sug:{IDS['sug_notif']}")
-        check("quiet: entry has source + add / dismiss", q_notif["source"].startswith("Slack")
-              and q_notif["primary"]["action"] == "accept", q_notif)
+        check("quiet: the low-confidence one, never in the queue; none made from a notification",
+              f"sug:{IDS['sug_low']}" in quiet_ids and not item(p, f"sug:{IDS['sug_low']}")
+              and not {f"sug:{IDS['sug_notif']}"} & {*quiet_ids, *(i["id"] for i in p["items"])}, quiet_ids)
+        q_low = next(q for q in p["quiet"] if q["id"] == f"sug:{IDS['sug_low']}")
+        check("quiet: entry has add / dismiss", q_low["primary"]["action"] == "accept", q_low)
 
         car = item(p, f"task:{IDS['t_car']}")
         check("reminder: fired and unhandled → in the queue with Done", car and car["primary"]["action"] == "done", car)
@@ -615,26 +614,14 @@ async def main():
             at9, at15 = NOW.replace(hour=9, minute=0), NOW.replace(hour=15, minute=0)
             row = now_mod.briefing_row(OWNER, at9)
             check("briefing row: the morning's headline before 14:00",
-                  row == {"edition": "morning", "date": NOW.date().isoformat(), "for_date": NOW.date().isoformat(),
-                          "headline": "Noa at 19:30, rain after nine"}, row)
-            check("briefing row: none in the afternoon without an evening edition", now_mod.briefing_row(OWNER, at15) is None)
+                  row == {"date": NOW.date().isoformat(), "headline": "Noa at 19:30, rain after nine"}, row)
+            check("briefing row: none in the afternoon", now_mod.briefing_row(OWNER, at15) is None)
             with get_db_connection() as conn:
                 conn.execute("DELETE FROM briefings WHERE user_id = ? AND date = ?", (OWNER.id, NOW.date().isoformat()))
                 conn.commit()
             row = now_mod.briefing_row(OWNER, at9)
             check("briefing row: not made yet → headline null (the row offers to make it)",
-                  row and row["edition"] == "morning" and row["headline"] is None, row)
-            tomorrow = (NOW.date() + datetime.timedelta(days=1)).isoformat()
-            with get_db_connection() as conn:
-                conn.execute("INSERT INTO briefings (user_id, date, edition, headline, points, data, trigger, created_at) "
-                             "VALUES (?, ?, 'evening', ?, '[]', ?, 'evening', ?)",
-                             (OWNER.id, NOW.date().isoformat(), "Tomorrow: two meetings",
-                              json.dumps({"for_date": tomorrow}), local(NOW)))
-                conn.commit()
-            row = now_mod.briefing_row(OWNER, at15)
-            check("briefing row: the evening edition once made, for tomorrow",
-                  row and row["edition"] == "evening" and row["for_date"] == tomorrow
-                  and row["headline"] == "Tomorrow: two meetings", row)
+                  row and row["headline"] is None, row)
             now_mod.briefing.available = lambda u: False
             check("briefing row: none for a user who gets no briefing", now_mod.briefing_row(OWNER, at9) is None)
         finally:
@@ -893,11 +880,9 @@ async def main():
               code == 200 and seen["event_undos"] == 1 and sugg_status(IDS["sug_event"]) == "pending")
 
         code, res = await act("quiet:all", "dismiss")
-        check("quiet: dismiss all", code == 200 and res["count"] == 2
-              and sugg_status(IDS["sug_notif"]) == "dismissed" and sugg_status(IDS["sug_low"]) == "dismissed", res)
+        check("quiet: dismiss all", code == 200 and res["count"] == 1 and sugg_status(IDS["sug_low"]) == "dismissed", res)
         await do_undo(res["undo_id"])
-        check("quiet: undo brings them back", sugg_status(IDS["sug_notif"]) == "pending"
-              and sugg_status(IDS["sug_low"]) == "pending")
+        check("quiet: undo brings it back", sugg_status(IDS["sug_low"]) == "pending")
 
         # --- notifications ---------------------------------------------------------------
         nid = IDS["n_gal"]

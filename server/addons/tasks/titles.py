@@ -1,7 +1,7 @@
 """Task titles and lists picked for a new task: the leading emoji and the
 list, from rules or one small model call each (``core/llm.py``, purposes
 ``task_emoji`` / ``task_group``). Shared by the tools, the HTTP handlers and
-the call / notification suggestions."""
+the call suggestions."""
 
 import logging
 import re

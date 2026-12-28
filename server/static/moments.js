@@ -1,7 +1,7 @@
 /* The frame the full-screen moments share (the morning briefing: static/briefing.js; the weekly review:
  * static/review.js): each is a core screen (`briefing`, `review`) drawn over the whole window, the rail, the
  * bottom bar and the conversation pane included (moments.css). A moment has its own hash while it is open
- * (`#briefing`, `#briefing/evening`, `#review`: what the pushes open, core/webpush.py), closes with its ✕ or
+ * (`#briefing`, `#review`: what the pushes open, core/webpush.py), closes with its ✕ or
  * Esc back to the screen before it (window.danaBack), and shows its snackbars in its own layer.
  * Exposes window.DanaMomentKit = {esc, api, icons, toast, opened, closed, close, openThing,
  * icon, row, fold, section, paint, wide}.

@@ -17,7 +17,7 @@ from addons.phone.notifications import processing, rules, triage
 from addons.phone.notifications.values import BUCKETS, s, triage_of
 
 _NOUL_QUESTIONS = ("needs_action", "from_person", "time_sensitive", "urgent_request", "promotional",
-                   "owner_wrote_it", "addressed_to_owner", "tracked_elsewhere", "record_only", "self_clearing")
+                   "owner_wrote_it", "addressed_to_owner", "tracked_elsewhere", "record_only")
 
 
 def stored_answers(n: Dict[str, Any]) -> Optional[Dict[str, Any]]:

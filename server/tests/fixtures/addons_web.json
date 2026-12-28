@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.22.2",
+   "dana_version": "10.24.0",
    "entries": [
     {
      "author": "Someone",
@@ -2134,6 +2134,61 @@
        "watch": []
       }
      ],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": true,
+     "credentials": [],
+     "description": "Goes over what is new a few times a day and suggests what to do, with the first step ready",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "What do you suggest I do?",
+      "Go over my things now",
+      "Don't suggest anything about the gym"
+     ],
+     "features": [
+      "Reads what is new and what is open a few times a day, by itself",
+      "Suggests at most a few things, each with a message, an event or a note ready for your OK",
+      "Says nothing when nothing is worth it, and shows you what it looked at",
+      "A longer look once a week"
+     ],
+     "icon": "sparkles",
+     "name": "looks",
+     "needs": [],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "on",
+     "title": "Looks",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "tasks",
+       "telegram_account"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
      "webhooks": [],
      "why_not": null,
      "worker": false
@@ -4295,6 +4350,61 @@
       "reads": [
        "watches",
        "tasks"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Goes over what is new a few times a day and suggests what to do, with the first step ready",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "What do you suggest I do?",
+      "Go over my things now",
+      "Don't suggest anything about the gym"
+     ],
+     "features": [
+      "Reads what is new and what is open a few times a day, by itself",
+      "Suggests at most a few things, each with a message, an event or a note ready for your OK",
+      "Says nothing when nothing is worth it, and shows you what it looked at",
+      "A longer look once a week"
+     ],
+     "icon": "sparkles",
+     "name": "looks",
+     "needs": [],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Looks",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "tasks",
+       "telegram_account"
       ],
       "stores_credentials": false
      },
@@ -6484,6 +6594,61 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Goes over what is new a few times a day and suggests what to do, with the first step ready",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "What do you suggest I do?",
+      "Go over my things now",
+      "Don't suggest anything about the gym"
+     ],
+     "features": [
+      "Reads what is new and what is open a few times a day, by itself",
+      "Suggests at most a few things, each with a message, an event or a note ready for your OK",
+      "Says nothing when nothing is worth it, and shows you what it looked at",
+      "A longer look once a week"
+     ],
+     "icon": "sparkles",
+     "name": "looks",
+     "needs": [],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Looks",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "tasks",
+       "telegram_account"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Writes messages that sound like you, learned only from the places you turn on",
      "disconnect_warning": null,
      "everyone": false,
@@ -8574,6 +8739,61 @@
       "reads": [
        "watches",
        "tasks"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Goes over what is new a few times a day and suggests what to do, with the first step ready",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "What do you suggest I do?",
+      "Go over my things now",
+      "Don't suggest anything about the gym"
+     ],
+     "features": [
+      "Reads what is new and what is open a few times a day, by itself",
+      "Suggests at most a few things, each with a message, an event or a note ready for your OK",
+      "Says nothing when nothing is worth it, and shows you what it looked at",
+      "A longer look once a week"
+     ],
+     "icon": "sparkles",
+     "name": "looks",
+     "needs": [],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Looks",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "tasks",
+       "telegram_account"
       ],
       "stores_credentials": false
      },
@@ -10691,6 +10911,61 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Goes over what is new a few times a day and suggests what to do, with the first step ready",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "What do you suggest I do?",
+      "Go over my things now",
+      "Don't suggest anything about the gym"
+     ],
+     "features": [
+      "Reads what is new and what is open a few times a day, by itself",
+      "Suggests at most a few things, each with a message, an event or a note ready for your OK",
+      "Says nothing when nothing is worth it, and shows you what it looked at",
+      "A longer look once a week"
+     ],
+     "icon": "sparkles",
+     "name": "looks",
+     "needs": [],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Looks",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "tasks",
+       "telegram_account"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Writes messages that sound like you, learned only from the places you turn on",
      "disconnect_warning": null,
      "everyone": false,
@@ -12777,6 +13052,61 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Goes over what is new a few times a day and suggests what to do, with the first step ready",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "What do you suggest I do?",
+      "Go over my things now",
+      "Don't suggest anything about the gym"
+     ],
+     "features": [
+      "Reads what is new and what is open a few times a day, by itself",
+      "Suggests at most a few things, each with a message, an event or a note ready for your OK",
+      "Says nothing when nothing is worth it, and shows you what it looked at",
+      "A longer look once a week"
+     ],
+     "icon": "sparkles",
+     "name": "looks",
+     "needs": [],
+     "options": false,
+     "pages": [],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Looks",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "gmail",
+       "whatsapp",
+       "phone",
+       "calendar",
+       "money",
+       "people",
+       "tasks",
+       "telegram_account"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Writes messages that sound like you, learned only from the places you turn on",
      "disconnect_warning": null,
      "everyone": false,
@@ -13379,6 +13709,7 @@
     "homeassistant",
     "watches",
     "jobs",
+    "looks",
     "style",
     "matters",
     "pages"
@@ -13402,6 +13733,7 @@
     "homeassistant",
     "watches",
     "jobs",
+    "looks",
     "style",
     "matters",
     "pages"

@@ -709,7 +709,7 @@ async def test_say_kind() -> None:
     f = fires(BOB, wid)
     check("say_kind: both fires are the watch's, the second told nothing",
           [x["actions"][0]["status"] for x in f] == ["skipped", "done"] and all(x["actions"][0]["said"] for x in f), f)
-    section = hooks.briefing_watches(BOB, BriefingContext(now=now(), edition="morning"))
+    section = hooks.briefing_watches(BOB, BriefingContext(now=now()))
     check("say_kind: not in the day or the briefing as the watch's too",
           hooks.fired_today(BOB, _now_context()) == [] and not (section and section.data.get("fired")), section)
 

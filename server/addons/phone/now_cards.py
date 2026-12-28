@@ -1,4 +1,4 @@
-"""The phone addon's Now cards and actions: needs-you notifications, pending call/notification
+"""The phone addon's Now cards and actions: needs-you notifications, pending call
 suggestions, the quiet list and notification counts (docs/now.md)."""
 from __future__ import annotations
 
@@ -216,13 +216,6 @@ def _call_source(s: Dict[str, Any], now: datetime.datetime) -> str:
     return " · ".join(x for x in ("Call", c.get("contact"), helpers.ago(when, now)) if x)
 
 
-def _notif_source(s: Dict[str, Any], now: datetime.datetime) -> str:
-    n = s.get("notification") or {}
-    who = notif_format.notification_parts(n)["who"] if n else ""
-    return " · ".join(x for x in (n.get("app_name") or "Notification", who,
-                                   helpers.ago(cards.parse_local(n.get("posted_at")), now)) if x)
-
-
 def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, transcript: Optional[str]) -> Card:
     p = s["payload"] or {}
     c = s.get("call") or {}
@@ -268,23 +261,23 @@ def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, tran
         blocks.insert(0, {"type": "text", "label": "What was said", "text": f"“{cards.clip(p['evidence'], 400)}”"})
     return Card(
         id=f"sug:{s['id']}", kind="suggestion",
-        source=_call_source(s, now) if s["source_type"] == "call" else _notif_source(s, now),
+        source=_call_source(s, now),
         title=cards.clip(p.get("title") or "Suggestion", 160), why=why,
         primary=primary, secondary=secondary, schedulable=s["kind"] == "task",
-        ref={"type": "call" if s["source_type"] == "call" else "notification", "id": s["source_id"]},
+        ref={"type": "call", "id": s["source_id"]},
         blocks=blocks, asks_until=_asks_until(when, SUGGESTION_HOURS, now), about="phone.call_suggestions",
         # All that came up in one call is one thing to look at.
         asks=[{"key": f"call:{s['source_id']}", "title": f"Look at what came up with {c.get('contact') or 'your call'}",
-               "text": cards.clip(p.get("title") or "", 160), "open": f"/calls?call={s['source_id']}"}] if s["source_type"] == "call" else [],
+               "text": cards.clip(p.get("title") or "", 160), "open": f"/calls?call={s['source_id']}"}],
     )
 
 
 def _quiet_entry(s: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:
     p = s["payload"] or {}
     return {"id": f"sug:{s['id']}", "kind": "suggestion", "title": cards.clip(p.get("title") or "Suggestion", 140),
-            "source": _call_source(s, now) if s["source_type"] == "call" else _notif_source(s, now),
+            "source": _call_source(s, now),
             "primary": cards.action("accept", "Add"), "secondary": [cards.action("dismiss", "Dismiss")],
-            "ref": {"type": "call" if s["source_type"] == "call" else "notification", "id": s["source_id"]}}
+            "ref": {"type": "call", "id": s["source_id"]}}
 
 
 def _partition_suggestions(user: User, hidden: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -294,7 +287,7 @@ def _partition_suggestions(user: User, hidden: Dict[str, Any]) -> Tuple[List[Dic
     for s in pending:
         conf = (s["payload"] or {}).get("confidence")
         low = isinstance(conf, (int, float)) and conf < QUIET_CONFIDENCE
-        if s["source_type"] == "call" and (not low or s["kind"] == "alert") and len(loud) < MAX_SUGGESTIONS:
+        if (not low or s["kind"] == "alert") and len(loud) < MAX_SUGGESTIONS:
             loud.append(s)
         else:
             quiet.append(s)
@@ -305,7 +298,7 @@ def _partition_suggestions(user: User, hidden: Dict[str, Any]) -> Tuple[List[Dic
 def suggestion_cards(user: User, ctx: NowContext) -> List[Card]:
     loud, _ = _partition_suggestions(user, ctx.hidden)
     transcripts: Dict[str, str] = {}
-    ids = [s["source_id"] for s in loud if s["source_type"] == "call"]
+    ids = [s["source_id"] for s in loud]
     if ids:
         with connection() as conn:
             marks = ",".join("?" * len(ids))

@@ -1,11 +1,12 @@
 """What Leave on time does in the background and gives the rest of Dana (docs/travel.md): a job that looks and says, the
-check before something that waited is said, the point on the day's line, the self-check, and forgetting."""
+check before something that waited is said, the point on the day's line, when to leave in the briefing, the self-check,
+and forgetting."""
 
 import datetime
 from typing import Any, Dict, List, Optional
 
 from core import clock
-from core.addons import Check, DayItem, NowContext, helpers, minutes
+from core.addons import BriefingContext, Check, DayItem, NowContext, Section, helpers, minutes
 from core.cards import clip
 from core.users import User
 from addons.travel import google, plan, store
@@ -48,6 +49,19 @@ def leaving(user: User, ctx: NowContext) -> List[DayItem]:
     return [DayItem(f"Leave for {clip(t.event.title, 80)}", "leave", at=local(t.leave),
                     fields={"event_id": t.event.id, "by": "dana", "note": f"{t.minutes} min from {clip(t.origin.name, 60)}"})
             for t in plan.trips(user, ctx.events, ctx.now) if t.leave is not None and t.origin is not None and t.leave > ctx.now]
+
+
+@addon.briefing("travel", rank=21)
+async def briefing_leave(user: User, ctx: BriefingContext) -> Optional[Section]:
+    """When to leave for the first event of today whose way is known."""
+    events = await plan.near(user)
+    first = next((t for t in plan.trips(user, events, ctx.now) if t.leave is not None and not t.moved and t.leave > ctx.now
+                  and local(t.leave).date() == ctx.now.date()), None) if events else None
+    if first is None or first.leave is None:
+        return None
+    leave, title = f"{local(first.leave):%H:%M}", clip(first.event.title, 80)
+    return Section({"leave": [{"id": first.event.id, "title": title, "at": leave, "minutes": first.minutes}]},
+                   points=[f"Leave at {leave} for {title}"])
 
 
 @addon.selfcheck("travel", "Leave on time")

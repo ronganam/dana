@@ -16,12 +16,11 @@ from typing import Any, Dict, List, Optional
 
 from core.db import connection
 from core.users import User
-from addons.phone import suggestions
 from addons.phone.notifications import triage
 from addons.phone.notifications.values import local_iso, utc_now_iso
 
 
-def to_api(row, suggestions_of: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+def to_api(row) -> Dict[str, Any]:
     d = dict(row)
     tri = {}
     try:
@@ -48,7 +47,6 @@ def to_api(row, suggestions_of: Optional[List[Dict[str, Any]]] = None) -> Dict[s
         # Still in the phone's shade: its buttons can be pressed from here.
         "on_phone": d.get("status") == "active" and not d.get("removed_at") and bool(d.get("device_key"))
                     and not ((d.get("snoozed_until") or "") > utc_now_iso()),
-        "suggestions": suggestions_of or [],
     }
 
 
@@ -67,10 +65,9 @@ def fts_query(q: str) -> str:
 
 def list_notifications(user: User, *, status: Optional[str] = "active", bucket: Optional[str] = None,
                        category: Optional[str] = None, package: Optional[str] = None, q: Optional[str] = None,
-                       since: Optional[str] = None, limit: int = 200,
-                       with_suggestions: bool = True) -> List[Dict[str, Any]]:
+                       since: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
     """``user``'s notifications, newest first (``q``: full-text search). Only the
-    phone's (``source='phone'``): WhatsApp bursts from WAHA feed suggestions, not the Inbox."""
+    phone's (``source='phone'``): WhatsApp bursts from WAHA feed open loops, not the Inbox."""
     where, params = ["n.user_id = ?", "n.source = 'phone'"], [user.id]
     now = utc_now_iso()
     if status == "snoozed":
@@ -105,24 +102,18 @@ def list_notifications(user: User, *, status: Optional[str] = "active", bucket: 
     params.append(max(1, min(int(limit or 200), 1000)))
     with connection() as conn:
         rows = conn.execute(sql, params).fetchall()
-    sugg: Dict[str, List[Dict[str, Any]]] = {}
-    if with_suggestions and rows:
-        for sg in suggestions.list_suggestions(user, None, source="notification", limit=1000):
-            sugg.setdefault(sg["source_id"], []).append(sg)
-    return [to_api(r, sugg.get(r["id"])) for r in rows]
+    return [to_api(r) for r in rows]
 
 
 def get_notification(user: User, nid: str) -> Optional[Dict[str, Any]]:
-    """``user``'s notification ``nid`` with its suggestions (None: not found or not theirs)."""
+    """``user``'s notification ``nid`` (None: not found or not theirs)."""
     with connection() as conn:
         row = conn.execute("SELECT * FROM notifications WHERE id = ? AND user_id = ?", (nid, user.id)).fetchone()
-    if not row:
-        return None
-    return to_api(row, suggestions.list_suggestions(user, None, source="notification", source_id=nid))
+    return to_api(row) if row else None
 
 
 def counts(user: User) -> Dict[str, Any]:
-    """``user``'s Inbox counts per bucket, snoozed, untriaged, and the pending suggestions they can see."""
+    """``user``'s Inbox counts per bucket, snoozed and untriaged."""
     with connection() as conn:
         now = utc_now_iso()
         rows = conn.execute("SELECT bucket, COUNT(*) AS n FROM notifications WHERE user_id = ? AND status = 'active' "
@@ -131,10 +122,9 @@ def counts(user: User) -> Dict[str, Any]:
                                "AND snoozed_until > ?", (user.id, now)).fetchone()[0]
         untriaged = conn.execute("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND status = 'active' "
                                  "AND triage_status IN ('pending', 'failed')", (user.id,)).fetchone()[0]
-    pending = suggestions.pending_count(user)
     by = {r["bucket"]: r["n"] for r in rows}
     return {"needs_you": by.get("needs_you", 0), "normal": by.get("normal", 0), "dismiss": by.get("dismiss", 0),
-            "active": sum(by.values()), "snoozed": snoozed, "pending_suggestions": pending, "untriaged": untriaged}
+            "active": sum(by.values()), "snoozed": snoozed, "untriaged": untriaged}
 
 
 def delete_package(user: User, package: str) -> int:
@@ -151,12 +141,9 @@ def delete_package(user: User, package: str) -> int:
 
 
 def delete_ids(conn: sqlite3.Connection, ids: List[str]) -> None:
-    """Delete these notifications and their pending suggestions (no commit)."""
+    """Delete these notifications (no commit)."""
     for i in range(0, len(ids), 500):
         chunk = ids[i:i + 500]
         marks = ",".join("?" * len(chunk))
-        # scoped: ids from the user's notifications (callers: purge_old, delete_package)
-        conn.execute(f"DELETE FROM call_suggestions WHERE source_type = 'notification' AND status = 'pending' "
-                     f"AND call_id IN ({marks})", chunk)
         # scoped: ids from the user's notifications (callers: purge_old, delete_package)
         conn.execute(f"DELETE FROM notifications WHERE id IN ({marks})", chunk)

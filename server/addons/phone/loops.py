@@ -13,10 +13,9 @@ Where loops come from (no model call of their own):
   (``notifications.whatsapp.suppresses``);
 - **a missed call** (Android's ``missed_call`` category): ``waiting_on_me``
   "Call back …" (a second one from the same caller is folded in: ``count``);
-- **something the user owes someone** that the extraction or the call
-  analysis returned as a ``reply`` item (get back to them, send them what they
-  asked for): ``waiting_on_me`` instead of a task suggestion
-  (:func:`from_reply_items`, :func:`from_call`);
+- **something the user owes someone** that the call analysis returned as a
+  ``reply`` item (get back to them, send them what they asked for):
+  ``waiting_on_me`` instead of a task suggestion (:func:`from_call`);
 - **what the other side of a call took on** (action items owned by ``them`` or
   ``both``): ``waiting_on_them`` (:func:`from_call`).
 
@@ -58,7 +57,7 @@ import json
 import logging
 import os
 import uuid
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core import clock, events, speak, undo
 from core.db import connection
@@ -432,28 +431,6 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
                      who=who, title=f"Reply to {who.who}", detail=_new_messages(n), app=n.get("app_name") or "",
                      opened_at=when, merge=CHAT_SOURCES, generic=True, chat=draft_block.chat_of(n),
                      show_after=_show_after(n), now=now)
-
-
-def from_reply_items(user: User, n: Mapping[str, Any], items: Iterable[Mapping[str, Any]],
-                     now: Optional[datetime.datetime] = None) -> List[str]:
-    """``reply`` items the extraction found in ``user``'s notification ``n``: what
-    they owe someone, as that chat's waiting_on_me loop (not task suggestions)."""
-    now = _now(now)
-    when = _parse(n.get("posted_at")) or now
-    who = _chat_party(user, n)
-    if not who:
-        who = parties.party(user, n.get("app_name") or "")
-    source = "chat" if (n.get("source") or "phone") != "phone" else "notification"
-    out = []
-    for i, it in enumerate(items):
-        loop_id = open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"],
-                            source_key=f"notification:{n['id']}:{i}", who=who, title=str(it.get("text") or ""),
-                            detail=it.get("evidence") or _new_messages(n), deadline=it.get("due_date"),
-                            app=n.get("app_name") or "", opened_at=when, merge=CHAT_SOURCES,
-                            chat=draft_block.chat_of(n), show_after=_show_after(n), now=now)
-        if loop_id:
-            out.append(loop_id)
-    return out
 
 
 def _item_key(call_id: str, text: str) -> str:

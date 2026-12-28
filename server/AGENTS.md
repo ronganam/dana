@@ -111,10 +111,10 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/web-design.md` | The web UI's look, after `../docs/design.md`: tokens (dark / light roles, the named hues, the older names as aliases), type (self-hosted Roboto Flex / Noto Sans Hebrew), the components and their classes (place / page header, sections, joined rows, buttons, chips, inputs, dialogs, snackbars, approval card), mixed direction (`Dana.text`, `Dana.bdi`), the navigation (Now, primary places, More, the Settings hub, the chat pane), the Now screen, motion (springs, `Dana.motion`), the dashboard as a low-power target |
 | `docs/watches.md` | Watches: the spec, the engine (events tap, time pass), actions, what Dana measured itself, calls without asking, compiler, API, pipeline; events an addon can be watched on are declared in its `event_types.py` (`EventType`, `Addon(events=)`), core's in `core.events.CORE_EVENTS` |
 | `docs/jobs.md` | Jobs: the tasks Dana offers to take; a job's row, steps and waits, the session owner (core: `SessionOwner`), waking (queue, caps, declining an open prompt), the tick and its invariant, waits as watches with the `job` action, the tools, routes and payloads (`tests/fixtures/jobs_web.json`), Now |
-| `docs/notifications.md` | Notification ingest/triage/suggestions/summaries/escalation, web Inbox, phone push (`addons/phone/push.py`) |
+| `docs/notifications.md` | Notification ingest/triage/open loops/summaries/escalation, web Inbox, phone push (`addons/phone/push.py`) |
 | `docs/calls.md` | Call upload/transcription/analysis, suggestions, task links, context chats |
 | `docs/tasks-and-triggers.md` | Task triggers (time / location / car / wake) |
-| `docs/whatsapp.md` | WAHA webhook, voice-note transcripts, the message event (WhatsApp suggestions come from it: `docs/notifications.md`) |
+| `docs/whatsapp.md` | WAHA webhook, voice-note transcripts, the message event (WhatsApp's open loops come from it: `docs/notifications.md`) |
 | `docs/people.md` | People, incoming-call / meeting cards, wake briefing, weekly review |
 | `docs/dashboard.md` | Dashboards of tablets and TVs: presets, addon widgets, the API; camera/Frigate proxies |
 | `docs/signals.md` | Signals and their ranked sources (Dana's phone app, Open-Meteo), `POST` / `GET /api/signals`, the per-user wake window, battery and privacy rules |

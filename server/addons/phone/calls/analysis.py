@@ -133,7 +133,7 @@ Return JSON matching the schema. Rules:
   * evidence: a short quote or paraphrase from the call that supports it.
   * {pointer_rule(me)}
 {known_block(ctx)}
-{feedback_prompt(user, ctx, "call")}- project_id: the id of one of {me}'s active projects if the call clearly belongs to it, else null:
+{feedback_prompt(user, ctx)}- project_id: the id of one of {me}'s active projects if the call clearly belongs to it, else null:
 {projects}
 - security_alert: one sentence when the call shows fraud, scam, account takeover or social-engineering signs (fake support, requests for codes, unexpected account changes); else null.
 {extra}

@@ -3,7 +3,7 @@
  * The list is the default view: sections of joined rows — Waiting for you, Worth knowing, Everything else — then
  * folded rows to what Dana suggests clearing and to Open loops. A row: the app's icon (its letter tile until
  * it loads), who it is from (dir="auto"), one supporting line, the time; one visible action (Done on what
- * needs you, Add on a suggestion, Wake / Restore in those views) and every other action in its "⋯" menu.
+ * needs you, Wake / Restore in those views) and every other action in its "⋯" menu.
  * Other views (To clear, Snoozed, Dismissed, Your choices) are filter chips, a select on a phone. The Board is
  * the optional wide-screen view (board.js), reached by the List | Board switch from 840 px.
  *
@@ -13,7 +13,6 @@
  *   POST /api/notifications/{id}/act               (press a button on the phone)
  *   GET  /api/notifications/requests/{rid}         (did the phone do it?)
  *   GET  /api/notifications/summaries | /apps      (AI summaries, per-app rules)
- *   GET  /api/suggestions?source=all               (tasks / events to create)
  *   GET  /api/notifications/choices                (Your choices; changed through /rules, /rule-suggestions,
  *                                                   /alert-kinds, each with an Undo)
  *   GET  /api/loops?state=open&limit=1             (the Open loops row's counts)
@@ -41,7 +40,6 @@
     group: store("ibx.group") === "1",
     items: [],
     counts: {},
-    suggestions: [],
     summaries: null,
     loops: null,         // GET /api/loops counts
     apps: null,
@@ -50,7 +48,6 @@
     cursor: -1,
     selected: new Set(),
     anchor: null,
-    suggAll: false,
     visible: false,
     loading: false,
     loadedOnce: false,
@@ -110,7 +107,6 @@
 
   const appName = (n) => C().appName(n);
   const who = (n) => [n.sender, n.conversation && n.conversation !== n.sender ? n.conversation : null].filter(Boolean).join(" · ");
-  const pendingSuggs = (n) => (n.suggestions || []).filter((s) => s.status === "pending");
   const viewDef = () => C().VIEWS.find((v) => v.id === S.view) || C().VIEWS[0];
   const isActiveView = () => S.view === "inbox" || S.view === "dismiss";
   const when = (iso) => C().whenLabel(iso, Date.now());
@@ -124,15 +120,12 @@
     try {
       const params = new URLSearchParams({ ...viewDef().q, limit: "300" });
       if (S.q) params.set("q", S.q);
-      const wantSugg = S.view === "inbox";
-      const [list, sugg, loops] = await Promise.all([
+      const [list, loops] = await Promise.all([
         api(`/api/notifications?${params}`),
-        wantSugg ? api("/api/suggestions?status=pending&source=all").catch(() => null) : Promise.resolve(null),
-        wantSugg ? api("/api/loops?state=open&limit=1").catch(() => null) : Promise.resolve(null),
+        S.view === "inbox" ? api("/api/loops?state=open&limit=1").catch(() => null) : Promise.resolve(null),
       ]);
       S.items = list.items || [];
       S.counts = list.counts || {};
-      S.suggestions = Array.isArray(sugg) ? sugg : sugg ? (sugg.items || sugg.suggestions || []) : [];
       if (loops) S.loops = loops.counts || null;
       const ids = new Set(S.items.map((n) => n.id));
       for (const id of [...S.selected]) if (!ids.has(id)) S.selected.delete(id);
@@ -195,11 +188,10 @@
    *  section per app. */
   function screenSections() {
     if (S.view === "inbox") {
-      const out = C().sections(S.items, S.q ? [] : S.suggestions);
+      const out = C().sections(S.items);
       if (!S.group) return out;
       const apps = C().byApp(S.items.filter((n) => n.bucket !== "dismiss"));
-      const secs = S.suggestions.length && !S.q ? [{ key: "suggest", title: "Dana suggests", items: [], suggestions: S.suggestions }] : [];
-      return { sections: [...apps.map((g) => ({ key: `app:${g.pkg}`, title: g.name, items: g.items, pkg: g.pkg })), ...secs], clear: out.clear };
+      return { sections: apps.map((g) => ({ key: `app:${g.pkg}`, title: g.name, items: g.items, pkg: g.pkg })), clear: out.clear };
     }
     if (!S.items.length) return { sections: [], clear: 0 };
     const title = { dismiss: "Dana suggests clearing", snoozed: "Snoozed", history: "Dismissed" }[S.view] || viewDef().label;
@@ -211,7 +203,7 @@
   function renderAll() {
     renderViews();
     const waiting = S.view === "inbox" && !S.q ? C().sections(S.items).sections.find((s) => s.key === "needs") : null;
-    $.kicker.textContent = C().kicker(S.counts, S.suggestions.length, waiting?.items.length || 0);
+    $.kicker.textContent = C().kicker(S.counts, waiting?.items.length || 0);
     renderList({ keepScroll: true });
     renderBulk();
     renderDetail();
@@ -244,7 +236,6 @@
     if (n.priority === "urgent") lineBits.push(`<span class="ibx-urgent">Urgent</span>`);
     if (S.view === "snoozed" && n.snoozed_until) lineBits.push(`<span>Back ${esc(when(n.snoozed_until))}</span>`);
     if (S.view === "history" && n.removed_reason) lineBits.push(`<span>${esc(n.removed_reason)}</span>`);
-    const sug = pendingSuggs(n)[0];
     lineBits.push(`<span dir="auto">${esc(t.line)}</span>`);
     const pill = sectionKey === "needs" ? `<button type="button" class="dn-pill small" data-act="dismiss" title="Done (e)">Done</button>`
       : S.view === "snoozed" ? `<button type="button" class="dn-pill small" data-act="unsnooze">Wake now</button>`
@@ -254,23 +245,8 @@
       <div class="dn-item-text">
         <div class="ibx-line1"><span class="dn-item-title ibx-title" dir="auto">${esc(t.title)}</span><span class="ibx-time">${esc(C().timeLabel(n.posted_at, Date.now()))}</span></div>
         <div class="dn-item-sub ibx-sub" dir="auto">${lineBits.join('<span class="ibx-dot" aria-hidden="true"> · </span>')}</div>
-        ${sug ? `<div class="ibx-hasugg" dir="auto"><i data-lucide="sparkles" aria-hidden="true"></i>${esc(sug.payload?.title || "A suggestion")}</div>` : ""}
       </div>
       <div class="dn-item-trail">${pill}${overflow(t.title)}</div>
-    </div>`;
-  }
-
-  function suggHtml(s) {
-    const t = C().suggText(s, Date.now());
-    const p = s.payload || {};
-    return `<div class="ibx-row ibx-sugg dn-item" data-sugg="${esc(s.id)}">
-      <span class="dn-item-lead ibx-sugg-lead" style="--h:var(--${s.kind === "event" ? "sky" : "plum"})" aria-hidden="true"><i data-lucide="${s.kind === "event" ? "calendar-plus" : "bell-plus"}"></i></span>
-      <div class="dn-item-text">
-        <div class="dn-item-title ibx-title" dir="auto">${esc(t.title)}</div>
-        <div class="dn-item-sub ibx-sub" dir="auto">${esc(t.line)}</div>
-        ${p.evidence ? `<div class="ibx-ev" dir="auto">${esc(p.evidence)}</div>` : ""}
-      </div>
-      <div class="dn-item-trail"><button type="button" class="dn-pill small" data-act="sugg-accept">${esc(t.action)}</button>${overflow(t.title, "sugg-menu")}</div>
     </div>`;
   }
 
@@ -388,16 +364,6 @@
     const { sections, clear } = screenSections();
     if (!sections.length) html += emptyHtml();
     for (const s of sections) {
-      const sugg = s.suggestions || [];
-      if (sugg.length) {
-        const shown = S.suggAll ? sugg : sugg.slice(0, 3);
-        const more = sugg.length - shown.length;
-        const dismissAll = sugg.length > 1 ? `<button type="button" class="ibx-link" data-act="sugg-dismiss-all">Dismiss the suggestions</button>` : "";
-        html += `<section class="dn-section" data-sec="${esc(s.key)}">${sectionHead(s.title, String(s.items.length + sugg.length), dismissAll)}
-          ${s.items.length ? `<div class="dn-group" role="listbox" aria-label="${esc(s.title)}" aria-multiselectable="true">${s.items.map((n) => rowHtml(n, "needs")).join("")}</div>` : ""}
-          <div class="dn-group" aria-label="Dana suggests">${shown.map(suggHtml).join("")}${more > 0 ? `<button type="button" class="dn-item ibx-showmore" data-act="sugg-more"><span class="dn-item-text"><span class="ibx-showmore-label">Show ${more} more</span></span></button>` : ""}</div></section>`;
-        continue;
-      }
       const sumEntry = s.pkg && !S.q ? sums?.apps?.[s.pkg] : null;
       const groupDismiss = s.pkg && isActiveView() ? `<button type="button" class="ibx-link" data-act="group-dismiss" data-pkg="${esc(s.pkg)}">Dismiss all</button>`
         : s.key === "dismiss" ? `<button type="button" class="ibx-link" data-act="dismiss-bucket">Dismiss all ${s.items.length}</button>` : "";
@@ -466,7 +432,6 @@
         <span class="ibx-pick-keys">Press <kbd>?</kbd> for keyboard shortcuts.</span></p></div>`;
       return;
     }
-    const sug = pendingSuggs(n);
     const sig = n.signals || {};
     const r = S.replies[n.id] || (S.replies[n.id] = {});
     if (!r.loaded) { r.loaded = true; loadAround(n.id); }
@@ -499,7 +464,6 @@
       ${reply}
       <div class="ibx-btns ibx-dacts">${acts}${phoneButtons(n)}</div>
       ${phoneStatus(n)}
-      ${sug.length ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Dana suggests</h3></div><div class="dn-group">${sug.map(suggHtml).join("")}</div></section>` : ""}
       ${sigs.length ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Why Dana sorted it this way</h3></div><div class="ibx-signals">
         ${sigs.map(([k, v]) => { const p = Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 100); return `<span>${esc(k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()))}</span><span class="ibx-meter" role="img" aria-label="${p > 66 ? "Strong" : p > 33 ? "Some" : "Weak"}"><i style="width:${p}%"></i></span>`; }).join("")}
       </div></section>` : ""}
@@ -726,80 +690,6 @@
     } catch (e) { toast(`Couldn't start a chat: ${e.message}`, null, true); }
   }
 
-  function findSugg(id) {
-    return S.suggestions.find((s) => s.id === id) || S.items.flatMap((n) => n.suggestions || []).find((s) => s.id === id);
-  }
-
-  async function acceptSugg(id, overrides = {}) {
-    const s = findSugg(id);
-    const el = $.root.querySelector(`[data-sugg="${CSS.escape(id)}"]`);
-    if (el && A?.motion) await A.motion.complete(el);
-    try {
-      const r = await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: overrides });
-      const title = s?.payload?.title || "";
-      const undo = r && r.undo_id ? async () => { await api(`/api/undo/${encodeURIComponent(r.undo_id)}`, { method: "POST" }); load({ quiet: true }); } : null;
-      toast(s?.kind === "event" ? `Added ‘${title}’ to your calendar` : r?.message || `Added ‘${title}’`, undo);
-    } catch (e) { toast(`Couldn't add it: ${e.message}`, null, true); }
-    load({ quiet: true });
-  }
-  async function dismissSugg(ids) {
-    S.suggestions = S.suggestions.filter((s) => !ids.includes(s.id));
-    renderList({ keepScroll: true });
-    try {
-      if (ids.length === 1) await api(`/api/suggestions/${encodeURIComponent(ids[0])}/dismiss`, { body: {} });
-      else await api("/api/suggestions/bulk", { body: { ids, action: "dismiss" } });
-      toast(ids.length === 1 ? "Suggestion dismissed" : `${ids.length} suggestions dismissed`);
-    } catch (e) { toast(`Couldn't dismiss: ${e.message}`, null, true); }
-    load({ quiet: true });
-  }
-
-  function editSugg(id) {
-    const s = findSugg(id);
-    if (!s) return;
-    const p = s.payload || {};
-    const t = p.triggers || {};
-    const local = (iso) => (iso ? String(iso).replace(" ", "T").slice(0, 16) : "");
-    const isEvent = s.kind === "event";
-    $.modal.innerHTML = `<form class="ibx-modal-card" id="ibx-edit">
-      <h3>${isEvent ? "Add to calendar" : "Add a reminder"}</h3>
-      <label class="ibx-field">Title<input class="dn-input" name="title" dir="auto" required value="${esc(p.title || "")}"></label>
-      ${isEvent ? `
-        <div class="ibx-row2"><label class="ibx-field">Starts<input class="dn-input" type="datetime-local" name="start" value="${esc(local(p.start))}"></label>
-        <label class="ibx-field">Ends<input class="dn-input" type="datetime-local" name="end" value="${esc(local(p.end))}"></label></div>
-        <label class="ibx-field">Place<input class="dn-input" name="location" dir="auto" value="${esc(p.location || "")}"></label>`
-      : `
-        <label class="ibx-field">Notes<textarea class="dn-input" name="description" dir="auto" rows="3">${esc(p.description || "")}</textarea></label>
-        <div class="ibx-row2"><label class="ibx-field">Due<input class="dn-input" type="date" name="due_date" value="${esc((p.due_date || "").slice(0, 10))}"></label>
-        <label class="ibx-field">Priority<select class="form-control" name="priority">${[["low", "Low"], ["medium", "Normal"], ["high", "High"]].map(([x, l]) => `<option value="${x}"${(p.priority || "medium") === x ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
-        <label class="ibx-field">Remind me at<input class="dn-input" type="datetime-local" name="remind" value="${esc(local(t.time))}"></label>`}
-      <div class="ibx-btns">
-        <button type="button" class="btn-text" data-act="modal-close">Cancel</button>
-        <button type="submit" class="btn-primary">${isEvent ? "Add" : "Add reminder"}</button>
-      </div></form>`;
-    $.modal.classList.remove("hidden");
-    icons();
-    const f = $.modal.querySelector("form");
-    f.querySelector("[name=title]").focus();
-    f.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const v = Object.fromEntries(new FormData(f));
-      const o = { title: v.title.trim() };
-      if (isEvent) {
-        o.start = v.start ? v.start.replace("T", " ") : null;
-        o.end = v.end ? v.end.replace("T", " ") : null;
-        o.location = v.location.trim() || null;
-      } else {
-        o.description = v.description.trim() || null;
-        o.due_date = v.due_date || null;
-        o.priority = v.priority;
-        o.triggers = { ...t, time: v.remind ? v.remind.replace("T", " ") : null };
-        Object.keys(o.triggers).forEach((k) => o.triggers[k] == null && delete o.triggers[k]);
-      }
-      closeModal();
-      acceptSugg(id, o);
-    });
-  }
-
   function help() {
     const keys = [["j / k", "Next / previous"], ["Enter", "Open"], ["e", "Done (dismiss)"], ["s", "Snooze"], ["x", "Select"], ["Shift + click", "Select a range"],
       ["o", "Open on phone"], ["a", "Ask Dana"], ["/", "Search"], ["g", "Group by app"], ["1 – 5", "Switch view"], ["r", "Refresh"], ["Esc", "Close / clear"]];
@@ -860,12 +750,8 @@
     const btn = t.closest("[data-act]");
     const act = btn?.dataset.act;
     const row = t.closest(".ibx-row[data-id]");
-    const sugg = t.closest("[data-sugg]")?.dataset.sugg;
     if (act === "goto-clear") { setView("dismiss"); return; }
     if (act === "goto-loops") { A.open("loops"); return; }
-    if (act === "sugg-more") { S.suggAll = true; renderList({ keepScroll: true }); return; }
-    if (act === "sugg-dismiss-all") { dismissSugg(S.suggestions.map((s) => s.id)); return; }
-    if (sugg) { if (act) suggAction(act, sugg, btn); else editSugg(sugg); return; }
     const choice = t.closest(".ibx-choice");
     if (choice) { if (act) choiceAction(act, choice, btn); return; }
     if (act === "dismiss-bucket") { setStatus(S.items.map((n) => n.id), "dismissed"); return; }
@@ -882,27 +768,11 @@
     open(id);
   }
 
-  function suggAction(act, id, btn) {
-    if (act === "sugg-menu") {
-      const s = findSugg(id);
-      return A.menu(btn, [
-        ...(s?.kind === "task_update" ? [{ label: "A new task instead", icon: "plus", onSelect: () => acceptSugg(id, { as_new: true }) }]
-          : [{ label: "Edit, then add", icon: "pencil", onSelect: () => editSugg(id) }]),
-        { label: "Ask Dana", icon: "sparkles", onSelect: () => askDana("suggestion", id) },
-        null,
-        { label: "Dismiss", icon: "x", onSelect: () => dismissSugg([id]) },
-      ], { label: "Suggestion actions" });
-    }
-    if (act === "sugg-accept") return acceptSugg(id);
-  }
-
   function onDetailClick(e) {
     const b = e.target.closest("[data-act]");
     if (!b) return;
     const n = current();
     const act = b.dataset.act;
-    const sugg = b.closest("[data-sugg]")?.dataset.sugg;
-    if (sugg) return suggAction(act, sugg, b);
     if (act === "close") { S.openId = null; renderList({ keepScroll: true }); renderDetail(); return; }
     if (!n) return;
     if (act === "dismiss") return setStatus([n.id], "dismissed");

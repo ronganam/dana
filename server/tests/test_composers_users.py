@@ -240,10 +240,10 @@ async def fake_acompletion(**kwargs):
     props = set(kwargs["response_format"]["json_schema"]["schema"]["properties"])
     prompt = kwargs["messages"][0]["content"]
     uid = users.current_id() or ""
-    if props == {"headline", "points", "about"}:
+    if props == {"headline", "points"}:
         SEEN["model"].append({"user": uid, "job": "briefing", "prompt": prompt})
         kwargs["mock_response"] = json.dumps({"headline": f"Day of {NAMES.get(uid, '?')}",
-                                              "points": [f"Point for {NAMES.get(uid, '?')}"]})
+                                              "points": [{"text": f"Point for {NAMES.get(uid, '?')}", "facts": [1]}]})
     elif props == {"headline", "summary", "items"}:
         SEEN["model"].append({"user": uid, "job": "review", "prompt": prompt})
         refs = json.loads(prompt.split("Items that need a decision:\n", 1)[1].split("\n\nFor every item", 1)[0])
@@ -449,10 +449,10 @@ def test_prompts() -> None:
             d = run(briefing.gather(ADMIN))
             d["calendar_ok"] = calendar_ok
             got = briefing.briefing_prompt(d, ADMIN)
-            check(f"prompts: the first admin's briefing prompt is written for them, leads with what changed, no "
+            check(f"prompts: the first admin's briefing prompt is written for them, no "
                   f"internals (calendar_ok={calendar_ok})",
                   got.startswith(f"Write {testenv.OWNER_NAME}'s morning briefing.") and testenv.OWNER_CONTEXT in got
-                  and "leading with what changed since yesterday" in got and briefing.SECTIONS not in got
+                  and briefing.SECTIONS not in got
                   and '"section_points"' not in got
                   and (("could not be read today" in got) != calendar_ok), got[:300])
         c = weekly_review.candidates(ADMIN)
@@ -461,8 +461,8 @@ def test_prompts() -> None:
               weekly_review.review_prompt(c, nw, TODAY, ADMIN) == old_review_prompt(c, nw, TODAY))
         bob_b = briefing.briefing_prompt(run(briefing.gather(BOB)), BOB)
         check("prompts: Bob's briefing prompt is written for Bob (name, they / their / them)",
-              bob_b.startswith("Write Bob Stone's morning briefing. They just woke up and will glance at it on their phone")
-              and "what needs them in the Inbox" in bob_b, bob_b[:200])
+              bob_b.startswith("Write Bob Stone's morning briefing. They just woke up and will glance at it on their phone"),
+              bob_b[:200])
         bob_r = weekly_review.review_prompt(weekly_review.candidates(BOB), None, TODAY, BOB)
         bob_de = users.update(BOB.id, languages="de,en")
         check("prompts: a German-first user's briefing and review are written in German",
@@ -475,7 +475,7 @@ def test_prompts() -> None:
         leaks = [p for p in (bob_b, bob_r) if "Robin" in p or "About " in p or testenv.OWNER_CONTEXT in p]
         check("prompts: no first-admin name or context in Bob's prompts", not leaks)
         check("prompts: Bob's briefing data is only his (no admin task)",
-              "Admin" not in bob_b and "Bob overdue zebra form" in bob_b)
+              "Admin" not in bob_b and "Coffee with Dafna Levi" in bob_b)
     finally:
         clock.describe_now = real_describe
 
@@ -496,11 +496,8 @@ def test_briefing_content() -> None:
           and {t["title"] for t in b["tasks"]["due"]} == {"Bob overdue zebra form"}
           and {t["title"] for t in c["tasks"]["due"]} == {"Carl overdue taxes"},
           (a["tasks"]["due"], b["tasks"]["due"], c["tasks"]["due"]))
-    check("briefing: suggestions are each user's own; none without the phone (Carl)",
-          "Bob book the vet" in b["suggestions"]["top"] and "Admin call back the plumber" not in b["suggestions"]["top"]
-          and c["suggestions"] == {"count": 0, "top": []}, (b["suggestions"], c["suggestions"]))
-    check("briefing: no Inbox or people without the addons (Carl)",
-          c["inbox"] == {"needs_you": 0, "active": 0, "points": []} and c["people"] == {"birthdays": [], "reach_out": []})
+    check("briefing: no loops or people without the addons (Carl)",
+          c["loops"] == {"top": []} and c["people"] == {"birthdays": [], "reach_out": []})
     check("briefing: who may read one — phone, or a Telegram chat with something to say; not Eve",
           briefing.available(ADMIN) and briefing.available(BOB) and briefing.available(CARL)
           and not briefing.available(EVE))
@@ -866,10 +863,10 @@ async def test_loops() -> None:
     await clear_usage()
     real_gather = briefing.gather
 
-    async def gather_failing_for_admin(user, edition=briefing.MORNING):
+    async def gather_failing_for_admin(user):
         if user.id == ADMIN.id:
             raise RuntimeError("admin's data broke")
-        return await real_gather(user, edition)
+        return await real_gather(user)
 
     briefing.gather = gather_failing_for_admin
     try:

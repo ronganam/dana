@@ -1,7 +1,7 @@
 """The notifications digest: at ``NOTIFICATION_DIGEST_TIMES`` (once per slot
 per day) to each user with ``phone``, on Telegram (core/notify.py) and their
-phone (``notify`` event, ``digest`` channel; it waits while they sleep), only when something needs them,
-a suggestion waits, or ≥ 5 are suggested to dismiss.
+phone (``notify`` event, ``digest`` channel; it waits while they sleep), only when something needs them
+or ≥ 5 are suggested to dismiss.
 
 When each user's slots last fired, and until when their last digest covered,
 is kept in ``notification_digest_state`` (slot ``HHMM`` → date, ``last`` →
@@ -20,7 +20,7 @@ from core import clock
 from core.db import connection
 from core.notify import notify
 from core.users import User
-from addons.phone import push, suggestions
+from addons.phone import push
 from addons.phone.config import for_each_user
 from addons.phone.notifications import triage
 from addons.phone.notifications.values import DIGEST_TIMES, utc_now_iso
@@ -35,7 +35,6 @@ def build_digest(user: User, since_iso: str) -> Optional[Dict[str, Any]]:
             "SELECT id, app_name, title, text, category, priority, bucket, status, snoozed_until FROM notifications "
             "WHERE user_id = ? AND posted_at >= ? ORDER BY priority_score DESC, posted_at DESC",
             (user.id, since_iso)).fetchall()]
-    pending = suggestions.pending_count(user, source="notification")
     if not rows:
         return None
     now = utc_now_iso()
@@ -51,12 +50,10 @@ def build_digest(user: User, since_iso: str) -> Optional[Dict[str, Any]]:
     for r in needs[:5]:
         em = triage.CATEGORY_EMOJI.get(r["category"] or "other", "🔔")
         lines.append(f"{em} {r['app_name']}: {(r['title'] or '')[:60]} — {(r['text'] or '')[:80]}".rstrip(" —"))
-    if pending:
-        lines.append(f"✅ {pending} suggested task(s) waiting in the Inbox.")
     top = sorted(by_cat.items(), key=lambda kv: -kv[1])[:4]
     lines.append("By kind: " + ", ".join(f"{triage.CATEGORY_EMOJI.get(k, '🔔')} {v}" for k, v in top))
     return {"text": "\n".join(lines), "total": len(rows), "needs_you": len(needs),
-            "suggested_dismiss": len(dismiss), "pending_suggestions": pending}
+            "suggested_dismiss": len(dismiss)}
 
 
 def _digest_slots() -> List[Tuple[int, int]]:
@@ -85,7 +82,7 @@ async def send_digest(user: User, since_iso: str) -> bool:
     """Send ``user``'s digest since ``since_iso`` to them (Telegram) and their phone (an app that knows lanes shows none:
     what needs them is there by itself, docs/shade.md)."""
     d = build_digest(user, since_iso)
-    if not d or (d["needs_you"] == 0 and d["pending_suggestions"] == 0 and d["suggested_dismiss"] < 5):
+    if not d or (d["needs_you"] == 0 and d["suggested_dismiss"] < 5):
         return False
     await notify(user, "🔔 Notifications digest\n\n" + d["text"])
     await push.notify(user, "🔔 Notifications digest", d["text"], tag="dana_digest", channel="digest",

@@ -1,8 +1,8 @@
 /**
  * Messages', its Board's and Loops page's pure part (addons/phone/web/inbox-core.js, DanaInboxCore): the views
- * (an old stored view moves to the default), the default view's sections (Needs you · Dana suggests ·
+ * (an old stored view moves to the default), the default view's sections (Needs you ·
  * Everything else, what to clear counted apart), a row's two lines (sender / group / own title), times in
- * words on the writer's clock, initials and hues, suggestions in words, the loops' sections and lines.
+ * words on the writer's clock, initials and hues, the loops' sections and lines.
  *
  * Run: bin/test test_web_inbox
  */
@@ -38,23 +38,22 @@ const items = [
   { id: "a", bucket: "needs_you", sender: "Gal" }, { id: "b", bucket: "normal" }, { id: "c", bucket: "dismiss" },
   { id: "d", bucket: "needs_you", conversation: "ועד הבית" }, { id: "n", bucket: "needs_you", title: "New sign-in" }, { id: "e", bucket: "normal", sender: "Maya" },
 ];
-const sugg = [{ id: "s1", kind: "task", payload: { title: "Call the plumber" } }];
-const out = C.sections(items, sugg);
+const out = C.sections(items);
 check("sections: Waiting for you · Worth knowing · Everything else", eq(out.sections.map((s) => s.title), ["Waiting for you", "Worth knowing", "Everything else"]));
 check("sections: people's messages wait for you, in server order", eq(out.sections[0].items.map((n) => n.id), ["a", "d"]));
 {
   const t = Date.parse("2026-12-15T12:00:00Z");
   const old = C.sections([{ id: "new", bucket: "needs_you", sender: "Gal", posted_at: "2026-12-15T09:00:00+02:00" },
-    { id: "old", bucket: "needs_you", sender: "Maya", posted_at: "2026-12-14T11:00:00+02:00" }], [], t);
+    { id: "old", bucket: "needs_you", sender: "Maya", posted_at: "2026-12-14T11:00:00+02:00" }], t);
   check("sections: after a day a message no longer waits, it is worth knowing",
     eq(old.sections.map((s) => [s.key, s.items.map((n) => n.id)]), [["needs", ["new"]], ["know", ["old"]]]));
 }
-check("sections: an app's notice and Dana's suggestions are worth knowing", eq(out.sections[1].items.map((n) => n.id), ["n"]) && out.sections[1].suggestions.length === 1);
+check("sections: an app's notice is worth knowing", eq(out.sections[1].items.map((n) => n.id), ["n"]));
 check("sections: everything else leaves out what to clear", eq(out.sections[2].items.map((n) => n.id), ["b", "e"]));
 check("sections: what to clear is counted", out.clear === 1);
-check("sections: empty ones are left out", eq(C.sections([{ id: "x", bucket: "normal" }], []).sections.map((s) => s.key), ["rest"]));
-check("sections: nothing → none", C.sections([], []).sections.length === 0 && C.sections(null, null).clear === 0);
-check("order: the rows of the sections, suggestions skipped", eq(C.order(out.sections).map((n) => n.id), ["a", "d", "n", "b", "e"]));
+check("sections: empty ones are left out", eq(C.sections([{ id: "x", bucket: "normal" }]).sections.map((s) => s.key), ["rest"]));
+check("sections: nothing → none", C.sections([]).sections.length === 0 && C.sections(null).clear === 0);
+check("order: the rows of the sections", eq(C.order(out.sections).map((n) => n.id), ["a", "d", "n", "b", "e"]));
 check("byApp: biggest group first", eq(C.byApp([{ package: "x", app_name: "X" }, { package: "y" }, { package: "y" }]).map((g) => [g.pkg, g.items.length]), [["y", 2], ["x", 1]]));
 
 // Row text
@@ -87,16 +86,9 @@ check("initials: symbols skipped, empty → ?", C.initials("  ") === "?" && C.in
 check("hue: messaging apps teal, others steady", C.hue("com.whatsapp") === "teal" && C.hue("org.x.thing") === C.hue("org.x.thing"));
 
 // Kicker
-check("kicker: in words", C.kicker({ needs_you: 3, active: 9 }, 1, 2) === "2 waiting for you · 1 suggestion · 9 in all");
-check("kicker: notices alone are not somebody waiting", C.kicker({ needs_you: 1, active: 4 }, 0, 0) === "4 in all");
+check("kicker: in words", C.kicker({ needs_you: 3, active: 9 }, 2) === "2 waiting for you · 9 in all");
+check("kicker: notices alone are not somebody waiting", C.kicker({ needs_you: 1, active: 4 }, 0) === "4 in all");
 check("kicker: nothing", C.kicker({}, 0) === "Nothing waiting");
-
-// Suggestions
-const st = C.suggText({ kind: "task", call: { contact: "Dr. Hale" }, payload: { title: "Book the dentist", triggers: { time: "2026-12-07T09:00:00+02:00" } } }, now);
-check("suggestion: words, no emoji, no ISO", st.title === "Book the dentist" && st.line === "Reminder · from a call with Dr. Hale · Tomorrow 09:00" && st.action === "Add reminder", st);
-check("suggestion: an event adds to the calendar", C.suggText({ kind: "event", payload: { title: "Dinner" } }, now).action === "Add to calendar");
-check("suggestion: from a notification", C.suggText({ kind: "task", notification: { app_name: "WhatsApp", sender: "גל" }, payload: { title: "x", triggers: { wake: true } } }, now).line === "Reminder · from WhatsApp · גל · on waking");
-check("suggestion: an update names the reminder it adds to", (() => { const u = C.suggText({ kind: "task_update", payload: { title: "x", task_title: "Cancel the gym" } }, now); return u.action === "Add to the reminder" && u.line.startsWith("Already on your list: Cancel the gym"); })());
 
 // Loops
 const loops = [

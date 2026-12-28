@@ -549,7 +549,7 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
 - **Text written by others** (`bin/test test_untrusted_tools`;
   docs/agent-actions.md, "Text written by others"). Every tool whose result
   carries third-party text (web pages, emails, chat messages and file names,
-  notifications, suggestions made from them, calendar invitations, call
+  notifications, suggestions made from calls, calendar invitations, call
   transcripts, people's briefs and names, knowledge entries from outside,
   bank text) declares `untrusted_result=True` in its decorator; the test
   fails for an official tool that talks about messages, mail, notifications,

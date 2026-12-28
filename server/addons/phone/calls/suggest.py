@@ -1,7 +1,7 @@
 """Action items → suggestions (``call_suggestions``: ``task|event|alert``, plus
 the kinds other addons add to a call with ``@addon.provide("call_suggestions")``,
 e.g. the knowledge addon's ``entry_update``),
-for calls and notifications alike; each suggestion belongs to its source's
+for calls; each suggestion belongs to its call's
 user (``user_id``). Only the user's own items become suggestions: what the
 other side owes and what the user owes someone as an answer (``reply``) are
 open loops (addons/phone/loops.py). Every task suggestion carries a moment
@@ -60,21 +60,16 @@ def _points_at(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analysis: Dict[str, Any], *,
-                              only_future: bool = False, open_tasks: Optional[List[Dict[str, str]]] = None,
-                              origin: Optional[str] = None,
-                              extra_titles: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                              only_future: bool = False,
+                              open_tasks: Optional[List[Dict[str, str]]] = None) -> List[Dict[str, Any]]:
     """Turn action items into suggestion rows ({kind, payload}) for ``user``
-    (deduped against their open tasks unless ``open_tasks`` is given).
-
-    ``origin`` replaces the "From the call with …" description prefix (used for
-    notification suggestions); ``extra_titles`` are more titles to dedupe
-    against (e.g. pending suggestions)."""
+    (deduped against their open tasks unless ``open_tasks`` is given)."""
     now = clock.now()
     open_titles = [t["title"] for t in (open_tasks if open_tasks is not None else user_open_tasks(user))]
-    open_titles += [t for t in (extra_titles or []) if t]
     contact = call.get("contact") or "Unknown"
     when = call.get("when")
     when_text = when.strftime("%d/%m %H:%M") if when else ""
+    origin = f"From the call with {contact}" + (f" ({when_text})" if when_text else "")
     default_group = group_for_labels(analysis.get("labels") or [])
     out: List[Dict[str, Any]] = []
 
@@ -95,8 +90,7 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
             continue
         if any(_similar(item["text"], t) >= 0.85 for t in open_titles):
             continue
-        item_origin = origin or (f"From the call with {contact}" + (f" ({when_text})" if when_text else ""))
-        description = item_origin + (f":\n“{item['evidence']}”" if item.get("evidence") else ".")
+        description = origin + (f":\n“{item['evidence']}”" if item.get("evidence") else ".")
 
         if item["kind"] == "event" and item.get("event_start"):
             start = item["event_start"]
@@ -148,7 +142,7 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
             payload["moment"] = picked
         payload.update(_points_at(item))
         out.append({"kind": "task", "payload": payload})
-    if origin is None and not only_future:
+    if not only_future:
         # Other addons' proposals from a fresh call: ``f(user, call, analysis) -> [{kind, payload}]``.
         for hook in registry.providers("call_suggestions", user):
             try:
@@ -159,29 +153,20 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
     return out
 
 
-def add_suggestions(conn: sqlite3.Connection, user: User, source_id: str, suggestions: List[Dict[str, Any]],
-                    source_type: str = "call") -> int:
-    """Add ``suggestions`` to ``user``'s source ``source_id`` (its pending ones stay), in the caller's transaction."""
+def add_suggestions(conn: sqlite3.Connection, user: User, call_id: str, suggestions: List[Dict[str, Any]]) -> int:
+    """Add ``suggestions`` to ``user``'s call ``call_id`` (its pending ones stay), in the caller's transaction."""
     for s in suggestions:
         conn.execute(
             "INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'pending')",
-            (str(uuid.uuid4()), user.id, source_id, source_type, s["kind"], json.dumps(s["payload"], ensure_ascii=False)))
+            "VALUES (?, ?, ?, 'call', ?, ?, 'pending')",
+            (str(uuid.uuid4()), user.id, call_id, s["kind"], json.dumps(s["payload"], ensure_ascii=False)))
     return len(suggestions)
 
 
-def replace_pending_suggestions(conn: sqlite3.Connection, user: User, source_id: str,
-                                suggestions: List[Dict[str, Any]], source_type: str = "call") -> int:
-    """Replace the pending suggestions of ``user``'s source ``source_id`` (a
-    call, or a notification when ``source_type='notification'``) with
-    ``suggestions``, in the caller's transaction."""
-    conn.execute("DELETE FROM call_suggestions WHERE call_id = ? AND source_type = ? AND status = 'pending' "
-                 "AND user_id = ?", (source_id, source_type, user.id))
-    for s in suggestions:
-        conn.execute(
-            "INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'pending')",
-            (str(uuid.uuid4()), user.id, source_id, source_type, s["kind"],
-             json.dumps(s["payload"], ensure_ascii=False)),
-        )
-    return len(suggestions)
+def replace_pending_suggestions(conn: sqlite3.Connection, user: User, call_id: str,
+                                suggestions: List[Dict[str, Any]]) -> int:
+    """Replace the pending suggestions of ``user``'s call ``call_id`` with ``suggestions``, in the caller's
+    transaction."""
+    conn.execute("DELETE FROM call_suggestions WHERE call_id = ? AND source_type = 'call' AND status = 'pending' "
+                 "AND user_id = ?", (call_id, user.id))
+    return add_suggestions(conn, user, call_id, suggestions)
