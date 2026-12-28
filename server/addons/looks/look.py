@@ -282,6 +282,11 @@ class _Run:
         key, page = " ".join(str(raw.get("key") or "").split())[:160], str(raw.get("page") or "").strip()[:8000]
         if not (title and why and key):
             return None, "an idea needs key, title and why"
+        short = store.about(key)  # the start of a long id: the whole one, so that the same thing keeps one key
+        whole = {m for text in (*(line for _, news in self.found for line in (*news.new, *news.open)), *(t for _, t in self.reader.read))
+                 for m in re.findall(rf"(?<![\w-]){re.escape(short)}[\w-]*", text)} if short else set()
+        if len(whole) == 1:
+            key = key.replace(short, whole.pop(), 1)
         known = self._known(key)
         if known:
             return None, f"{title!r}: {known}; leave it out"

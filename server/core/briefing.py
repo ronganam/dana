@@ -336,10 +336,10 @@ async def gather(user: User) -> Dict[str, Any]:
     data["section_points"] = {key: list(section.points) for key, section in parts.items()}
     data["unread"] = {key: what for key, what in failed.items() if what}
     data[SECTIONS] = parts
-    # What an idea is about is said by the idea, with its step, right below.
+    # What an idea is about is said by the idea, with its step, right below. The look may have cut the id short.
     suggested = {i["about"] for i in ((await asyncio.to_thread(day_ideas, user, now)) or {}).get("items", []) if i.get("about")}
     data[FACTS] = [f for f in facts(parts, yesterday.get("section_points") or {}, [m for b in before for m in b.get("soon") or []], today)
-                   if f["about"]["id"] not in suggested]
+                   if not any(f["about"]["id"].startswith(i) for i in suggested)]
     return data
 
 

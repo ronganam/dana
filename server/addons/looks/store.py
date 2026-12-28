@@ -221,6 +221,11 @@ def about(key: str) -> str:
     return next((p for p in key.split(":")[1:2] if len(p) > 5), "")
 
 
+def names(key: str, ref: str) -> bool:
+    """Whether ``key`` is about ``ref``, also where the model wrote only the start of a long id."""
+    return ref in key.split(":") or (bool(about(key)) and ref.startswith(about(key)))
+
+
 def seen(user: User, idea_ids: Sequence[str]) -> int:
     with connection() as conn:
         n = conn.execute(f"UPDATE ideas SET seen_at = ? WHERE user_id = ? AND seen_at IS NULL AND id IN ({','.join('?' * len(idea_ids))})",

@@ -100,7 +100,7 @@ async def settled(user: User, ref: str, why: str, *, sends: bool = False) -> Non
         touched = sum(len(s["calls"]) for s in left) < sum(len(s["calls"]) for s in i["steps"])
         if touched and left:  # one of several reminders, or one of two ways
             store.set_steps(user, i["id"], left)
-        elif touched or (not sends and ref in i["key"].split(":")):
+        elif touched or (not sends and store.names(i["key"], ref)):
             if store.move(user, i["id"], store.OVER, reason=why):
                 closed.append(i["look_id"])
     if closed:
