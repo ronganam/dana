@@ -82,6 +82,9 @@ def add_task(user: Optional[User], a: Dict[str, Any]) -> Approval:
 def update_task(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _title(user, a.get("item"))
     title = f"Change the reminder {_quote(name)}" if name else "Change a reminder"
+    if name and a.get("status") == "completed" and not any(v is not None for k, v in a.items() if k not in ("item", "status")):
+        title = f"Mark {_quote(name)} done"
+        return Approval(title, "Reminder done", "✅", title + "?", yes="Mark done", no="Leave it")
     return Approval(title, "Change reminder", "🔄", title + "?", yes="Change", no="Leave it", body_label="Note", body=a.get("description"),
                     facts=[("New title", a.get("summary") or a.get("title")),
                            ("Status", {"completed": "done", "needs_action": "open again"}.get(str(a.get("status")), a.get("status"))),
