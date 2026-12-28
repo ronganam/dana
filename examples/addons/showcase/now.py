@@ -1,6 +1,6 @@
 """The ``showcase`` composer hooks (a module the manifest names in ``modules=``): a Now card and
-its action, a day item, what happened today, a briefing section, a weekly-review section and its action, search
-results, a self-check, context for a chat about a plant, a named capability and a
+its action, a day item, what Dana reads when she goes over everything, what happened today, a briefing section,
+a weekly-review section and its action, search results, a self-check, context for a chat about a plant, a named capability and a
 dashboard widget.
 
 Composer hooks are plain functions (the composers call them in a worker thread);
@@ -11,8 +11,8 @@ import datetime
 from typing import Any, Dict, List, Optional
 
 from core import cards, clock
-from core.addons import (BriefingContext, Card, Check, ContextRequest, DayItem, Field, Fix, Glance, Hit, NowContext, Section,
-                         WidgetContext)
+from core.addons import (BriefingContext, Card, Check, ContextRequest, DayItem, Field, Fix, Glance, Hit, News, NewsContext, NowContext,
+                         Section, WidgetContext)
 from core.addons.helpers import match_score
 from core.users import User
 from addons.showcase import store
@@ -62,6 +62,17 @@ def next_watering(user: User, ctx: NowContext) -> List[Glance]:
     days = (first + datetime.timedelta(days=n) for n in range(3))
     return [Glance(title=f"{at:%H:%M}", text="water the plants", at=at, icon="sprout") for at in days
             if at > ctx.now and store.plants(user)]
+# --- end ---
+
+
+# --- reference: news ---
+@addon.news
+def plants_news(user: User, ctx: NewsContext) -> News:
+    """The thirsty plants, for when Dana goes over everything: open until watered, new when it began since her last look."""
+    lines = {p["id"]: f"{p['name']} needs water: every {p['every_days']} days, last {p['last_watered'] or 'never'} [plant_id {p['id']}]"
+             for p in store.due(user, ctx.now)}
+    before = {p["id"] for p in store.due(user, ctx.since)}
+    return News(new=[line for id_, line in lines.items() if id_ not in before], open=list(lines.values()))
 # --- end ---
 
 

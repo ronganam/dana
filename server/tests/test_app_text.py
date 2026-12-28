@@ -248,6 +248,7 @@ REVIEWED = {
     "addons/tasks/matching.py",  # its prompt frames every task it compares
     "addons/tasks/triggers.py",  # reminders: the title goes to the phone and Telegram as a reminder, no model
     "addons/tasks/event_types.py",  # tasks.task.created's history: event data, framed by the watch run
+    "addons/tasks/news.py", "addons/knowledge/news.py",  # a look's list: framed as a whole (looks/look.py), each line naming the app (by_app)
     "addons/tasks/groups.py", "addons/tasks/moments.py", "addons/tasks/links.py",  # counts, triggers, ids
     "addons/shopping/items.py",  # writes: each text column marked; payload app_text
     "addons/shopping/aisles.py",  # the aisle model's prompt: names framed for an app's work

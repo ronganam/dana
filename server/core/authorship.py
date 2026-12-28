@@ -115,6 +115,15 @@ def any_app(row: Any, columns: Iterable[str] = ()) -> str:
     return next(iter(found.values()), "") if found else str(_get(row, SUMMARY) or "")
 
 
+def by_app(row: Any, columns: Iterable[str] = ()) -> str:
+    """Who else wrote in ``row``, for its line in a list that is framed as a whole: ", written by the connected app X"
+    ('' when the user wrote all of it)."""
+    app = any_app(row, columns)
+    if not app:
+        return ""
+    return f", written by {'' if app == OTHERS else 'the connected app '}{app_name(app)}"
+
+
 # --- Who writes -----------------------------------------------------------------------------------
 
 class _Turn:

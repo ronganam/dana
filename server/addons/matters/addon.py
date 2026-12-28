@@ -26,5 +26,5 @@ addon = Addon(
           SayKind("late", "A refund or a delivery is late", "moment"),
           SayKind("expires", "Something runs out or renews soon", "quiet")),
     on_change=store.turned_off,
-    modules=("screens",),
+    modules=("screens", "news"),
 )

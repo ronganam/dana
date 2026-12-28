@@ -34,7 +34,7 @@ addon = Addon(
               "job_offer": LlmJob("fast", "A task Dana could take", background=True)},
     web=(Page("jobs", panel="jobs.js", style="jobs.css", nav=Nav("Jobs", icon="briefcase", order=22, text="What Dana takes care of for you")),),
     on_change=_turned_off,
-    modules=("runner", "waits", "context"),
+    modules=("runner", "waits", "context", "news"),
     prompt_parts=(
         PromptPart("tools", "jobs (things Dana takes care of over days)", rank=36),
         PromptPart("routing_heading", "JOBS", rank=40),

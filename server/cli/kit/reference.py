@@ -46,6 +46,7 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("day_items", ("day_items",), ""),
     ("day_past", ("day_past",), ""),
     ("glance", ("glance",), ""),
+    ("news", ("news",), ""),
     ("still_true", ("says",), ""),
     ("briefing", ("briefing",), ""),
     ("review", (), "review_action"),
@@ -73,6 +74,7 @@ CALLBACKS: Tuple[Tuple[str, str], ...] = (
 )
 # The types hooks get and return (core/addons/hooks.py).
 RESULT_TYPES = (hook_types.Card, hook_types.DayItem, hook_types.Glance, hook_types.NowContext, hook_types.BriefingContext,
+                hook_types.News, hook_types.NewsContext,
                 hook_types.Section, hook_types.Hit, hook_types.Check, hook_types.Fix, hook_types.ContextRequest,
                 hook_types.Approval, hook_types.Connector,
                 hook_types.WidgetContext, hook_types.HmacSignature, hook_types.SharedSecret, hook_types.UrlToken,
@@ -269,7 +271,7 @@ def render() -> str:
     out.append("## Hooks\n")
     out.append("Declared with a decorator on the `addon` object, in any module the loader imports. Composer "
                "hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; "
-               "jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, "
+               "jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `news`, "
                "`provide`, "
                "`widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across "
                "addons; a provider key may be declared by several, ranked.\n")

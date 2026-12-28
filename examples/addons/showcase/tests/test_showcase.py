@@ -1,4 +1,4 @@
-"""The showcase example addon: every capability once (tools, a dataset for answers with UI, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, something said unasked, Now card and action, day item, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, screens, migration), for the users who have it only.
+"""The showcase example addon: every capability once (tools, a dataset for answers with UI, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, something said unasked, Now card and action, day item, news for a look, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, screens, migration), for the users who have it only.
 
 Run from server/: bin/dana addons test ../examples/addons/showcase (``tests/test_addon_kit.py``
 runs it in Dana's suite). Robin (the first admin) and Gal turn it on, Maya does not.
@@ -30,7 +30,7 @@ from core import speak_store, weekly_review  # noqa: E402
 from core.agent import AgentOrchestrator  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
-from core.addons import (BriefingContext, ContextRequest, InvalidValue, NotConnected, NowContext,  # noqa: E402
+from core.addons import (BriefingContext, ContextRequest, InvalidValue, NewsContext, NotConnected, NowContext,  # noqa: E402
                          WidgetContext)
 from core.addons import loader, registry, scheduler, store, webhooks  # noqa: E402
 from core.addons.addon import get_addon  # noqa: E402
@@ -298,6 +298,10 @@ async def composers() -> None:
     glances = hook("glance", ROBIN).func(ROBIN, NowContext(now=NOW, hidden={}))
     check("glance: the coming waterings, soonest first", glances and all(g.at > NOW for g in glances)
           and glances[0].text == "water the plants" and hook("glance", MAYA) is None, glances)
+    news = hook("news", ROBIN).func(ROBIN, NewsContext(now=NOW, since=NOW - datetime.timedelta(hours=5)))
+    thirsty = plants.due(ROBIN, NOW)
+    check("news: the thirsty plants, each with the id the tools take",
+          len(news.open) == len(thirsty) > 0 and all(f"[plant_id {p['id']}]" in line for p, line in zip(thirsty, news.open)), news)
     past = hook("day_past", ROBIN).func(ROBIN, NowContext(now=NOW, hidden={}, since=NOW.replace(hour=0, minute=0)))
     check("day past: what was watered since the day began", [i.title for i in past] == ["Watered Basil"], past)
     brief = hook("briefing", ROBIN, "plants").func(ROBIN, BriefingContext(now=NOW))

@@ -486,7 +486,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 ## Hooks
 
-Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
+Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `news`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
 ### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, calm=False, realtime=None, stores=None, standing=False, lookup=None)`
 
@@ -810,6 +810,23 @@ def next_watering(user: User, ctx: NowContext) -> List[Glance]:
     days = (first + datetime.timedelta(days=n) for n in range(3))
     return [Glance(title=f"{at:%H:%M}", text="water the plants", at=at, icon="sprout") for at in days
             if at > ctx.now and store.plants(user)]
+```
+
+### `@addon.news(*, rank=50)`
+
+`def f(user, ctx: NewsContext) -> News | None` (or async): what is new in this addon and what is open in it,
+read when Dana goes over everything a few times a day (docs/looks.md). `rank`: lower is read first.
+
+From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
+
+```python
+@addon.news
+def plants_news(user: User, ctx: NewsContext) -> News:
+    """The thirsty plants, for when Dana goes over everything: open until watered, new when it began since her last look."""
+    lines = {p["id"]: f"{p['name']} needs water: every {p['every_days']} days, last {p['last_watered'] or 'never'} [plant_id {p['id']}]"
+             for p in store.due(user, ctx.now)}
+    before = {p["id"] for p in store.due(user, ctx.since)}
+    return News(new=[line for id_, line in lines.items() if id_ not in before], open=list(lines.values()))
 ```
 
 ### `@addon.still_true(name)`
@@ -1374,6 +1391,29 @@ evening before: `now` is the next morning, so "today" is tomorrow).
 |---|---|---|
 | `now` | datetime | required |
 | `edition` | str | `'morning'` |
+
+### News
+
+An addon's part of what Dana reads when she goes over everything (docs/looks.md): `new`, what happened since
+`ctx.since`, and `open`, what is there and still open whatever its age. One line each, newest or soonest first,
+with the exact names, times and amounts and, in brackets, the id the addon's own tools take
+(`[chat 97250…@c.us]`), so that it can be opened. With nothing `new` in any addon no model runs.
+
+| Field | Type | Default |
+|---|---|---|
+| `new` | list of str | `[]` |
+| `open` | list of str | `[]` |
+
+### NewsContext
+
+What `@addon.news` gets besides the user: `since`, when Dana last went over everything (aware), `now`, and
+`week`: this is the weekly look, which reads further back and ahead.
+
+| Field | Type | Default |
+|---|---|---|
+| `now` | datetime | required |
+| `since` | datetime | required |
+| `week` | bool | `False` |
 
 ### Section
 

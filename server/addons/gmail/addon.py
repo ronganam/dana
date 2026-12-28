@@ -29,7 +29,7 @@ EMAIL_GUIDE = (
 # realtime=False: a voice call has no Approve card and no rule for untrusted
 # content, so mail is neither read nor sent there.
 addon = Addon(
-    ADDON, order=120,
+    ADDON, modules=("news",), order=120,
     llm_jobs={"gmail_attachment": LlmJob("fast", "Reading email attachments (PDFs, photos)")},
     title="Gmail", icon="mail",
     credentials=(Field("refresh_token", "Google OAuth refresh token", label=oauth.TOKEN_LABEL, help=oauth.TOKEN_HELP),),

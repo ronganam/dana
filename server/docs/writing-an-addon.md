@@ -385,6 +385,17 @@ class TideSessions(SessionOwner):                                # from core.add
     def before_message(self, user, session_id, text): ...        # before the user's own message starts one
 ```
 
+**What Dana goes over**: a few times a day Dana reads what every add-on has to say and suggests what is worth doing (`looks.md`). An add-on with things that can be new or left open says them, in a small `news.py` named in `modules=`:
+
+```python
+@addon.news(rank=50)                                             # lower is read first; async when it asks a service (25 s at most)
+def news(user: User, ctx: NewsContext) -> News | None:           # from core.addons import News, NewsContext
+    return News(new=[f"High tide moved to {t['at']} [tide_id {t['id']}]" for t in store.changed(user, ctx.since)],
+                open=[f"“{t['title']}”: {on_day(t['day'], ctx.now.date())} [tide_id {t['id']}]" for t in store.open(user)])
+```
+
+One line for each thing: exact names, times and amounts, how near or late it is in words (`helpers.on_day`), and in brackets the name and value of the parameter your own reading tool takes, so that Dana can open it. The most pressing first: a look reads 60 lines of `new` and 40 of `open` (`helpers.at_most` says how many more there are). Work out in code what a model misses, such as two things at the same time. Leave out what the user need not hear of; `None` when there is nothing. Raise when the service cannot be read: the look goes on without you.
+
 `core_cards` is `from core import cards as core_cards`. Composer hooks are plain functions (they run in a worker thread); jobs, services, handlers, channels and the action hooks are `async`. Keys (a card prefix, a section, a check) are unique across addons. `core.addons.helpers` has shared time and search helpers (`parse_time`, `ago`, `when_phrase`, `match_score`, `like_pattern`…).
 
 ### Live activities

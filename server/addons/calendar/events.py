@@ -32,7 +32,7 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
 
     Each: id, title, start / end (ISO; a date for all-day), all_day, location, attendees (names or emails), calendar_id,
     free (it does not block the time), online (it has a link to join it from anywhere);
-    with ``details`` also its description (Google's text, may hold HTML; "" when none).
+    with ``details`` also its description (Google's text, may hold HTML; "" when none) and when it was ``created`` and last ``updated``.
     Cancelled events and ones the user declined are left out.
 
     Raises:
@@ -62,7 +62,7 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
                 "calendar_id": cid, "free": ev.get("transparency") == "transparent", "online": _online(ev),
             }
             if details:
-                item["description"] = ev.get("description") or ""
+                item.update(description=ev.get("description") or "", created=ev.get("created") or "", updated=ev.get("updated") or "")
             out.append(item)
     out.sort(key=lambda e: e["start"] or "")
     return out
