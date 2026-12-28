@@ -306,8 +306,7 @@ def get_transaction(user: User, txn_id: str) -> Optional[Dict[str, Any]]:
 def delete_all(user: User) -> List[Dict[str, Any]]:
     """Delete every money row of the user (sources, accounts, transactions,
     rules, aliases, phone signals, syncs, code requests, saving choices, price checks, meal card charges,
-    import mappings, sent alerts) and the
-    Money section of their weekly reviews. Returns the removed sources (``{id, company}``)."""
+    import mappings, sent alerts). Returns the removed sources (``{id, company}``)."""
     with db() as conn:
         removed = [{"id": r["id"], "company": r["company"]}
                    for r in conn.execute("SELECT id, company FROM money_sources WHERE user_id = ?", (user.id,))]
@@ -316,9 +315,6 @@ def delete_all(user: User) -> List[Dict[str, Any]]:
                       "money_savings", "money_market_checks", "money_import_maps", "money_events", "money_marks",
                       "money_default_watches", "money_sources"):
             conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user.id,))
-        # The weekly reviews' Money sections go too (the rest of a review stays).
-        conn.execute("UPDATE weekly_reviews SET data = json_remove(data, '$.money') WHERE user_id = ? "
-                     "AND json_valid(data) AND json_extract(data, '$.money') IS NOT NULL", (user.id,))
     return removed
 
 

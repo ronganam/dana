@@ -5,7 +5,7 @@ Every route lives in the module that owns it, each registering its routes
 with ``setup(app)``: core's own (:data:`ROUTE_MODULES`, in this order), then
 every loaded addon's ``api.py`` in the addon order (core/addons/loader.py).
 Background work: core's own loops (usage, the briefing fallback, meeting
-cards, the weekly review, the wake watch, app updates from GitHub Releases, the backup schedule, live activities) and the addons' jobs and services
+cards, the wake watch, app updates from GitHub Releases, the backup schedule, live activities) and the addons' jobs and services
 (core/addons/scheduler.py). Nothing here imports an addon.
 
 Every route an addon's ``setup(app)`` adds is remembered as that addon's:
@@ -35,7 +35,7 @@ from core import (actions_api, addons_api, app_updates, assistant_api, backups, 
                   dashboard_api, debug_api, demo_api, devices_api, events, followup_api, household_api, kept_api, live, live_api,
                   llm_api, now_api, notify_api, pages_api, profile_api, screens_api,
                   sessions_api, setup_api, shade, shade_api, speak_api, sharing_api, signals_api, usage,
-                  usage_api, users, wake, weekly_review, wizard_api,
+                  usage_api, users, wake, wizard_api,
                   zones_api)
 from core.connector import api as connector_api, held as connector_held, notices as connector_notices, \
     state as connector_state
@@ -230,7 +230,7 @@ async def _flush_connector(app: web.Application) -> None:
 def _start_core_background(app: web.Application) -> None:
     """Core's own loops, each for every user it applies to: meeting cards
     (calendar + phone), the 10:00 briefing fallback (users who get a
-    briefing), the weekly review, and the wake fallback (the phone's screen
+    briefing), and the wake fallback (the phone's screen
     history, in case no unlock signal arrives); and, server-wide, the Android
     app updates read from GitHub Releases (core/app_updates.py), the backup
     schedule (core/backups.py), the live activities' expiry, refreshes and
@@ -240,7 +240,6 @@ def _start_core_background(app: web.Application) -> None:
     counts (core/connector/notices.py)."""
     app["meeting_cards_task"] = asyncio.create_task(briefing.meeting_cards_loop())
     app["briefing_fallback_task"] = asyncio.create_task(briefing.fallback_loop())
-    app["weekly_review_task"] = asyncio.create_task(weekly_review.schedule_loop())
     app["wake_watch_task"] = asyncio.create_task(wake.wake_watch_loop())
     app["app_releases_task"] = asyncio.create_task(app_updates.releases_loop())
     app["backups_task"] = asyncio.create_task(backups.schedule_loop())

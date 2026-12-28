@@ -562,11 +562,10 @@ def frame_unmarked(addon_name: str, user: Any, text: Any, what: str) -> Any:
 
 
 def mark_section(addon_name: str, user: Any, section: Any, read: Optional[List[str]] = None) -> Any:
-    """An add-on's briefing or review ``section`` (``core.addons.Section``) with every text that holds a value
+    """An add-on's briefing ``section`` (``core.addons.Section``) with every text that holds a value
     a connected app wrote in its declared tables (every text, when the hook ``read`` an app's marked rows) marked as
-    that app's, so the briefing's and the review's
-    prompts lift it into a frame (``core.authorship.lift``): a string in its data becomes ``{"text": ...,
-    "added_by_app": ...}``, an item gets ``added_by_app`` / ``app_columns``, a point is framed whole."""
+    that app's, so the briefing's prompt lifts it into a frame (``core.authorship.lift``): a string in its data becomes ``{"text": ...,
+    "added_by_app": ...}``, a mapping gets ``added_by_app`` / ``app_columns``, a point is framed whole."""
     if section is None or user is None:
         return section
     values = _values(str(getattr(user, "id", user)), addon_name)
@@ -599,7 +598,6 @@ def mark_section(addon_name: str, user: Any, section: Any, read: Optional[List[s
         return v
 
     section.data = walk(section.data)
-    section.items = [walk(i) for i in section.items or []]
     framed_points = []
     for point in section.points or []:
         app = app_in(point)

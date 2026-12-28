@@ -1,4 +1,4 @@
-"""Money that explains itself and joins the rest of Dana: charges explained by other add-ons, choices, money events and their default watches, tracked money over time, search, briefing and review (docs/money.md).
+"""Money that explains itself and joins the rest of Dana: charges explained by other add-ons, choices, money events and their default watches, tracked money over time, search and briefing (docs/money.md).
 Run: bin/test test_money_explain
 
 Made-up rows with today fixed at Sat 21 Nov 2026 12:00 (Asia/Jerusalem). Robin has money, phone, gmail, knowledge
@@ -10,7 +10,7 @@ user's own; an explained charge is not flagged as unusual, an unexplained one is
 the setting had the kind off, never made twice, not again after deletion), their spec matching the money
 events' history (dry runs) and the notify text filled from the event; tracked money (an investment account's
 values, card bills not paid yet, a projection range) and own accounts per user; global search by merchant,
-note and amount; the briefing section; the review's savings items and their actions.
+note and amount; the briefing section.
 """
 
 import asyncio
@@ -45,7 +45,7 @@ from core.addons import BriefingContext, registry, store as connections  # noqa:
 from core.db import get_db_connection  # noqa: E402
 from core.text import mentions_amount  # noqa: E402
 from addons.money import (alerts, dashboard, event_types, explain, hooks as money_hooks, ingest, insights, marks,  # noqa: E402
-                          over_time, savings, store)
+                          over_time, store)
 from addons.money.migrations import m0005_events_marks as m0005  # noqa: E402
 from addons.watches import actions as watch_actions, engine as watch_engine, spec as watch_spec, store as watch_store  # noqa: E402
 
@@ -343,7 +343,7 @@ def test_over_time() -> None:
     over_time.remove_account(ROBIN, own["id"])
 
 
-def test_search_briefing_review() -> None:
+def test_search_briefing() -> None:
     by_name = [h for h in global_search.search(ROBIN, "Sofa", 10) if h["kind"] == "transaction"]
     by_note = [h for h in global_search.search(ROBIN, "den", 10) if h["kind"] == "transaction"]
     by_amount = [h for h in global_search.search(ROBIN, "777", 10) if h["kind"] == "transaction"]
@@ -357,21 +357,6 @@ def test_search_briefing_review() -> None:
     check("briefing: the unusual charge since yesterday", section is not None
           and [u["transaction_id"] for u in section.data["unusual"]] == [T["mystery"]]
           and any(p.startswith("Unusual: $777.00 at Unknown Ltd") for p in section.points), section)
-    with patch.object(savings, "overview", lambda user, today=None, book=None: {"items": [
-            {"key": "bill:phone", "group": "save", "status": "open", "active": True, "title": "Cut the phone bill",
-             "saving": {"low": 10_000, "high": 30_000}, "steps": [{"text": "Call them"}]},
-            {"key": "habit:food", "group": "watch", "status": "open", "active": True, "title": "Eating out",
-             "saving": None, "at_stake": 500_000, "suggested_target": 40_000, "steps": []},
-            {"key": "x", "group": "save", "status": "dismissed", "active": True, "title": "No",
-             "saving": {"low": 1, "high": 1}, "steps": []}]}):
-        items = money_hooks.review_items(ROBIN, NOW.date())
-    check("review: the open savings ideas as items (a way to save; spending to watch with a suggested target)",
-          [(i["ref"], i["type"]) for i in items] == [("bill:phone", "saving"), ("habit:food", "saving")]
-          and items[0]["facts"] == ["saves $100.00–$300.00 a year", "first step: Call them"]
-          and items[1]["facts"][1] == "a target of $400.00 a month", items)
-    actions = registry.hook_for("review_action", "saving", ROBIN)
-    check("review: the saving item type takes accept, dismiss and target",
-          actions is not None and actions.option("actions") == ("accept", "dismiss", "target"))
 
 
 async def main() -> None:
@@ -382,7 +367,7 @@ async def main() -> None:
     test_upgrade_of_the_setting()
     await test_default_watches()
     test_over_time()
-    test_search_briefing_review()
+    test_search_briefing()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     sys.exit(1 if failed else 0)

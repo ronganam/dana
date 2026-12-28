@@ -1,4 +1,4 @@
-"""Money in Dana: the money tools, their prompt, the Now cards, the weekly review's Money section and the transaction chat context (docs/money.md, "Agent tools").
+"""Money in Dana: the money tools, their prompt, the Now cards and the transaction chat context (docs/money.md, "Agent tools").
 Run: bin/test test_money_tools
 
 Synthetic rows (made up) with today fixed at Sat 21 Nov 2026 20:00 (Asia/
@@ -11,16 +11,13 @@ approval, offered in realtime voice), the tools and the prompt absent
 without ``money`` (refused like unknown ones), the accounts prompt section
 per user, ``sync_money`` (each login started as the agent, too soon, needs
 attention, one account), Now's unusual-charge cards (only the user's, dismiss
-that sticks with Undo, 403 / 404), the weekly review (spent vs a usual week
-as the median of 8, top groups, a new recurring charge, a price change; in
-the stored review and its chat context) and the ``transaction`` context kind
+that sticks with Undo, 403 / 404) and the ``transaction`` context kind
 (card, prompt with the description fenced as others' text, the on-screen
 form, another user's id, no ``money``).
 """
 
 import asyncio
 import datetime
-import json
 import os
 import re
 import sys
@@ -44,7 +41,7 @@ addons_bootstrap.bootstrap()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import moneyfakes  # noqa: E402  (the made-up provider: moneyfakes.py)
 
-from core import agent, clock, context_chats, now as now_mod, session_runner, undo, weekly_review  # noqa: E402
+from core import agent, clock, context_chats, now as now_mod, session_runner, undo  # noqa: E402
 from core.cards import ActError  # noqa: E402
 from core.addons import registry, store as connections  # noqa: E402
 from addons.money import ingest, marks, queries, store, sync, tools as money_tools  # noqa: E402
@@ -144,10 +141,6 @@ txn(ROBIN, BANK, "2026-11-02", -300_000, "כאל", flow="card_bill")
 S_BOB = source(BOB, "samplecard")
 BOB_CARD = account(BOB, S_BOB, "samplecard", "card", "1111")
 T["bob"] = txn(BOB, BOB_CARD, "2026-11-20", -90_000, "מחסני חשמל", "electronics", occurred="2026-11-20T10:00:00+02:00")
-
-WEEK_SPENT = 150_000 + 2_190 + 4_990 + 40_000
-# The 8 whole weeks before Sun 15 Nov: 11,000 · 10,000 · 150,000 · 95,190 · 3,990 · 22,000 · 82,000 · 132,000.
-USUAL_WEEK = (22_000 + 82_000) // 2
 
 
 async def run(user, name: str, **args: Any) -> str:
@@ -428,38 +421,6 @@ async def test_now() -> None:
     check("now: another user's charge → 404; without money → 403", errors == [404, 403], errors)
 
 
-# --- Weekly review ----------------------------------------------------------------------------------------
-
-async def test_weekly_review() -> None:
-    c = weekly_review.candidates(ROBIN, NOW)
-    m = c["money"]
-    check("review: spent this week vs a usual week (the median of the 8 before), top groups",
-          m["spent"] == WEEK_SPENT and m["usual"] == USUAL_WEEK and m["weeks"] == 8 and m["start"] == "2026-11-15"
-          and [(t["key"], t["total"]) for t in m["top"]] == [("health", 150_000), ("transport", 40_000),
-                                                             ("bills", 7_180)], m)
-    check("review: a new recurring charge (Spotify's third month) and a price change (Netflix)",
-          [i["merchant"] for i in m["new_recurring"]] == ["SPOTIFY"]
-          and [(i["merchant"], i["price_change"]["from"], i["price_change"]["to"]) for i in m["price_changes"]]
-          == [("NETFLIX.COM", 3_990, 4_990)], m)
-    lines = queries.week_lines(m)
-    check("review: the section in words", lines == ["Spent ₪1,971.80 this week (a usual week: ₪520.00)",
-                                                     "Most on Health ₪1,500.00, Transport ₪400.00, Bills ₪71.80",
-                                                     "New recurring charge: SPOTIFY ₪21.90 a month",
-                                                     "Price change: NETFLIX.COM ₪39.90 → ₪49.90",
-                                                     "Savings: 1 idea open worth ₪120 a year"], lines)
-    check("review: Carl's has no money section", weekly_review.candidates(CARL, NOW)["money"] is None)
-    r = await weekly_review.generate(ROBIN, NOW)
-    check("review: stored with the review and in its summary (no model here)",
-          r["money"]["spent"] == WEEK_SPENT and lines[0] in r["summary"], r.get("summary"))
-    prompt = weekly_review.context_prompt(ROBIN, r["id"]) or ""
-    check("review: its chat context mentions the money week", "Money this week: Spent ₪1,971.80 this week" in prompt)
-    lines_prompt = weekly_review.review_prompt(c, None, NOW.date(), ROBIN)
-    check("review: the model prompt carries the money week", "Money this week: Spent ₪1,971.80" in lines_prompt)
-    card = next((i for i in (await now_mod.build(ROBIN))["items"] if i["kind"] == "review"), None)
-    check("review: the Now review card shows a Money block",
-          card is not None and {"type": "facts", "label": "Money", "items": lines} in card["blocks"], card)
-
-
 # --- Context chats ----------------------------------------------------------------------------------------
 
 def test_context() -> None:
@@ -533,24 +494,6 @@ def test_context() -> None:
           and T["pharm"] in (context_chats.session_context_prompt(ROBIN, started["session_id"]) or ""))
 
 
-def test_review_after_disconnect() -> None:
-    """Bob's reviews lose their Money section when he turns Money off; a review's
-    Money section is never shown to a user without money."""
-    data = {"week": "2026-W46", "summary": ["3 tasks done"], "stats": {"done": 3}, "money": {"spent": 12_300}}
-    with db.get_db_connection() as conn:
-        for rid, who in (("rev-bob", BOB), ("rev-carl", CARL)):
-            conn.execute("INSERT INTO weekly_reviews (id, user_id, week, status, headline, data, created_at) "
-                         "VALUES (?, ?, '2026-W46', 'pending', 'h', ?, ?)", (rid, who.id, json.dumps(data), STAMP))
-    check("review: a review's Money section is hidden from a user without money",
-          weekly_review.get_review(CARL, "rev-carl")["money"] is None)
-    check("review: Bob (with money) sees his", weekly_review.get_review(BOB, "rev-bob")["money"] == {"spent": 12_300})
-    connections.disconnect(BOB, "money")
-    with db.get_db_connection() as conn:
-        stored = json.loads(conn.execute("SELECT data FROM weekly_reviews WHERE id = 'rev-bob'").fetchone()["data"])
-    check("review: turning Money off removes the Money section of his reviews (the rest stays)",
-          "money" not in stored and stored["summary"] == ["3 tasks done"] and stored["stats"] == {"done": 3}, stored)
-
-
 async def main() -> None:
     await test_summary_tool()
     await test_search_tool()
@@ -559,8 +502,6 @@ async def main() -> None:
     await test_categorize_tool()
     await test_sync_tool()
     await test_now()
-    await test_weekly_review()
-    test_review_after_disconnect()  # last: Bob loses money
 
 
 test_flags_and_access()

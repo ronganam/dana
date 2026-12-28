@@ -12,7 +12,7 @@ the background jobs):
   chat           ``MODEL``                                   Telegram, triggers, small helpers
   calls          ``CALL_ANALYSIS_MODEL`` → ``BACKGROUND_MODEL``  call analysis
   notifications  ``NOTIFICATION_MODEL``  → ``BACKGROUND_MODEL``  suggestion extraction + Inbox summaries
-  briefs         ``BRIEFING_MODEL``      → ``BACKGROUND_MODEL``  people briefs, wake briefing, weekly review
+  briefs         ``BRIEFING_MODEL``      → ``BACKGROUND_MODEL``  people briefs, wake briefing
   shopping       ``SHOPPING_MODEL``      → ``BACKGROUND_MODEL``  shopping-list aisles
   money          ``MONEY_MODEL``         → ``BACKGROUND_MODEL``  transaction categories and merchant names
   search         ``SEARCH_MODEL``        → ``MODEL``             web-grounded answers (money price checks)

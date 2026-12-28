@@ -2,7 +2,7 @@
 
 - self-check: ``calendar``;
 - morning briefing: ``events`` (today's events);
-- providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards, weekly review),
+- providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards),
   ``calendar_range``, ``calendar_add``, ``calendar_move`` and ``calendar_remove`` (changes.py: what the user taps on
   a matter, docs/matters.md);
 - the dashboard's Calendar widget (``calendar``: today and tomorrow, and two weeks for its grid; drawn by

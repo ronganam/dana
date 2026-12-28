@@ -1,5 +1,5 @@
 """Reading one user's calendars: the plain event list the composers use (Now,
-the briefing, meeting cards, the weekly review) and the payloads of
+the briefing, meeting cards) and the payloads of
 ``GET /api/calendar/calendars`` / ``GET /api/calendar/events`` (handlers in
 addons/calendar/api.py). Blocking (Google's client): call from a thread.
 """

@@ -439,7 +439,7 @@ async def clear_thread_api(request: web.Request) -> web.Response:
 
 
 async def start_context_chat_api(request: web.Request) -> web.Response:
-    """POST /api/chat/context {kind: suggestion|call|task|notification|person|review, id} → {session_id, title, context}
+    """POST /api/chat/context {kind: suggestion|call|task|notification|person, id} → {session_id, title, context}
 
     Opens a new chat with the item attached: the agent gets it as system
     context on every turn and clients render ``context`` as a card with

@@ -351,8 +351,7 @@
   },
   "someday": {
    "count": 2,
-   "late": 0,
-   "suggestion": null
+   "late": 0
   },
   "calendar": true,
   "track": {

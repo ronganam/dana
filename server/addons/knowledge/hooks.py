@@ -2,8 +2,7 @@
 entries; the project keeper's proposals from a call (``call_suggestions``) and accepting them
 (``suggestion_kind:entry_update``), both read by the phone addon's suggestions; the
 ``money_evidence`` provider (an entry's field naming a charge's amount, such as an option's price:
-docs/money.md, "Explaining a charge"); the files on entries other addons send
-(``@addon.provide("file")``), notes other addons add to a project (``@addon.provide("project_note")``)
+docs/money.md, "Explaining a charge"); the files on entries other addons send (``@addon.provide("file")``)
 and the projects' titles as words the user says (``spoken_words``: core/spoken_words.py)."""
 
 import datetime
@@ -94,18 +93,3 @@ def entry_file(user: User, ref: str) -> Optional[Dict[str, Any]]:
     if row is None or path is None:
         return None
     return {"name": row["name"], "mime": row["mime"], "path": str(path)}
-
-
-@addon.provide("project_note")
-async def project_note(user: User, title: str, body: str = "", project_id: Optional[str] = None) -> Dict[str, Any]:
-    """A note ``title`` (``body``) in the project ``project_id`` when ``user`` can see it, else in a new
-    project of theirs named ``title`` (the tasks addon's weekly review turns a task into one; "From <app>" when
-    the words are a connected app's).
-    Returns ``{project_id, project, entry_id}``."""
-    project = projects.get_project(user, project_id) if project_id else None
-    if project is None:
-        # A project's title keeps no app's mark: a connected app's words never name one (core/authorship.py).
-        app = authorship.app_name(authorship.writing_app())
-        project = projects.get_project(user, projects.create_project(user, f"From {app}" if app else title))
-    entry_id = await entries.create_entry(user, project["id"], kind="note", title=title, body=body)
-    return {"project_id": project["id"], "project": project["title"], "entry_id": entry_id}

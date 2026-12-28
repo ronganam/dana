@@ -1,4 +1,4 @@
-"""Hidden Now cards, per user: snoozed checks / review / suggestions, ignored
+"""Hidden Now cards, per user: snoozed checks / suggestions, ignored
 checks, reminders dismissed from Now (table ``now_hidden``, key ``(user_id,
 item_id)``; docs/now.md, "Hidden"). Used by the Now screen (core/now.py) and the
 self-checks (core/checks.py).

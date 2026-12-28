@@ -13,7 +13,7 @@ framed words that turn read (the new text may carry them), or, in a turn that ca
 that wrote the column before; else the user.
 
 Every prompt of Dana's own agent or of a background model takes such text through :func:`for_prompt` (one
-column of a row) or :func:`lift` (a briefing's or a review's JSON data): framed as others' words, naming
+column of a row) or :func:`lift` (a briefing's JSON data): framed as others' words, naming
 the app, so a turn that holds it is untrusted exactly as one holding others' messages
 (``tests/test_app_text.py`` renders every prompt builder on planted rows and checks it).
 """
@@ -373,12 +373,12 @@ def framed(row: Any, text: Any, what: str, column: str = "") -> str:
     return _frame("", str(name), what, value) if name and value else value
 
 
-# The keys of a briefing's or review's item whose text :func:`lift` frames.
+# The keys of a briefing's item whose text :func:`lift` frames.
 TEXT_KEYS = ("title", "name", "note", "notes", "description", "body", "text", "relation", "summary")
 
 
 def item_mark(row: Any, columns: Iterable[str] = ()) -> Dict[str, Any]:
-    """The fields a briefing's or review's item about ``row`` carries so :func:`lift` frames it:
+    """The fields a briefing's item about ``row`` carries so :func:`lift` frames it:
     ``added_by_app`` (the app's name) and ``app_columns`` (which of the item's text the app wrote), or none
     when the user wrote all of it."""
     found = marks(row, columns)
@@ -414,7 +414,7 @@ def _marked_texts(value: Any) -> Iterator[Tuple[Dict[str, Any], str, str]]:
 
 
 def lift(value: Any) -> Tuple[Any, str]:
-    """``value`` (a briefing's or a review's JSON data) for a prompt: each text an app wrote replaced by a
+    """``value`` (a briefing's JSON data) for a prompt: each text an app wrote replaced by a
     placeholder (``⟦text 1, written by the connected app Claude: below⟧``), and the appendix that holds those
     texts, each framed as others' words naming the app ('' when there is none). JSON cannot carry a frame
     (its newlines would be escaped), so the texts follow it. The marks' own fields are left out."""

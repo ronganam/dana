@@ -2624,11 +2624,11 @@ body.chat-pane-on #panel-chat .aui { --aui-surface: var(--surface-high); }
 .dn-arrive :nth-child(6) { --dn-i: 5; }
 .dn-arrive :nth-child(7) { --dn-i: 6; }
 .dn-arrive :nth-child(8) { --dn-i: 7; }
-.dn-arrive :is(.dn-row, .itg-row, .itg-card, .usg-row, .rv-item, .chat-sidebar-item, .dn-group, .now-head, .now-day, .now-clear) {
+.dn-arrive :is(.dn-row, .itg-row, .itg-card, .usg-row, .chat-sidebar-item, .dn-group, .now-head, .now-day, .now-clear) {
   animation: dn-rise var(--dur-slow) var(--ease-decel) both;
   animation-delay: calc(var(--stagger) * var(--dn-i, 0));
 }
-.dn-arrive :is(.dn-row, .itg-row, .itg-card, .usg-row, .rv-item, .chat-sidebar-item, .dn-group, .now-head, .now-day, .now-clear):nth-child(n+9) { animation: none; }
+.dn-arrive :is(.dn-row, .itg-row, .itg-card, .usg-row, .chat-sidebar-item, .dn-group, .now-head, .now-day, .now-clear):nth-child(n+9) { animation: none; }
 
 /* Chat: a new message rises in (app-chat.js marks only messages that were not on screen before). */
 .dn-new { animation: dn-rise var(--dur-base) var(--ease-decel) both; }

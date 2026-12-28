@@ -13,16 +13,12 @@ docs/now.md; the hooks: docs/writing-an-addon.md):
 - the Now screen: a card per reminder that fired and nobody handled
   (``task:<id>``: done / snooze / schedule / dismiss), reminders in the day
   strip (at their hour, "At home", "On waking");
-- the morning briefing (due, overdue, high priority, today's reminders) and
-  the weekly review (overdue / snoozed often / stale tasks, the week's
-  numbers; complete / reschedule / delete / move_group, and for a task
-  snoozed again and again: a natural moment (``moments.py``), drop it, or
-  make it a project's note through the ``project_note`` provider);
+- the morning briefing (due, overdue, high priority, today's reminders);
 - the dashboard's Reminders widget (``reminders``: due today, overdue, high
   priority, today's timed reminders, and the morning's briefing; drawn by
   ``web/widget.js``);
-- the day line (docs/day.md): the day items above, what was finished today (``day_past``) and one reminder without
-  a moment offered a day (``day_someday``, ``someday:<id>``: ``someday.py``);
+- the day line (docs/day.md): the day items above, what was finished today (``day_past``) and the reminders without
+  a moment (``day_someday``: ``someday.py``);
 - noticing a task is done (``evidence.py``): the provider ``task_evidence``
   other add-ons hand what happened to (the phone add-on: notifications), the
   add-on's own sources (the user's own WhatsApp message in a private chat, a
@@ -45,19 +41,17 @@ import datetime
 import json
 import logging
 import os
-import re
 import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, shade, undo, undoable
+from core import briefing as briefings, cards, clock, notify, now as now_screen, shade, undo, undoable
 from core import authorship, user_locale
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
-from core.addons import helpers, registry, scheduler
+from core.addons import helpers, scheduler
 from core.db import connection
-from core.text import untrusted
 from core.users import User
-from addons.tasks import evidence, groups, links, matching, moments, service, someday as someday_offer, triggers
+from addons.tasks import evidence, groups, links, service, someday, triggers
 from addons.tasks.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -71,16 +65,8 @@ ASKS_HOURS = 24
 FIRE_TOLERANCE_SECONDS = 300
 # The time-trigger job is "stopped" after this long without a pass.
 TIME_CHECKER_MINUTES = 5
-STALE_DAYS = int(os.getenv("REVIEW_STALE_DAYS", "21"))
-SNOOZE_MIN = int(os.getenv("REVIEW_SNOOZE_MIN", "3"))
-# Worn out: put off this many times, or untouched this many days. The review offers to drop it,
-# park it on the Someday list or break it down, not another date (docs/weekly-review.md).
-WORN_SNOOZES = int(os.getenv("REVIEW_WORN_SNOOZES", "5"))
-WORN_DAYS = int(os.getenv("REVIEW_WORN_DAYS", "60"))
-WORN_ACTIONS = ("delete", "someday", "break_down")
 # "Done? …" / "Done: …" cards on Now at once (the rest wait their turn).
 MAX_DONE_CARDS = int(os.getenv("NOW_MAX_DONE_CARDS", "3"))
-SOMEDAY = "Someday"
 
 _STARTED = time.monotonic()
 
@@ -307,28 +293,13 @@ async def still_marked_done(user: User, key: str, data: Dict[str, Any]) -> bool:
     return evidence.still_marked(user, str(data["task_id"]))
 
 
-# --- Now: someday (someday.py) --------------------------------------------------------
+# --- The day line: someday (someday.py) ----------------------------------------------
 
 @addon.provide("day_someday")
-def day_someday(user: User, now: datetime.datetime, hidden: Dict[str, Any], asking: int) -> Optional[Dict[str, Any]]:
-    """The reminders without a moment for the day line, with the one offered today."""
+def day_someday(user: User, now: datetime.datetime, hidden: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The reminders without a moment for the day line."""
     shown = {t["id"] for t in due_reminders(user, now, hidden)[:MAX_REMINDERS]}
-    return someday_offer.overview(user, now, hidden, asking, shown)
-
-
-@addon.now_action(someday_offer.PREFIX)
-async def act_on_someday(user: User, task_id: str, action: str, args: Dict[str, Any],
-                         now: datetime.datetime) -> Dict[str, Any]:
-    t = _writable(user, task_id)
-    if t["status"] == "completed":
-        raise cards.ActError("Already done.", 409)
-    trig: Dict[str, Any] = {}
-    if action == "accept":
-        if not isinstance(args.get("triggers"), dict) or not args["triggers"]:
-            raise cards.ActError("accept needs args.triggers")
-        trig = await now_screen.fix_home(user, dict(args["triggers"]))
-    return await someday_offer.act(user, t, action, json.dumps(trig, ensure_ascii=False), now_screen.trigger_phrase(trig, now),
-                             now)
+    return someday.overview(user, now, shown)
 
 
 # --- Now: acting on a reminder ----------------------------------------------------------
@@ -413,27 +384,6 @@ async def task_evidence(user: User, items: List[Dict[str, Any]],
     against their open tasks (``only_task``: that task alone): key → ``{task_id, title, state,
     about, done, why}`` for each item now kept on a task (:func:`evidence.check`)."""
     return await evidence.check(user, items, only_task=only_task)
-
-
-@addon.provide("open_tasks")
-def open_tasks(user: User) -> List[Dict[str, Any]]:
-    """The open tasks ``user`` made and may change, most recently touched first: ``{id, title, description,
-    due_date, written_by}`` (``written_by``: the connected app, or others, whose words are in it; '' the user's)."""
-    return [{"id": t["id"], "title": matching.plain_title(t["title"]), "description": t.get("description") or "",
-             "due_date": t.get("due_date") or "", "written_by": authorship.any_app(t, service.TEXT_COLUMNS)}
-            for t in matching.open_tasks(user)]
-
-
-@addon.provide("task_looks_done")
-def task_looks_done(user: User, task_id: str, ref_type: str, ref_id: str, why: str, source: str) -> bool:
-    """Something of Dana's own that was about the task is finished (its job): ask whether the task is done."""
-    return evidence.propose(user, task_id, ref_type, ref_id, why, source)
-
-
-@addon.provide("task_not_done")
-def task_not_done(user: User, task_id: str, ref_type: str, ref_id: str) -> None:
-    """That thing is open again: :func:`task_looks_done`'s question goes."""
-    evidence.withdraw(user, task_id, ref_type, ref_id)
 
 
 @addon.on("whatsapp.message.received")
@@ -565,7 +515,7 @@ async def act_on_auto_done(user: User, task_id: str, action: str, args: Dict[str
     raise cards.ActError(f"'{action}' isn't an action for this card")
 
 
-# --- Briefing / weekly review ----------------------------------------------------------
+# --- Briefing --------------------------------------------------------------------------
 
 def _hhmm(iso: Optional[str]) -> str:
     dt = cards.parse_local(iso)
@@ -615,76 +565,6 @@ def _briefing(user: User, today: str) -> Section:
                    counts={"due": len(today_due)})
 
 
-def _future_time_trigger(trig: Dict[str, Any], now: datetime.datetime) -> bool:
-    t = trig.get("time")
-    if not t:
-        return False
-    dt = triggers.parse_trigger_time(str(t))
-    return bool(dt and dt > now)
-
-
-def _review(user: User, now: datetime.datetime) -> Section:
-    """What needs a decision among ``user``'s tasks, and the week's numbers."""
-    today = now.date().isoformat()
-    week_ago = (now - datetime.timedelta(days=7)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    where, args = service.visible_sql(user, "")
-    names = {g["id"]: g["name"] for g in groups.list_groups(user)}
-    with connection() as conn:
-        tasks = [dict(r) for r in conn.execute(f"SELECT * FROM tasks WHERE status = 'needs_action' AND {where}", args)]
-        done = [dict(r) for r in conn.execute(
-            f"SELECT title, updated_at, written_by_app, app_text FROM tasks WHERE status = 'completed' "
-            f"AND updated_at >= ? AND {where} "
-            "ORDER BY updated_at DESC", (week_ago, *args))]
-        created = conn.execute(f"SELECT COUNT(*) FROM tasks WHERE created_at >= ? AND {where}",
-                               (week_ago, *args)).fetchone()[0]
-    items: List[Dict[str, Any]] = []
-    seen = set()
-
-    def item(t: Dict[str, Any], why: str, facts: List[str]) -> None:
-        if t["id"] in seen:
-            return
-        seen.add(t["id"])
-        entry = authorship.item_of(t, {
-            "ref": t["id"], "type": "task", "title": t["title"], "why": why,
-            "facts": [f for f in facts if f], "group": names.get(t["group_id"] or "", ""),
-            "due_date": (t["due_date"] or "")[:10] or None, "priority": t["priority"],
-            # what "changed since the last review" means for a task (core/weekly_review.passed_over)
-            "state": f"{t['updated_at']}|{t.get('snooze_count') or 0}"}, service.TEXT_COLUMNS)
-        snoozes, age = t.get("snooze_count") or 0, helpers.age_days(t["updated_at"], now)
-        if snoozes >= WORN_SNOOZES or (age is not None and age >= WORN_DAYS):
-            entry.update(why="worn_out", allowed=list(WORN_ACTIONS), default="someday",
-                         default_reason="Put off again and again" if snoozes >= WORN_SNOOZES else "Untouched for months")
-            entry["facts"].append("offer: delete (drop it), someday (no date or reminder, on the Someday list), "
-                                  "or break_down (its first small step as a task of its own)")
-        items.append(entry)
-
-    for t in sorted(tasks, key=lambda t: t["due_date"] or "9999"):
-        due = (t["due_date"] or "")[:10]
-        if due and due < today:
-            days = (now.date() - datetime.date.fromisoformat(due)).days if re.fullmatch(r"\d{4}-\d{2}-\d{2}", due) \
-                else None
-            item(t, "overdue", [f"due {due}" + (f" ({days} days ago)" if days else ""),
-                                f"snoozed {t['snooze_count']}×" if t.get("snooze_count") else ""])
-    snoozed = [t for t in tasks if (t.get("snooze_count") or 0) >= SNOOZE_MIN]
-    moment = moments.next_moment(user, now) if snoozed else None
-    for t in snoozed:
-        if moment is not None:
-            item(t, "snoozed_often", [f"snoozed {t['snooze_count']}×",
-                                      f"offer: remind_at_moment ({moment.words}), delete, or to_project "
-                                      "(a note in a project instead of a reminder)"])
-    for t in sorted(tasks, key=lambda t: t["updated_at"] or ""):
-        age = helpers.age_days(t["updated_at"], now)
-        trig = cards.loads(t["triggers"], {})
-        trig = trig if isinstance(trig, dict) else {}
-        if age is not None and age >= STALE_DAYS and not _future_time_trigger(trig, now):
-            waiting = [k for k in ("location", "car", "train", "wake") if trig.get(k)]
-            item(t, "stale", [f"untouched {age} days", f"waits for a {'/'.join(waiting)} trigger" if waiting else ""])
-    stats = {"done": len(done), "done_titles": [d["title"] for d in done[:8]], "created": created, "open": len(tasks)}
-    if any(authorship.marks(d, service.TEXT_COLUMNS) for d in done[:8]):  # the prompt frames an app's titles
-        stats["done_items"] = [authorship.item_of(d, {"title": d["title"]}, service.TEXT_COLUMNS) for d in done[:8]]
-    return Section({"stats": stats, "groups": sorted(set(names.values()))}, items=items)
-
-
 @addon.briefing("tasks", counts=("due",))
 def briefing_section(user: User, ctx: BriefingContext) -> Section:
     """Due or overdue tasks, high priority ones, today's reminders."""
@@ -707,122 +587,6 @@ def reminders_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     data["briefing"] = ({"headline": brief.get("headline") or "", "points": list(brief.get("points") or [])[:3]}
                         if brief else None)
     return data
-
-
-@addon.review("tasks", title="Tasks", max_items=15)
-def review_section(user: User, ctx: BriefingContext) -> Section:
-    """Overdue, snoozed-often and stale tasks to decide on; the week's numbers and the groups."""
-    return _review(user, ctx.now)
-
-
-@addon.review_action("task", ("complete", "reschedule", "delete", "move_group", "remind_at_moment", "to_project",
-                              "someday", "break_down", "keep"))
-async def apply_review_item(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                            today: datetime.date) -> str:
-    """Do ``action`` to the task, with its undo registered (a step or a project note made on the way has none)."""
-    ref = item["ref"]
-    columns = (*service.TASK_COLUMNS, "snooze_count")
-    try:
-        service.writable_task(user, ref)
-    except LookupError:
-        raise LookupError("task no longer exists")
-    before = undoable.row("tasks", "id", ref, columns)
-    if action == "delete":
-        service.record_delete_undo(user, f"Deleted “{item['title']}”", ref, "weekly_review")
-    said = await _apply_review_action(user, ref, action, decision, today)
-    after = undoable.row("tasks", "id", ref, columns)
-    if action in ("complete", "reschedule", "move_group", "remind_at_moment", "someday") and before and after:
-        undoable.safe_record(f"Changed “{item['title']}”",
-                             lambda: service.restore_task(user, ref, before, after, columns), "weekly_review")
-    return said
-
-
-async def _apply_review_action(user: User, ref: str, action: str, decision: Dict[str, Any],
-                               today: datetime.date) -> str:
-    if action == "complete":
-        service.complete_task(user, ref)
-    elif action == "delete":
-        service.delete_task(user, ref)
-    elif action == "reschedule":
-        due = helpers.valid_future_date(decision.get("due_date"), today) \
-            or helpers.next_weekday(today, 6).isoformat()
-        service.save_task(user, ref, {"due_date": due, "snooze_count": 0})
-        return f"due {due}"
-    elif action == "move_group":
-        g = groups.find_group(user, str(decision.get("group") or ""))
-        if not g:
-            raise ValueError(f"no group '{decision.get('group')}'")
-        service.save_task(user, ref, {"group_id": g["id"]})
-        return f"moved to {g['name']}"
-    elif action == "remind_at_moment":
-        moment = moments.next_moment(user, clock.now())
-        service.save_task(user, ref, {"triggers": json.dumps(moment.triggers), "snooze_count": 0})
-        return f"reminder {moment.words}"
-    elif action == "to_project":
-        return await to_project(user, ref)
-    elif action == "someday":
-        return await someday(user, ref)
-    elif action == "break_down":
-        return await break_down(user, ref, today)
-    if action in ("complete", "delete"):
-        await clear_on_phone(user, ref)
-    return action
-
-
-async def someday(user: User, task_id: str) -> str:
-    """Park the task: no due date, no reminder, on the user's Someday list (made when missing)."""
-    g = groups.find_group(user, SOMEDAY)
-    gid = g["id"] if g else groups.create_group(user, SOMEDAY, emoji="💭", description="Things for later, without a date")
-    service.save_task(user, task_id, {"due_date": None, "triggers": "{}", "snooze_count": 0, "group_id": gid})
-    await clear_on_phone(user, task_id)
-    return f"on the {SOMEDAY} list"
-
-
-async def first_step(title: str) -> str:
-    """The first small, concrete step of ``title`` (the background model; a plain one without it)."""
-    if llm.configured("briefs") and not budget.holds("weekly_review"):
-        try:
-            text = await llm.complete([{"role": "user", "content": (
-                "A to-do kept being put off because it is too big to start. Write its first small, concrete step "
-                "(a few words, starting with the verb, in the to-do's language), nothing else.\n"
-                + untrusted("the to-do", title))}], job="briefs", purpose="weekly_review", source="tasks",
-                timeout=30)
-            step = re.sub(r"\s+", " ", (text or "").strip().strip('"“”')).strip()
-            if 0 < len(step) <= 120:
-                return step
-        except Exception as e:
-            logger.info(f"No first step from the model ({e})")
-    return f"Pick the first step: {title}"
-
-
-async def break_down(user: User, task_id: str, today: datetime.date) -> str:
-    """The task's first small step becomes a task of its own (same list, due on the week's first day);
-    the task itself loses its date and its count of put-offs."""
-    task = service.writable_task(user, task_id)
-    step = await first_step(task["title"])
-    due = helpers.next_weekday(today, clock.week_start_day()).isoformat()
-    service.create_task(user, title=step, description=f"A first step of: {task['title']}", due_date=due,
-                        priority=task.get("priority") or "medium", group_id=task.get("group_id"), carries=task)
-    service.save_task(user, task_id, {"due_date": None, "snooze_count": 0})
-    return f"first step: {step} (due {due})"
-
-
-async def to_project(user: User, task_id: str) -> str:
-    """Turn the task into a note of a project (its own project, else a new one named after it)
-    through whichever addon provides ``project_note`` (the knowledge addon), then delete it.
-
-    Raises:
-        ValueError: no addon of the user keeps project notes.
-    """
-    task = service.writable_task(user, task_id)
-    with authorship.carrying(authorship.any_app(task, service.TEXT_COLUMNS)):  # the note keeps the app's mark
-        _, made = await registry.answer("project_note", user, title=task["title"],
-                                        body=task.get("description") or "", project_id=task.get("project_id"))
-    if not made:
-        raise ValueError("projects are not on for this user")
-    service.delete_task(user, task_id)
-    await clear_on_phone(user, task_id)
-    return f"now a note in the project {made['project']}"
 
 
 # --- Search -------------------------------------------------------------------------------

@@ -21,7 +21,7 @@ const CACHE_NAME = `dana-${RELEASE}`;
 const SHELL = [
   "/static/styles.css",
   "/static/kit.css",
-  "/static/review.css",
+  "/static/today.css",
   "/static/tones.css",
   "/static/moments.css",
   "/static/usage.css",
@@ -61,7 +61,7 @@ const SHELL = [
   "/static/moments-core.js",
   "/static/moments.js",
   "/static/briefing.js",
-  "/static/review.js",
+  "/static/today.js",
   "/static/usage.js",
   "/static/attention.js",
   "/static/actions.js",

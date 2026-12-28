@@ -30,8 +30,8 @@ check("app-now-core.js sets globalThis.DanaNow", Boolean(N && N.lineView && N.re
 
 // --- Hues -----------------------------------------------------------------------------------------
 const hue = (kind, ref) => N.hueOf({ kind, ref });
-check("approval ember, notification teal, reminder amber, check rose, review sky",
-      [hue("approval"), hue("notification"), hue("reminder"), hue("check"), hue("review")].join() === "ember,teal,amber,rose,sky");
+check("approval ember, notification teal, reminder amber, check rose",
+      [hue("approval"), hue("notification"), hue("reminder"), hue("check")].join() === "ember,teal,amber,rose");
 check("a suggestion is plum, a call's suggestion sage",
       hue("suggestion", { type: "notification", id: "n1" }) === "plum" && hue("suggestion", { type: "call", id: "c1" }) === "sage");
 check("money: a charge that stands out rose, a saving sage",
@@ -103,7 +103,7 @@ check("ahead: a time, or a moment's label with its usual time; what Dana does sa
       && v.ahead[2].items[1].sub === "Dana" && v.ahead[0].items[0].sub === "Room 4 · until 18:00", plain(v.ahead));
 check("today without a time, tomorrow folded with its first, the reminders without a time",
       v.anytime.length === 2 && v.tomorrow.date === "Wednesday, 16 December" && v.tomorrow.first === "09:30 Stand-up" && !v.tomorrow.open
-      && v.tomorrow.items[2].when === "09:30" && eq(v.someday, { text: "2 reminders without a time", suggestion: null }));
+      && v.tomorrow.items[2].when === "09:30" && eq(v.someday, { text: "2 reminders without a time" }));
 check("an empty line shows none of its parts", (() => { const e = N.lineView({ line: { earlier: { entries: [] }, ahead: [], anytime: [], tomorrow: null, someday: null, calendar: false } });
       return !e.earlier && !e.tomorrow && !e.someday && !e.ahead.length && e.calendarNote; })());
 
@@ -231,11 +231,11 @@ check("the primary sends the chosen value as args[key], over its own args",
 check("a secondary action sends only its own args", eq(N.actBody(SUG, SUG.secondary[0], picked, false), { id: "sug:cs1", action: "dismiss" }));
 check("snooze args are carried", eq(N.actBody({ id: "task:t1" }, { action: "snooze", args: { minutes: 60 } }, null, false),
       { id: "task:t1", action: "snooze", args: { minutes: 60 } }));
-const REVIEW = { id: "review:3", kind: "review", primary: { action: "apply", label: "Apply" }, ref: { type: "review", id: "3" },
+const PICKS = { id: "plants:3", kind: "plants", primary: { action: "apply", label: "Apply" },
                  blocks: [{ type: "checks", label: "Proposed", key: "items", options: [
                      { label: "a", value: "task:1", checked: true }, { label: "b", value: "task:2", checked: false }, { label: "c", value: "task:3", checked: true }] }] };
-check("checks: the server's checked values by default", eq(N.actBody(REVIEW, REVIEW.primary, null, true).args, { items: ["task:1", "task:3"] }));
-check("checks: the user's own ticks", eq(N.actBody(REVIEW, REVIEW.primary, { checks: { items: [1] } }, true).args, { items: ["task:2"] }));
+check("checks: the server's checked values by default", eq(N.actBody(PICKS, PICKS.primary, null, true).args, { items: ["task:1", "task:3"] }));
+check("checks: the user's own ticks", eq(N.actBody(PICKS, PICKS.primary, { checks: { items: [1] } }, true).args, { items: ["task:2"] }));
 
 const opens = (type) => ({ task: "tasks", call: "calls" }[type] || null);
 const target = (item, action, expanded) => plain(N.clientTarget(item, action, { expanded, opens }));
@@ -244,7 +244,6 @@ check("something Dana told that leads somewhere: its path", eq(target({ id: "not
 check("reply cannot be done on the web", target({ id: "notif:1", ref: { type: "notification" } }, { action: "reply", client: true }).type === "reply"
       && N.canDo({ action: "reply", client: true }) === false && N.canDo({ action: "dismiss" }) === true);
 check("an approval's open goes to its thread", eq(target({ ref: { type: "thread", id: "main" } }, { action: "open", client: true }), { type: "session", id: "main" }));
-check("a review's open goes to the review screen", target({ ref: { type: "review", id: "3" }, blocks: [{}] }, { action: "open" }).id === "review");
 check("Ask Dana on a charge or a saving starts its context chat",
       eq(target({ ref: { type: "transaction", id: 7 }, blocks: [{}] }, { action: "open" }), { type: "context", kind: "transaction", id: "7" })
       && target({ ref: { type: "saving", id: "phone_plan" } }, { action: "open" }).kind === "saving");

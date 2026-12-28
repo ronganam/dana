@@ -3,7 +3,7 @@
 - a job every minute, the wake and the end of a drive say what waited for a good moment;
 - the ``noticed`` section of the briefing: what waited overnight, and the quiet ones not seen yet, word for word;
 - the day's line: each thing told or shown quietly, with its answers (``@addon.now_action("say")``);
-- a card that offers to say a quiet kind the user keeps finding useful, and the weekly review's one line;
+- a card that offers to say a quiet kind the user keeps finding useful;
 - the screen "What Dana noticed": what was said, waits, was shown quietly or left out, each with why, how each kind
   is told, and how many messages a day ("How Dana tells you").
 """
@@ -49,12 +49,6 @@ async def parked(user: User, data: Dict[str, Any]) -> None:
 async def noticed_section(user: User, ctx: BriefingContext) -> Optional[Section]:
     found = await speak.for_briefing(user, ctx.edition)
     return Section({"items": found["items"]}, first=found["first"], last=found["last"]) if found else None
-
-
-@addon.review("noticed")
-def noticed_week(user: User, ctx: BriefingContext) -> Optional[Section]:
-    line = speak_choices.week_line(user, ctx.now)
-    return Section(points=[line]) if line else None
 
 
 # --- The day's line ----------------------------------------------------------------------

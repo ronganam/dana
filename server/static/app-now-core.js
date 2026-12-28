@@ -18,7 +18,7 @@
 
   // A card's hue by its kind (web-design.md, the hues); a kind Dana does not know (an addon's own) is sky.
   const KIND_HUES = { approval: "ember", notification: "teal", suggestion: "plum", reminder: "amber",
-                      money: "sage", check: "rose", reconnect: "rose", review: "sky", job: "ember", someday: "amber" };
+                      money: "sage", check: "rose", reconnect: "rose", job: "ember" };
 
   /** The hue of a Now card: by kind; a call's suggestion is sage, a charge that stands out rose. */
   function hueOf(item) {
@@ -275,7 +275,7 @@
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
   /** Everything on the line but the cards: {earlier: {summary, entries} | null, happening, anytime, ahead: [{key, time,
-   *  label, about, items}], tomorrow: {date, count, first, open, items} | null, someday: {text, suggestion} | null,
+   *  label, about, items}], tomorrow: {date, count, first, open, items} | null, someday: {text} | null,
    *  calendarNote}. A payload without `line` (an older server) is read from its `day`: what is over is earlier, the
    *  rest ahead. */
   function lineView(payload, minutes) {
@@ -293,8 +293,7 @@
       open: typeof x.open === "string" && /^\/[a-z]/.test(x.open) ? x.open : "",
     }));
     const t = l.tomorrow;
-    const s = l.someday;
-    const count = s ? Number(s.count) || 0 : 0;
+    const count = l.someday ? Number(l.someday.count) || 0 : 0;
     return {
       earlier: entries.length ? { summary: String(e.summary || plural(entries.length, "thing", "things")), entries } : null,
       happening: lineItems(l.happening),
@@ -306,8 +305,7 @@
       })).filter(p => p.items.length),
       tomorrow: t && Array.isArray(t.items) && t.items.length
         ? { date: dateLine(`${t.date}T12:00`), count: Number(t.count) || t.items.length, first: String(t.first || ""), open: t.open === true, items: lineItems(t.items) } : null,
-      someday: count > 0 || (s && s.suggestion)
-        ? { text: count > 0 ? `${plural(count, "reminder", "reminders")} without a time` : "", suggestion: (s && s.suggestion) || null } : null,
+      someday: count > 0 ? { text: `${plural(count, "reminder", "reminders")} without a time` } : null,
       calendarNote: l.calendar === false,
     };
   }
@@ -454,7 +452,6 @@
   function refTarget(ref, opens) {
     if (!ref || !ref.type) return null;
     if (ref.type === "action") return { type: "screen", id: "actions" };
-    if (ref.type === "review") return { type: "screen", id: "review" };
     if (CONTEXT_REFS.includes(ref.type)) return ref.id ? { type: "context", kind: ref.type, id: ref.id } : null;
     const page = typeof opens === "function" ? opens(ref.type) : null;
     return page ? { type: "page", id: page, arg: ref.id || null } : null;
@@ -613,7 +610,7 @@
   /** What a client action (`client: true`) does on the web: {type, …}.
    *  - `reply`: {type: "reply"} — the web cannot reply through the phone's shade (drawn disabled).
    *  - `open`: the thread of an approval → {type: "session", id}; a job's card (ref `job`: "Open job", "Answer")
-   *    → the page that opens jobs, {type: "page", id, arg: the job's id}; a review → {type: "screen", id: "review"};
+   *    → the page that opens jobs, {type: "page", id, arg: the job's id};
    *    a charge or a saving ("Ask Dana") → {type: "context", kind, id}; a card with blocks still folded →
    *    {type: "expand"}; a page that opens the ref's type (`opens(type)` → page id) → {type: "page", id, arg};
    *    else blocks to fold back → {type: "expand"}; else {type: "none"}. A self-check's card (ref
@@ -639,7 +636,6 @@
       const page = typeof c.opens === "function" ? c.opens("job") : null;
       return page ? { type: "page", id: page, arg: String(ref.id) } : { type: "none" };
     }
-    if (ref.type === "review") return { type: "screen", id: "review" };
     if (CONTEXT_REFS.includes(ref.type) && ref.id) return { type: "context", kind: ref.type, id: String(ref.id) };
     const hasBlocks = blocksOf(item).length > 0;
     if (hasBlocks && !c.expanded) return { type: "expand" };

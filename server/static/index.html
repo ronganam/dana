@@ -20,7 +20,7 @@
     <!-- Stylesheet -->
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="stylesheet" href="/static/kit.css">
-    <link rel="stylesheet" href="/static/review.css">
+    <link rel="stylesheet" href="/static/today.css">
     <link rel="stylesheet" href="/static/tones.css">
     <link rel="stylesheet" href="/static/moments.css">
     <link rel="stylesheet" href="/static/usage.css">
@@ -65,7 +65,7 @@
     <script src="/static/app.js" defer></script>
     <script src="/static/moments.js" defer></script>
     <script src="/static/briefing.js" defer></script>
-    <script src="/static/review.js" defer></script>
+    <script src="/static/today.js" defer></script>
     <script src="/static/usage.js" defer></script>
     <script src="/static/attention.js" defer></script>
     <script src="/static/actions.js" defer></script>
@@ -229,20 +229,6 @@
                 </div>
                 <div class="ibx-toast hidden" id="mb-toast" role="status" aria-live="polite"></div>
             </section>
-            <!-- The weekly review (static/review.js) — Now's review card, the Today strip, the review push, /#review -->
-            <section class="screen-panel moment" id="panel-review" aria-labelledby="rv-bar-title">
-                <div class="moment-scroll" id="rv-scroll" tabindex="-1">
-                    <header class="moment-bar">
-                        <span class="moment-bar-title" id="rv-bar-title">Weekly review</span>
-                        <button type="button" class="dn-overflow" id="rv-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for the review" title="More"><i data-lucide="more-horizontal"></i></button>
-                        <button type="button" class="icon-btn moment-close" id="rv-close" title="Close (Esc)" aria-label="Close the review"><i data-lucide="x"></i></button>
-                    </header>
-                    <div class="moment-body" id="rv-root"></div>
-                </div>
-                <div class="rv-dock" id="rv-dock"></div>
-                <div class="ibx-toast hidden" id="rv-toast" role="status" aria-live="polite"></div>
-            </section>
-
             <!-- ════ SETTINGS ════ -->
             <section class="screen-panel" id="panel-settings" data-view="hub">
                 <header class="top-bar" id="settings-head">

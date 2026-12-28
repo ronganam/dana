@@ -1,5 +1,4 @@
-/* The full-screen moments: the morning briefing (static/briefing.js) and the weekly review (static/review.js),
-   in the frame of static/moments.js. server/docs/web-design.md, "Moments". */
+/* The full-screen moments (the morning briefing: static/briefing.js), in the frame of static/moments.js. server/docs/web-design.md, "Moments". */
 
 /* --- Frame: over the whole window (rail, bottom bar, the conversation pane); one scroll; a quiet bar --- */
 .screen-panel.moment {
@@ -41,7 +40,6 @@
 .mo-head + .mb-acts { margin-top: -12px; }
 .mb-made { margin: -12px 4px 0; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
 .mo-cols { display: grid; grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); gap: 40px 48px; align-items: start; }
-.mo-cols.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mo-col { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
 .mo-cols .mo-col:only-child, .moment-body > .mo-col { max-width: 760px; }
 
@@ -49,12 +47,12 @@
 .screen-panel.moment .dn-item { min-height: 64px; padding: 12px 16px 12px 20px; }
 .mo-icon { width: 24px; flex-shrink: 0; display: inline-flex; justify-content: center; color: var(--ink-soft); }
 .mo-icon svg { width: 22px; height: 22px; }
-.mo-icon.warm { color: var(--warm); } .mo-icon.accent { color: var(--accent); } .mo-icon.bad { color: var(--error); }
+.mo-icon.warm { color: var(--warm); } .mo-icon.accent { color: var(--accent); }
 .screen-panel.moment .dn-item-title { font-weight: 500; line-height: 1.4; }
 .screen-panel.moment .dn-item-sub { white-space: normal; }
 .screen-panel.moment .dn-item-sub.mo-line { white-space: nowrap; }
 .screen-panel.moment :is(.dn-item-sub, li, p).mute { color: var(--mute); }
-.mo-row.off .dn-item-title, .rv-item.off .dn-item-title { color: var(--ink-soft); font-weight: 400; }
+.mo-row.off .dn-item-title { color: var(--ink-soft); font-weight: 400; }
 .mo-hit { display: block; width: 100%; padding: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; outline: none; }
 .mo-hit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .mo-row:has(.mo-hit:focus-visible), .mb-tl:has(.mo-hit:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -89,52 +87,10 @@
 .mb-earlier { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
 .mb-earlier svg { width: 16px; height: 16px; }
 
-/* --- Weekly review --- */
-.rv-ask { align-items: flex-start; }
-.screen-panel.moment .rv-ask { padding-block: 16px 10px; }
-.rv-answers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.rv-answers .rv-ctl { margin-inline-start: auto; }
-.rv-answers .btn-destructive-outline { border: 1px solid var(--error); padding-inline: 20px; }
-.rv-item .dn-item-text { padding-inline-start: 40px; }
-.rv-ctl { position: relative; flex-shrink: 0; display: inline-flex; max-width: 46%; }
-.rv-change { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; max-width: 100%; padding: 0 12px; border-radius: var(--radius-full); color: var(--accent); font-size: 14px; font-weight: 500; white-space: nowrap; transition: var(--t-state); }
-.rv-change > span { overflow: hidden; text-overflow: ellipsis; }
-.rv-change svg { width: 16px; height: 16px; flex-shrink: 0; }
-.rv-change:hover, .rv-change[aria-expanded="true"] { background: var(--accent-tint); }
-.rv-change:focus-visible { box-shadow: var(--focus-ring); }
-.rv-item.off .rv-change { color: var(--ink-soft); }
-.rv-date { position: absolute; inset-inline-end: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
-.rv-titles { padding: 8px 20px 14px 60px; }
-.rv-titles ul, .rv-day-list { list-style: none; margin: 0; padding: 0; font-size: var(--fs-support); line-height: 1.7; color: var(--ink-soft); }
-.rv-titles li, .rv-day-list li { text-align: left; }
-.rv-money { align-items: flex-start; }
-.rv-bar { position: relative; display: block; height: 8px; margin: 10px 0 6px; }
-.rv-bar-track { position: absolute; inset: 0; border-radius: 4px; overflow: hidden; background: rgb(var(--ink-rgb) / .14); }
-.rv-bar-track > span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
-.rv-bar-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
-.rv-days-room { padding: 20px; background: var(--surface); border-radius: var(--radius-group); }
-.rv-days { display: flex; align-items: flex-end; gap: 6px; }
-.rv-day { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; border-radius: var(--r-8); font-size: var(--fs-support); color: var(--ink-soft); cursor: pointer; font-variant-numeric: tabular-nums; }
-.rv-day:focus-visible { box-shadow: var(--focus-ring); }
-.rv-day-bar { width: 100%; min-height: 4px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 34%, var(--surface)); transition: var(--t-state); }
-.rv-day:hover .rv-day-bar { background: color-mix(in srgb, var(--accent) 50%, var(--surface)); }
-.rv-day[aria-pressed="true"] { color: var(--ink); }
-.rv-day[aria-pressed="true"] .rv-day-bar { background: var(--accent); }
-.rv-day-title { margin: 18px 0 4px; font-size: var(--fs-row); font-weight: 500; color: var(--ink); }
-
-/* Apply, under everything */
-.rv-dock { display: none; }
-.rv-has-dock .rv-dock { display: block; position: absolute; inset-inline: 0; bottom: 0; z-index: 7; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); background: var(--canvas); box-shadow: 0 -1px 0 var(--hairline); }
-.rv-dock-inner { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 480px; margin: 0 auto; }
-.rv-dock-inner p { margin: 0; font-size: var(--fs-support); color: var(--ink-soft); }
-.rv-apply-btn { width: 100%; min-height: 52px; font-size: 15px; }
-.rv-has-dock .moment-body { padding-bottom: 160px; }
-.screen-panel.moment.rv-has-dock .ibx-toast { bottom: 120px; }
-
 /* --- Narrower: one column --- */
 @media (max-width: 999px) {
   .moment-body { padding-inline: 32px; }
-  .mo-cols, .mo-cols.even { grid-template-columns: minmax(0, 1fr); }
+  .mo-cols { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 599px) {
   .moment-bar { height: 56px; padding-inline: 16px 4px; }
@@ -144,7 +100,4 @@
   .mo-col { gap: 28px; }
   .screen-panel.moment .dn-item { padding-inline: 16px 12px; gap: 14px; }
   .mo-more { padding-inline-start: 42px; }
-  .rv-item { flex-wrap: wrap; row-gap: 2px; }
-  .rv-item .dn-item-text { flex: 1 0 100%; padding-inline-start: 38px; }
-  .rv-item .rv-ctl { max-width: 100%; padding-inline-start: 26px; }
 }

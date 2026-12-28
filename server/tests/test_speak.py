@@ -38,7 +38,7 @@ from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
 from core import (briefing, clock, devices, notify, now as now_screen, screens, signal_history, speak,  # noqa: E402
-                  speak_api, speak_choices, speak_store, undo, wake, webpush, weekly_review)
+                  speak_api, speak_choices, speak_store, undo, wake, webpush)
 from core.addons import Addon, NowContext, SayKind, store  # noqa: E402
 from core.addons import loader, registry  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
@@ -657,9 +657,6 @@ async def test_surfaces() -> None:
     entry = next(x for x in (await now_screen.build(ROBIN))["line"]["earlier"]["entries"] if x["title"] == "A door is open")
     check("answered there: no buttons any more, it says so", done["ok"] and "answers" not in entry and "act" not in entry
           and entry["note"].startswith("Useful"), entry)
-    check("the weekly line counts them, outside what the model sees",
-          weekly_review.candidates(ROBIN)["lines"] == ["Dana told you 1 thing: 1 useful"]
-          and "Dana told" not in weekly_review.review_prompt(weekly_review.candidates(ROBIN), None, DAY, ROBIN))
     page = await screens.render(ROBIN, "essentials", "noticed", {})
     text = json.dumps(page, ensure_ascii=False)
     probes = {k.label for k in probe.says}

@@ -43,7 +43,7 @@ import uuid
 from typing import Any, Dict, List, Mapping, Optional, Sequence, TypedDict
 
 from core import cards, clock, notify, speak, undoable, users
-from core.addons import helpers, sharing
+from core.addons import helpers
 from core.db import connection
 from core.users import User
 from addons.tasks import links, matching, service
@@ -327,32 +327,6 @@ def _keep(user: User, row: Mapping[str, Any], earlier: Sequence[Mapping[str, Any
         # scoped: the row carries this user's id (its callers build it)
         conn.execute(f"INSERT INTO task_evidence ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
                      tuple(row.values()))
-        conn.commit()
-
-
-def propose(user: User, task_id: str, ref_type: str, ref_id: str, why: str, source: str) -> bool:
-    """Ask whether ``user``'s open task is done because something of Dana's own finished (the job made from it):
-    the "Done? …" card, no model. Never again for a thing they answered "Not yet" about. True when it asks."""
-    task = service.get_task(user, task_id)
-    if task is None or task.get("status") != "needs_action" or service.level_of(user, task) == sharing.READ:
-        return False
-    with connection() as conn:
-        earlier = [dict(r) for r in conn.execute(
-            "SELECT * FROM task_evidence WHERE user_id = ? AND task_id = ? AND ref_type = ? AND ref_id = ?",
-            (user.id, task_id, ref_type, ref_id))]
-    if any(r["state"] in ANSWERED for r in earlier):
-        return False
-    _keep(user, {"id": str(uuid.uuid4()), "user_id": user.id, "task_id": task_id, "at": _now(), "source": source,
-                 "ref_type": ref_type, "ref_id": ref_id, "summary": why[:SUMMARY_CHARS], "about": 1.0, "done": 1.0,
-                 "why": why, "state": PROPOSED, "before": ""}, earlier)
-    return True
-
-
-def withdraw(user: User, task_id: str, ref_type: str, ref_id: str) -> None:
-    """What :func:`propose` asked because of this thing is not asked any more (the job is open again)."""
-    with connection() as conn:
-        conn.execute("DELETE FROM task_evidence WHERE user_id = ? AND task_id = ? AND ref_type = ? AND ref_id = ? "
-                     "AND state = ?", (user.id, task_id, ref_type, ref_id, PROPOSED))
         conn.commit()
 
 
