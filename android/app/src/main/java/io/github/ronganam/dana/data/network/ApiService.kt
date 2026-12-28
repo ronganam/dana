@@ -14,6 +14,8 @@ class ApiService(serverUrl: String, apiToken: String) {
     val calls = CallsApi(http)
     val notifications = NotificationsApi(http)
     val now = NowApi(http)
+    /** What Dana suggests (server docs/looks.md). */
+    val ideas = IdeasApi(http)
     /** A connected app's held calls (approve / deny). */
     val held = io.github.ronganam.dana.data.connector.HeldApi(http)
     /** The connected apps and the switch that pauses them all (Settings → Connected apps). */

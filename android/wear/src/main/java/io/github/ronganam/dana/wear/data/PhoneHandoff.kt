@@ -25,12 +25,17 @@ object PhoneHandoff {
         "dana://thread" + (sessionId?.takeIf { it.isNotBlank() && it != "main" }?.let { "/" + URLEncoder.encode(it, "UTF-8").replace("+", "%20") } ?: "")
 
     /** Opens [sessionId] on the paired phone; false when no phone took it. */
-    suspend fun openThread(context: Context, sessionId: String? = null): Boolean {
+    suspend fun openThread(context: Context, sessionId: String? = null): Boolean = open(context, threadLink(sessionId))
+
+    /** Opens what Dana suggests on the paired phone, at [id]. */
+    suspend fun openIdea(context: Context, id: String): Boolean = open(context, "dana://ideas/" + Uri.encode(id))
+
+    private suspend fun open(context: Context, link: String): Boolean {
         val app = context.applicationContext
         val node = PhoneNode.await(app) ?: return false
         val intent = Intent(Intent.ACTION_VIEW)
             .addCategory(Intent.CATEGORY_BROWSABLE)
-            .setData(Uri.parse(threadLink(sessionId)))
+            .setData(Uri.parse(link))
         val future = runCatching { RemoteActivityHelper(app, executor).startRemoteActivity(intent, node) }
             .onFailure { Log.w(TAG, "Couldn't open on the phone", it) }
             .getOrNull() ?: return false

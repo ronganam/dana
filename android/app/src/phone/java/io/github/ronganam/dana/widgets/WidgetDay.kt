@@ -154,7 +154,9 @@ object WidgetDay {
         return when {
             line == null -> Moment(tone, sceneAt(tone), "Hello", "Open Dana to see your day here")
             next != null -> Moment(tone, sceneAt(tone), "That's it for today", "Tomorrow ${next.start.format(HM)} · ${isolate(next.title)}")
-            else -> Moment(tone, sceneAt(tone), "Nothing more today", "")
+            // The day has nothing to say: what Dana suggests does.
+            else -> line.ideas?.items?.firstOrNull()?.takeIf { fresh }?.let { Moment(tone, sceneAt(tone), isolate(it.title), "Dana suggests", open = "ideas/${it.id}") }
+                ?: Moment(tone, sceneAt(tone), "Nothing more today", "")
         }
     }
 

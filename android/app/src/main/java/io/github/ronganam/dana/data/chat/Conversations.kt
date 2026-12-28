@@ -26,7 +26,7 @@ data class Conversation(
     val updatedAt: Long? = null,
     /** thread | telegram | web | raycast | watches | context | app */
     val source: String = "app",
-    /** What a `context` chat was opened from: call | suggestion | task | notification | person | review. */
+    /** What a `context` chat was opened from: call | suggestion | task | notification | person | idea. */
     val contextKind: String? = null,
 )
 
@@ -54,7 +54,7 @@ object ConversationWords {
             "task" -> "From a reminder"
             "notification" -> "From a notification"
             "person" -> "From a person"
-            "review" -> "From the weekly review"
+            "idea" -> "From something Dana suggested"
             else -> "From an item"
         }
         else -> "App"

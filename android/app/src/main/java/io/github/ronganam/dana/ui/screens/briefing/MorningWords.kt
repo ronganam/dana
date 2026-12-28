@@ -1,12 +1,7 @@
 package io.github.ronganam.dana.ui.screens.briefing
 
-import io.github.ronganam.dana.data.models.BriefBirthday
-import io.github.ronganam.dana.data.models.BriefLoop
-import io.github.ronganam.dana.data.models.BriefReachOut
-import io.github.ronganam.dana.data.models.BriefTask
 import io.github.ronganam.dana.data.models.BriefWeather
 import io.github.ronganam.dana.data.models.MorningBriefing
-import io.github.ronganam.dana.ui.components.isolate
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -32,25 +27,13 @@ data class DayLine(
 /** The Morning page's words (pure). */
 object MorningWords {
     private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
-    private val SHORT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
-    /** The page's title: the greeting for the morning edition, "Tomorrow" for the evening one. */
-    fun title(b: MorningBriefing?, evening: Boolean, hour: Int): String = when {
-        evening || b?.evening == true -> "Tomorrow"
-        hour in 5..11 -> "Good morning"
-        hour in 12..17 -> "Good afternoon"
+    /** The quiet line over the headline: "Good morning · Wednesday 9 December". */
+    fun kicker(hour: Int, today: LocalDate): String = when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..17 -> "Good afternoon"
         else -> "Good evening"
-    }
-
-    /** "Monday 7 December": the day the briefing speaks for (today, or tomorrow for the evening edition). */
-    fun dateLine(b: MorningBriefing?, today: LocalDate, evening: Boolean): String {
-        val day = b?.forDate?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
-            ?: if (evening) today.plusDays(1) else today
-        return day.format(DATE)
-    }
-
-    /** The quiet line over the headline: "Good morning · Wednesday 9 December", "Tomorrow · Thursday 10 December". */
-    fun kicker(b: MorningBriefing?, evening: Boolean, hour: Int, today: LocalDate): String = title(b, evening, hour) + " · " + dateLine(b, today, evening)
+    } + " · " + today.format(DATE)
 
     private fun deg(v: Double?): String? = v?.let { "${it.roundToInt()}°" }
 
@@ -101,47 +84,4 @@ object MorningWords {
         e.freeUntil != null -> "Free until ${clock(e.freeUntil)}"
         else -> "Now"
     }
-
-    /** A due reminder's line: "Was due Sat 28 Nov" (late) or "Due today". */
-    fun dueLine(t: BriefTask, today: LocalDate): String {
-        val d = t.dueDate?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
-        return when {
-            d == null -> if (t.overdue) "Late" else "Due today"
-            d == today -> "Due today"
-            d == today.minusDays(1) -> "Was due yesterday"
-            d.isBefore(today) -> "Was due ${d.format(SHORT)}"
-            d == today.plusDays(1) -> "Due tomorrow"
-            else -> "Due ${d.format(SHORT)}"
-        }
-    }
-
-    /** "Waiting on you · Gal" / "You're waiting on Gal", plus the deadline when there is one. */
-    fun loopLine(l: BriefLoop): String {
-        val who = l.who.trim()
-        val head = if (l.direction == "waiting_on_them") (if (who.isEmpty()) "You're waiting on a reply" else "You're waiting on ${isolate(who)}")
-        else listOfNotNull("Waiting on you", who.takeIf { it.isNotEmpty() }?.let(::isolate)).joinToString(" · ")
-        val by = l.deadline?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { "by ${it.format(SHORT)}" }
-        return listOfNotNull(head, by).joinToString(" · ")
-    }
-
-    fun birthdayLine(b: BriefBirthday): String = when (b.inDays) {
-        0 -> "Birthday today"
-        1 -> "Birthday tomorrow"
-        else -> "Birthday in ${b.inDays} days"
-    }
-
-    fun reachLine(r: BriefReachOut): String = r.daysSince?.let { d ->
-        "Last talked $d days ago" + (r.typicalGapDays?.takeIf { it in 1 until d }?.let { ", usually every $it" } ?: "")
-    } ?: "It's been a while"
-
-    /** An add-on's section key as a heading: "school_run" → "School run". */
-    fun sectionTitle(key: String): String = key.replace('_', ' ').trim().replaceFirstChar { it.uppercase() }
-
-    /** The Messages row's supporting line: what else waits there besides what needs you. */
-    fun inboxLine(b: MorningBriefing): String {
-        val more = b.inboxActive - b.inboxNeedsYou
-        return if (more > 0) "And $more more waiting in Messages" else "In Messages"
-    }
-
-    fun count(n: Int, one: String, many: String = one + "s") = if (n == 1) "1 $one" else "$n $many"
 }

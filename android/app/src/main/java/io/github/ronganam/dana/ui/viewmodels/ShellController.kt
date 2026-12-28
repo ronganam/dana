@@ -32,32 +32,31 @@ enum class SettingsPage(val title: String) {
  * CALLS take over the whole place with their own list and stage, with a way
  * back to the Library. Not rows of its list: SIGNALS and SETUP (Settings
  * opens them), MEMORY (the old Settings link) and LOOPS (Open loops live in
- * Messages; the "loops" route opens them there). BRIEFING and REVIEW open a
+ * Messages; the "loops" route opens them there). BRIEFING opens a
  * full page over the shell ([FullPage]).
  */
 enum class LibraryItem(val label: String) {
     REMINDERS("Reminders"), WATCHING("Watching"),
     SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), BROWSER("Browser"), JOBS("Jobs"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
     ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
-    SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), REVIEW("Weekly review"), SETUP("Dana's setup"),
+    SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), IDEAS("Dana suggests"), SETUP("Dana's setup"),
     /** An add-on's screen ([ShellController.addonScreen] says which; server docs/screens.md). */
     ADDON("Add-on");
 
     /** Items that open as a full page over the shell instead of the Library's stage. */
     val fullPage: FullPage? get() = when (this) {
         BRIEFING -> FullPage.MORNING
-        REVIEW -> FullPage.REVIEW
         else -> null
     }
 }
 
 /** The pages drawn over the whole shell ([ShellController.fullPage]). */
-enum class FullPage { MORNING, REVIEW }
+enum class FullPage { MORNING }
 
 /**
  * Something the thread is opened about ("Ask Dana about this"): it goes with
  * the next messages as on-screen context (`screen: {kind, id}`; kinds: task,
- * call, suggestion, notification, person, review). [title] is for the
+ * call, suggestion, notification, person, idea). [title] is for the
  * "On screen · …" line; empty = looked up from what the app has loaded.
  */
 data class ThreadContext(val kind: String, val id: String, val title: String = "")
@@ -78,7 +77,9 @@ class ShellController(
     /** A title for a pinned item that came without one (from the lists the app has loaded). */
     private val titleFor: (kind: String, id: String) -> String = { _, _ -> "" },
     /** The thread was opened (re-read it: the watch or the Mac may have added to it). */
-    private val onThreadOpened: () -> Unit = {}
+    private val onThreadOpened: () -> Unit = {},
+    /** The idea a link leads to is the open one on its page (null: the first). */
+    private val onIdea: (id: String?) -> Unit = {}
 ) {
     private val _place = MutableStateFlow(Place.DAY)
     val place: StateFlow<Place> = _place.asStateFlow()
@@ -279,17 +280,12 @@ class ShellController(
     private val _fullPage = MutableStateFlow<FullPage?>(null)
     /**
      * A page drawn over the whole shell (no bottom bar): the Morning
-     * page or the weekly review. ✕ / Back closes it and the place under it is
+     * page. ✕ / Back closes it and the place under it is
      * as it was.
      */
     val fullPage: StateFlow<FullPage?> = _fullPage.asStateFlow()
 
-    /** The Morning page's edition: `morning`, or `evening` (the page then speaks for tomorrow). */
-    var morningEdition by mutableStateOf("morning")
-        private set
-
-    fun openFullPage(page: FullPage, edition: String = "morning") {
-        if (page == FullPage.MORNING) morningEdition = edition
+    fun openFullPage(page: FullPage) {
         closeThread()
         _fullPage.value = page
     }
@@ -329,7 +325,7 @@ class ShellController(
     val browserFocus: StateFlow<Int> = _browserFocus.asStateFlow()
 
     fun selectLibrary(item: LibraryItem?) {
-        // Today's briefing and the weekly review are full pages, not the Library's stage.
+        // Today's briefing is a full page, not the Library's stage.
         item?.fullPage?.let { openFullPage(it); return }
         openedFrom = null
         dayReturn = null
@@ -450,8 +446,8 @@ class ShellController(
      * "browser" (the session that needs you or runs in front), "calls",
      * "people", "actions" (What Dana did), "memory", "about", "settings",
      * "signals", "setup" (Dana's setup checks), "jobs" / "jobs/<id>",
-     * "screens/<addon>/<id>?<params>"; "review", "briefing" / "morning", "evening" open
-     * a full page ([FullPage]).
+     * "screens/<addon>/<id>?<params>"; "ideas" / "ideas/<id>" (what Dana suggests,
+     * on the Day); "briefing" / "morning" open a full page ([FullPage]).
      */
     fun openRoute(route: String) {
         // "screens/<addon>/<id>?<params>": an add-on's screen (a live activity's, a push's or a card's link).
@@ -467,15 +463,21 @@ class ShellController(
             openJob(path.getOrNull(1)?.ifBlank { null })
             return
         }
+        if (path[0] == "ideas" && path.size <= 2) {
+            closeFullPage()
+            closeThread()
+            moveTo(Place.DAY)
+            onIdea(path.getOrNull(1)?.ifBlank { null })
+            _now.value = Pick(IDEAS_PAGE)
+            return
+        }
         when (route) {
             "chat" -> openThread()
             "now" -> { closeThread(); moveTo(Place.DAY) }
             "inbox", "notifications" -> { closeThread(); moveTo(Place.MESSAGES) }
             // Open loops live in Messages (they come from your messages and calls).
             "loops" -> { closeThread(); moveTo(Place.MESSAGES); selectNotifLoops(true) }
-            "review" -> openFullPage(FullPage.REVIEW)
             "briefing", "morning" -> openFullPage(FullPage.MORNING)
-            "evening" -> openFullPage(FullPage.MORNING, "evening")
             else -> LIBRARY_ROUTES[route]?.let { item ->
                 if (item == LibraryItem.BROWSER) _browserFocus.value++
                 openLibrary(item)
@@ -484,6 +486,7 @@ class ShellController(
     }
 
     private companion object {
+        const val IDEAS_PAGE = io.github.ronganam.dana.ui.screens.day.DayPages.IDEAS
         val LIBRARY_ROUTES = mapOf(
             "tasks" to LibraryItem.REMINDERS, "reminders" to LibraryItem.REMINDERS,
             "watching" to LibraryItem.WATCHING, "watches" to LibraryItem.WATCHING,

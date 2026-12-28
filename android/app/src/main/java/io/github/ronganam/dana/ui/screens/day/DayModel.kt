@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.ui.screens.day
 
 import io.github.ronganam.dana.data.connector.HeldCall
+import io.github.ronganam.dana.data.models.Idea
 import io.github.ronganam.dana.data.models.CalendarEvent
 import io.github.ronganam.dana.data.models.DayMoment
 import io.github.ronganam.dana.data.models.DaySlotInfo
@@ -148,11 +149,6 @@ object DayModel {
         }.map { it.title }
     }
 
-    /** Someday with its suggestion gone once it was answered ([hidden]); null when nothing is left to say. */
-    fun someday(line: TodayLine, hidden: Set<String>): LineSomeday? = line.someday
-        ?.let { s -> if (s.suggestion?.id in hidden) s.copy(suggestion = null) else s }
-        ?.takeIf { it.count > 0 || it.suggestion != null }
-
     // --- Words ---------------------------------------------------------------------------------
 
     private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
@@ -191,7 +187,7 @@ object DayModel {
     fun whenWords(p: LinePoint): String = momentWords(p) ?: timeWords(p)
 
     fun briefingLine(b: LineBriefing): String = listOfNotNull(
-        if (b.edition == "evening") "This evening's briefing" else "Today's briefing",
+        "Today's briefing",
         b.points.takeIf { it > 0 }?.let { if (it == 1) "1 point" else "$it points" }
     ).joinToString(" · ")
 
@@ -329,15 +325,19 @@ object DayModel {
     fun tomorrow(line: TodayLine, max: Int = Int.MAX_VALUE): List<Glance> =
         line.tomorrow?.items.orEmpty().take(max).mapIndexed { i, it -> glance("tom:$i", it, it.time.orEmpty(), it.whenLabel) }
 
-    /** The assistant sheet's short Now block: what [asks] (its first titles), what is [happening], what is [ahead]. */
-    data class SheetNow(val asks: List<String>, val moreAsks: Int, val happening: Glance?, val ahead: List<Glance>) {
+    /**
+     * The assistant sheet's short Now block: what [asks] (its first titles), what is [happening], what is
+     * [ahead]; and when nothing asks, the first [idea] of Dana's.
+     */
+    data class SheetNow(val asks: List<String>, val moreAsks: Int, val happening: Glance?, val ahead: List<Glance>, val idea: Idea? = null) {
         /** Nothing to say: the block is one quiet line. */
-        val quiet: Boolean get() = asks.isEmpty() && happening == null && ahead.isEmpty()
+        val quiet: Boolean get() = asks.isEmpty() && happening == null && ahead.isEmpty() && idea == null
     }
 
     fun sheet(line: TodayLine, asks: List<String>): SheetNow {
         val shown = asks.take(SHEET_ASKS)
-        return SheetNow(shown, asks.size - shown.size, happening(line).firstOrNull(), ahead(line, SHEET_AHEAD))
+        return SheetNow(shown, asks.size - shown.size, happening(line).firstOrNull(), ahead(line, SHEET_AHEAD),
+            line.ideas?.items?.firstOrNull()?.takeIf { asks.isEmpty() })
     }
 
     private const val SHEET_ASKS = 2

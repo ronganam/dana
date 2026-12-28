@@ -10,6 +10,7 @@ import androidx.core.content.edit
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.network.NowApi
+import io.github.ronganam.dana.push.IdeasShade
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.ui.theme.ThemeSettings
 import kotlinx.coroutines.CancellationException
@@ -79,9 +80,10 @@ object WidgetStore {
 
     private fun tick() { _state.value = _state.value.let { s -> s.copy(now = LocalDateTime.now(), gone = s.gone.filterValues { System.currentTimeMillis() - it < GONE_MS }) } }
 
-    /** The day as the server just said it ([raw]), kept and drawn. */
-    suspend fun heard(context: Context, raw: String): NowPayload {
+    /** The day as the server just said it ([raw], asked for at [askedAt]), kept and drawn. */
+    suspend fun heard(context: Context, raw: String, askedAt: Long): NowPayload {
         val payload = NowApi.parse(raw)
+        IdeasShade.inStep(context, payload, askedAt)
         load(context)
         runCatching { file(context).writeText(raw) }.onFailure { Log.w(TAG, "Day not kept", it) }
         ThemeSettings.follow(context, payload.line?.moment?.tone)
@@ -105,7 +107,8 @@ object WidgetStore {
             delay(after)
             try {
                 val config = ServerConfig.load(context)
-                if (config.isConfigured) heard(context, config.api().now.nowText())
+                val askedAt = System.currentTimeMillis()
+                if (config.isConfigured) heard(context, config.api().now.nowText(), askedAt)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

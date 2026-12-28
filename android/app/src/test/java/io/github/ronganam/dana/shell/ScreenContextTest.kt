@@ -39,8 +39,8 @@ class ScreenContextTest {
         assertNull(ScreenContext.forShell(ShellSnapshot(Place.MESSAGES, notifApp = ShellSnapshot.NotifPick("com.whatsapp", "WhatsApp", null))))
         assertEquals(ScreenRef("call", "c1", "Mom"), ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.CALLS, call = "c1" to "Mom")))
         assertEquals(ScreenRef("person", "p1", "Gal"), ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.PEOPLE, person = "p1" to "Gal")))
-        // The weekly review is a full page over the shell: it stands for the screen, whatever place is under it.
-        assertEquals("review", ScreenContext.forShell(ShellSnapshot(Place.DAY, fullPage = io.github.ronganam.dana.ui.viewmodels.FullPage.REVIEW, reviewId = "w46"))?.kind)
+        // An idea open on the Day; a full page over the shell hides what is under it.
+        assertEquals(ScreenRef("idea", "a1b2c3d4", "Answer Gal"), ScreenContext.forShell(ShellSnapshot(Place.DAY, idea = "a1b2c3d4" to "Answer Gal")))
         assertNull(ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.CALLS, call = "c1" to "Mom", fullPage = io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING)))
         // A person picked earlier doesn't count while Calls is open.
         assertNull(ScreenContext.forShell(ShellSnapshot(Place.LIBRARY, library = LibraryItem.CALLS, person = "p1" to "Gal")))

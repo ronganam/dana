@@ -1,6 +1,5 @@
 package io.github.ronganam.dana.ui.screens.day
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
@@ -67,6 +64,8 @@ import io.github.ronganam.dana.ui.screens.jobs.JobChipView
 import io.github.ronganam.dana.ui.screens.jobs.JobLead
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.LiveHandlers
+import io.github.ronganam.dana.ui.screens.ideas.IdeasPage
+import io.github.ronganam.dana.ui.screens.ideas.IdeasUi
 import io.github.ronganam.dana.ui.screens.now.LiveRow
 import io.github.ronganam.dana.ui.screens.now.LiveWaitingRow
 import io.github.ronganam.dana.ui.screens.now.NewCards
@@ -90,7 +89,8 @@ object DayPages {
     const val EARLIER = "day:earlier"
     const val TOMORROW = "day:tomorrow"
     const val ANYTIME = "day:anytime"
-    const val SOMEDAY = "day:someday"
+    /** What Dana suggests ([IdeasPage]). */
+    const val IDEAS = "day:ideas"
     /** With the free time's start. */
     const val FREE = "day:free:"
     /** With the block's key. */
@@ -104,14 +104,14 @@ object DayPages {
         pick.startsWith(PREFIX) -> pick
         state.cards?.let { c -> (c.approvals + c.cards).any { it.id == pick } } == true -> NEEDS
         state.cards?.rest?.any { it.id == pick } == true -> WAIT
-        state.someday?.suggestion?.id == pick -> SOMEDAY
         else -> null
     }
 
-    /** What the pane beside the Day shows before anything is picked: what asks, else what is on or next, else free time. */
+    /** What the pane beside the Day shows before anything is picked: what asks, else what Dana suggests, else what is on or next, else free time. */
     fun first(state: DayState): String? {
         val line = state.line ?: return null
         if (state.asks) return NEEDS
+        if (state.ideas.items.isNotEmpty()) return IDEAS
         val track = DayModel.track(line, state.now)
         val block = track.blocks.firstOrNull { it.key == state.moment.block } ?: track.blocks.firstOrNull { it.kind == "event" || it.kind == "trip" || it.kind == "train" }
         return block?.let { BLOCK + it.key } ?: track.free.firstOrNull()?.let { FREE + it.from }
@@ -130,7 +130,6 @@ object DayPages {
             page == RUNNING -> state.live.any { !it.waiting } || !state.jobs?.rows.isNullOrEmpty()
             page == TOMORROW -> line.tomorrow != null
             page == ANYTIME -> DayModel.untimed(line).isNotEmpty()
-            page == SOMEDAY -> state.someday != null
             page.startsWith(FREE) -> freeOf(page, state) != null
             page.startsWith(BLOCK) -> blocksOf(page, state).isNotEmpty()
             else -> true
@@ -156,7 +155,8 @@ private val HM = DateTimeFormatter.ofPattern("HH:mm")
 
 /** One page of the Day. [onBack]: over the Day (folded); null beside it. [around]: nobody picked it, so the rest of the day follows it. */
 @Composable
-fun DayPage(page: String?, state: DayState, handlers: NowHandlers, live: LiveHandlers, actions: DayActions, onBack: (() -> Unit)?, around: Boolean = false) {
+fun DayPage(page: String?, state: DayState, handlers: NowHandlers, live: LiveHandlers, actions: DayActions, ideas: IdeasUi, onBack: (() -> Unit)?, around: Boolean = false) {
+    if (page == DayPages.IDEAS) IdeasPage(ideas, onBack) else
     // Each page from its own top.
     key(page) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -171,7 +171,6 @@ fun DayPage(page: String?, state: DayState, handlers: NowHandlers, live: LiveHan
                 page == DayPages.ANYTIME -> Frame("Any time today", onBack) {
                     DayModel.untimed(line).forEach { u -> ItemRow(u.item, listOfNotNull(u.moment, DayModel.itemLine(u.item)).joinToString(" · "), actions) }
                 }
-                page == DayPages.SOMEDAY -> Frame("Without a time", onBack, state.someday?.let(DayModel::somedayLine)) { Someday(state, handlers, actions) }
                 page.startsWith(DayPages.FREE) -> DayPages.freeOf(page, state)?.let { f ->
                     Frame(f.words.replaceFirstChar(Char::uppercase), onBack, "${f.from.format(HM)} to ${f.to.format(HM)}") { Free(f, state, actions) }
                 } ?: Nothing(state)
@@ -323,7 +322,7 @@ private fun Free(f: FreeTime, state: DayState, actions: DayActions) {
         Label("Could go here")
         Fits(f, state, actions, items)
     } else Text("Nothing planned.", style = DayText.plain, color = c.inkSoft, modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
-    state.someday?.let { s -> Box(Modifier.padding(start = 4.dp, top = 4.dp)) { TextAction(DayModel.somedayWords(s.count), c.accent) { actions.openReminders() } } }
+    state.line?.someday?.let { s -> Box(Modifier.padding(start = 4.dp, top = 4.dp)) { TextAction(DayModel.somedayWords(s.count), c.accent) { actions.openReminders() } } }
 }
 
 @Composable
@@ -468,11 +467,4 @@ private fun Noticed(e: PastEntry, state: DayState, actions: DayActions, first: B
             }
         }
     }
-}
-
-/** The reminders without a moment: today's one suggestion as a card, then the way to all of them. */
-@Composable
-private fun Someday(state: DayState, handlers: NowHandlers, actions: DayActions) {
-    state.someday?.suggestion?.let { DayCard(it, state.drafts[it.id], open = true, handlers) }
-    Box(Modifier.padding(start = 4.dp)) { TextAction("See them in Reminders", circuitColors.accent) { actions.openReminders() } }
 }

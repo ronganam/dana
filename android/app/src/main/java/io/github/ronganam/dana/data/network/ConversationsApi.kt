@@ -1,5 +1,7 @@
 package io.github.ronganam.dana.data.network
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import io.github.ronganam.dana.data.chat.Conversation
 import io.github.ronganam.dana.data.chat.ConversationPage
 import kotlinx.serialization.Serializable
@@ -42,6 +44,11 @@ private data class ConversationPageWire(val conversations: LenientList<Conversat
 class ConversationsApi(private val http: ApiClient) {
 
     /** [limit] sessions after [offset] (the thread comes first on the first page only). */
+    /** A chat about something of the user's (`POST /api/chat/context`): its session. */
+    suspend fun about(kind: String, id: String): String =
+        http.post("/api/chat/context", buildJsonObject { put("kind", kind); put("id", id) }, "Couldn't open the chat").text("session_id")
+            ?: throw java.io.IOException("No session")
+
     suspend fun list(limit: Int = PAGE, offset: Int = 0): ConversationPage =
         parse(http.text(http.request("/api/conversations?limit=$limit&offset=$offset"), "Couldn't load your conversations", "{}"))
 

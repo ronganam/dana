@@ -58,7 +58,6 @@ class DayContractTest {
         assertEquals("\u206809:30 Stand-up\u2069 · 2 more", DayModel.tomorrowSummary(tomorrow.first, tomorrow.count))
         assertEquals("When you wake up", DayModel.tomorrowLine(tomorrow.items[0]))
         assertEquals(2, line.someday?.count)
-        assertNull(line.someday?.suggestion)
         assertTrue(line.calendarOk)
     }
 
@@ -71,11 +70,11 @@ class DayContractTest {
         val know = NowApi.parse("""{"line": {"know": {"count": 3, "ids": ["a", "b", "c"], "open": "/screens/x/y", "lines": [{"title": "Arrived at Work"}, {}]}}}""").line!!.know!!
         assertEquals(listOf(3, listOf("Arrived at Work"), "/screens/x/y"), listOf(know.count, know.titles, know.open))
         val odd = NowApi.parse(
-            """{"line": {"day": null, "queue": null, "briefing": {"edition": "evening", "headline": "A quiet evening", "points": 1}, "earlier": null,
+            """{"line": {"day": null, "queue": null, "briefing": {"headline": "A quiet day", "points": 1}, "earlier": null,
                "happening": null, "ahead": [{"key": "x", "items": [{"kind": "event"}]}, {"items": [{"title": "Lunch", "someday_new": 1}], "time": "13:00"}],
                "anytime": [null, {"title": "Pay"}], "tomorrow": {"items": []}, "someday": {"count": 0}, "from_a_newer_server": {}}}"""
         ).line!!
-        assertEquals("This evening's briefing · 1 point", DayModel.briefingLine(odd.briefing!!))
+        assertEquals("Today's briefing · 1 point", DayModel.briefingLine(odd.briefing!!))
         assertEquals(listOf("Lunch"), odd.ahead.flatMap { p -> p.items.map { it.title } })
         assertNotNull(odd.ahead.single().key)
         assertEquals(listOf("Pay"), odd.anytime.map { it.title })

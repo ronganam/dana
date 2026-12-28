@@ -87,7 +87,9 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = c.ink,
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         )
-        if (block.options.size > 1) OptionSwitch(block, chosen, enabled = busy == null) { handlers.choose(cardId, served, it) }
+        if (block.options.size > 1) AnswerSwitch(
+            block.options.indices.map { DraftModel.optionWords(block, it) }, chosen, enabled = busy == null, spoken = { DraftModel.optionLabel(block, it) }
+        ) { handlers.choose(cardId, served, it) }
         ReplyField(
             DraftModel.text(served, edit), spoken = "Your answer to ${isolate(block.to)}", placeholder = "Write your answer", enabled = busy == null
         ) { handlers.type(cardId, served, it) }
@@ -126,32 +128,32 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
 
 /** The switch between two answers: side by side; with large text one under the other, each name whole. */
 @Composable
-private fun OptionSwitch(block: NowBlock.Draft, chosen: Int, enabled: Boolean, onChoose: (Int) -> Unit) {
+internal fun AnswerSwitch(names: List<String>, chosen: Int, enabled: Boolean, spoken: (Int) -> String = { "${it + 1} of ${names.size}: ${names[it]}" }, onChoose: (Int) -> Unit) {
     if (largeText()) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).selectableGroup()) {
-        block.options.indices.forEach { i ->
+        names.forEachIndexed { i, name ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
                     .selectable(selected = i == chosen, enabled = enabled, role = Role.RadioButton) { onChoose(i) }
-                    .semantics { contentDescription = DraftModel.optionLabel(block, i) },
+                    .semantics { contentDescription = spoken(i) },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RadioButton(selected = i == chosen, onClick = null, enabled = enabled, modifier = Modifier.padding(end = 12.dp))
                 Text(
-                    DraftModel.optionWords(block, i), color = circuitColors.ink, modifier = Modifier.weight(1f),
+                    name, color = circuitColors.ink, modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
                 )
             }
         }
     }
     else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        block.options.indices.forEach { i ->
+        names.forEachIndexed { i, name ->
             SegmentedButton(
                 selected = i == chosen, onClick = { onChoose(i) }, enabled = enabled,
-                shape = SegmentedButtonDefaults.itemShape(i, block.options.size),
-                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = DraftModel.optionLabel(block, i) },
+                shape = SegmentedButtonDefaults.itemShape(i, names.size),
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = spoken(i) },
                 label = {
                     Text(
-                        DraftModel.optionWords(block, i), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)
                     )
                 }

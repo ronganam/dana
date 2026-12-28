@@ -146,9 +146,11 @@ class NowController(
                 val token = pending.refreshStarted()
                 _loading.value = true
                 try {
+                    val askedAt = System.currentTimeMillis()
                     val raw = ctx.api.now.nowText()
                     val parsed = NowApi.parse(raw)
                     _payload.value = parsed
+                    io.github.ronganam.dana.push.IdeasShade.inStep(appContext, parsed, askedAt)
                     io.github.ronganam.dana.ui.theme.ThemeSettings.follow(appContext, parsed.line?.moment?.tone)
                     _fresh.value = true
                     _failed.value = false

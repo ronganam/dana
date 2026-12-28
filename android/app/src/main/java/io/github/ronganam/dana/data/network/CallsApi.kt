@@ -90,17 +90,7 @@ internal data class SuggestionCallWire(
     val summary: OptString = null
 )
 
-@Serializable
-internal data class SuggestionNotificationWire(
-    val title: OptString = null,
-    val appName: OptString = null,
-    val postedAt: OptString = null,
-    val text: OptString = null,
-    val sender: OptString = null,
-    @kotlinx.serialization.SerialName("package") val packageName: OptString = null
-)
-
-/** A suggestion as the server sends it (`call_suggestions` rows with their call or notification). */
+/** A suggestion as the server sends it (`call_suggestions` rows with their call). */
 @Serializable
 internal data class SuggestionWire(
     val id: String = "",
@@ -109,10 +99,7 @@ internal data class SuggestionWire(
     val status: String = "pending",
     val payload: JsonObject = JsonObject(emptyMap()),
     val call: SuggestionCallWire? = null,
-    val notification: SuggestionNotificationWire? = null,
-    val resultRef: OptString = null,
-    val sourceType: OptString = null,
-    val sourceId: OptString = null
+    val resultRef: OptString = null
 ) {
     fun toModel(): CallSuggestion {
         val callId = callId.orEmpty()
@@ -124,13 +111,8 @@ internal data class SuggestionWire(
             payload = payload,
             source = call?.let {
                 SuggestionSource(it.id, it.title, it.contact, it.callTimestamp, it.labelDetails, text = it.summary)
-            } ?: notification?.let {
-                // Shown by the same rows: "Reminder · WhatsApp · 2h ago".
-                SuggestionSource("", it.title, it.appName, it.postedAt, emptyList(), it.text, it.sender, it.packageName)
             },
-            resultRef = resultRef,
-            sourceType = sourceType ?: "call",
-            sourceId = sourceId ?: callId
+            resultRef = resultRef
         )
     }
 }
@@ -256,10 +238,4 @@ class CallsApi(private val http: ApiClient) {
 
     @Serializable
     private data class Dismissed(val dismissed: Int = 0)
-
-    companion object {
-        /** A list of suggestions as the server sends them (also inside notifications). */
-        internal fun suggestionsOf(element: kotlinx.serialization.json.JsonElement?): List<CallSuggestion> =
-            decodeListLenient(element, SuggestionWire.serializer()).map { it.toModel() }
-    }
 }

@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,6 +54,7 @@ import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.data.PhoneHandoff
 import io.github.ronganam.dana.wear.ui.components.ApprovalCard
+import io.github.ronganam.dana.wear.ui.components.IdeaCard
 import io.github.ronganam.dana.wear.ui.components.NeedCard
 import io.github.ronganam.dana.wear.ui.components.FilledButton
 import io.github.ronganam.dana.wear.ui.components.HueDot
@@ -72,7 +74,7 @@ import kotlinx.coroutines.launch
 /**
  * Live (what is going on: trains, coding sessions, each with its countdown)
  * and Needs you (approvals and permission prompts, each with exactly
- * what will run, then its answers). Opened from the Ongoing Activity, the
+ * what will run, then its answers), and what Dana suggests. Opened from the Ongoing Activity, the
  * Waiting tile and complication, and the side menu. Opening one asks the
  * phone for a fresh snapshot ([WatchWaiting.requestFresh]).
  */
@@ -89,14 +91,18 @@ class LiveActivity : ComponentActivity() {
         val screen = intent.getStringExtra(EXTRA_SCREEN) ?: WAITING
         setContent {
             DanaWearTheme {
-                if (screen == LIVE) LiveScreen() else WaitingScreen()
+                when (screen) {
+                    LIVE -> LiveScreen()
+                    IDEAS -> IdeasScreen()
+                    else -> WaitingScreen()
+                }
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        ApprovalAlert.onScreen(this, showsIt = { intent.getStringExtra(EXTRA_SCREEN) != LIVE })
+        ApprovalAlert.onScreen(this, showsIt = { intent.getStringExtra(EXTRA_SCREEN).let { it != LIVE && it != IDEAS } })
         WatchWaiting.requestFresh(this)
     }
 
@@ -110,6 +116,7 @@ class LiveActivity : ComponentActivity() {
         const val EXTRA_ASKED = "asked"
         const val LIVE = "live"
         const val WAITING = "waiting"
+        const val IDEAS = "ideas"
 
         fun intent(context: Context, screen: String): Intent =
             Intent(context, LiveActivity::class.java)
@@ -275,6 +282,7 @@ fun WaitingScreen() {
                             else -> ""
                         }
                     )
+                    is WaitingEntry.Idea -> Unit
                     is WaitingEntry.Need -> NeedCard(entry.title, entry.detail)
                     is WaitingEntry.Prompt -> Column(Modifier.fillMaxWidth()) {
                         ApprovalCard(title = entry.title, why = entry.live.context, body = entry.detail)
@@ -310,6 +318,63 @@ fun WaitingScreen() {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * What Dana suggests: the first one open, a tap opens another. Open: why, everything its step does, then the step's own
+ * button and when to come back to it, or no. A step that does not fit the watch is done on the phone.
+ */
+@Composable
+fun IdeasScreen() {
+    val snapshot by WatchWaiting.snapshot.collectAsState()
+    val answers by WatchWaiting.answers.collectAsState()
+    val ideas = WaitingModel.ideas(snapshot, rememberNow(), answers)
+    var picked by remember { mutableStateOf<String?>(null) }
+    val open = ideas.firstOrNull { it.key == picked } ?: ideas.firstOrNull()
+    ListScaffold {
+        item { ScreenHeader(stringResource(R.string.label_ideas)) }
+        if (ideas.isEmpty()) item { QuietLine(stringResource(if (snapshot == null) R.string.open_dana_on_phone else R.string.ideas_nothing)) }
+        items(ideas, key = { it.key }) { entry ->
+            if (entry.key == open?.key) OpenIdea(entry, answers[entry.key])
+            else Text(
+                entry.title, style = DanaType.Row.copy(textDirection = TextDirection.Content), color = DanaWear.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().clip(RowShape).background(DanaWear.Surface).clickable(role = Role.Button) { picked = entry.key }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenIdea(entry: WaitingEntry.Idea, state: AnswerState?) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val idea = entry.idea
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        IdeaCard(idea.title, idea.why, idea.words, if (idea.cut) stringResource(R.string.idea_cut) else "")
+        if (state == AnswerState.Sending) Sending()
+        else {
+            if (state is AnswerState.Failed) Failed(state.error)
+            WaitingModel.ideaButtons(idea, stringResource(R.string.idea_later), stringResource(R.string.idea_no)).forEach { button ->
+                val onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    WatchWaiting.answer(context, entry, button)
+                }
+                when (button.answer.action) {
+                    "do" -> FilledButton(button.label, onClick = onClick)
+                    "later" -> TonalButton(button.label, onClick = onClick)
+                    else -> TextButton(button.label, onClick = onClick)
+                }
+            }
+            if (idea.cut || idea.button.isBlank()) TonalButton(stringResource(R.string.open_on_phone), onClick = {
+                scope.launch {
+                    val ok = PhoneHandoff.openIdea(context, idea.id)
+                    Toast.makeText(context, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
+                }
+            })
         }
     }
 }

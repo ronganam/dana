@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.push
 
 import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.data.sync.LiveRefresh
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -49,7 +50,7 @@ object PhoneEvents {
     private const val REFRESH_MS = 7L * 24 * 3600 * 1000
     private val lock = Mutex()
     /** Events that change what Now / Notifications show (they refresh when one arrives). */
-    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "weekly_review", "context_card", "browser", "notify_clear", "shade")
+    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "context_card", "browser", "notify_clear", "shade")
 
     private fun configured(context: Context): Boolean = ServerConfig.load(context).isConfigured
 
@@ -185,7 +186,7 @@ object PhoneEvents {
         val need = NeedRef.from(d, at)
         // Good to know: the one quiet notification has it (the `shade` event); here only what the app keeps of it.
         val shown = lane != Lane.KNOW
-        if (type in REFRESHING || type == "notify" && (lane != Lane.NONE || Say.from(d) != null)) io.github.ronganam.dana.data.sync.LiveRefresh.ping(type)
+        if (type in REFRESHING || type == "notify" && (lane != Lane.NONE || Say.from(d) != null)) LiveRefresh.ping(type)
         when (type) {
             "alert" -> NotificationAlertReceiver.Alert.from(d)?.let { NotificationAlertReceiver.show(context, it) }
             "suggestions" -> {
@@ -201,7 +202,8 @@ object PhoneEvents {
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
             // Several things at once are one notification each, with one sound.
-            "notify" -> ShadePlan.messages(d).forEachIndexed { i, m -> message(context, m, at, alert = i == 0) }
+            "notify" -> IdeasPush.from(d)?.let { ideas(context, it, Say.from(d)) }
+                ?: ShadePlan.messages(d).forEachIndexed { i, m -> message(context, m, at, alert = i == 0) }
             // What it was about is settled (the question was answered somewhere).
             "notify_clear" -> s("tag")?.let { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(it, 1) }
             // A browser task ended (server docs/browser.md): a notification opening the Browser screen. One that asks
@@ -222,13 +224,6 @@ object PhoneEvents {
                     context, PeopleApi.card(card), s("event_title").orEmpty(), d.long("minutes")?.toInt() ?: 0, shown, need
                 )
             }
-            "weekly_review" -> if (shown) io.github.ronganam.dana.DanaCards.showReviewReady(
-                context,
-                s("headline") ?: "Weekly review",
-                d.long("items")?.toInt() ?: 0,
-                (d["summary"] as? JsonArray).orEmpty().map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() },
-                need
-            )
             // The user's zones changed: the geofences and the zone names follow.
             "zones_changed" -> {
                 io.github.ronganam.dana.data.signals.PhoneSignals.zonesChanged(context)
@@ -240,6 +235,13 @@ object PhoneEvents {
             "dana_reply" -> DanaConversation.show(context, d, at)
             else -> Log.w(TAG, "Unknown event type $type (newer server?)")
         }
+    }
+
+    /** What Dana suggests: the day, the widgets and the watch have it with the notification. */
+    private fun ideas(context: Context, push: IdeasPush, say: Say?) {
+        IdeasShade.show(context, push, say?.id)
+        LiveRefresh.ping("ideas")
+        io.github.ronganam.dana.DanaWidgets.refresh(context)
     }
 
     /** An answer that was not sent, or may not have been: why, in the place of its notification; a tap shows the question. */

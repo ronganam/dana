@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 /**
  * "Something changed on the server": a push event arrived (alert, new
- * suggestions, a reminder fired or was cleared, briefing, weekly review) or a
+ * suggestions, a reminder fired or was cleared, briefing, ideas) or a
  * notification batch went up. Screens that show the server's state (Now, the
  * Notifications screen) refresh when it fires. Process-wide; it carries
  * nothing, so a burst of pings is just a burst of refreshes the listeners

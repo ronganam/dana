@@ -102,7 +102,6 @@ internal data class PhoneNotificationWire(
     val priority: String = "normal",
     val bucket: String = "normal",
     val escalated: Boolean = false,
-    val suggestions: JsonElement? = null,
     val snoozedUntil: OptString = null,
     val transcript: OptString = null
 ) {
@@ -112,7 +111,7 @@ internal data class PhoneNotificationWire(
         removedReason = removedReason, triageStatus = triageStatus, category = category,
         categoryEmoji = categoryEmoji.ifEmpty { "🔔" }, priority = priority.ifEmpty { "normal" },
         bucket = bucket.ifEmpty { "normal" }, escalated = escalated,
-        suggestions = CallsApi.suggestionsOf(suggestions), snoozedUntil = snoozedUntil, transcript = transcript
+        snoozedUntil = snoozedUntil, transcript = transcript
     )
 }
 
@@ -311,12 +310,11 @@ class NotificationsApi(private val http: ApiClient) {
         cancelKeys(http.post("/api/notifications/${enc(id)}/replied", buildJsonObject { put("text", text) }, "Couldn't update notifications")["device_keys"])
 
     /** Dismiss / archive / restore. Returns the device keys to cancel in the shade. */
-    suspend fun setStatus(ids: List<String>, status: String, bucket: String? = null, dismissSuggestions: Boolean = false): List<String> {
+    suspend fun setStatus(ids: List<String>, status: String, bucket: String? = null): List<String> {
         val payload = buildJsonObject {
             putJsonArray("ids") { ids.forEach { add(JsonPrimitive(it)) } }
             put("status", status)
             bucket?.let { put("bucket", it) }
-            if (dismissSuggestions) put("dismiss_suggestions", true)
         }
         val text = http.text(http.request("/api/notifications/status") { post(jsonBody(payload)) }, "Couldn't update notifications", "{}")
         return cancelKeys(http.decode(DeviceKeys.serializer(), text).deviceKeys)

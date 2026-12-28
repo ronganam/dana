@@ -280,6 +280,23 @@ fun NeedCard(title: String, text: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** Something Dana suggests: what, why, and everything its step does ([words]), raised. */
+@Composable
+fun IdeaCard(title: String, why: String, words: String, note: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(DanaWear.Surface).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(title, style = DanaType.Title.copy(textDirection = TextDirection.Content), color = DanaWear.Ink)
+        if (why.isNotBlank()) Text(why, style = DanaType.Supporting.copy(textDirection = TextDirection.Content), color = DanaWear.InkSoft)
+        if (words.isNotBlank()) Text(
+            words, style = DanaType.Body.copy(textDirection = TextDirection.Content), color = DanaWear.Ink,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(DanaWear.SurfaceHigh).padding(horizontal = 10.dp, vertical = 8.dp)
+        )
+        if (note.isNotBlank()) Text(note, style = DanaType.Supporting, color = DanaWear.InkSoft)
+    }
+}
+
 /**
  * A step Dana took, as one line: running / done in soft ink, failed as "Couldn't …" in the error colour with why
  * under it. Never a past-tense success verb on a failure.

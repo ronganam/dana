@@ -53,7 +53,7 @@ val MOMENT_TWO_COLUMNS = 700.dp
 
 /**
  * A "moment": a page drawn over the whole shell, no rail, no bottom bar, no
- * pane chrome (the Morning page, the weekly review). The canvas runs edge to
+ * pane chrome (the Morning page). The canvas runs edge to
  * edge; a slim top row holds the ✕ (48dp, "Close [title]") at the start and at
  * most two [actions] at the end; Back closes it too. The content gets the
  * [MomentLayout] to pick one column or two. [bottomBar] (the cover's sticky

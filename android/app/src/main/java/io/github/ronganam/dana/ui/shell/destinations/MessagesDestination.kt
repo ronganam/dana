@@ -131,10 +131,7 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
             acceptSuggestion = { s -> nc.acceptSuggestion(s) },
             acceptEdited = { s, edits -> nc.acceptSuggestion(s, edits) },
             openSuggestion = { s -> shell.selectNotifSuggestion(s.id) },
-            openSuggestionSource = { s ->
-                if (s.fromNotification) shell.selectNotifItem(s.sourceId)
-                else io.github.ronganam.dana.CallDebriefActivity.open(context, s.sourceId)
-            },
+            openSuggestionSource = { s -> io.github.ronganam.dana.CallDebriefActivity.open(context, s.callId) },
             dismissSuggestions = nc::dismissSuggestions,
             askSuggestion = { s -> shell.openThread(ThreadContext("suggestion", s.id, s.title)) },
             allowAccess = { NotificationSettings.openAccessSettings(context) },
@@ -191,7 +188,6 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
                 openSuggestion != null -> io.github.ronganam.dana.ui.screens.notifications.SuggestionDetail(
                     openSuggestion,
                     busy = openSuggestion.id in busy,
-                    appOf = state::appOf,
                     onBack = if (wide) null else ({ shell.selectNotifSuggestion(null) }),
                     actions = actions
                 )
@@ -204,8 +200,6 @@ fun rememberMessagesDestination(viewModel: MainViewModel): Destination {
                         else -> InboxModel.View.INBOX
                     },
                     rule = apps.firstOrNull { it.packageName == n.packageName }?.rule,
-                    suggestions = suggestions,
-                    busySuggestions = busy,
                     onBack = if (wide) null else ({ shell.clearPick(Place.MESSAGES) }),
                     actions = actions,
                     around = around[n.id],

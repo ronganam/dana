@@ -197,8 +197,8 @@ object InboxModel {
 
     data class SuggText(val title: String, val line: String, val action: String)
 
-    /** A suggestion's row: what it would add, from where and when; its one action. [appOf]: an app's name by its package. */
-    fun suggText(s: CallSuggestion, nowMs: Long, appOf: (String) -> String? = { null }): SuggText {
+    /** A suggestion's row: what it would add, from where and when; its one action. */
+    fun suggText(s: CallSuggestion, nowMs: Long): SuggText {
         val t = s.triggers
         val src = s.source
         val own = s.kind in setOf("task", "event", "alert", "task_update")
@@ -208,11 +208,7 @@ object InboxModel {
             own -> "Reminder"
             else -> "Suggestion"
         })
-        if (s.fromNotification) {
-            val who = src?.sender?.takeIf { it.isNotBlank() } ?: src?.title?.takeIf { it.isNotBlank() }
-            val app = src?.packageName?.let { appOf(it) ?: appName(null, it) }
-            listOfNotNull(app, who).takeIf { it.isNotEmpty() }?.let { bits += "from " + it.joinToString(" · ") }
-        } else if (src != null) bits += "from a call with ${src.contact?.takeIf { it.isNotBlank() } ?: "someone"}"
+        if (src != null) bits += "from a call with ${src.contact?.takeIf { it.isNotBlank() } ?: "someone"}"
         s.start?.let { bits += whenLabel(it, nowMs) }
         if (t.time != null) bits += whenLabel(t.time, nowMs)
         else s.dueDate?.let { bits += "due ${dateLabel(it, nowMs)}" }

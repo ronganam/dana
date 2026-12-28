@@ -11,6 +11,7 @@ import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.network.ApiException
+import io.github.ronganam.dana.data.network.IdeasApi
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.protocol.DanaSnapshot
@@ -18,14 +19,17 @@ import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchAnswerReply
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WearApprovalPrompt
+import io.github.ronganam.dana.protocol.WatchIdea
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.protocol.WatchLiveAction
 import io.github.ronganam.dana.protocol.WatchLivePart
 import io.github.ronganam.dana.protocol.WatchNeed
 import io.github.ronganam.dana.protocol.WatchNeedAct
 import io.github.ronganam.dana.protocol.WatchPoint
+import io.github.ronganam.dana.data.sync.LiveRefresh
 import io.github.ronganam.dana.push.ShadeState
 import io.github.ronganam.dana.ui.screens.day.DayModel
+import io.github.ronganam.dana.ui.screens.ideas.IdeaModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -200,6 +204,19 @@ object WatchLiveBridge {
         need(n.key, n.title, n.text, n.acts.map { WatchNeedAct(it.id, it.action, it.label) })
     }?.take(WatchLivePart.MAX_NEEDS)
 
+    /** What Dana suggests, from the day: the first step in all its words, or cut (then it is done on the phone). */
+    fun ideasOf(p: NowPayload): List<WatchIdea> = p.line?.ideas?.items.orEmpty().take(WatchLivePart.MAX_IDEAS).map { i ->
+        val step = i.steps.firstOrNull()
+        val words = step?.calls.orEmpty().joinToString("\n\n") { c ->
+            (listOf(c.title, step?.text?.takeIf { step.calls.size == 1 } ?: c.body) + c.facts.map { (k, v) -> "$k: ${IdeaModel.fact(v)}" }).filter { it.isNotBlank() }.joinToString("\n")
+        }
+        val cut = words.length > WatchLivePart.MAX_IDEA_WORDS || words.trimEnd().endsWith("…")
+        WatchIdea(
+            i.id, i.title, i.why, if (words.length > WatchLivePart.MAX_IDEA_WORDS) words.take(WatchLivePart.MAX_IDEA_WORDS - 1).trimEnd() + "…" else words,
+            step?.button.orEmpty().takeIf { words.isNotBlank() }.orEmpty(), 0, cut
+        )
+    }
+
     /** The same, from the `shade` event. */
     fun needsOf(state: ShadeState): List<WatchNeed> = state.needs.filter { it.key.isNotEmpty() && it.title.isNotBlank() }.map { n ->
         need(n.key, n.title, n.text, n.acts.filter { it.label.isNotBlank() }.map { WatchNeedAct(it.id, it.action, it.label) })
@@ -306,7 +323,7 @@ object WatchLiveBridge {
             .getOrElse { old.live }
         val next = runCatching { read ?: NowApi.parse(api.now.nowText()) }
             .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Now not read: ${it.message}") }
-            .fold({ WatchLivePart(live, approvalsOf(it, now), dayOf(it, ZonedDateTime.now()), needsOf(it)) }, { old.copy(live = live) })
+            .fold({ WatchLivePart(live, approvalsOf(it, now), dayOf(it, ZonedDateTime.now()), needsOf(it), ideasOf(it)) }, { old.copy(live = live) })
         if (send) update(context, next, force) else prefs(context).edit { putString(KEY_PART, next.encode()) }
     }
 
@@ -345,6 +362,10 @@ object WatchLiveBridge {
                     }
                 }
                 WatchAnswer.NEED -> api.now.act(request.id, request.action)
+                WatchAnswer.IDEA -> {
+                    api.ideas.act(request.id, request.action, if (request.action == "do") IdeasApi.doArgs(request.step, null, "watch") else JsonObject(emptyMap()))
+                    LiveRefresh.ping("ideas")
+                }
                 else -> throw IllegalArgumentException("Unknown kind ${request.kind}")
             }
             WatchAnswerReply(ok = true, ref = request.ref)

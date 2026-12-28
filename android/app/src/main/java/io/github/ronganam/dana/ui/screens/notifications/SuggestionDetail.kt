@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -72,7 +71,6 @@ import java.time.LocalDateTime
 fun SuggestionDetail(
     s: CallSuggestion,
     busy: Boolean,
-    appOf: (String) -> String?,
     onBack: (() -> Unit)?,
     actions: InboxActions
 ) {
@@ -82,7 +80,7 @@ fun SuggestionDetail(
     val isEvent = s.kind == "event"
     val isTask = s.kind == "task"
     val editable = isEvent || isTask
-    val words = InboxModel.suggText(s, now, appOf)
+    val words = InboxModel.suggText(s, now)
 
     // What can change before it is added (the accept route's overrides).
     var title by rememberSaveable(s.id) { mutableStateOf(s.title) }
@@ -200,14 +198,14 @@ fun SuggestionDetail(
 
             // Why: what it came from, all of it.
             SectionHeader("Why", Modifier.padding(top = 28.dp))
-            SourceBlock(s, now, appOf, actions)
+            SourceBlock(s, now, actions)
         }
     }
 }
 
-/** Where the suggestion came from: the app (or call) and who, when; its whole text with the words Dana read marked; a way to open it. */
+/** Where the suggestion came from: the call with whom, when; its whole text with the words Dana read marked; a way to open it. */
 @Composable
-private fun SourceBlock(s: CallSuggestion, now: Long, appOf: (String) -> String?, actions: InboxActions) {
+private fun SourceBlock(s: CallSuggestion, now: Long, actions: InboxActions) {
     val c = circuitColors
     val src = s.source
     val text = src?.text?.trim().orEmpty()
@@ -223,23 +221,18 @@ private fun SourceBlock(s: CallSuggestion, now: Long, appOf: (String) -> String?
     GroupedSection {
         item {
             Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (s.fromNotification && src?.packageName != null) {
-                    val app = appOf(src.packageName) ?: InboxModel.appName(null, src.packageName)
-                    AppTile(src.packageName, app)
-                } else Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Phone, null, tint = c.inkSoft, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    val who = if (s.fromNotification) src?.sender?.takeIf { it.isNotBlank() } ?: src?.title?.takeIf { it.isNotBlank() } ?: "A notification"
-                    else "Call with ${src?.contact?.takeIf { it.isNotBlank() }?.let(::isolate) ?: "someone"}"
+                    val who = "Call with ${src?.contact?.takeIf { it.isNotBlank() }?.let(::isolate) ?: "someone"}"
                     Text(
                         who, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
                         color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
                     )
-                    val app = src?.packageName?.let { appOf(it) ?: InboxModel.appName(null, it) }
                     Text(
-                        listOfNotNull(if (s.fromNotification) app else "Phone call", InboxModel.timeLabel(src?.callTimestamp, now).takeIf { it.isNotBlank() }).joinToString(" · "),
+                        listOfNotNull("Phone call", InboxModel.timeLabel(src?.callTimestamp, now).takeIf { it.isNotBlank() }).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, maxLines = 1
                     )
                 }
@@ -262,13 +255,13 @@ private fun SourceBlock(s: CallSuggestion, now: Long, appOf: (String) -> String?
                 )
             }
         }
-        if (s.sourceId.isNotBlank()) item {
+        if (s.callId.isNotBlank()) item {
             Row(
                 Modifier.fillMaxWidth().clickable { actions.openSuggestionSource(s) }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (s.fromNotification) "Open the notification" else "Open the call",
+                    "Open the call",
                     style = MaterialTheme.typography.labelLarge, color = c.accent, modifier = Modifier.weight(1f)
                 )
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = c.mute)

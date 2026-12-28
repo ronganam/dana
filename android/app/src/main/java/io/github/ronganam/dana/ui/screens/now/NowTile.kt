@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -51,7 +50,6 @@ internal fun NowGlyph.vector(): ImageVector = when (this) {
     NowGlyph.EVENT -> Icons.Outlined.Event
     NowGlyph.REMINDER -> Icons.Outlined.NotificationsActive
     NowGlyph.CHECK -> Icons.Outlined.MonitorHeart
-    NowGlyph.REVIEW -> Icons.Outlined.Checklist
     NowGlyph.NOTIFICATION -> Icons.Outlined.Notifications
     NowGlyph.SUGGESTION -> Icons.Outlined.Lightbulb
     NowGlyph.MONEY -> Icons.Outlined.CreditCard
@@ -63,7 +61,7 @@ internal fun NowGlyph.vector(): ImageVector = when (this) {
 /**
  * The hue of a kind (Ember's colour coding): approvals ember, alerts rose,
  * calls and money sage, events sky, reminders and Dana's checks amber, the
- * weekly review plum (people), notifications and suggestions teal; anything
+ * people plum, notifications and suggestions teal; anything
  * from an app's notification teal.
  */
 fun NowGlyph.hue(): Hue = when (this) {
@@ -72,7 +70,7 @@ fun NowGlyph.hue(): Hue = when (this) {
     NowGlyph.CALL, NowGlyph.MONEY -> Hue.SAGE
     NowGlyph.EVENT -> Hue.SKY
     NowGlyph.REMINDER, NowGlyph.CHECK -> Hue.AMBER
-    NowGlyph.REVIEW, NowGlyph.PERSON -> Hue.PLUM
+    NowGlyph.PERSON -> Hue.PLUM
     NowGlyph.LOOPS, NowGlyph.JOB -> Hue.EMBER
     NowGlyph.NOTIFICATION, NowGlyph.SUGGESTION -> Hue.TEAL
 }
