@@ -3,9 +3,10 @@ actions behind ``POST /api/now/act {id: "idea:<id>", action}``: ``do`` a step, `
 from __future__ import annotations
 
 import datetime
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from core import cards, clock, routine, undo
+from core import cards, clock, routine, shade, speak, undo
+from core.addons import registry
 from core.addons.helpers import when_phrase
 from core.users import User
 from addons.looks import steps, store
@@ -68,6 +69,30 @@ def for_push(i: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+async def gone(user: User, look_ids: Iterable[str]) -> None:
+    """Ideas of these looks were answered or are over: the notification goes once nothing it told is left. A newer
+    look's took its place, so only the newest look's counts."""
+    left = store.ideas(user, (store.OPEN,), limit=1)
+    for look_id in look_ids:
+        if speak.told(user, "looks.ideas", look_id) and not store.ideas(user, (store.OPEN,), look_id=look_id) \
+                and not (left and left[0]["look_id"] != look_id and speak.told(user, "looks.ideas", left[0]["look_id"])):
+            for hook in registry.providers("clear_notification", user):
+                await hook.func(user, "ideas")
+            return
+
+
+async def settled(user: User, ref: str, why: str, *, sends: bool = False) -> None:
+    """The user took care of ``ref`` (a chat's or a task's id) themselves: what is suggested about it is over (``sends``: only
+    ideas that write there). It stays under "Before", where it can be brought back."""
+    def about(i: Mapping[str, Any]) -> bool:
+        calls = [c for s in i["steps"] for c in s["calls"] if c["sends"] or not sends]
+        return (not sends and ref in i["key"].split(":")) or any(ref == value for c in calls for _, value in steps.strings(c["args"]))
+    closed = [i["look_id"] for i in store.ideas(user, (store.OPEN, store.LATER)) if about(i) and store.move(user, i["id"], store.OVER, reason=why)]
+    if closed:
+        await gone(user, closed)
+        shade.touch(user)
+
+
 def _again(user: User, idea_id: str, was: str) -> None:
     store.move(user, idea_id, store.OPEN, only=(was,))
 
@@ -109,6 +134,13 @@ async def act(user: User, idea_id: str, action: str, args: Mapping[str, Any], no
     i = store.idea(user, idea_id)
     if i is None:
         raise cards.ActError("This idea is gone.", 404)
+    out = await _act(user, i, action, args, now)
+    await gone(user, [i["look_id"]])
+    return out
+
+
+async def _act(user: User, i: Dict[str, Any], action: str, args: Mapping[str, Any], now: datetime.datetime) -> Dict[str, Any]:
+    idea_id = i["id"]
     if action == "do":
         return await _do(user, i, args)
     if action == "later":

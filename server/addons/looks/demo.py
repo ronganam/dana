@@ -11,6 +11,7 @@ from addons.looks import store
 
 def _step(user: User, label: str, tool: str, args: Dict[str, Any], text: str = "", yes: str = "") -> Dict[str, Any]:
     card = approval_text.describe(tool, args, user)
+    card["facts"] = [f for f in card.get("facts") or [] if f[0] != "Chat"]  # the demo's people have no chats to pin
     return {"label": label, "button": yes or label, "calls": [{"tool": tool, "args": args, "text": text, "sends": bool(text),
                                                               "card": {k: card.get(k) for k in ("title", "body_label", "body", "facts", "yes")}}]}
 

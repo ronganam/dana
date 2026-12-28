@@ -193,10 +193,11 @@ class _Run:
         self.corrected = False
         self.held: List[Dict[str, str]] = []
         self.note = ""
+        self.over: List[str] = []  # the looks of earlier ideas it took away
 
     async def _prepare(self, args: Dict[str, Any]) -> str:
         try:
-            step = await asyncio.to_thread(steps.prepare, self.user, self.reader, args.get("label"), args.get("calls"))
+            step = await steps.prepare(self.user, self.reader, args.get("label"), args.get("calls"))
         except steps.Wrong as e:
             return f"Not prepared: {e}."
         self.prepared.append(step)
@@ -271,10 +272,11 @@ class _Run:
                      for h in (held if isinstance(held, list) else [])[:5] if isinstance(h, dict) and h.get("title")]
         self.held += [{"title": "An idea that did not hold", "why": cards.clip(w, 160)} for w in wrong]
         self.note = " ".join(str(args.get("note") or "").split())
-        shown = {i["id"] for i in self.recent if i["state"] in (store.OPEN, store.LATER)}
+        shown = {i["id"]: i["look_id"] for i in self.recent if i["state"] in (store.OPEN, store.LATER)}
         for o in args.get("over") if isinstance(args.get("over"), list) else []:
-            if isinstance(o, dict) and o.get("id") in shown:
-                store.move(self.user, o["id"], store.OVER, reason=cards.clip(str(o.get("why") or ""), 160))
+            if isinstance(o, dict) and o.get("id") in shown \
+                    and store.move(self.user, o["id"], store.OVER, reason=cards.clip(str(o.get("why") or ""), 160)):
+                self.over.append(shown[o["id"]])
         good: Dict[str, Dict[str, Any]] = {}
         for i, _ in checked:
             if i is None:
@@ -383,6 +385,8 @@ async def look(user: User, kind: str, about: str = "", *, tell: bool = True) -> 
         logger.info(f"Look {look_id} ({kind}) of user {user.id}: {len(made)} idea(s), {len(run.held)} left out, {len(run.reader.read)} result(s) read")
         if made and tell and kind != MORNING:
             await _tell(user, look_id, now)
+        elif run.over:
+            await ideas.gone(user, run.over)
         return look_id
     except asyncio.CancelledError:
         store.end(user, look_id, "failed", reads=reads, note="It was cut off.")

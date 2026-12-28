@@ -441,6 +441,13 @@ def calls_to_learn(user: User, after: str) -> List[LearnItem]:
     return out
 
 
+@addon.provide("clear_notification")
+async def clear_notification(user: User, tag: str) -> None:
+    """What the notification ``tag`` told is settled: it goes from ``user``'s phone."""
+    if push.devices(user):
+        await push.send(user, "notify_clear", {"tag": tag})
+
+
 @addon.provide("known_items")
 def known_items(user: User) -> List[Dict[str, Any]]:
     """What ``user`` already has or was offered (known.known_items): open tasks, suggestions that wait and those

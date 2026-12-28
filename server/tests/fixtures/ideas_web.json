@@ -21,12 +21,7 @@
        "title": "Send a WhatsApp message to ⁨Gal⁩",
        "body_label": "Message",
        "body": "Friday works, 19:30 at yours?",
-       "facts": [
-        [
-         "Chat",
-         "picked by this name when it is sent"
-        ]
-       ]
+       "facts": []
       }
      ],
      "text": "Friday works, 19:30 at yours?"
@@ -40,12 +35,7 @@
        "title": "Send a WhatsApp message to ⁨Gal⁩",
        "body_label": "Message",
        "body": "Friday is hard for me. Saturday evening?",
-       "facts": [
-        [
-         "Chat",
-         "picked by this name when it is sent"
-        ]
-       ]
+       "facts": []
       }
      ],
      "text": "Friday is hard for me. Saturday evening?"

@@ -208,19 +208,21 @@ def seen(user: User, idea_ids: Sequence[str]) -> int:
     return n
 
 
-def tidy(user: User, now: datetime.datetime) -> None:
-    """What time does by itself: put-off ideas come back, old ones expire, a step cut off by a restart is open again."""
+def tidy(user: User, now: datetime.datetime) -> List[str]:
+    """What time does by itself: put-off ideas come back, old ones expire, a step cut off by a restart is open again.
+    Gives the looks an idea of which expired."""
     at = iso(now)
     with connection() as conn:
         conn.execute("UPDATE ideas SET state = 'open', state_at = ?, later_at = NULL, seen_at = NULL WHERE user_id = ? AND state = 'later' "
                      "AND later_at <= ?", (at, user.id, at))
         conn.execute("UPDATE ideas SET state = 'open', state_at = ?, result = 'It was cut off, so look whether it happened first' "
                      "WHERE user_id = ? AND state = 'running' AND state_at < ?", (at, user.id, iso(now - STUCK)))
-        conn.execute("UPDATE ideas SET state = 'expired', state_at = ? WHERE user_id = ? AND state = 'open' AND "
-                     "(until_at <= ? OR (until_at IS NULL AND state_at < ?))", (at, user.id, at, iso(now - SHOWN_FOR)))
+        gone = conn.execute("UPDATE ideas SET state = 'expired', state_at = ? WHERE user_id = ? AND state = 'open' AND "
+                            "(until_at <= ? OR (until_at IS NULL AND state_at < ?)) RETURNING look_id", (at, user.id, at, iso(now - SHOWN_FOR))).fetchall()
         conn.execute("UPDATE looks SET state = 'failed', ended_at = ? WHERE user_id = ? AND state = 'running' AND started_at < ?",
                      (at, user.id, iso(now - STUCK)))
         conn.commit()
+    return list({r["look_id"] for r in gone})
 
 
 # --- Conversations going on ----------------------------------------------------------------

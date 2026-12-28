@@ -164,6 +164,14 @@ async def main() -> None:
         run = look._Run(ROBIN, store.MIDDAY, 3, "", store.ideas(ROBIN), noon)
         check("not wanted: a rule the user can change, and it is not suggested again", store.rules(ROBIN) and run._known("task:framing") == "the user did not want it")
 
+        def reply_there() -> str:
+            return store.add_idea(ROBIN, weak, {**samples()[2], "key": "chat:500", "steps": [{"label": "Yes", "button": "Send", "calls": [
+                {"tool": "lab_send", "args": {"chat_id": "500@c.us", "text": "Hi"}, "text": "text", "sends": True, "card": {"title": "Send"}}]}]})
+        mine, agreed = reply_there(), store.add_idea(ROBIN, weak, {**samples()[2], "key": "chat:500@c.us:dinner"})
+        await ideas.settled(ROBIN, "500@c.us", "you wrote there yourself", sends=True)
+        check("the user answered there themselves: the reply is over, what was agreed there is not",
+              [store.idea(ROBIN, i)["state"] for i in (mine, agreed)] == [store.OVER, store.OPEN])
+
         store.start(ROBIN, store.EVENING, noon)
         with patch.object(clock, "now", lambda: noon):
             check("a look is due at its time, once", hooks.due(ROBIN, noon) == "" and hooks.due(ROBIN, noon.replace(hour=6, minute=40)) == store.MORNING)

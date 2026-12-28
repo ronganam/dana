@@ -41,7 +41,9 @@ def due(user: User, now: datetime.datetime) -> str:
 @addon.job(every=minutes(1), delay=60, timeout=60.0)
 async def tick(user: User) -> None:
     now = clock.now()
-    await asyncio.to_thread(store.tidy, user, now)
+    expired = await asyncio.to_thread(store.tidy, user, now)
+    if expired:
+        await ideas.gone(user, expired)
     if look.running(user) or budget.holds(store.LOOK) or not registry.hooks("news", user):
         return
     kind = await asyncio.to_thread(due, user, now)
@@ -59,6 +61,14 @@ async def tick(user: User) -> None:
 async def chat_came(user: User, data: Dict[str, Any]) -> None:
     if data["chat_kind"] in ("person", "group") and not data["business"]:
         await asyncio.to_thread(store.chat_message, user, "WhatsApp", data["chat_id"], data["chat"], bool(data["from_me"]), clock.now(), QUIET)
+    if data["from_me"]:  # sent by an idea's own step too: that one is running or done, so it stays
+        await ideas.settled(user, data["chat_id"], "you wrote there yourself", sends=True)
+
+
+@addon.on("tasks.task.completed")
+@addon.on("tasks.task.deleted")
+async def task_over(user: User, data: Dict[str, Any]) -> None:
+    await ideas.settled(user, str(data["task_id"]), "the reminder is done")
 
 
 @addon.still_true("ideas")

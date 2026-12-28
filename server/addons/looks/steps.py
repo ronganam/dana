@@ -7,6 +7,7 @@ the approval card of each call (``core.approval_text``), which is all the user i
 kept calls, with the one text the user may have changed; nothing else comes from the client."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -18,6 +19,7 @@ from core import action_log, approval_text, tool_failure, undo, users
 from core.addons import registry
 from core.addons.addon import Tool
 from core.addons.hooks import MaybeSent
+from core.connector import catalog as connector_catalog
 from core.reader import Reader
 from core.users import User
 from addons.looks import store
@@ -52,13 +54,13 @@ def details(user: User, names: Sequence[Any]) -> str:
                      if n in tools else f"There is no tool {n} for a step." for n in map(str, names[:8]))
 
 
-def _strings(value: Any, key: str = "") -> Iterator[Tuple[str, str]]:
+def strings(value: Any, key: str = "") -> Iterator[Tuple[str, str]]:
     if isinstance(value, Mapping):
         for k, v in value.items():
-            yield from _strings(v, str(k))
+            yield from strings(v, str(k))
     elif isinstance(value, (list, tuple)):
         for v in value:
-            yield from _strings(v, key)
+            yield from strings(v, key)
     elif value not in (None, "") and not isinstance(value, bool):
         yield key, str(value)
 
@@ -69,7 +71,8 @@ def _text_arg(args: Mapping[str, Any], card: Mapping[str, Any]) -> str:
     return next((k for k, v in args.items() if body and isinstance(v, str) and v.strip() == body), "")
 
 
-def _call(user: User, reader: Reader, raw: Any) -> Dict[str, Any]:
+def _checked(user: User, reader: Reader, raw: Any) -> Tuple[Tool, Dict[str, Any], bool]:
+    """The tool and arguments of a call the model wrote, and whether it sends or deletes."""
     if not isinstance(raw, dict) or not isinstance(raw.get("args"), dict):
         raise Wrong("each call is {tool, args}")
     name, args = str(raw.get("tool") or ""), raw["args"]
@@ -86,21 +89,34 @@ def _call(user: User, reader: Reader, raw: Any) -> Dict[str, Any]:
     sends = registry.needs_confirmation(name, args)
     text = _text_arg(args, card) if sends else ""
     read = reader.material().casefold()
-    for key, value in _strings(args):
+    for key, value in strings(args):
         if key != text and _REF.search(key) and value.casefold() not in read and reader.unread(value) != []:
             raise Wrong(f"{name}: {key} {value!r} is in nothing you read; look it up")
     if sends:
-        made_up = reader.unread(_WHEN.sub(" ", " ".join(v for _, v in _strings(args))))
+        made_up = reader.unread(_WHEN.sub(" ", " ".join(v for _, v in strings(args))))
         if made_up:
             raise Wrong(f"{name}: {', '.join(made_up)} is in nothing you read; correct it or leave it out")
-        gap = _GAP.search("\n".join(v for _, v in _strings(args)))
+        gap = _GAP.search("\n".join(v for _, v in strings(args)))
         if gap:
             raise Wrong(f"{name}: there is a gap to fill ({gap.group(0)}); write it whole, or ask in it for what is missing")
+    return tool, args, sends
+
+
+async def _call(user: User, reader: Reader, raw: Any) -> Dict[str, Any]:
+    """One call, checked, its target exact: a name becomes the one chat or task it names now, not when it is tapped."""
+    tool, args, sends = await asyncio.to_thread(_checked, user, reader, raw)
+    name = tool.name
+    try:
+        args = await connector_catalog.pin(tool, user, args)
+    except Exception as e:
+        raise Wrong(f"{name}: {str(e)[:400] or type(e).__name__}") from None
+    card = await asyncio.to_thread(approval_text.describe, name, args, user)
+    text = _text_arg(args, card) if sends else ""
     return {"tool": name, "args": args, "card": {k: card.get(k) for k in ("title", "body_label", "body", "facts", "yes")},
             "text": text, "sends": sends}
 
 
-def prepare(user: User, reader: Reader, label: Any, calls: Any) -> Dict[str, Any]:
+async def prepare(user: User, reader: Reader, label: Any, calls: Any) -> Dict[str, Any]:
     """A step of ``calls`` ([{tool, args}]), checked.
 
     Raises:
@@ -109,7 +125,7 @@ def prepare(user: User, reader: Reader, label: Any, calls: Any) -> Dict[str, Any
     calls = calls if isinstance(calls, list) else []
     if not 1 <= len(calls) <= CALLS_MAX:
         raise Wrong(f"a step is 1 to {CALLS_MAX} calls")
-    kept = [_call(user, reader, c) for c in calls]
+    kept = [await _call(user, reader, c) for c in calls]
     if sum(1 for c in kept if c["sends"]) and len(kept) > 1 and any(c["text"] for c in kept):
         raise Wrong("a message is a step of its own: prepare it alone")
     label = " ".join(str(label or "").split())
