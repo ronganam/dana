@@ -52,6 +52,7 @@ The day line's `ideas` (`GET /api/now`, `line.ideas`; absent when there is none)
 - `kind`: `reply`, `plan`, `remind`, `money`, `family`, `home`, `health`, `buy`, `prepare`, `tidy`, `travel`, `work`, `other`: an icon.
 - `steps`: 0 to 3, alternatives, best first. One with `text` is a message: its field may be edited. All of `calls` is shown before the button; `label` names a step where there are several.
 - Acting: `POST /api/now/act {id: "idea:<id>", action, args}`, with an Undo where there is one: `do {step, text?}` · `later {until}` (one of `later`) · `no {reason?}` (one of `reasons`; a reason may follow the "no"; `never` also writes a rule) · `open` (show it again).
+- `about`: the id of the task, chat or mail it is about, when it has one; the briefing does not say a fact an idea is about.
 - `POST /api/chat/context {kind: "idea", id}` opens a chat about it, which can change what was prepared and do it.
 - It goes by itself at its `until`, or after three days.
 

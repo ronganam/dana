@@ -216,6 +216,11 @@ def refused(user: User, key: str) -> List[Dict[str, Any]]:
                                               (user.id, key))]
 
 
+def about(key: str) -> str:
+    """The id of the thing an idea's ``key`` names ("task:<id>:<words>"), "" without one."""
+    return next((p for p in key.split(":")[1:2] if len(p) > 5), "")
+
+
 def seen(user: User, idea_ids: Sequence[str]) -> int:
     with connection() as conn:
         n = conn.execute(f"UPDATE ideas SET seen_at = ? WHERE user_id = ? AND seen_at IS NULL AND id IN ({','.join('?' * len(idea_ids))})",

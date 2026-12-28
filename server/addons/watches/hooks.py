@@ -78,7 +78,8 @@ def _dana_says(fire: Dict[str, Any]) -> bool:
 
 @addon.briefing("watches", rank=48)
 def briefing_watches(user: User, ctx: BriefingContext) -> Optional[Section]:
-    """What the user's watches did since yesterday (fires, actions waiting for them) and which end today."""
+    """What the user's watches did since yesterday and, to say, what of it waits for them and which end today: a watch
+    that fired said so then."""
     since = ctx.now - dt.timedelta(hours=24)
     fired: List[Dict[str, Any]] = []
     held: List[str] = []
@@ -97,7 +98,6 @@ def briefing_watches(user: User, ctx: BriefingContext) -> Optional[Section]:
     if not (fired or held or ending):
         return None
     pts = [f"Waiting for your OK: {t}" for t in held[:2]]
-    pts += [f"Watch fired: {f['title']}" + (f" ({f['times']}×)" if f["times"] > 1 else "") for f in fired[:2]]
     pts += [f"Ends today: {t}" for t in ending[:2]]
     return Section({"fired": fired[:5], "waiting": held[:5], "ending_today": ending[:5]}, points=pts)
 

@@ -23,6 +23,9 @@ def news(user: User, ctx: NewsContext) -> Optional[News]:
             continue
         at = spec.parse_local(f["at"])
         note = next((str(a.get("reply") or a.get("detail")) for a in did if a.get("reply") or a.get("detail")), "")
+        came = f.get("event") or {}
+        if len(note) < 12 and came.get("text"):  # it only passed the message on: the message, then
+            note = f"{came.get('sender') or came.get('chat') or ''}: {came['text']}" + (f" [chat_id {came['chat_id']}]" if came.get("chat_id") else "")
         held = any(a["status"] == actions.HELD for a in did)
         out.append(f"“{f['title']}”" + (f", {f['times']} times, the last" if f["times"] > 1 else "") + (f" {when_phrase(at, ctx.now)}" if at else "")
                    + (f": {cards.clip(note, 300)}" if note else "") + (" (waits for the user's OK)" if held else "")

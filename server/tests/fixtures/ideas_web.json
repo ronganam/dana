@@ -44,6 +44,7 @@
    "state": "open",
    "new": true,
    "at": "2026-12-28T12:05:00+00:00",
+   "about": "15555550101@c.us",
    "by": "2026-12-28T18:05:00+00:00",
    "by_text": "By tonight 18:05"
   },
@@ -60,6 +61,7 @@
    "state": "open",
    "new": true,
    "at": "2026-12-28T12:05:00+00:00",
+   "about": "warranty",
    "by": "2027-01-01T12:05:00+00:00",
    "by_text": "By Fri 12:05",
    "page": "**Bright Lamps, desk lamp**\n\n- Order: BL-20418\n- Bought: 12 March\n- What is wrong: the switch\n\nThe form asks for these three and a photo of the switch."
@@ -95,7 +97,8 @@
    ],
    "state": "open",
    "new": true,
-   "at": "2026-12-28T12:05:00+00:00"
+   "at": "2026-12-28T12:05:00+00:00",
+   "about": "framing"
   }
  ],
  "later": [

@@ -336,7 +336,10 @@ async def gather(user: User) -> Dict[str, Any]:
     data["section_points"] = {key: list(section.points) for key, section in parts.items()}
     data["unread"] = {key: what for key, what in failed.items() if what}
     data[SECTIONS] = parts
-    data[FACTS] = facts(parts, yesterday.get("section_points") or {}, [m for b in before for m in b.get("soon") or []], today)
+    # What an idea is about is said by the idea, with its step, right below.
+    suggested = {i["about"] for i in ((await asyncio.to_thread(day_ideas, user, now)) or {}).get("items", []) if i.get("about")}
+    data[FACTS] = [f for f in facts(parts, yesterday.get("section_points") or {}, [m for b in before for m in b.get("soon") or []], today)
+                   if f["about"]["id"] not in suggested]
     return data
 
 
@@ -435,7 +438,7 @@ The day (JSON):
 {listed}
 
 Return:
-- `headline`: 3–8 words capturing the shape of the day ("Busy morning, free after 2", "Quiet Friday, two things due"). Any time in it must match the events ("free after" only when nothing follows).
+- `headline`: 3–8 words capturing the shape of the day ("Busy morning, free after 2", "Quiet Friday, two things due"). Any time in it must match the events ("free after" only when nothing follows). A day is "free" or "quiet" only with no event at a set time in it, and on a working day it is the calendar that is clear, not the day.
 - `points`: the facts that change what {who.pronoun} {who.agree('does', 'do')} today, the one that matters most first: at most {room}, fewer is better, none when none does. Each has `text`, a short fragment (4–12 words), and `facts`, the numbers of the facts it says (two about the same thing become one). What is dated in the coming days is said only now, so leave it out only for something bigger. Rain only when the day takes {who.obj} out. Not what the headline says already.
 Fragments, not sentences; no trailing periods; no emoji; nothing beyond the facts, no advice, no counts of what waits. Use 24h times. Write in {language}; keep names, event titles and task titles as written, in their own language."""
 

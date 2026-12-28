@@ -45,6 +45,9 @@ def to_wire(i: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> Di
     out: Dict[str, Any] = {"id": i["id"], "kind": i["kind"], "title": i["title"], "why": i["why"], "sources": list(i["sources"]),
                            "steps": [steps.to_wire(s) for s in i["steps"]], "state": i["state"], "new": not i["seen_at"],
                            "at": _iso(store.when(i["created_at"]))}
+    about = store.about(i["key"])
+    if about:
+        out["about"] = about
     if by and by > now:
         out.update(by=_iso(by), by_text=_by_words(by, now))
     if i["page"]:

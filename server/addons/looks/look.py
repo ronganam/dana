@@ -299,7 +299,7 @@ class _Run:
         if (by and by <= self.now) or (until and until <= self.now):
             return None, f"{title!r}: its time is over; leave it out"
         sources = list(dict.fromkeys(_place(read[n - 1][0]) for n in numbers if n))
-        ref = next((p for p in key.split(":") if len(p) > 5), "")
+        ref = store.about(key)
         sources = list(dict.fromkeys([t for t, news in self.found if ref and any(ref in line for line in (*news.new, *news.open))] + sources))
         return {"key": key, "kind": raw.get("kind") if raw.get("kind") in ideas.KINDS else "other", "title": cards.clip(title, 90),
                 "why": cards.clip(why, 280), "sources": sources[:4], "page": page, "steps": mine[:3], "by": by,
