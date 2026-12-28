@@ -34,7 +34,7 @@ D.take(fresh());
 check("the Day's row: the first idea, how many more, something new", JSON.stringify(D.row()) === JSON.stringify({ title: reply.title, more: 2, fresh: true }));
 const html = D.ideaHtml(reply, true, NOW);
 check("a message: whom it goes to, its words in a field, both steps, one filled button, the quiet ones",
-  html.includes("To <bdi>⁨Riley Brooks⁩</bdi> (+15555550101) on WhatsApp") && />Friday works, 19:30 at yours\?<\/textarea>/.test(html) && (html.match(/data-idea-step/g) || []).length === 2
+  html.includes("To <bdi>⁨Riley Brooks⁩ (+15555550101)</bdi> on WhatsApp") && />Friday works, 19:30 at yours\?<\/textarea>/.test(html) && (html.match(/data-idea-step/g) || []).length === 2
   && (html.match(/btn-primary/g) || []).length === 1 && />Send<\/button>/.test(html) && ["ask", "later", "no"].every((b) => html.includes(`data-idea-${b}`)), html);
 const remind = D.ideaHtml(framing, true, NOW);
 check("anything else: all it will do stands before the button", remind.includes("Add the reminder") && remind.indexOf("Thu") > 0
