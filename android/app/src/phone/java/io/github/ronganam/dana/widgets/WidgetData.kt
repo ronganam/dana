@@ -83,7 +83,7 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             val sugg = async { safe { api.calls.suggestions("pending", "all") } }
             val people = async { safe { api.people.people("pinned") } }
             val inbox = async { safe { api.notifications.list("active", limit = 1).second } }
-            val day = async { safe { WidgetStore.heard(context, api.now.nowText()) } }
+            val day = async { safe { WidgetStore.heard(context, api.now.nowText(), readAt) } }
             val summaries = async { safe { api.notifications.summaries() } }
             // The shopping list goes through the same cache and queue as the Shopping screen.
             val shopping = async { safe { io.github.ronganam.dana.data.shopping.ShoppingSync.get(context).refresh() } }
@@ -119,7 +119,7 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
                 o = o.copy(
                     suggestionCount = list.size,
                     suggestions = list.take(3).map { s ->
-                        SnapshotSuggestion(s.id, s.payload.text("title").orEmpty(), if (s.sourceType == "notification") "notification" else "call")
+                        SnapshotSuggestion(s.id, s.payload.text("title").orEmpty(), "call")
                     }
                 )
             }

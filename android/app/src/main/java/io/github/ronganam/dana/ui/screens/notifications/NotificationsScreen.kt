@@ -138,7 +138,7 @@ class InboxActions(
     val acceptEdited: (CallSuggestion, io.github.ronganam.dana.data.network.SuggestionEdits) -> Unit,
     /** Show a suggestion in the detail (unfolded: the stage; folded: drill in). */
     val openSuggestion: (CallSuggestion) -> Unit,
-    /** The notification (or call) a suggestion came from. */
+    /** The call a suggestion came from. */
     val openSuggestionSource: (CallSuggestion) -> Unit,
     val dismissSuggestions: (List<CallSuggestion>) -> Unit,
     val askSuggestion: (CallSuggestion) -> Unit,
@@ -182,7 +182,6 @@ data class InboxState(
         get() = if (view == InboxModel.View.INBOX) InboxModel.order(InboxModel.sections(items, suggestions).sections) else viewItems
 
     /** An app's name by its package, from what is loaded. */
-    fun appOf(pkg: String): String? = (items + snoozed + history).firstOrNull { it.packageName == pkg }?.let { InboxModel.appName(it) }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -332,7 +331,7 @@ private fun LazyListScope.suggestionRows(list: List<CallSuggestion>, state: Inbo
                         .background(if (on) circuitColors.indicator else MaterialTheme.colorScheme.surfaceContainerLow)
                         .then(if (on) Modifier.drawBehind { drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx()) } else Modifier)
                 ) {
-                    SuggestionRow(s, now, busy = s.id in state.busySuggestions, appOf = state::appOf, actions = actions)
+                    SuggestionRow(s, now, busy = s.id in state.busySuggestions, actions = actions)
                 }
             }
             if (more > 0) Box(
@@ -592,9 +591,9 @@ private fun NotificationRow(
 
 /** A suggestion's row: a tonal icon circle, what it would add, from where and when, its one action and ⋯ (Ask Dana, Dismiss); a tap opens it ([SuggestionDetail]). */
 @Composable
-private fun SuggestionRow(s: CallSuggestion, now: Long, busy: Boolean, appOf: (String) -> String?, actions: InboxActions) {
+private fun SuggestionRow(s: CallSuggestion, now: Long, busy: Boolean, actions: InboxActions) {
     val c = circuitColors
-    val t = InboxModel.suggText(s, now, appOf)
+    val t = InboxModel.suggText(s, now)
     val hue = if (s.kind == "event") hues.sky else hues.plum
     // Narrow (the list beside the stage, the cover), the row keeps its words: Add moves into ⋯.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -737,7 +736,7 @@ class InboxReplies(
  * the conversation's earlier messages, then this one whole; **the reply**,
  * right under it, with the one Dana suggests ([ReplyArea]); then its app
  * ("Open Slack"), Done, Snooze, the app's own buttons (Mark as read…) and Ask
- * Dana; what Dana suggests to add. How this app's notifications are treated is
+ * Dana. How this app's notifications are treated is
  * in ⋯ ([AppRuleSheet]): it is about the app, not about this message.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -746,8 +745,6 @@ fun InboxDetail(
     n: PhoneNotification,
     view: InboxModel.View,
     rule: String?,
-    suggestions: List<CallSuggestion>,
-    busySuggestions: Set<String>,
     onBack: (() -> Unit)?,
     actions: InboxActions,
     around: NotificationAround? = null,
@@ -859,13 +856,6 @@ fun InboxDetail(
                 TextButton(onClick = { actions.askDana(n) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ask Dana", color = c.accent) }
             }
 
-            val mine = suggestions.filter { it.fromNotification && it.sourceId == n.id }
-            if (mine.isNotEmpty()) {
-                SectionHeader("Dana suggests", Modifier.padding(top = 28.dp))
-                GroupedSection {
-                    mine.forEach { s -> item(key = s.id) { SuggestionRow(s, now, s.id in busySuggestions, { pkg -> app.takeIf { pkg == n.packageName } }, actions) } }
-                }
-            }
         }
     }
     if (ruleOpen) AppRuleSheet(

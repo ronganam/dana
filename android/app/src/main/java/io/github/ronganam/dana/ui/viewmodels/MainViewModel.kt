@@ -95,7 +95,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val projectsController = ProjectsController(ctx, appContext)
     val callsController = CallsController(ctx)
     val peopleController = PeopleController(ctx)
-    val reviewController = ReviewController(ctx)
+    /** Today's briefing (the Morning page). */
+    val briefingController = BriefingController(ctx)
+    /** What Dana suggests (the Day, the Library; routes "ideas" / "ideas/<id>"). */
+    val ideasController: IdeasController = IdeasController(ctx, onSeen = { io.github.ronganam.dana.push.IdeasShade.looked(appContext, it) }) { nowController.refresh() }
     val aboutController = AboutController(ctx)
     val dayController = DayController(ctx)
     /** The Shopping screen (the list itself is shared with the widget and the watch: `ShoppingSync`). */
@@ -122,7 +125,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Navigation state of the new main screen (places, picks, thread sheet, on-screen context). */
     val shellController: ShellController = ShellController(
         titleFor = { kind, id -> contextTitle(kind, id) },
-        onThreadOpened = { chatController.resyncIfIdle() }
+        onThreadOpened = { chatController.resyncIfIdle() },
+        onIdea = { ideasController.openIdea(it) }
     )
     val notificationsController = NotificationsController(ctx, appContext) {
         tasksController.fetchTasks()
@@ -160,6 +164,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Now's "Dana is on it" comes from the jobs list, fetched and refreshed with Now.
         nowController.alsoLoad = { jobsController.loadList() }
+        // The day brings what she suggests.
+        viewModelScope.launch { nowController.payload.collect { p -> if (p != null) ideasController.arrived(p.line?.ideas) } }
     }
 
     /** A connected app's calls waiting for the user's OK (Now's `held`; the assistant sheet loads its own). */
@@ -222,6 +228,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         "person" -> peopleController.people.value.firstOrNull { it.id == id }?.name
         "suggestion" -> callsController.suggestions.value.firstOrNull { it.id == id }?.title
             ?: nowController.payload.value?.items?.firstOrNull { it.id == "sug:$id" }?.title
+        "idea" -> ideasController.line.value.items.firstOrNull { it.id == id }?.title
         "notification" -> nowController.payload.value?.items?.firstOrNull { it.id == "notif:$id" }?.title
         else -> null
     }.orEmpty()
@@ -341,6 +348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         shoppingController.accountChanged()
         moneyController.forget()
         loopsController.forget()
+        ideasController.forget()
         nowController.replies.forget()
         nowController.suggested.forget()
         projectsController.forget()
@@ -455,11 +463,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openPerson(personId: String) {
         peopleController.select(personId)
         navigateTo("people")
-    }
-
-    fun openReview() {
-        reviewController.fetch()
-        navigateTo("review")
     }
 
     fun openCall(callId: String) {

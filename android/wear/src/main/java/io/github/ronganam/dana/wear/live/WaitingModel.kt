@@ -3,6 +3,7 @@ package io.github.ronganam.dana.wear.live
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchApproval
+import io.github.ronganam.dana.protocol.WatchIdea
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.protocol.WatchNeed
 
@@ -33,6 +34,13 @@ sealed interface WaitingEntry {
         override val key get() = "need:" + need.key
         override val title get() = need.title
         override val detail get() = need.text
+    }
+
+    /** Something Dana suggests: it waits for nobody, so it is not in [WaitingModel.waiting]. */
+    data class Idea(val idea: WatchIdea) : WaitingEntry {
+        override val key get() = "idea:" + idea.id
+        override val title get() = idea.title
+        override val detail get() = idea.words
     }
 }
 
@@ -86,6 +94,20 @@ object WaitingModel {
         }
     }
 
+    /** What Dana suggests, without what was answered here. */
+    fun ideas(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): List<WaitingEntry.Idea> =
+        snapshot?.ideas.orEmpty().map { WaitingEntry.Idea(it) }.filter { e ->
+            val a = answers[e.key]
+            !(a is AnswerState.Done && nowMs - a.at < ANSWERED_HIDE_MS)
+        }
+
+    /** An idea's: its step's own word, only when all it does is on the watch; then [later] and [no]. */
+    fun ideaButtons(idea: WatchIdea, later: String, no: String): List<AnswerButton> = listOfNotNull(
+        AnswerButton(idea.button, WatchAnswer(WatchAnswer.IDEA, idea.id, "do", step = idea.step), positive = true).takeIf { idea.button.isNotBlank() && !idea.cut },
+        AnswerButton(later, WatchAnswer(WatchAnswer.IDEA, idea.id, "later"), positive = false),
+        AnswerButton(no, WatchAnswer(WatchAnswer.IDEA, idea.id, "no"), positive = false),
+    )
+
     /** How many things wait (the complication, the tile, the side menu). */
     fun count(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): Int =
         waiting(snapshot, nowMs, answers).size
@@ -93,7 +115,7 @@ object WaitingModel {
     /** Answers that no longer matter: done ones the snapshot dropped, or older than [ANSWERED_HIDE_MS]. */
     fun prune(answers: Map<String, AnswerState>, snapshot: DanaSnapshot?, nowMs: Long): Map<String, AnswerState> {
         val listed = waiting(snapshot, nowMs).map { it.key }.toSet() +
-            running(snapshot, nowMs).map { stopKey(it.id) }
+            running(snapshot, nowMs).map { stopKey(it.id) } + ideas(snapshot, nowMs).map { it.key }
         return answers.filter { (key, a) -> a !is AnswerState.Done || (key in listed && nowMs - a.at < ANSWERED_HIDE_MS) }
     }
 
@@ -116,6 +138,7 @@ object WaitingModel {
         is WaitingEntry.Prompt -> entry.live.actions.filter { it.kind == "server" }.map {
             AnswerButton(it.label, WatchAnswer(WatchAnswer.LIVE, entry.live.id, it.id), positive = !it.id.startsWith("deny"))
         }
+        is WaitingEntry.Idea -> emptyList()
         is WaitingEntry.Need -> entry.need.acts.map { AnswerButton(it.label, WatchAnswer(WatchAnswer.NEED, it.id, it.action), positive = false) }
     }
 

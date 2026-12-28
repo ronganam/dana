@@ -8,12 +8,15 @@ import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.edit
+import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WearPaths
 import io.github.ronganam.dana.protocol.WatchAlert
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WearTaskItem
 import io.github.ronganam.dana.wear.alert.WatchAlerts
+import io.github.ronganam.dana.wear.cards.SnapshotStore
 import io.github.ronganam.dana.wear.live.ApprovalAlert
+import io.github.ronganam.dana.wear.live.WatchWaiting
 
 /**
  * Debug builds only: sample data for the Tasks and assistant screens on a
@@ -25,6 +28,7 @@ import io.github.ronganam.dana.wear.live.ApprovalAlert
  *
  * `asked_b64` (a `WatchApproval`) is a request that waits for an OK, as the phone tells it;
  * `alert_b64` (a `WatchAlert`) an alert that must not be missed (without `until`: it is over).
+ * `snapshot_b64` (a `DanaSnapshot`) is everything the phone keeps on the watch.
  * `tasks_b64` stands in for the phone's [WearPaths.GET_TASKS] answer (Done
  * and Snooze then act on that list); `reply_b64` is handed to the assistant
  * screen as if the phone had sent it on the send-message answer path.
@@ -66,6 +70,7 @@ class DebugSampleReceiver : BroadcastReceiver() {
         intent.getStringExtra("tasks_b64")?.let { DebugSamples.setTasks(app, if (it == "off") null else text(it)) }
         intent.getStringExtra("asked_b64")?.let { WatchApproval.decode(text(it))?.let { a -> ApprovalAlert.asked(app, a) } }
         intent.getStringExtra("alert_b64")?.let { WatchAlert.decode(text(it))?.let { a -> if (a.until == 0L) WatchAlerts.over(app, a.id) else WatchAlerts.ring(app, a) } }
+        intent.getStringExtra("snapshot_b64")?.let { DanaSnapshot.decode(text(it))?.let { s -> SnapshotStore.save(app, s); WatchWaiting.onSnapshot(app, s) } }
         intent.getStringExtra("reply_b64")?.let { DebugSamples.sendReply(text(it)) }
         Log.i("DebugSamples", "tasks=${DebugSamples.tasks(app)?.size ?: "off"}")
     }

@@ -29,7 +29,9 @@ data class TodayLine(
     val know: LineKnow? = null,
     /** The day to scale, and the one sentence over it; null from an older server. */
     val track: DayTrackData? = null,
-    val moment: DayMoment? = null
+    val moment: DayMoment? = null,
+    /** What Dana suggests; null when there is nothing. */
+    val ideas: LineIdeas? = null
 )
 
 /**
@@ -77,8 +79,8 @@ data class LineKnow(val count: Int, val ids: List<String>, val titles: List<Stri
 /** The ids of the cards (in `held` and `items`) that ask now, in order, and of those that can wait. */
 data class LineQueue(val first: List<String> = emptyList(), val rest: List<String> = emptyList())
 
-/** The day's briefing once it is made: [edition] `morning` or `evening`. */
-data class LineBriefing(val edition: String, val headline: String, val points: Int)
+/** The day's briefing once it is made. */
+data class LineBriefing(val headline: String, val points: Int)
 
 /** What happened since the day began, oldest first; [summary] says it in one line. */
 data class LineEarlier(val count: Int = 0, val summary: String = "", val entries: List<PastEntry> = emptyList())
@@ -141,4 +143,4 @@ data class LineItem(
 data class LineTomorrow(val date: String?, val count: Int, val items: List<LineItem>, val first: String, val open: Boolean)
 
 /** The reminders without a moment: how many, how many are late, and today's one suggestion (a Now card). */
-data class LineSomeday(val count: Int, val late: Int, val suggestion: NowItem?)
+data class LineSomeday(val count: Int, val late: Int)

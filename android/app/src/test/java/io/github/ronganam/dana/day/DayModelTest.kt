@@ -99,13 +99,6 @@ class DayModelTest {
     }
 
     @Test
-    fun `someday goes once its suggestion is answered and nothing is left`() {
-        val line = payload("""{"someday":{"count":0,"suggestion":${card("someday:1", "someday")}}}""").line!!
-        assertEquals("someday:1", DayModel.someday(line, emptySet())?.suggestion?.id)
-        assertNull(DayModel.someday(line, setOf("someday:1")))
-    }
-
-    @Test
     fun `what needs the owner is the server's list without what was answered here`() {
         val line = payload("""{"queue":{"first":["loops","task:1"]},"needs":{"count":4,"items":[
             {"key":"loop:1","title":"Answer Maya","card":"loops"},{"key":"loop:2","title":"Call back Gal","card":"loops"},

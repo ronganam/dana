@@ -3,6 +3,7 @@ package io.github.ronganam.dana.wear.live
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchApproval
+import io.github.ronganam.dana.protocol.WatchIdea
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.protocol.WatchLiveAction
 import io.github.ronganam.dana.protocol.WatchNeed
@@ -201,5 +202,19 @@ class WaitingModelTest {
         assertTrue(ApprovalAlert.settled(asked, without, ApprovalAlert.GRACE_MS))
         assertFalse("it still waits", ApprovalAlert.settled(asked, DanaSnapshot(approvals = listOf(asked.copy(title = "Other words"))), 60_000))
         assertTrue("another call waits in its place", ApprovalAlert.settled(asked, DanaSnapshot(approvals = listOf(asked.copy(callId = "c3"))), 60_000))
+    }
+
+    @Test
+    fun ideasAreApartFromWhatWaitsAndDoOnlyWhatIsShownWhole() {
+        val reply = WatchIdea("i1", "Tell Gal", "Gal asked", "Send a message to Gal\nFriday works", "Send")
+        val snap = DanaSnapshot(ideas = listOf(reply, reply.copy(id = "i2", cut = true)))
+        assertEquals(0, WaitingModel.count(snap, now))
+        assertEquals(2, WaitingModel.ideas(snap, now).size)
+        assertEquals(listOf("Send", "Later", "No"), WaitingModel.ideaButtons(reply, "Later", "No").map { it.label })
+        assertEquals(WatchAnswer(WatchAnswer.IDEA, "i1", "do"), WaitingModel.ideaButtons(reply, "Later", "No").first().answer)
+        assertEquals(listOf("Later", "No"), WaitingModel.ideaButtons(snap.ideas[1], "Later", "No").map { it.label })
+        val answers = mapOf("idea:i1" to AnswerState.Done(now), "idea:gone" to AnswerState.Done(now))
+        assertEquals(listOf("i2"), WaitingModel.ideas(snap, now, answers).map { it.idea.id })
+        assertEquals("kept while the phone still lists it", setOf("idea:i1"), WaitingModel.prune(answers, snap, now).keys)
     }
 }

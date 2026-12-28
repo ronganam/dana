@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +57,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
@@ -66,6 +69,8 @@ import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.cards.SnapshotStore
 import io.github.ronganam.dana.wear.face.DayRow
 import io.github.ronganam.dana.wear.face.FaceModel
+import io.github.ronganam.dana.wear.live.LiveActivity
+import io.github.ronganam.dana.wear.live.WaitingModel
 import io.github.ronganam.dana.wear.live.WatchWaiting
 import io.github.ronganam.dana.wear.tasks.ReminderOutbox
 import io.github.ronganam.dana.wear.tasks.TasksActivity
@@ -148,6 +153,9 @@ private fun DayScreen(glancesFirst: Boolean, opened: Int) {
     val anytime = remember(model, now) { model?.anytime(now).orEmpty() }
     val later = remember(model, now) { model?.laterDays(now).orEmpty() }
     val glances = remember(model, now) { model?.glances(now).orEmpty() }
+    val snapshot by WatchWaiting.snapshot.collectAsState()
+    val answers by WatchWaiting.answers.collectAsState()
+    val ideas = WaitingModel.ideas(snapshot, now, answers)
     var open by remember { mutableStateOf<String?>(null) }
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
@@ -167,6 +175,7 @@ private fun DayScreen(glancesFirst: Boolean, opened: Int) {
         ) {
             item(key = "title") { ScreenHeader(stringResource(R.string.label_today)) }
             if (glancesFirst) glanceRows(glances)
+            ideas.firstOrNull()?.let { first -> item(key = "ideas") { IdeasRow(first.title, ideas.size) } }
             items(allDay) { AllDayRow(it) }
             if (model == null) item { QuietLine(stringResource(R.string.open_dana_on_phone)) }
             else if (today.isEmpty() && allDay.isEmpty()) item { QuietLine(stringResource(R.string.day_nothing_left)) }
@@ -259,6 +268,24 @@ private fun ReminderRow(r: AgendaReminder, lead: String, late: Boolean, open: Bo
                 ReminderOutbox.complete(context, r.id)
             })
             TonalButton(stringResource(R.string.snooze), onClick = { context.startActivity(TasksActivity.snooze(context, r.id, r.title)) })
+        }
+    }
+}
+
+/** What Dana suggests: the first idea, and how many more; a tap opens them. */
+@Composable
+private fun IdeasRow(first: String, count: Int) {
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RowShape).background(DanaWear.Surface)
+            .clickable(role = Role.Button) { context.startActivity(LiveActivity.intent(context, LiveActivity.IDEAS)) }.padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = DanaWear.Accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(first, Modifier.fillMaxWidth(), style = DanaType.Row.copy(textDirection = TextDirection.Content), color = DanaWear.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (count > 1) stringResource(R.string.ideas_more, count - 1) else stringResource(R.string.label_ideas), style = DanaType.Supporting, color = DanaWear.Accent)
         }
     }
 }

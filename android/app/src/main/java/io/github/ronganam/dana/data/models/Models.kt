@@ -287,12 +287,8 @@ data class SuggestionSource(
     val contact: String?,
     val callTimestamp: String?,
     val labels: List<CallLabel>,
-    /** The notification's text, or the call's summary. */
-    val text: String? = null,
-    /** Who wrote the notification (chat sender). */
-    val sender: String? = null,
-    /** The notification's app (for its icon). */
-    val packageName: String? = null
+    /** The call's summary. */
+    val text: String? = null
 )
 
 /**
@@ -302,7 +298,7 @@ data class SuggestionSource(
  */
 data class CallSuggestion(
     val id: String,
-    /** The call it came from ("" for suggestions from other sources). */
+    /** The call it came from. */
     val callId: String,
     /** task | event | alert */
     val kind: String,
@@ -310,13 +306,8 @@ data class CallSuggestion(
     val status: String,
     val payload: JsonObject,
     val source: SuggestionSource?,
-    val resultRef: String? = null,
-    /** call | notification */
-    val sourceType: String = "call",
-    /** Id of the call / notification it came from. */
-    val sourceId: String = callId
+    val resultRef: String? = null
 ) {
-    val fromNotification: Boolean get() = sourceType == "notification"
     val title: String get() = payload.text("title")?.takeIf { it.isNotBlank() } ?: "Suggestion"
     val description: String? get() = payload.text("description")?.takeIf { it.isNotBlank() }
     val dueDate: String? get() = payload.text("due_date")?.takeIf { it.isNotBlank() }
@@ -389,14 +380,11 @@ data class PhoneNotification(
     /** needs_you | normal | dismiss */
     val bucket: String,
     val escalated: Boolean,
-    val suggestions: List<CallSuggestion>,
     /** Local ISO time it's snoozed until (null = not snoozed). */
     val snoozedUntil: String? = null,
     /** A WhatsApp voice note's transcript (shown under the row), null otherwise. */
     val transcript: String? = null
-) {
-    val pendingSuggestions: List<CallSuggestion> get() = suggestions.filter { it.status == "pending" }
-}
+)
 
 /** What the notification's page shows around it (`GET /api/notifications/{id}`): [why] it needs the user, the conversation's last messages, a reply. */
 data class NotificationAround(

@@ -15,8 +15,6 @@ import io.github.ronganam.dana.push.Shade
 
 /** Opens the person's page (People screen) from a card, widget or notification. */
 const val EXTRA_OPEN_PERSON_ID = "io.github.ronganam.dana.OPEN_PERSON_ID"
-/** Opens the weekly review screen. */
-const val EXTRA_OPEN_REVIEW = "io.github.ronganam.dana.OPEN_REVIEW"
 /** Opens a screen by route ("chat", "tasks", "inbox", "calls", "people"); used by widgets. */
 const val EXTRA_OPEN_SCREEN = "io.github.ronganam.dana.OPEN_SCREEN"
 /** Opens a conversation by session id in the thread pane (a watch's agent run, from its live activity). */
@@ -26,7 +24,6 @@ const val EXTRA_OPEN_SESSION = "io.github.ronganam.dana.OPEN_SESSION"
  * Server pushes for the newer cards (server docs/people.md):
  * - `briefing`      → the morning briefing as an expandable notification (a tap opens the Morning page), on the watch, in the widgets
  * - `context_card`  → a person's card before a meeting with them
- * - `weekly_review` → "Weekly review is ready" opening the review screen
  */
 object DanaCards {
     const val KEY_BRIEFING = "briefing_cache"
@@ -89,18 +86,5 @@ object DanaCards {
             .setAutoCancel(true)
             .setTimeoutAfter(45 * 60 * 1000L)
             .setContentIntent(openApp(context, c.personId.hashCode()) { putExtra(EXTRA_OPEN_PERSON_ID, c.personId) }).build(), need)
-    }
-
-    // --- Weekly review ---
-
-    /** The `weekly_review` push: [items] things to decide, [summaryLines] the review's summary. */
-    fun showReviewReady(context: Context, headline: String, items: Int, summaryLines: List<String>, need: NeedRef?) {
-        val summary = summaryLines.joinToString(" · ")
-        Shade.post(context, "weekly_review", 3, Shade.mark(Shade.builder(context), need, alert = need != null)
-            .setContentTitle("Weekly review: $headline")
-            .setContentText(if (items > 0) "$items things to decide. Tap to review." else "Nothing to decide this week.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(summary, if (items > 0) "$items things to decide. Tap to review." else "").filter { it.isNotBlank() }.joinToString("\n")))
-            .setAutoCancel(true)
-            .setContentIntent(openApp(context, 7103) { putExtra(EXTRA_OPEN_REVIEW, true) }).build(), need)
     }
 }

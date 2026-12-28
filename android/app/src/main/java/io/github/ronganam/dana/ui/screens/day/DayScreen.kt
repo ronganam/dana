@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,7 +82,7 @@ import io.github.ronganam.dana.data.models.DayMoment
 import io.github.ronganam.dana.data.models.FreeTime
 import io.github.ronganam.dana.data.models.LineItem
 import io.github.ronganam.dana.data.models.LineKnow
-import io.github.ronganam.dana.data.models.LineSomeday
+import io.github.ronganam.dana.data.models.LineIdeas
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowGlance
 import io.github.ronganam.dana.data.models.NowRef
@@ -92,6 +94,7 @@ import io.github.ronganam.dana.ui.screens.now.ItemDraft
 import io.github.ronganam.dana.ui.screens.now.NowLiveRow
 import io.github.ronganam.dana.ui.screens.now.NowModel
 import io.github.ronganam.dana.ui.theme.ThemeSettings
+import io.github.ronganam.dana.ui.screens.ideas.IdeaModel
 import io.github.ronganam.dana.ui.theme.Tone
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.HeldController
@@ -107,7 +110,8 @@ class DayState(
     /** Who waits, first letters for the row's circles (a blank one: not a person). */
     val waiting: List<String>,
     val moment: DayMoment,
-    val someday: LineSomeday?,
+    /** What Dana suggests, without what was just answered. */
+    val ideas: LineIdeas,
     /** Running live activities (waiting first). */
     val live: List<NowLiveRow>,
     /** The jobs Dana is on (at most five). */
@@ -143,8 +147,7 @@ class DayActions(
     val refresh: () -> Unit,
     /** One of the Day's pages ([DayPages]). */
     val page: (String) -> Unit = {},
-    /** The briefing's page (`morning` | `evening`). */
-    val openBriefing: (String) -> Unit = {},
+    val openBriefing: () -> Unit = {},
     /** Something of the day tapped: where it lives. [from]: what on the Day it was opened from. */
     val openRef: (title: String, NowRef, from: String?) -> Unit = { _, _, _ -> },
     /** An entry's Undo / "Not done". */
@@ -256,7 +259,9 @@ fun DayPane(state: DayState, actions: DayActions, hero: Boolean, selected: Strin
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
                     ) else {
                         if (state.asks) NeedsRow(state, selected == DayPages.NEEDS) { actions.page(DayPages.NEEDS) }
-                        DayBody(line, state, actions, selected, roomLeft = room - 250f - (if (state.asks) 88f else 0f) - 92f, compact = !hero || with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } < 480.dp)
+                        val ideas = state.ideas.items.isNotEmpty()
+                        if (ideas) IdeasRow(state.ideas, selected == DayPages.IDEAS, Modifier.padding(top = if (state.asks) 8.dp else 0.dp)) { actions.page(DayPages.IDEAS) }
+                        DayBody(line, state, actions, selected, roomLeft = room - 250f - (if (state.asks) 88f else 0f) - (if (ideas) 72f else 0f) - 92f, compact = !hero || with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } < 480.dp)
                     }
                 }
             }
@@ -326,6 +331,34 @@ private fun NeedsRow(state: DayState, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** What Dana suggests, in one row: the first one's words, and how many more. Quieter than what needs the owner: it can wait. */
+@Composable
+private fun IdeasRow(ideas: LineIdeas, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = circuitColors
+    val first = ideas.items.first()
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(role = Role.Button, onClickLabel = "Open", onClick = onClick).heightIn(min = 64.dp).padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(
+                first.title, style = DayText.small.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content, textAlign = TextAlign.Left), color = c.ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOfNotNull("Dana suggests", IdeaModel.more(ideas.count)).joinToString(" · "),
+                    style = DayText.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (ideas.new > 0) Box(Modifier.padding(start = 8.dp).size(8.dp).clip(CircleShape).background(c.accent).semantics { contentDescription = "New" })
+            }
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = if (selected) c.accent else c.inkSoft, modifier = Modifier.size(24.dp))
+    }
+}
+
 /** Everything that is not a time and asks for nothing: one quiet line each, in one group. */
 @Composable
 private fun Rest(line: TodayLine, state: DayState, today: Boolean, actions: DayActions, selected: String?) {
@@ -343,13 +376,13 @@ private fun Rest(line: TodayLine, state: DayState, today: Boolean, actions: DayA
         )
         val untimed = DayModel.untimed(line)
         if (untimed.isNotEmpty()) row(Icons.Outlined.Circle, "Any time today", untimed.joinToString(", ") { isolate(it.item.title) }, DayPages.ANYTIME)
-        line.briefing?.let { b -> row(Icons.Outlined.WbSunny, if (b.edition == "evening") "This evening" else "This morning", b.headline, null) { actions.openBriefing(b.edition) } }
+        line.briefing?.let { b -> row(Icons.Outlined.WbSunny, "This morning", b.headline, null) { actions.openBriefing() } }
         line.know?.let { k -> row(Icons.Outlined.Info, "${k.count} good to know", k.titles.joinToString(", ") { isolate(it) }, null) { actions.openKnow(k) } }
         val cards = state.cards
         if (cards != null && cards.waits > 0) row(Icons.Outlined.HourglassEmpty, DayModel.waitWords(cards.waits), (cards.rest.map { it.title } + cards.quiet.map { it.title }).joinToString(", ") { isolate(it) }, DayPages.WAIT)
         line.tomorrow?.takeIf { today }?.let { t -> row(Icons.Outlined.CalendarMonth, "Tomorrow", DayModel.tomorrowSummary(t.first, t.count), DayPages.TOMORROW) }
         if (line.earlier.entries.isNotEmpty()) row(Icons.Outlined.History, "Earlier", line.earlier.summary, DayPages.EARLIER)
-        state.someday?.let { s -> row(Icons.Outlined.Inventory2, "Without a time", DayModel.somedayLine(s), DayPages.SOMEDAY) }
+        line.someday?.let { s -> row(Icons.Outlined.Inventory2, "Without a time", DayModel.somedayLine(s), null) { actions.openReminders() } }
     }
 }
 

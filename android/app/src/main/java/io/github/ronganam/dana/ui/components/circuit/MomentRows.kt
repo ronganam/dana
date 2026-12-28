@@ -128,20 +128,3 @@ private fun Modifier.momentSelected(): Modifier {
     val wash = io.github.ronganam.dana.ui.theme.hues.tint(accent)
     return this.then(Modifier.background(wash))
 }
-
-/** A row that unfolds the rows after it: the title, what is inside as one line, and a chevron that turns. */
-@Composable
-fun FoldRow(
-    title: String, supporting: String?, icon: ImageVector?, open: Boolean, modifier: Modifier = Modifier,
-    iconTint: Color = Color.Unspecified, lead: (@Composable () -> Unit)? = null, onToggle: () -> Unit
-) {
-    val turn by animateFloatAsState(if (open) 180f else 0f, label = "fold")
-    MomentRow(
-        title, modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed"; role = Role.Button },
-        supporting = if (open) null else supporting, icon = icon, iconTint = iconTint, lead = lead, supportingLines = 1,
-        trailing = {
-            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = circuitColors.inkSoft, modifier = Modifier.padding(end = 8.dp).size(24.dp).rotate(turn))
-        },
-        onClick = onToggle
-    )
-}

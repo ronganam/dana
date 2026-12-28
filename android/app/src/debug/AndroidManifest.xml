@@ -12,8 +12,8 @@
         <activity
             android:name=".debug.JobsPreviewActivity"
             android:exported="true" />
-        <!-- Debug builds only: the morning briefing and the weekly review from the server's fixture
-             (extras: screen briefing|quiet|none|review|applied, theme light). -->
+        <!-- Debug builds only: the morning briefing from the server's fixture
+             (extras: screen briefing|live|quiet|none, theme light). -->
         <activity
             android:name=".debug.MomentsPreviewActivity"
             android:exported="true" />

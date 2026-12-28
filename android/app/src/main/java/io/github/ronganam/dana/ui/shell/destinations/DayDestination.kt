@@ -97,7 +97,7 @@ internal fun rememberHomeState(viewModel: MainViewModel): HomeState {
  * matters most ([DayPages.first]).
  *
  * Client actions are done here: `open` (approval → its thread, notification →
- * its app, review → the review page, Open loops → Messages, a job → its
+ * its app, Open loops → Messages, a job → its
  * page), "Ask Dana about this" (the conversation with the item attached), and
  * where a thing of the day lives ([openRef]).
  */
@@ -137,7 +137,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         val asked = cards?.let { it.approvals + it.cards }.orEmpty().mapNotNull { i -> i.ref?.takeIf { it.type == "job" }?.id }.toSet()
         io.github.ronganam.dana.data.jobs.nowJobs(jobsList, asked)
     }
-    val someday = remember(line, hidden) { line?.let { DayModel.someday(it, hidden) } }
+    val ideas = rememberIdeas(viewModel) { if (shell.now.value?.id != DayPages.IDEAS) shell.selectNow(DayPages.IDEAS) }
     val moment = remember(line, now, hidden, payload) { DayModel.moment(line, now, hidden, payload?.lede) }
     val event by viewModel.dayController.opened.collectAsState()
 
@@ -168,7 +168,6 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
             n != null -> if (!PhoneNotificationActions.open(context, n.key, n.packageName)) {
                 nc.notice("Couldn't open ${n.app ?: "it"}")
             }
-            item.kind == "review" -> viewModel.openReview()
             // "All loops": Open loops, in Messages.
             NowModel.opensLoops(item) -> shell.fromDay(item = false) { shell.openRoute("loops") }
             // An unusual charge: "Ask Dana" about that transaction.
@@ -222,7 +221,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         needs = needs,
         waiting = remember(line, hidden) { DayModel.waiting(line, hidden) },
         moment = moment,
-        someday = someday,
+        ideas = ideas.shown,
         live = live,
         jobs = jobs,
         glances = payload?.glances.orEmpty(),
@@ -243,7 +242,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         DayActions(
             refresh = { nc.refresh() },
             page = page,
-            openBriefing = { edition -> shell.openFullPage(FullPage.MORNING, edition) },
+            openBriefing = { shell.openFullPage(FullPage.MORNING) },
             openRef = { title, ref, from -> openRef(viewModel, title, ref, from) },
             undo = { e -> nc.undoEntry(e) },
             answer = { a -> nc.answerEntry(a) },
@@ -294,7 +293,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         stage = {
             val wide = LocalShellLayout.current == ShellLayout.SPLIT
             if (run != null) NowLiveStage(run, liveHandlers, onBack = back)
-            else DayPage(if (wide) shown else picked, state, handlers, liveHandlers, actions, onBack = if (wide) null else back, around = wide && picked == null)
+            else DayPage(if (wide) shown else picked, state, handlers, liveHandlers, actions, ideas, onBack = if (wide) null else back, around = wide && picked == null)
         },
         hero = { DayHero(state, wide = true, onOpen = DayPages.ofMoment(state)?.let { p -> { page(p) } }) },
         bleeds = true
@@ -397,7 +396,7 @@ private fun askAbout(viewModel: MainViewModel, item: NowItem) {
             shell.openThread()
         }
         item.id.startsWith("sug:") -> shell.openThread(ThreadContext("suggestion", item.id.removePrefix("sug:"), item.title))
-        ref != null && ref.type in setOf("call", "notification", "task", "review", "person", "transaction") -> shell.openThread(ThreadContext(ref.type, ref.id, item.title))
+        ref != null && ref.type in setOf("call", "notification", "task", "person", "transaction") -> shell.openThread(ThreadContext(ref.type, ref.id, item.title))
         // A job: its own conversation.
         ref?.type == "job" -> {
             viewModel.showConversation("job-${ref.id}")

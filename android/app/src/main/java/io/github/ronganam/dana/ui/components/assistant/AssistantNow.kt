@@ -37,11 +37,11 @@ private const val FRESH_MS = 30 * 60 * 1000L
 
 /**
  * The short Now block of the power-button sheet (server docs/day.md): what
- * needs the owner, what is happening, the next two things; a tap opens the
- * Day. Nothing on a locked phone, and nothing before there is a recent answer.
+ * needs the owner, else what Dana suggests first (a tap opens it), what is
+ * happening, the next two things; a tap opens the Day. Nothing on a locked phone, and nothing before there is a recent answer.
  */
 @Composable
-internal fun AssistantNow(controller: NowController, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AssistantNow(controller: NowController, onOpen: (route: String) -> Unit, modifier: Modifier = Modifier) {
     val payload by controller.payload.collectAsState()
     val updatedAt by controller.updatedAt.collectAsState()
     val context = LocalContext.current
@@ -58,14 +58,14 @@ internal fun AssistantNow(controller: NowController, onOpen: () -> Unit, modifie
 }
 
 @Composable
-internal fun SheetNowBlock(block: DayModel.SheetNow, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SheetNowBlock(block: DayModel.SheetNow, onOpen: (route: String) -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
     Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(role = Role.Button, onClickLabel = "Open the day", onClick = onOpen)
+            .clickable(role = Role.Button, onClickLabel = "Open the day", onClick = { onOpen("now") })
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         if (block.quiet) Line("Nothing needs you right now.", "", c.inkSoft)
@@ -73,6 +73,9 @@ internal fun SheetNowBlock(block: DayModel.SheetNow, onOpen: () -> Unit, modifie
             Line(title, if (i == 0) "Needs you" else "", c.warm)
         }
         if (block.moreAsks > 0) Line(if (block.moreAsks == 1) "1 more needs you" else "${block.moreAsks} more need you", "", c.warm)
+        block.idea?.let { idea ->
+            Line(idea.title, "Dana suggests", c.accent, Modifier.clickable(role = Role.Button, onClickLabel = "Open the idea") { onOpen("ideas/${idea.id}") })
+        }
         block.happening?.let { Line(it.title, it.note.orEmpty().ifEmpty { "Now" }, c.accent) }
         block.ahead.forEach { g -> Line(g.title, g.moment ?: g.at, c.inkSoft) }
     }
@@ -80,8 +83,8 @@ internal fun SheetNowBlock(block: DayModel.SheetNow, onOpen: () -> Unit, modifie
 
 /** One thing in its own direction, and its when at the end. */
 @Composable
-private fun Line(title: String, end: String, endColor: Color) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Line(title: String, end: String, endColor: Color, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             title,
             style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),

@@ -120,7 +120,7 @@ private fun Stop(
     ) {
         Text(
             time, style = timeStyle, color = timeColor, maxLines = 1,
-            modifier = Modifier.width(timeWidth).padding(top = if (slim) 4.dp else 8.dp)
+            modifier = Modifier.widthIn(min = timeWidth).padding(top = if (slim) 4.dp else 8.dp)
         )
         Box(
             Modifier.width(36.dp).fillMaxHeight().drawBehind {

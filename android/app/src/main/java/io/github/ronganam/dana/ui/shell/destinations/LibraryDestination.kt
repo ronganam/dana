@@ -20,7 +20,7 @@ import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Extension
@@ -71,6 +71,9 @@ import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.PaneWindow
 import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
+import io.github.ronganam.dana.ui.screens.ideas.IdeaModel
+import io.github.ronganam.dana.ui.screens.ideas.IdeasPage
+import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.viewmodels.LibraryItem
 import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ShellController
@@ -275,24 +278,14 @@ private fun LibraryList(viewModel: MainViewModel, selected: LibraryItem?) {
             matches = if (e.item == LibraryItem.ABOUT) setOf(LibraryItem.ABOUT, LibraryItem.MEMORY) else setOfNotNull(e.item)
         )
     }
-    // Today's briefing and the weekly review: full pages over the shell.
-    val briefing by viewModel.reviewController.briefing.collectAsState()
-    val review by viewModel.reviewController.review.collectAsState()
-    LaunchedEffect(Unit) {
-        viewModel.reviewController.fetchBriefing()
-        viewModel.reviewController.fetch()
-    }
+    val briefing by viewModel.briefingController.briefing.collectAsState()
+    val ideas by viewModel.ideasController.line.collectAsState()
+    LaunchedEffect(Unit) { viewModel.briefingController.fetchBriefing() }
     val today = java.time.LocalDate.now().toString()
-    val days = listOfNotNull(
-        LibraryRow(LibraryItem.BRIEFING, briefing?.takeIf { it.date == today && it.headline.isNotBlank() }?.headline ?: "Your day in one page"),
-        LibraryRow(LibraryItem.REVIEW, review?.let { r ->
-            val open = r.items.size
-            when {
-                r.status == "pending" && open > 0 -> if (open == 1) "1 thing to decide" else "$open things to decide"
-                r.status == "applied" -> "Done for this week"
-                else -> null
-            }
-        } ?: "Every Saturday evening").takeIf { "tasks" in addons }
+    val days = listOf(
+        LibraryRow(LibraryItem.IDEAS, ideas.items.firstOrNull()?.let { i -> listOfNotNull(isolate(i.title), IdeaModel.more(ideas.count)).joinToString(" · ") } ?: "A few times a day, after going over everything"),
+        // A full page over the shell.
+        LibraryRow(LibraryItem.BRIEFING, briefing?.takeIf { it.date == today && it.headline.isNotBlank() }?.headline ?: "Your day in one page")
     )
     val toFix = nowPayload?.setup.orEmpty().size
     val dana = listOf(
@@ -392,7 +385,7 @@ private fun LibraryItem.icon(): ImageVector = when (this) {
     LibraryItem.LOOPS -> Icons.Outlined.Autorenew
     LibraryItem.ACTIONS -> Icons.Outlined.History
     LibraryItem.ABOUT, LibraryItem.MEMORY -> Icons.Outlined.Person
-    LibraryItem.REVIEW -> Icons.Outlined.CalendarMonth
+    LibraryItem.IDEAS -> Icons.Outlined.Lightbulb
     LibraryItem.BRIEFING -> Icons.Outlined.WbSunny
     LibraryItem.SETUP -> Icons.Outlined.Person
     LibraryItem.HOME -> Icons.Outlined.Home
@@ -443,7 +436,7 @@ private fun LibraryStage(viewModel: MainViewModel, item: LibraryItem?) {
  * One Library item's page. Each page draws its own PageHeader: the back arrow on
  * the cover (null unfolded, where the page sits beside the Library's list), always
  * for the pages reached from another page (Settings' Signals, About you's
- * Memory, the weekly review). [LocalPageBack] carries the same back for the
+ * Memory). [LocalPageBack] carries the same back for the
  * pages that don't take it as a parameter (Calls).
  */
 @Composable
@@ -464,8 +457,9 @@ private fun LibraryItemStage(viewModel: MainViewModel, item: LibraryItem, stacke
                 // Open loops live in Messages now; an old pick of this item still shows them.
                 LibraryItem.LOOPS -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = coverBack)
                 LibraryItem.ACTIONS -> io.github.ronganam.dana.ui.screens.actions.ActionLogScreen(viewModel, onBack = if (stacked || shell.openedFrom != null) back else null)
-                // Full pages over the shell (ShellController.selectLibrary opens them); never shown in this stage.
-                LibraryItem.BRIEFING, LibraryItem.REVIEW -> Unit
+                // A full page over the shell (ShellController.selectLibrary opens it); never shown in this stage.
+                LibraryItem.BRIEFING -> Unit
+                LibraryItem.IDEAS -> IdeasPage(rememberIdeas(viewModel), onBack = coverBack)
                 LibraryItem.ADDON -> {
                     val ref by shell.addonScreen.collectAsState()
                     val screens = viewModel.addonScreensController

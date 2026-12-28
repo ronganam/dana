@@ -467,7 +467,7 @@ fun FloatingAssistantOverlay(
                                 ) {
                                     if (!hasUserTurn && messages.none { it.toolCall != null } && pendingApproval == null && held.isEmpty()) {
                                         if (heldCalls && onWatch != null) item(key = "now") {
-                                            AssistantNow(viewModel.nowController, onOpen = { onWatch("now") })
+                                            AssistantNow(viewModel.nowController, onOpen = onWatch)
                                         }
                                         item(key = "empty") {
                                             val addons by viewModel.addons.collectAsState()

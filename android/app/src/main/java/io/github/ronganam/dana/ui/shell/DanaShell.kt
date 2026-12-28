@@ -175,7 +175,7 @@ fun DanaShell(viewModel: MainViewModel) {
 }
 
 /**
- * The Morning page or the weekly review over the whole shell (no
+ * The Morning page over the whole shell (no
  * bottom bar): it rises in over the place, which stays as it was under it;
  * ✕ / Back closes it. Snackbars show over it too.
  */
@@ -195,11 +195,8 @@ private fun FullPageLayer(viewModel: MainViewModel, snackbar: SnackbarHostState)
             val close = { shell.closeFullPage() }
             when (shown) {
                 io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING -> io.github.ronganam.dana.ui.screens.briefing.MorningScreen(
-                    viewModel, shell.morningEdition,
-                    onEdition = { shell.openFullPage(io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING, it) },
-                    onClose = close
+                    viewModel, onClose = close
                 )
-                io.github.ronganam.dana.ui.viewmodels.FullPage.REVIEW -> io.github.ronganam.dana.ui.screens.review.ReviewScreen(viewModel, onClose = close)
                 null -> Unit
             }
             io.github.ronganam.dana.ui.components.DanaSnackbarHost(
@@ -250,10 +247,11 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
     val calls by viewModel.callsController.calls.collectAsState()
     val personId by viewModel.peopleController.selectedId.collectAsState()
     val people by viewModel.peopleController.people.collectAsState()
-    val review by viewModel.reviewController.review.collectAsState()
+    val ideas by viewModel.ideasController.line.collectAsState()
+    val ideaPick by viewModel.ideasController.open.collectAsState()
     val placeRef by shell.placeRef.collectAsState()
     val fullPage by shell.fullPage.collectAsState()
-    return remember(place, nowPick, reminderPick, notifPick, library, nowPayload, tasks, inboxItems, callId, calls, personId, people, review, placeRef, fullPage) {
+    return remember(place, nowPick, reminderPick, notifPick, library, nowPayload, tasks, inboxItems, callId, calls, personId, people, ideas, ideaPick, placeRef, fullPage) {
         val nowItem = nowPick?.let { p -> nowPayload?.items?.firstOrNull { it.id == p.id } }
         val reminder = reminderPick?.let { p -> tasks.firstOrNull { it.id == p.id } }
         // The notification open in Messages' detail.
@@ -277,7 +275,10 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
                 call = call?.let { it.id to (it.title ?: it.caller) },
                 person = person?.let { it.id to it.name },
                 fullPage = fullPage,
-                reviewId = review?.id?.takeIf { it.isNotBlank() },
+                // The one that is open, while its page was opened (not merely standing beside the Day).
+                idea = ideas.items.firstOrNull { it.id == io.github.ronganam.dana.ui.screens.ideas.IdeaModel.openOne(ideas.items, ideaPick) }?.let { it.id to it.title }?.takeIf {
+                    if (place == Place.DAY) nowPick?.id == io.github.ronganam.dana.ui.screens.day.DayPages.IDEAS else place == Place.LIBRARY && library == io.github.ronganam.dana.ui.viewmodels.LibraryItem.IDEAS
+                },
                 placeRef = placeRef
             )
         )

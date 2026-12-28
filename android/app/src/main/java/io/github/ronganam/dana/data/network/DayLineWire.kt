@@ -96,8 +96,8 @@ internal data class EarlierWire(val count: Int? = null, val summary: OptString =
 internal data class LineQueueWire(val first: TextList = emptyList(), val rest: TextList = emptyList())
 
 @Serializable
-internal data class LineBriefingWire(val edition: OptString = null, val headline: OptString = null, val points: Int = 0) {
-    fun toModel(): LineBriefing? = headline?.let { LineBriefing(edition ?: "morning", it, points) }
+internal data class LineBriefingWire(val headline: OptString = null, val points: Int = 0) {
+    fun toModel(): LineBriefing? = headline?.let { LineBriefing(it, points) }
 }
 
 @Serializable
@@ -114,8 +114,8 @@ internal data class LineTomorrowWire(
 }
 
 @Serializable
-internal data class LineSomedayWire(val count: Int = 0, val late: Int = 0, val suggestion: NowItemWire? = null) {
-    fun toModel(): LineSomeday? = suggestion?.toModel().let { s -> if (count > 0 || s != null) LineSomeday(count, late, s) else null }
+internal data class LineSomedayWire(val count: Int = 0, val late: Int = 0) {
+    fun toModel(): LineSomeday? = if (count > 0) LineSomeday(count, late) else null
 }
 
 @Serializable
@@ -213,14 +213,15 @@ internal data class TodayLineWire(
     val needs: LineNeedsWire? = null,
     val know: LineKnowWire? = null,
     val track: DayTrackWire? = null,
-    val moment: DayMomentWire? = null
+    val moment: DayMomentWire? = null,
+    val ideas: IdeasWire? = null
 ) {
     fun toModel() = TodayLine(
         day = day, queue = LineQueue(queue.first, queue.rest), briefing = briefing?.toModel(), earlier = earlier.toModel(),
         happening = happening.mapNotNull { it.toModel() }, ahead = ahead.mapNotNull { it.toModel() },
         anytime = anytime.mapNotNull { it.toModel() }, tomorrow = tomorrow?.toModel(), someday = someday?.toModel(),
         calendarOk = calendar, needs = needs?.items?.mapNotNull { it.toModel() }, know = know?.toModel(),
-        track = track?.toModel(), moment = moment?.toModel()
+        track = track?.toModel(), moment = moment?.toModel(), ideas = ideas?.toModel()?.takeIf { it.items.isNotEmpty() }
     )
 }
 

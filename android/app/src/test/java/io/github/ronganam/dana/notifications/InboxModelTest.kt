@@ -25,13 +25,13 @@ class InboxModelTest {
     ) = PhoneNotification(
         id = id, key = null, packageName = pkg, appName = app, title = title, text = text, sender = sender, conversation = conversation,
         isGroup = isGroup, postedAt = null, status = "active", removedReason = null, triageStatus = "done", category = null,
-        categoryEmoji = "", priority = "normal", bucket = bucket, escalated = false, suggestions = emptyList()
+        categoryEmoji = "", priority = "normal", bucket = bucket, escalated = false
     )
 
-    private fun sugg(kind: String, payload: String, source: SuggestionSource? = null, sourceType: String = "call") =
+    private fun sugg(kind: String, payload: String, source: SuggestionSource? = null) =
         CallSuggestion(
             id = "s1", callId = "c1", kind = kind, status = "pending", payload = ApiJson.parseToJsonElement(payload) as JsonObject,
-            source = source, sourceType = sourceType
+            source = source
         )
 
     /** `GET /api/notifications/{id}` as the server writes it (`server/tests/fixtures/notification_web.json`). */
@@ -145,9 +145,6 @@ class InboxModelTest {
         val st = InboxModel.suggText(sugg("task", """{"title":"Book the dentist","triggers":{"time":"2026-12-07T09:00:00+02:00"}}""", call), now)
         assertEquals(InboxModel.SuggText("Book the dentist", "Reminder · from a call with Dr. Hale · Tomorrow 09:00", "Add reminder"), st)
         assertEquals("Add to calendar", InboxModel.suggText(sugg("event", """{"title":"Dinner"}"""), now).action)
-        val fromWa = SuggestionSource(callId = "", title = null, contact = null, callTimestamp = null, labels = emptyList(), sender = "גל", packageName = "com.whatsapp")
-        val line = InboxModel.suggText(sugg("task", """{"title":"x","triggers":{"wake":true}}""", fromWa, sourceType = "notification"), now) { "WhatsApp" }.line
-        assertEquals("Reminder · from WhatsApp · גל · on waking", line)
         val up = InboxModel.suggText(sugg("task_update", """{"title":"x","task_title":"Cancel the gym"}"""), now)
         assertEquals("Add to the reminder", up.action)
         assertTrue(up.line.startsWith("Already on your list: Cancel the gym"))
