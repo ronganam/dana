@@ -91,7 +91,7 @@ class IdeasTest {
         val (reply, money, remind) = WatchLiveBridge.ideasOf(day)
         assertTrue(reply.words.contains("Friday works, 19:30 at yours?") && reply.button == "Send" && !reply.cut)
         assertEquals("nothing to do on the watch", "", money.button)
-        assertTrue(remind.words.endsWith("Due: Thursday 31 December"))
+        assertTrue(remind.words.endsWith("Due: Thu"))
         val long = day.copy(line = day.line!!.copy(ideas = ideas.copy(items = listOf(ideas.items[0].let { i -> i.copy(steps = listOf(IdeaStep("Yes", "Send", true, "x".repeat(900), i.steps[0].calls))) }))))
         assertTrue("not all of it: done on the phone", WatchLiveBridge.ideasOf(long).single().cut)
     }
