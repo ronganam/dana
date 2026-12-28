@@ -6,7 +6,7 @@ from addons.shopping.values import ACTIVE_SETTING
 
 # Connecting it gives the user their own shopping list.
 addon = Addon(
-    "shopping", web=(Page("shopping", panel="shopping.js", style="shopping.css", nav=Nav("Shopping", icon="shopping-cart", order=10)),), order=30, default_on=True, llm_jobs={"shopping_category": LlmJob("fast", "Shopping aisles")},
+    "shopping", modules=("news",), web=(Page("shopping", panel="shopping.js", style="shopping.css", nav=Nav("Shopping", icon="shopping-cart", order=10)),), order=30, default_on=True, llm_jobs={"shopping_category": LlmJob("fast", "Shopping aisles")},
     title="Shopping", icon="shopping-cart",
     settings=(
         Field(ACTIVE_SETTING, "The list the user's shopping changes go to: their own (None) or the id of a "

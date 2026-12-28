@@ -7,7 +7,7 @@ from core.addons import Addon, LlmJob, Nav, Need, Page, PromptPart, Touches
 ADDON = "watches"
 
 addon = Addon(
-    ADDON, order=170, default_on=True, title="Watches", icon="radar",
+    ADDON, modules=("news",), order=170, default_on=True, title="Watches", icon="radar",
     description="Dana watches for what you ask and acts when it happens",
     features=("Reminders with several triggers: a time, before it, when you get in the car",
               "Make sure something happens by a deadline (a payment, a message)",

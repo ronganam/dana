@@ -27,7 +27,7 @@ Search:
 
 import datetime
 import re
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Sequence
 
 from core import clock
 from core.addons.hooks import clean, one_line
@@ -127,6 +127,24 @@ def age_days(ts: Optional[str], now: datetime.datetime) -> Optional[int]:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=datetime.timezone.utc)
     return (now - dt).days
+
+
+def on_day(day: datetime.date, today: datetime.date) -> str:
+    """"today" / "tomorrow, Tue 29 Dec" / "Thu 31 Dec, in 3 days" / "Thu 24 Dec, 4 days ago": a day with how far it is."""
+    away = (day - today).days
+    if away == 0:
+        return "today"
+    date = f"{day:%a} {day.day} {day:%b}" + (f" {day.year}" if abs(away) > 300 else "")
+    if away in (1, -1):
+        return f"{'tomorrow' if away == 1 else 'yesterday'}, {date}"
+    return f"{date}, in {away} days" if away > 0 else f"{date}, {-away} days ago"
+
+
+def at_most(lines: Sequence[str], most: int, see: str) -> List[str]:
+    """The first ``most`` lines, the last of them saying how many more there are and where (``see``: "list_tasks")."""
+    if len(lines) <= most:
+        return list(lines)
+    return [*lines[:most - 1], f"… and {len(lines) - most + 1} more: {see}"]
 
 
 def next_weekday(base: datetime.date, weekday: int) -> datetime.date:

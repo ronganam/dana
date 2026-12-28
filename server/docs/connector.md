@@ -190,6 +190,7 @@ A connected app's words are kept apart from the user's (except an app that acts 
 | The morning briefing's prompt, the weekly review's prompt and chat | the app's texts lifted out of the JSON into frames (`authorship.lift`) |
 | A person's brief, the call and notification prompts' open tasks, the call chat | framed |
 | Task matching, `phone/known.py`, the media summary | frame every text already |
+| What a look goes over (`@addon.news` of tasks, notes and shopping, `looks.md`) | framed as a whole, each line naming the app (`authorship.by_app`) |
 | Background models of an app's work (task emoji and list, shopping aisles) | the names framed |
 | A transaction's explanation (`money_evidence`) | inside the add-ons' frame, naming the app |
 | Reminders (time, place, car, wake) | the title as a reminder, no model; "(added by ‹app›)" |
