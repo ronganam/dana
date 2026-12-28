@@ -15,7 +15,7 @@ from core.undoable import UndoConflict, safe_record
 from core.users import User
 from core.addons import Approval, Connection, helpers, isolate, quoted, store
 from core.addons.hooks import clean
-from addons.calendar import client, today as calendar_today
+from addons.calendar import client, events, today as calendar_today
 from addons.calendar.config import ADDON
 from addons.calendar.addon import addon
 from addons.google_account import oauth
@@ -228,7 +228,11 @@ def search_calendar(conn: Connection, query: Optional[str] = None, start_time: O
     limit = max(1, min(int(limit or 20), MAX_RESULTS))
     try:
         svc = client.service(conn)
-        names = client.calendar_names(conn, svc)
+        try:
+            calendars = client.calendar_list(conn, svc)
+        except Exception:
+            calendars = []
+        names, fixed = {c["id"]: c.get("summary", c["id"]) for c in calendars}, client.read_only(calendars)
         ids = [_calendar(conn, svc, calendar_id, names)] if calendar_id else client.selected_calendar_ids(conn)
     except ValueError as e:
         return f"Error: {e}."
@@ -257,7 +261,10 @@ def search_calendar(conn: Connection, query: Optional[str] = None, start_time: O
     described = DESCRIPTION_ONE if len(shown) == 1 else DESCRIPTION_CHARS
     lines: List[str] = []
     for n, (cid, ev) in enumerate(shown):
+        events.remember(conn.user, ev)
         block = _event_lines(ev, names.get(cid, cid) if len(ids) > 1 else "", described)
+        if cid in fixed:
+            block.append("  Read only: this calendar's events can't be changed or deleted from here.")
         if sum(len(x) + 1 for x in lines + block) > RESULT_MAX_CHARS:
             shown = shown[:n]
             break
@@ -361,7 +368,7 @@ def _event_title(user: Optional[User], event_id: Any) -> str:
                 return e.get("title") or ""
     except Exception:
         pass
-    return ""
+    return events.last_read(user, event_id).get("title") or ""
 
 
 def _describe_add_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
@@ -379,12 +386,14 @@ def _describe_update_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _event_title(user, a.get("event_id")) or a.get("summary") or ""
     invites = clean(a.get("attendees") or a.get("add_attendees"), 300)
     title = f"Change {quoted(name)} in the calendar" if name else "Change a calendar event"
+    was = events.last_read(user, a.get("event_id"))
     if invites:
         title += f" and invite {isolate(invites, 300)}"
     return Approval(title, "Change calendar event", "📅", title + "?", yes="Change", no="Leave it",
                     body_label="Description",
                     body=a.get("description"),
-                    facts=[("When", _approval_span(a.get("start_time"), a.get("end_time"))),
+                    facts=[("Now", _approval_span(was.get("start"), was.get("end")) if a.get("start_time") or a.get("end_time") else ""),
+                           ("When", _approval_span(a.get("start_time"), a.get("end_time"))),
                            ("Where", "removed" if a.get("location") == "" else a.get("location")),
                            ("Description", "removed" if a.get("description") == "" else ""), ("New title", a.get("summary"))])
 
@@ -393,7 +402,8 @@ def _describe_delete_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _event_title(user, a.get("event_id"))
     title = f"Delete the event {quoted(name)} from the calendar" if name else "Delete an event from the calendar"
     return Approval(title, "Delete calendar event", "❌", title + "?", yes="Delete", no="Keep it",
-                    facts=[] if name else [("Event", a.get("event_id"))])
+                    facts=[("When", _approval_span(*(events.last_read(user, a.get("event_id")).get(k) for k in ("start", "end"))))]
+                    if name else [("Event", a.get("event_id"))])
 
 
 def _not_found(event_id: str, calendar_id: str) -> str:

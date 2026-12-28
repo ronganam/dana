@@ -19,7 +19,7 @@ MORNING, MIDDAY, AFTERNOON, EVENING, WEEK, ASKED, CHAT = "morning", "midday", "a
 TIMED = (MORNING, MIDDAY, AFTERNOON, EVENING)
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # What a user starts with; each is a choice on the "What Dana looks at" screen.
-DEFAULTS: Dict[str, Any] = {MORNING: "06:30", MIDDAY: "12:00", AFTERNOON: "16:30", EVENING: "20:30", WEEK: "19:00", "week_day": "sat",
+DEFAULTS: Dict[str, Any] = {MORNING: "06:30", MIDDAY: "13:00", AFTERNOON: "", EVENING: "20:30", WEEK: "19:00", "week_day": "sat",
                             "most": 3, "chats": True, "on": True}
 OPEN, LATER, RUNNING, DONE, NO, OVER, EXPIRED = "open", "later", "running", "done", "no", "over", "expired"
 STATES = (OPEN, LATER, RUNNING, DONE, NO, OVER, EXPIRED)

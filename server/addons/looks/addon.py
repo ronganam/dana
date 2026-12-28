@@ -13,7 +13,7 @@ addon = Addon(
               "A longer look once a week"),
     examples=("What do you suggest I do?", "Go over my things now", "Don't suggest anything about the gym"),
     touches=Touches(reads=("gmail", "whatsapp", "phone", "calendar", "money", "people", "tasks", "telegram_account"), acts_outside=True),
-    llm_jobs={store.LOOK: LlmJob("balanced", "Going over what is new", background=True, effort="medium"),
+    llm_jobs={store.LOOK: LlmJob("balanced", "Going over what is new", background=True, effort="high"),
               store.CHECK: LlmJob("balanced", "Checking an idea before you see it", background=True)},
     says=(SayKind("ideas", "Dana suggests something", "now", per_day=6, counted="Suggestions", own_place=True),),
     prompt_section=lambda user: """

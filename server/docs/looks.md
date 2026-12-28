@@ -9,7 +9,8 @@ It takes the place of three things there were before: the weekly review (a list 
 | | Default | Looks at |
 |---|---|---|
 | Early morning | 06:30 | today; its ideas are in the morning's briefing, no message of their own |
-| Midday, afternoon | 12:00, 16:30 | what can still be settled today |
+| Midday | 13:00 | what can still be settled today |
+| Afternoon | off until the user gives it a time | before offices and shops close |
 | Evening | 20:30 | tomorrow first, then what was left hanging |
 | Weekly | Saturday 19:00 | weeks back and two weeks ahead, up to 5 ideas |
 | You asked | "Look now", the `look_now` tool | everything |
@@ -18,7 +19,7 @@ It takes the place of three things there were before: the weekly review (a list 
 Times, the number and each kind on or off are the user's, on the screen "What Dana looks at". A look (`look.py`):
 
 1. **Gather.** Every add-on says what is new since the last look and what is open now (`@addon.news`, below). Nothing new anywhere: no model runs.
-2. **Read on.** A model (purpose `look`, the balanced profile) opens what looks alive with the user's own tools that only read (`Tool.looks_up`), puts things together, and writes steps down with `prepare`. It ends with ideas, what it left out and why, and earlier ideas that are no longer so.
+2. **Read on.** A model (purpose `look`, the balanced profile) first lists five to eight things worth opening (`shortlist`), opens them with the user's own tools that only read (`Tool.looks_up`), puts things together, and writes steps down with `prepare`. It ends with ideas, what it left out and why, and earlier ideas that are no longer so; one that opened too little, or says nothing of a thing on its list, is sent back once. It thinks hard (`effort="high"`) and stays on the balanced profile: on real data that found what the deep one found for two thirds of the cost, and with less thinking it opened little and missed most of it.
 3. **Check.** Code: an idea names what it rests on; its numbers, addresses and links were read; it has a prepared step or page; the same thing (`key`) is not shown already, not done lately, and was not refused (7 days after the first "no", then 30, then never again). It may correct itself once.
 4. **Judge.** A second call (`look_check`) that did not come up with them says of each whether it is still open, right by what was read, and worth it. Unchecked, nothing reaches the user.
 5. **Tell.** One message for the look (`looks.ideas`, `speak.md`: asleep and driving it waits, a number of its own a day). It is in neither lane of `shade.md`: ideas have a place of their own.

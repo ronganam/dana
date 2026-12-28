@@ -79,6 +79,9 @@ def _checked(user: User, reader: Reader, raw: Any) -> Tuple[Tool, Dict[str, Any]
     tool = offered(user).get(name)
     if tool is None:
         raise Wrong(f"there is no tool {name} for a step")
+    known = (tool.schema["function"].get("parameters") or {}).get("properties") or {}
+    if set(args) - set(known):
+        raise Wrong(f"{name} has no {', '.join(sorted(set(args) - set(known)))}; it takes {', '.join(known)}")
     try:
         jsonschema.validate(args, tool.schema["function"].get("parameters") or {})
     except jsonschema.ValidationError as e:
@@ -125,8 +128,12 @@ def _card(user: User, name: str, args: Dict[str, Any], unsaid: Sequence[str]) ->
 
 
 def fresh(user: User, step: Mapping[str, Any]) -> Dict[str, Any]:
-    """``step`` with its cards as they read now: "tomorrow" is another day than when it was prepared."""
-    return {**step, "calls": [{**c, "card": _card(user, c["tool"], c["args"], c.get("unsaid") or ())} for c in step["calls"]]}
+    """``step`` with its cards' facts as they read now: "tomorrow" is another day than when it was prepared. The rest stays
+    as it was: a name the tool knew then, it may not know now."""
+    def now(c: Mapping[str, Any]) -> Dict[str, Any]:
+        said = dict(_card(user, c["tool"], c["args"], c.get("unsaid") or ())["facts"])
+        return {**c, "card": {**c["card"], "facts": [(k, said.get(k, v)) for k, v in c["card"].get("facts") or []]}}
+    return {**step, "calls": [now(c) for c in step["calls"]]}
 
 
 async def prepare(user: User, reader: Reader, label: Any, calls: Any) -> Dict[str, Any]:

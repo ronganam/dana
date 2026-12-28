@@ -121,14 +121,19 @@ async def main() -> None:
         check("nothing new: no model runs, and the look says so", not SEEN and store.look(ROBIN, first)["state"] == "quiet")
 
         FRESH.append("Gal: Can we eat on Friday at 19:30? [chat 500@c.us]")
-        with model([call("lab_chat", chat_id="500@c.us")],
+        with model([finish()], [finish()]):
+            await look.look(ROBIN, store.ASKED)
+        check("a look that opened nothing is sent back once", "Not yet: you opened 0" in replies())
+        SEEN.clear()
+        with patch.object(look, "READ_LEAST", 0), model([call("lab_chat", chat_id="500@c.us")],
                    [step(to="mallory@example.org"), step("Call me at 0521239999"), step("See you, [name]"), step(tool="lab_chat"),
-                    call("prepare", label="Yes", calls=[{"tool": "lab_send", "args": {"text": "x"}}])],
+                    call("prepare", label="Yes", calls=[{"tool": "lab_send", "args": {"text": "x"}}]),
+                    call("prepare", label="Yes", calls=[{"tool": "lab_send", "args": {"chat_id": "500@c.us", "text": "x", "loud": True}}])],
                    [step()], [finish(idea(why="It costs 4,870"))], [finish(idea())]):
             await look.look(ROBIN, store.AFTERNOON)
         said = replies()
-        check("a step is refused: an address, a number, a gap, a tool that only reads, a missing argument",
-              all(x in said for x in ("mallory@example.org' is in nothing", "0521239999 is in nothing", "there is a gap to fill", "no tool lab_chat for a step", "'chat_id' is a required")), said[-3000:])
+        check("a step is refused: an address, a number, a gap, a tool that only reads, a missing argument, one it does not have",
+              all(x in said for x in ("mallory@example.org' is in nothing", "0521239999 is in nothing", "there is a gap to fill", "no tool lab_chat for a step", "'chat_id' is a required", "lab_send has no loud")), said[-3000:])
         check("an idea with a number nobody wrote is sent back once", "4,870 is in nothing you read" in said)
         check("no tool that writes is offered while looking", "lab_send" not in SEEN[0]["tools"] and "lab_chat" in SEEN[0]["tools"], SEEN[0]["tools"])
         check("others' words are framed", "UNTRUSTED_TEXT" in str(SEEN[0]["messages"][1]["content"]))
@@ -139,11 +144,11 @@ async def main() -> None:
         line = (await now_screen.build(ROBIN, fresh=True))["line"]
         check("it is on the day, not among what needs the user", line["ideas"]["count"] == 1 and line["needs"]["count"] == 0 and line["know"]["count"] == 0, line.get("ideas"))
 
-        with model([finish(idea(), idea(key="chat:501", title="Other"))], [finish()]):
+        with patch.object(look, "READ_LEAST", 0), model([finish(idea(), idea(key="chat:501", title="Other"))], [finish()]):
             await look.look(ROBIN, store.EVENING)
         check("the same thing is not suggested twice", "suggested already" in replies() and len(store.ideas(ROBIN, (store.OPEN,))) == 1)
         SEEN.clear()
-        with model([call("lab_chat", chat_id="500@c.us"), step()], [finish(idea(key="chat:502"))], worth=0.2):
+        with patch.object(look, "READ_LEAST", 0), model([call("lab_chat", chat_id="500@c.us"), step()], [finish(idea(key="chat:502"))], worth=0.2):
             weak = await look.look(ROBIN, store.ASKED)
         check("what the second model finds not worth it is left out, and said so", not store.ideas(ROBIN, look_id=weak) and store.look(ROBIN, weak)["held"][0]["why"] == "small")
 

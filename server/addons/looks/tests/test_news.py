@@ -26,7 +26,7 @@ from core import clock, db, demo, users  # noqa: E402
 from core.addons import News, NewsContext, registry, store  # noqa: E402
 from core.addons.addon import all_addons  # noqa: E402
 from core.db import connection  # noqa: E402
-from addons.calendar import events  # noqa: E402
+from addons.calendar import client as calendar_client, events  # noqa: E402
 from addons.gmail import tools as gmail  # noqa: E402
 from addons.homeassistant import client as ha, home_map  # noqa: E402
 from addons.jobs import store as jobs  # noqa: E402
@@ -246,14 +246,14 @@ async def main() -> None:
     watch = watches.create(robin, title="Concert tickets", kind="watch", request="", spec={}, task_id=None, next_time=None)
     watches.add_fire(robin, watch["id"], trigger_id="t", event_type="time", event={}, actions=[{"status": "done", "reply": "On sale from Sunday 10:00"}],
                      at=NOW - datetime.timedelta(hours=1))
-    with patch.object(events, "list_events", lambda *a, **k: EVENTS), patch.object(whatsapp_news, "_chats", wa_chats), patch.object(messages, "recent", wa_recent), \
+    with patch.object(events, "list_events", lambda *a, **k: EVENTS), patch.object(calendar_client, "calendar_list", lambda *a: []), patch.object(whatsapp_news, "_chats", wa_chats), patch.object(messages, "recent", wa_recent), \
             patch.object(waha, "get_chat_id_to_name_map", names), patch.object(gmail, "_find", mails), patch.object(tg, "dialogs", tg_dialogs), \
             patch.object(tg, "messages", tg_messages), patch.object(ha, "cached_states", ha_states), patch.object(ops, "_manager_alerts", alerts), \
             patch.object(home_map, "known_devices", lambda user: {"sensor.boiler": ("Boiler", "Kitchen"), "light.hall": ("Hall", ""), "light.desk": ("Desk", "")}):
         found = await said(robin)
     cal = found["calendar"].open
     check("a clash is said first, once, though the event is in two calendars",
-          cal[0].startswith("CLASH: ") and "event_id ev-parents," in cal[0] and "event_id ev-dentist," in cal[0] and "overlap by 30 min" in cal[0]
+          cal[0].startswith("CLASH: ") and "ev-dentist" not in cal[0] and any("event_id ev-dentist," in x for x in cal) and "overlap by 30 min" in cal[0]
           and sum("CLASH" in x for x in cal) == 1, cal[:3])
     check("then two places too close in time", cal[1].startswith("TOO TIGHT: ") and "5 min later" in cal[1] and len(cal) == 10, cal)
     check("an unusual hour, a whole day and who comes are said", all(any(w in x for x in cal) for w in ("“Flight”, at an unusual hour", "all day until", "with Maya")), cal)

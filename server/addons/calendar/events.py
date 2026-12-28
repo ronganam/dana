@@ -4,6 +4,7 @@ the briefing, meeting cards) and the payloads of
 addons/calendar/api.py). Blocking (Google's client): call from a thread.
 """
 
+import collections
 import datetime
 import logging
 import re
@@ -11,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
 from core.addons import Connection
+from core.users import User
 from addons.calendar import client
 
 logger = logging.getLogger(__name__)
@@ -18,6 +20,25 @@ logger = logging.getLogger(__name__)
 # A link that joins a meeting from anywhere.
 MEETING_LINK = re.compile(r"(?:zoom\.us|teams\.microsoft\.com|teams\.live\.com|meet\.google\.com|webex\.com|whereby\.com|"
                           r"meet\.jit\.si|gotomeeting\.com|goto\.com)/", re.I)
+
+
+# (user, event id) → the event's title, start and end as last read, newest last: a card names an event of any day by them.
+_read: "collections.OrderedDict[Tuple[str, str], Dict[str, str]]" = collections.OrderedDict()
+READ_MAX = 3000
+
+
+def remember(user: User, ev: Dict[str, Any]) -> None:
+    """Google's event ``ev`` of ``user``'s was read."""
+    key = (user.id, str(ev.get("id") or ""))
+    _read.pop(key, None)
+    _read[key] = {"title": ev.get("summary") or "", **{k: (ev.get(k) or {}).get("dateTime") or (ev.get(k) or {}).get("date") or "" for k in ("start", "end")}}
+    while len(_read) > READ_MAX:
+        _read.popitem(last=False)
+
+
+def last_read(user: Optional[User], event_id: Any) -> Dict[str, str]:
+    """``title``, ``start`` and ``end`` of the event when it was last read; {} when it was not since the start."""
+    return _read.get((user.id, str(event_id or "")), {}) if user is not None else {}
 
 
 def _online(ev: Dict[str, Any]) -> bool:
@@ -53,6 +74,7 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
         for ev in items:
             if ev.get("status") == "cancelled":
                 continue
+            remember(conn.user, ev)
             me = next((a for a in ev.get("attendees", []) if a.get("self")), None)
             if me and me.get("responseStatus") == "declined":
                 continue

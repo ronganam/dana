@@ -11,7 +11,7 @@ from core import cards
 from core.addons import News, NewsContext, store
 from core.addons.helpers import at_most, on_day, parse_time
 from core.users import User
-from addons.calendar import config, events
+from addons.calendar import client, config, events
 from addons.calendar.addon import addon
 
 DAYS, WEEK_DAYS = 8, 15
@@ -44,6 +44,7 @@ async def news(user: User, ctx: NewsContext) -> Optional[News]:
     conn = store.get(user, config.ADDON)
     if conn is None:
         return None
+    fixed = client.read_only(await asyncio.to_thread(client.calendar_list, conn))
     until = ctx.now + datetime.timedelta(days=WEEK_DAYS if ctx.week else DAYS)
     found = _events(await asyncio.to_thread(events.list_events, conn, ctx.now, until, 100, True), ctx.now)
     new = []
@@ -51,8 +52,8 @@ async def news(user: User, ctx: NewsContext) -> Optional[News]:
         created, updated = parse_time(e.raw.get("created")), parse_time(e.raw.get("updated"))
         word = "Added" if created and created >= ctx.since else "Changed" if updated and updated >= ctx.since else ""
         if word:
-            new.append(f"{word}: {_line(e, ctx.now)}")
-    return News(new, at_most(collisions(found, ctx.now) + [_line(e, ctx.now) for e in found], OPEN_MOST, "search_calendar"))
+            new.append(f"{word}: {_line(e, ctx.now, ref=False)}")
+    return News(new, at_most(collisions(found, ctx.now) + [_line(e, ctx.now, read_only=e.raw["calendar_id"] in fixed) for e in found], OPEN_MOST, "search_calendar"))
 
 
 def _events(raw: Sequence[Dict[str, Any]], now: datetime.datetime) -> List[Event]:
@@ -79,7 +80,7 @@ def collisions(found: Sequence[Event], now: datetime.datetime) -> List[str]:
             if b.start >= a.end + GAP:
                 break                               # sorted by start: nothing after b is nearer
             day = on_day(b.start.date(), now.date())
-            pair = f"{a.title} {a.hours} {a.ref}", f"{b.title} {b.hours} {b.ref}"
+            pair = f"{a.title} {a.hours}", f"{b.title} {b.hours}"
             if b.start < a.end:
                 both = int((min(a.end, b.end) - b.start).total_seconds() // 60)
                 out.append(f"CLASH: {day}: {pair[0]} and {pair[1]} overlap by {both} min")
@@ -96,7 +97,9 @@ def _apart(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     return bool(x and y) and not (a["online"] or b["online"]) and x not in y and y not in x
 
 
-def _line(e: Event, now: datetime.datetime) -> str:
+def _line(e: Event, now: datetime.datetime, ref: bool = True, read_only: bool = False) -> str:
+    """An event as the model reads it; ``ref``: with its ids, once, in the list of the days ahead (they are
+    long); one in a calendar that can only be read says so instead."""
     r, bits = e.raw, []
     day = "now, since" if e.start <= now and not r["all_day"] else on_day(e.start.date(), now.date())
     if r["all_day"]:
@@ -115,4 +118,4 @@ def _line(e: Event, now: datetime.datetime) -> str:
         bits.append("with " + ", ".join(cards.clip(x, 40) for x in names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else ""))
     if r["free"]:
         bits.append("does not block the time")
-    return f"{when}: {e.title}" + "".join(f", {b}" for b in bits) + f" {e.ref}"
+    return f"{when}: {e.title}" + "".join(f", {b}" for b in bits) + ("" if not ref else " (read only: it can't be changed from here)" if read_only else f" {e.ref}")

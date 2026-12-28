@@ -7,7 +7,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from core import cards, clock, routine, shade, speak, undo, users
 from core.addons import registry
-from core.addons.helpers import when_phrase
+from core.addons.helpers import fmt_date, when_phrase
 from core.users import User
 from addons.looks import steps, store
 
@@ -31,6 +31,8 @@ def later_choices(now: datetime.datetime) -> List[Dict[str, Any]]:
 
 
 def _by_words(by: Optional[datetime.datetime], now: datetime.datetime) -> str:
+    if by and (by.hour, by.minute) == (23, 59):  # a day, no hour
+        return f"By {fmt_date(by.date().isoformat())}"
     return f"By {when_phrase(by, now)}" if by else ""
 
 

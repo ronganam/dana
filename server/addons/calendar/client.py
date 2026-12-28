@@ -13,7 +13,7 @@ worker threads); building one is cheap.
 
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from googleapiclient.discovery import build
 
@@ -77,6 +77,11 @@ def calendar_names(conn: Connection, svc: Optional[Any] = None) -> Dict[str, str
         return {cal["id"]: cal.get("summary", cal["id"]) for cal in calendar_list(conn, svc)}
     except Exception:
         return {}
+
+
+def read_only(calendars: List[Dict[str, Any]]) -> Set[str]:
+    """The ids of those the user can only read (a calendar imported by its link, holidays, someone else's)."""
+    return {cal["id"] for cal in calendars if cal.get("accessRole") in ("reader", "freeBusyReader")}
 
 
 def _check_blocking(conn: Connection) -> Optional[str]:
