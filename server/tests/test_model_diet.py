@@ -300,7 +300,7 @@ def test_loop() -> None:
     b = fake.calls[1]
     told = [m for m in b["messages"] if m.get("role") == "assistant"]
     check("auto: a failed tool hands over; the steps are retold as text, the note last",
-          b["model"] == llm.SONNET and b["messages"][-1] == {"role": "user", "content": HANDOVER_NOTE}
+          b["model"] == llm.SONNET and (b["messages"][-1]["role"], b["messages"][-1]["content"]) == ("user", HANDOVER_NOTE)
           and told and "zz_made_up" in told[-1]["content"] and "not registered" in told[-1]["content"]
           and not any(m.get("role") == "tool" or m.get("tool_calls") for m in b["messages"]))
     check("auto: the history keeps the real tool call", any(m.get("tool_calls") for m in out[1])
@@ -365,6 +365,25 @@ def row(user: users.User, text: str) -> Dict[str, Any]:
         r = conn.execute("SELECT * FROM shortcuts WHERE user_id = ? AND phrase_norm = ?",
                          (user.id, shortcuts.normalize(text))).fetchone()
     return dict(r) if r else {}
+
+
+def test_cached_steps() -> None:
+    """Each step of a turn reads back what the step before sent: marked for the cache, and otherwise the same request."""
+    import copy
+    from litellm.llms.anthropic.chat.transformation import AnthropicConfig
+    call = {"id": "a", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+    turn: List[Dict[str, Any]] = [{"role": "system", "content": "You are Dana"}, {"role": "user", "content": "Hi"},
+                                  {"role": "assistant", "content": "Looking", "tool_calls": [call]},
+                                  {"role": "tool", "tool_call_id": "a", "content": "Found"}]
+    before = copy.deepcopy(turn)
+
+    def sent(messages: List[Dict[str, Any]]) -> str:
+        return json.dumps(AnthropicConfig().transform_request(llm.SONNET.split("/")[-1], copy.deepcopy(messages), {"max_tokens": 9}, {}, {}))
+    marked, mark = sent(llm.cacheable_messages(turn, llm.SONNET)), ', "cache_control": {"type": "ephemeral"}'
+    check("cache: the newest message and the one answered before it are marked", marked.count(mark) == 2, marked)
+    check("cache: the model gets the same request without the marks", marked.replace(mark, "") == sent(turn), marked)
+    check("cache: the turn itself is not marked, nor what goes to other models",
+          turn == before and llm.cacheable_messages(turn, "gemini/gemini-3.1-pro") is turn)
 
 
 def test_phrases() -> None:
@@ -444,6 +463,7 @@ def test_migration() -> None:
 
 test_diet()
 test_loop()
+test_cached_steps()
 test_phrases()
 test_migration()
 

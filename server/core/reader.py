@@ -138,22 +138,6 @@ class Reader:
         return get_addon(self.read[best - 1][0].addon).title
 
 
-def _cached(messages: List[Dict[str, Any]], purpose: str) -> List[Dict[str, Any]]:
-    """``messages`` with Claude's cache marks after what was given and after the newest result: each step then pays a tenth
-    for all it read before. Other providers cache a repeated prefix by themselves."""
-    try:
-        if not llm.is_claude(llm.model_for(purpose)):
-            return messages
-    except Exception:
-        return messages
-    mark = {"cache_control": {"type": "ephemeral"}}
-    out = [messages[0], {**messages[1], "content": [{"type": "text", "text": messages[1]["content"], **mark}]}, *messages[2:]]
-    last = next((i for i in range(len(out) - 1, 1, -1) if out[i].get("role") == "tool"), None)
-    if last is not None:
-        out[last] = {**out[last], **mark}
-    return out
-
-
 async def loop(reader: Reader, *, purpose: str, instructions: str, ask: str, finish_tool: Dict[str, Any], finish: Finish,
                steps: int, calls: int, ref: str = "", max_tokens: int = 3000, timeout: float = 60.0) -> Any:
     """Let the model read until it calls ``finish_tool`` and ``finish`` takes what it says: that end's value, or None when the
@@ -166,7 +150,7 @@ async def loop(reader: Reader, *, purpose: str, instructions: str, ask: str, fin
         left = steps - step - 1
         if not left:
             messages.append({"role": "user", "content": f"No steps left: call {done} now with what you have."})
-        msg = await llm.complete_tools(_cached(messages, purpose), schemas, purpose=purpose, ref=ref, max_tokens=max_tokens, timeout=timeout)
+        msg = await llm.complete_tools(llm.cacheable_messages(messages, llm.model_for(purpose)), schemas, purpose=purpose, ref=ref, max_tokens=max_tokens, timeout=timeout)
         entry = msg.model_dump(exclude_none=True) if hasattr(msg, "model_dump") else dict(msg)
         entry.pop("reasoning_content", None)
         messages.append(entry)

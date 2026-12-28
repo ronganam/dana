@@ -583,6 +583,7 @@ class AgentOrchestrator:
             kwargs["messages"] = text_guard.messages_for_app(kwargs["messages"])
         if tools_schemas:
             kwargs["tools"] = llm.cacheable_tools(tools_schemas, profile.model, prefix)
+            kwargs["messages"] = llm.cacheable_messages(kwargs["messages"], profile.model)
             kwargs["tool_choice"] = "auto"
 
         attempt = 0

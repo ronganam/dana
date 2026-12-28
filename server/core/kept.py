@@ -344,7 +344,7 @@ async def _loop(user: User, ask: str, ref: str, before: str) -> _Plan:
         last = step == STEPS - 1
         if last:
             messages.append({"role": "user", "content": f"No steps left: call {KEEP} or {CANNOT} now."})
-        msg = await llm.complete_tools(messages, schemas, purpose=PURPOSE, ref=ref, max_tokens=3000, timeout=60.0)
+        msg = await llm.complete_tools(llm.cacheable_messages(messages, llm.model_for(PURPOSE)), schemas, purpose=PURPOSE, ref=ref, max_tokens=3000, timeout=60.0)
         entry = msg.model_dump(exclude_none=True) if hasattr(msg, "model_dump") else dict(msg)
         entry.pop("reasoning_content", None)
         messages.append(entry)

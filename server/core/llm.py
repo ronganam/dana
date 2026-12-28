@@ -857,6 +857,24 @@ def cacheable_tools(tools: List[Dict[str, Any]], name: str, prefix: Optional[int
     return [*tools[:at - 1], {**tools[at - 1], "cache_control": {"type": "ephemeral"}}, *tools[at:]]
 
 
+def cacheable_messages(messages: List[Dict[str, Any]], name: str) -> List[Dict[str, Any]]:
+    """``messages`` with Claude's cache breakpoints for a tool loop: after the newest message, which the next step reads
+    back, and after the one the model answered last, which the step before wrote. The model gets the same words; only the
+    price of reading them again changes. The given messages stay unmarked (they are kept, and sent to other models)."""
+    if not messages or not is_claude(name):
+        return messages
+    mark = {"cache_control": {"type": "ephemeral"}}
+    ends = [i for i, m in enumerate(messages) if i + 1 == len(messages) or messages[i + 1].get("role") == "assistant"][-2:]
+    out = list(messages)
+    for i in ends:
+        m, content = out[i], out[i].get("content")
+        if m.get("role") == "tool" or (m.get("role") == "user" and isinstance(content, str) and content.strip()):
+            out[i] = {**m, **mark}
+        elif m.get("role") == "user" and isinstance(content, list) and content and isinstance(content[-1], dict) and (content[-1].get("type") != "text" or str(content[-1].get("text") or "").strip()):
+            out[i] = {**m, "content": [*content[:-1], {**content[-1], **mark}]}
+    return out
+
+
 def clean_points(items: Any, limit: int, chars: int = 160) -> List[str]:
     """Model bullet list → trimmed strings without bullet characters or trailing periods."""
     if isinstance(items, str):
