@@ -49,6 +49,9 @@ fi
 checkout="$(mktemp -d "${TMPDIR:-/tmp}/dana-prepush-XXXXXX")"
 trap 'git -C "$root" worktree remove --force "$checkout" >/dev/null 2>&1 || rm -rf "$checkout"' EXIT
 git worktree add --detach -q "$checkout" "$tested"
+# The browser worker's tests need its packages, which no checkout holds: this one's, when they are installed.
+worker=server/addons/browser/worker
+if [ -d "$root/$worker/node_modules" ] && [ -d "$checkout/$worker" ]; then ln -s "$root/$worker/node_modules" "$checkout/$worker/node_modules"; fi
 
 args=()
 if [ -n "${DANA_FULL_TESTS:-}" ]; then args=(--full); elif [ -n "$base" ]; then args=(--changed "$base"); fi
