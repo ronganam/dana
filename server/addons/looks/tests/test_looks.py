@@ -127,8 +127,8 @@ async def main() -> None:
         SEEN.clear()
         with patch.object(look, "READ_LEAST", 0), model([call("lab_chat", chat_id="500@c.us")],
                    [step(to="mallory@example.org"), step("Call me at 0521239999"), step("See you, [name]"), step(tool="lab_chat"),
-                    call("prepare", label="Yes", calls=[{"tool": "lab_send", "args": {"text": "x"}}]),
-                    call("prepare", label="Yes", calls=[{"tool": "lab_send", "args": {"chat_id": "500@c.us", "text": "x", "loud": True}}])],
+                    call("prepare", label="Yes", calls=[{"tool": "lab_send", "args": {"text": "x"}}])],
+                   [call("prepare", label="Yes", calls=[{"tool": "lab_send", "args": {"chat_id": "500@c.us", "text": "x", "loud": True}}])],
                    [step()], [finish(idea(why="It costs 4,870"))], [finish(idea())]):
             await look.look(ROBIN, store.AFTERNOON)
         said = replies()
