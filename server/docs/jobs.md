@@ -244,11 +244,8 @@ as plain words (its text) and reads a quoted or "none" `waiting_on` as nobody, s
 
 All need the API token and the add-on (403 `not_connected`); another user's job is 404.
 
-- `GET /api/jobs` → `{jobs: [JobCard], closed: [JobCard], counts: {active, needs_you}, offers}`: active jobs
-  (needing the user first, then the nearest due, then the most recently updated); `closed`: the last 20;
-  `offers` = `{on, paused_until, declined: [{id, title}]}` ("I can take this one").
-- `POST /api/jobs/offers {resume: true}` | `{again: <offer id>}` → `{offers}`: ends the pause, or lets Dana offer
-  a task the user said no to (404: not a no of theirs).
+- `GET /api/jobs` → `{jobs: [JobCard], closed: [JobCard], counts: {active, needs_you}}`: active jobs
+  (needing the user first, then the nearest due, then the most recently updated); `closed`: the last 20.
 - `GET /api/jobs/{id}` → `{job: Job}`.
 - `POST /api/jobs {request, due?}` → 201 `{job: Job}`: a job from the user's own words ("New job"); title =
   the request's first line cut to 60 until the first run renames it; `goal` = the request; 409 `too_many`.
@@ -315,36 +312,6 @@ A JobCard plus `goal`, `session_id`, `created_at`, and:
   N"): title, the state line (1 line, supporting), the chip at the end; a tap opens the job. Placed after Needs
   you (the web: before Home; Android: after Needs in one column, in the left column after Needs in two).
 
-## I can take this one
-
-`offers.py`: once a day at most (10:30), Dana may offer to take one of the user's open tasks. The offer is a card on
-Now that waits (`joboffer:<id>`, `can_wait`), never a push: "I can take this one: <task>", what she would do first,
-what she needs, **Yes** / **Not this one**. The add-on's setting "Offer to take tasks" (on) turns it off.
-
-- **Code decides whether to ask at all**: the setting, no pause, no offer still open, a free job slot, fewer than
-  three cards asking on Now, the budget. Any of these: no call that day.
-- **One fast call** (`job_offer`) reads at most 30 of the user's own open tasks (the tasks add-on's `open_tasks`
-  provider, most recently touched first), framed as others' text: a task may come from a message. Next to them a
-  list made in code of what Dana can do for this user: each add-on that gives her a tool, in its own words. Left
-  out: tasks offered before, and tasks whose text a connected app or a conversation about others' messages wrote
-  (a job in those words could use none of the user's tools).
-- **Code checks the answer** (`_checked`): a task from the list it was shown, confidence 0.8 or more, a first step
-  of one line without a link, address or long number, and a plain "no" to each of: only physical, theirs alone to
-  decide, costs money. Anything else, or a call that failed: no offer. It is not tried again that day.
-- **A yes counts for the task that was offered.** When its title or notes say something else since (`task_text`, a hash
-  taken with the offer), or a connected app or a conversation about others' messages wrote in it, the card goes, and a yes
-  that comes anyway makes no job: it says why and the offer is taken back. A job's goal is the user's own words; an app must
-  not write them between the offer and the yes.
-- **Yes** makes the job from the task (its text is the goal, so it is framed in every run and rule 5 holds) and
-  starts it. When that job is closed **done**, the tasks add-on asks "Done? <task>" (`task_looks_done`; its own card,
-  nothing is completed by itself); reopened, the question goes (`task_not_done`). A stopped job asks nothing.
-- **No** is for good for that task. Three in a row pause the offers for a month. An offer nobody answers goes away
-  after three days and its task may come back after 30.
-- The Jobs page lists the noes and the pause; each can be taken back.
-
-Tables (`m0002_offers`, `m0003_offer_text`): `job_offers` (one row per task: `open | accepted | declined | lapsed`, and its `job_id`),
-`job_offer_pause`. Turning the add-on off deletes the offer that waits; the noes stay. Tests: `bin/test test_job_offers`.
-
 ## The Jobs page
 
 Web: the add-on's page `jobs` (`Page("jobs", nav=Nav("Jobs", icon="briefcase", order=22, text=…))`, `addons/jobs/web/`;
@@ -355,7 +322,6 @@ argument). Android: a native screen (route `jobs`, `jobs/<id>`), reached from No
   opens one box "What should Dana take care of?" (placeholder "Get the dishwasher fixed. Noam the technician
   needs the model number.") and an optional "By when" date → `POST /api/jobs` → the job. Empty: "Ask Dana to
   take care of something that takes a few days, like getting a repair done or a refund back." and the button.
-  Last on the web, when there is anything to change: "Tasks Dana offered to take" ("I can take this one").
 - **A job**:
   1. Title, chip, due; the state line under it, large: the answer to "where is this?".
   2. **Needs you** (when `pending` or `waiting_on: you`): the approval as its card (question, the message in

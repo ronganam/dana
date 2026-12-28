@@ -1,7 +1,6 @@
-/* The frame the full-screen moments share (the morning briefing: static/briefing.js; the weekly review:
- * static/review.js): each is a core screen (`briefing`, `review`) drawn over the whole window, the rail, the
- * bottom bar and the conversation pane included (moments.css). A moment has its own hash while it is open
- * (`#briefing`, `#review`: what the pushes open, core/webpush.py), closes with its ✕ or
+/* The frame of a full-screen moment (the morning briefing: static/briefing.js): a core screen drawn over the whole
+ * window, the rail, the bottom bar and the conversation pane included (moments.css). A moment has its own hash while
+ * it is open (`#briefing`: what the push opens, core/webpush.py), closes with its ✕ or
  * Esc back to the screen before it (window.danaBack), and shows its snackbars in its own layer.
  * Exposes window.DanaMomentKit = {esc, api, icons, toast, opened, closed, close, openThing,
  * icon, row, fold, section, paint, wide}.
@@ -9,7 +8,7 @@
 (() => {
   "use strict";
 
-  const MOMENTS = ["briefing", "review"];
+  const MOMENTS = ["briefing"];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const icons = () => { try { window.lucide?.createIcons(); } catch (_) { /* ignore */ } };
 
@@ -84,7 +83,7 @@
     const title = `<span class="dn-item-title" dir="auto">${esc(r.title)}</span>`;
     const lines = (r.lines || []).filter(Boolean).map((l) => `<span class="dn-item-sub${r.warm ? " dn-warm" : ""}" dir="auto">${esc(l)}</span>`).join("");
     return `<li class="dn-item mo-row${r.open ? " clickable" : ""}${r.off ? " off" : ""}">
-        <span class="mo-icon${r.warm ? " warm" : r.accent ? " accent" : r.bad ? " bad" : ""}">${icon(r.icon)}</span>
+        <span class="mo-icon${r.warm ? " warm" : r.accent ? " accent" : ""}">${icon(r.icon)}</span>
         <span class="dn-item-text">${r.open ? `<button type="button" class="mo-hit" ${r.open}>${title}</button>` : title}${lines}</span>
         ${r.value ? `<span class="mo-value">${esc(r.value)}</span>` : ""}
         ${r.trail ? `<span class="dn-item-trail">${r.trail}</span>` : r.open ? `<span class="dn-item-trail">${icon("chevron-right")}</span>` : ""}
@@ -127,7 +126,7 @@
     close();
   });
 
-  // A link to a moment while the app is open (#briefing, #review) opens it.
+  // A link to a moment while the app is open (#briefing) opens it.
   window.addEventListener("hashchange", () => {
     const r = window.DanaMoments.route(location.hash);
     if (r && MOMENTS.includes(r.screen)) window.danaSwitchTab?.(r.screen, r.arg);

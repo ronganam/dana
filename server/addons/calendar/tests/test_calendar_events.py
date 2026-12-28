@@ -14,6 +14,7 @@ import os
 import sys
 from types import SimpleNamespace
 from typing import Any, Dict, List, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("calendar_events_test")
@@ -22,11 +23,11 @@ os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()  # a throwaway ke
 os.environ["TIMEZONE"] = "Asia/Jerusalem"
 
 from core import clock, db, events, users  # noqa: E402
-from core.addons import registry, store  # noqa: E402
+from core.addons import BriefingContext, registry, store  # noqa: E402
 from core.addons.addon import get_addon  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.users import User  # noqa: E402
-from addons.calendar import client as cal_client, event_types  # noqa: E402
+from addons.calendar import client as cal_client, event_types, hooks  # noqa: E402
 
 db.migrate()
 users.bootstrap()
@@ -217,12 +218,30 @@ def test_catalog() -> None:
           and jobs.get("prune_starting") is not None and jobs["prune_starting"].daily, list(jobs))
 
 
+def test_briefing() -> None:
+    """The briefing's facts: the first event with a time, and what overlaps what is still going on."""
+    day = datetime.datetime(2027, 1, 4, 7, 0, tzinfo=clock.get_timezone())
+
+    def ev(title: str, start: str, end: str, free: bool = False) -> Dict[str, Any]:
+        d = "" if ":" not in start else "2027-01-04T"
+        return {"title": title, "start": d + start, "end": d + end, "all_day": not d, "location": "", "free": free}
+    evs = [ev("Trip", "2027-01-04", "2027-01-05"), ev("Workshop", "09:00", "12:00"), ev("Call Gal", "09:30", "10:00"),
+           ev("Lunch hold", "11:00", "11:30", free=True), ev("Dentist", "11:30", "12:30"), ev("Gym", "12:30", "13:00")]
+    with patch.object(hooks.store, "get", lambda *a: object()), \
+            patch.object(hooks.calendar_events, "list_events", lambda *a: evs):
+        got = hooks.briefing_events(users.first_admin(), BriefingContext(now=day)).points
+    check("briefing: the first event, and each that starts before a busy one ended (not a free one, nor one right after)",
+          got == ["09:00 Workshop", "Call Gal at 09:30 overlaps Workshop, which ends at 12:00",
+                  "Dentist at 11:30 overlaps Workshop, which ends at 12:00"], got)
+
+
 async def main() -> None:
     events.tap(collect)
     try:
         await test_starting()
         test_history_and_prune()
         test_catalog()
+        test_briefing()
     finally:
         events.untap(collect)
 

@@ -1,4 +1,4 @@
-"""People, incoming-call card, wake briefing, meeting cards and the weekly review.
+"""People, incoming-call card, wake briefing and meeting cards.
 
 Covers: phone/name normalisation, linking calls (by number, by name, new
 callers become people, unknown callers don't) and notifications (by sender,
@@ -7,8 +7,7 @@ model calls), update / merge / delete / merge candidates, model briefs
 (cached by signature, rewritten only on change), resolve + mentions, agent
 tools, task links, snooze count, the wake flow (confirm delay → wake tasks +
 briefing push, once a day, not when still asleep), briefing compose (model and
-plain fallback), meeting cards, weekly review (candidates, proposals, apply,
-schedule) and context chats. The model (at the LiteLLM boundary) / Open-Meteo / calendar / FCM are mocked;
+plain fallback), meeting cards and context chats. The model (at the LiteLLM boundary) / Open-Meteo / calendar / FCM are mocked;
 the screen time is the phone's own screen sessions.
 
 Run: bin/test test_people
@@ -65,7 +64,7 @@ ensure_default_groups_for_everyone()
 from core import sessions_api
 from addons.tasks import api as tasks_api
 from core.auth import setup_auth
-from core import briefing, briefing_api, clock, context_chats, wake, wake_window, weekly_review
+from core import briefing, briefing_api, clock, context_chats, wake, wake_window
 from addons.essentials import weather as open_meteo
 from addons.phone import api as phone_api, push as phone_push, signals as phone_signals
 from addons.people import api as people_api, briefs as people_briefs, cadence, detail, linking, merge
@@ -122,8 +121,7 @@ async def fake_acompletion(**kwargs):
     """The model, at the LiteLLM boundary (core/llm.py runs for real)."""
     props = set(kwargs["response_format"]["json_schema"]["schema"]["properties"])
     prompt = kwargs["messages"][0]["content"]
-    kind = "brief" if props == {"points", "open"} else "briefing" if props == {"headline", "points"} else \
-        "review" if props == {"headline", "summary", "items"} else "?"
+    kind = "brief" if props == {"points", "open"} else "briefing" if props == {"headline", "points"} else "?"
     seen["model"].append((kind, prompt))
     if kind in seen["fail"]:
         raise ModelDown("boom")
@@ -132,21 +130,6 @@ async def fake_acompletion(**kwargs):
                             "open": ["Robin to send the caterer quote"]})
     if kind == "briefing":
         return model_reply({"headline": "Busy morning, free after 2.", "points": [{"text": "09:00 Standup", "facts": [1]}]})
-    if kind == "review":
-        refs = json.loads(prompt.split("Items that need a decision:\n", 1)[1].split("\n\nFor every item", 1)[0])
-        items = []
-        for it in refs:
-            if it["type"] == "task" and it["why"] == "overdue":
-                items.append({"ref": it["ref"], "action": "reschedule", "due_date": "1999-01-01", "reason": "bad date"})
-            elif it["type"] == "task" and it["why"] == "stale":
-                items.append({"ref": it["ref"], "action": "move_group", "group": "Home", "reason": "it's a home thing"})
-            elif it["type"] == "task":
-                items.append({"ref": it["ref"], "action": "fly_to_moon"})
-            elif it["type"] == "suggestion":
-                items.append({"ref": it["ref"], "action": "dismiss", "reason": "old"})
-            else:
-                items.append({"ref": it["ref"], "action": "reach_out", "due_date": (TODAY + datetime.timedelta(days=2)).isoformat()})
-        return model_reply({"headline": "Solid week.", "summary": ["5 done", "Busy Tuesday ahead"], "items": items})
     raise AssertionError(f"unexpected schema {props}")
 
 
@@ -547,70 +530,6 @@ async def main():
               and cc[0]["data"]["event_title"] == "Dinner with Gal")
         check("meeting card: once per event", await briefing.check_meetings(OWNER, NOW) == 0)
 
-        # --- weekly review -------------------------------------------------------------------
-        add_task("t-stale", "Clean the storage room", updated_days_ago=40)
-        add_task("t-waiting", "Buy batteries at the store", triggers={"location": {"location": "store", "event": "arrive"}},
-                 updated_days_ago=40)
-        add_task("t-done", "Old thing", status="completed", updated_days_ago=2)
-        with get_db_connection() as conn:
-            conn.execute("INSERT INTO call_suggestions (id, user_id, call_id, kind, payload, status, created_at) VALUES "
-                         "('s-old', ?, 'mom-1', 'task', '{\"title\": \"Call the plumber\"}', 'pending', ?)",
-                         (OWNER.id, (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S"),))
-            conn.commit()
-        for i, dd in enumerate(range(90, 60, -4)):  # Noa: every ~4 days, then nothing for 2 months
-            add_call(f"noa-{i}", "Noa", "0547778888", dd)
-        linking.link_pending(OWNER)
-        noa = people_store.find_by_phone(OWNER, "0547778888")
-        c = weekly_review.candidates(OWNER)
-        whys = {i["ref"]: i["why"] for i in c["items"]}
-        check("review: overdue, snoozed, stale, old suggestion, drifting found",
-              whys.get("t-overdue") == "overdue" and whys.get("t-snooze") == "snoozed_often" and whys.get("t-stale") == "stale"
-              and whys.get("s-old") == "old_suggestion" and whys.get(noa) == "drifting" and "t-done" not in whys, whys)
-        check("review: done this week counted", c["stats"]["done"] >= 1 and "Old thing" in c["stats"]["done_titles"])
-        rv = await weekly_review.generate(OWNER)
-        items = {i["ref"]: i for i in rv["items"]}
-        check("review: invalid model date replaced with a future one", items["t-overdue"]["action"] == "reschedule"
-              and items["t-overdue"]["due_date"] > TODAY.isoformat())
-        check("review: unknown action falls back to the default (keep, unticked)",
-              items["t-snooze"]["action"] == "keep" and not items["t-snooze"]["enabled"])
-        check("review: move_group validated", items["t-stale"]["action"] == "move_group" and items["t-stale"]["group"] == "Home")
-        check("review: headline + summary from the model", rv["headline"] == "Solid week" and rv["summary"][0] == "5 done")
-        rv2 = await weekly_review.generate(OWNER)
-        check("review: regenerating supersedes the pending one", weekly_review.get_review(OWNER, rv["id"])["status"] == "superseded"
-              and weekly_review.latest(OWNER)["id"] == rv2["id"])
-        await weekly_review.deliver(rv2, OWNER)
-        check("review: pushed to the phone", pushes("weekly_review")[-1]["data"]["id"] == rv2["id"])
-        r = await client.post("/api/chat/context", json={"kind": "review", "id": rv2["id"]})
-        rctx = await r.json()
-        check("context chat: review", r.status == 200 and "Weekly review" in rctx["context"]["title"]
-              and "Renew passport" in (context_chats.session_context_prompt(OWNER, rctx["session_id"]) or ""))
-        r = await client.post(f"/api/review/{rv2['id']}/apply", json={"items": [
-            {"ref": "t-stale", "enabled": False},
-            {"ref": "t-snooze", "action": "complete", "enabled": True},
-        ]})
-        res = await r.json()
-        with get_db_connection() as conn:
-            t = {row["id"]: dict(row) for row in conn.execute("SELECT * FROM tasks")}
-            sug = conn.execute("SELECT status FROM call_suggestions WHERE id = 's-old'").fetchone()["status"]
-            reach = conn.execute("SELECT t.title FROM tasks t JOIN task_links l ON l.task_id = t.id "
-                                 "WHERE l.ref_type = 'person' AND l.ref_id = ? AND t.title LIKE '%Reach out to Noa%'", (noa,)).fetchall()
-        check("apply: reschedule sets due date and resets snoozes", t["t-overdue"]["due_date"] > TODAY.isoformat())
-        check("apply: client override (complete) wins; unticked item untouched",
-              t["t-snooze"]["status"] == "completed" and t["t-stale"]["group_id"] == "general")
-        check("apply: suggestion dismissed, reach-out task linked to the person", sug == "dismissed" and len(reach) == 1,
-              (sug, reach, res))
-        check("apply: result recorded, can't apply twice", res["failed"] == 0 and res["applied"] >= 4
-              and (await client.post(f"/api/review/{rv2['id']}/apply", json={})).status == 400, res)
-        check("apply: completion clears the reminder on the phone", any(p["data"].get("task_id") == "t-snooze"
-                                                                       for p in pushes("reminder_clear")))
-
-    # schedule
-    sat = datetime.datetime(2026, 11, 14, 20, 5, tzinfo=clock.get_timezone())
-    check("review schedule: Saturday 20:05 due, 19:55 not",
-          weekly_review.is_due(sat) and not weekly_review.is_due(sat.replace(hour=19, minute=55)))
-    check("review schedule: Sunday-morning catch-up for Saturday's week",
-          weekly_review.is_due(sat + datetime.timedelta(hours=13)) and not weekly_review.is_due(sat + datetime.timedelta(hours=17))
-          and weekly_review.review_day(sat + datetime.timedelta(hours=13)) == sat.date())
 
     passed = sum(1 for _, ok in results if ok)
     print(f"\n{passed}/{len(results)} passed")

@@ -20,7 +20,7 @@ TELEGRAM_GUIDE = (
 # comes from the QR sign-in (CONNECT_PATH). realtime=False: a voice call has no
 # rule for untrusted content (as gmail).
 addon = Addon(
-    ADDON, order=130, llm_jobs={"telegram_summary": LlmJob("fast", "Telegram summaries")},
+    ADDON, modules=("news",), order=130, llm_jobs={"telegram_summary": LlmJob("fast", "Telegram summaries")},
     title="Telegram account", icon="send",
     credentials=(Field(SESSION, "Telegram session (set by the QR sign-in)", label="Telegram sign-in",
                        help="Filled in by Connect Telegram; you never type it."),),

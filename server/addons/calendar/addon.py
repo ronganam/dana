@@ -11,7 +11,7 @@ SCOPES = ("https://www.googleapis.com/auth/calendar",)
 # The OAuth client (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) is server-wide env;
 # the refresh token comes from the Google sign-in (addons/google_account).
 addon = Addon(
-    ADDON, web=(Page("calendar", panel="calendar.js", nav=Nav("Calendar", icon="calendar", order=70)),), order=100,
+    ADDON, modules=("news",), web=(Page("calendar", panel="calendar.js", nav=Nav("Calendar", icon="calendar", order=70)),), order=100,
     title="Google Calendar", icon="calendar",
     credentials=(Field("refresh_token", "Google OAuth refresh token", label=oauth.TOKEN_LABEL, help=oauth.TOKEN_HELP),),
     settings=(Field(DEFAULT_CALENDAR, "Calendar new events go to", "primary", label="Calendar for new events",
@@ -25,7 +25,7 @@ addon = Addon(
            Need("env", "PUBLIC_URL", "The sign-in's return address, when requests reach Dana through a proxy", optional=True)),
     touches=Touches(hosts=("www.googleapis.com", "oauth2.googleapis.com"), acts_outside=True, stores_credentials=True),
     description="Your events in chat, on the Now screen and in the briefing",
-    features=("Your events in chat, on the Now screen, in the morning briefing and the weekly review",
+    features=("Your events in chat, on the Now screen and in the morning briefing",
               "Add and move events, with Undo (asks first when it invites people)"),
     setup=oauth.SETUP,
     examples=("What's on my calendar tomorrow?", "Move my dentist appointment to Thursday at 10"),

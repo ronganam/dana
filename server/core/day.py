@@ -11,7 +11,7 @@
 - ``ahead``: the points still to come, at their time, and the moments ("When you leave Work") where the user's own
   routine puts them (``core/routine.py``);
 - ``anytime``: today without a time;
-- ``tomorrow``, and ``someday``: the reminders without a moment, with one Dana thinks fits today.
+- ``tomorrow``, and ``someday``: how many reminders have no moment.
 
 Everything is there once: a reminder with two moments shows at the first. The day turns at 04:00
 (``routine.DAY_START``), so at one in the morning it is still the evening. No model call; plain reads.
@@ -460,7 +460,7 @@ def line(user: User, now: datetime.datetime, *, items: List[Dict[str, Any]], hel
     someday: Optional[Dict[str, Any]] = None
     if hook is not None:
         try:
-            someday = hook.func(user, now, ctx.hidden, len(order["first"]))
+            someday = hook.func(user, now, ctx.hidden)
         except Exception as e:
             logger.warning(f"Someday of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
     shown = ahead(user, now, near, ctx, asked)

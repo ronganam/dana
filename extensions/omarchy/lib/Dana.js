@@ -332,7 +332,7 @@ function summary(text, max) {
 
 // ---------------------------------------------------------------- Now
 
-var KINDS = ["approval", "notification", "suggestion", "reminder", "money", "check", "review"]
+var KINDS = ["approval", "notification", "suggestion", "reminder", "money", "check"]
 
 function action(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.action !== "string") return null

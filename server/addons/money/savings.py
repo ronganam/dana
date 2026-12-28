@@ -1711,7 +1711,7 @@ def start_check(user: User, topic: str, params: Dict[str, Any]) -> Dict[str, Any
         raise
 
 
-# --- For Now, the weekly review and the insights ------------------------------------------------
+# --- For Now and the insights ------------------------------------------------
 
 def label(item: Dict[str, Any]) -> str:
     """A short name for an item (``Eating out``, a merchant), from its snapshot."""
@@ -1723,30 +1723,6 @@ def short_name(user: User, key: str) -> str:
     with store.db() as conn:
         row = conn.execute("SELECT snapshot FROM money_savings WHERE user_id = ? AND key = ?", (user.id, key)).fetchone()
     return label(_json(row["snapshot"])) if row and row["snapshot"] else key
-
-
-def target_lines(user: User, items: Sequence[Dict[str, Any]]) -> List[str]:
-    """``Eating out 300 of 700 this month`` for each watched target."""
-    out = []
-    for i in items:
-        t = i.get("target")
-        if t:
-            out.append(f"{short_name(user, i['key'])} {_whole(t['this_month'])} of {_whole(t['monthly'])} this month")
-    return out
-
-
-def week_line(user: User, today: Optional[datetime.date] = None) -> Optional[str]:
-    """The weekly review's savings line ("Savings: saved 120 so far; 3 ideas open worth 800–1,400 a
-    year; Eating out 300 of 700 this month"), None with nothing to say."""
-    data = overview(user, today)
-    t = data["totals"]
-    parts = []
-    if t["saved"] > 0:
-        parts.append(f"saved {_whole(t['saved'])} so far")
-    if t["count"]:
-        parts.append(f"{t['count']} idea{'s' if t['count'] != 1 else ''} open worth {_range(t['low'], t['high'])} a year")
-    parts += target_lines(user, data["items"])
-    return "Savings: " + "; ".join(parts) if parts else None
 
 
 def insight_cards(user: User, book: dashboard.Book) -> List[Dict[str, Any]]:

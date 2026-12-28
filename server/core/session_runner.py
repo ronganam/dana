@@ -88,7 +88,7 @@ def set_agent(orchestrator: AgentOrchestrator) -> None:
 EXTRA_ITERATIONS_PER_EXTENSION = 10
 
 # Kinds a message's `screen` may name ("the user is looking at this").
-SCREEN_KINDS = ("suggestion", "call", "task", "person", "notification", "loop", "review", "transaction", "saving")
+SCREEN_KINDS = ("suggestion", "call", "task", "person", "notification", "loop", "transaction", "saving")
 
 def _convert_image_urls_in_content(content):
     """Convert relative image URLs to base64 data URIs in content (only the

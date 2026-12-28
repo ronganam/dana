@@ -71,14 +71,14 @@ DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # Composer hooks: their functions are plain (not async): composers call them in
 # a worker thread, next to their own database reads. ``FLEX_HOOKS`` accept either
 # sync or async functions (e.g. ``briefing`` sections that fetch weather, or ``provide``).
-SYNC_HOOKS = ("now_cards", "day_items", "day_past", "glance", "review", "search", "selfcheck", "context", "context_card",
+SYNC_HOOKS = ("now_cards", "day_items", "day_past", "glance", "search", "selfcheck", "context", "context_card",
               "context_block", "demo")
 FLEX_HOOKS = ("briefing", "news", "provide", "widget", "screen")
 # Hooks declared for a key (a card prefix, a section key, a check key, an item
 # type, a context kind): one addon per key and kind across every addon (the
 # loader fails the later addon that repeats one). A provider key (``provide``)
 # may be declared by several addons, ranked (core/addons/registry.py ``providers``).
-KEYED_HOOKS = ("now_action", "briefing", "review", "review_action", "selfcheck", "fix", "context", "context_card",
+KEYED_HOOKS = ("now_action", "briefing", "selfcheck", "fix", "context", "context_card",
                "context_block", "widget", "sessions")
 _MISSING = object()
 
@@ -1004,31 +1004,6 @@ class Addon:
             opts["has_default"] = True
             opts["default"] = default
         return self._hook("briefing", key, **opts)
-
-    def review(self, key: str, *, title: str = "", max_items: int = 8) -> Callable[[F], F]:
-        """``def f(user, ctx: BriefingContext) -> Section | None``: this addon's
-        section of the weekly review (``key`` unique across addons): its
-        ``items`` are the decisions, acted on by its ``@addon.review_action``
-        (every item can also be snoozed, which core keeps), its ``data`` joins
-        the review's facts. ``title``: the section's heading (default: the key);
-        ``max_items``: at most this many of its items in one review, in the
-        order given (the rest are counted as ``more``)."""
-        if not key:
-            raise ValueError(f"{self.name}: @addon.review needs a section key")
-        if max_items < 1:
-            raise ValueError(f"{self.name}: @addon.review max_items must be at least 1")
-        return self._hook("review", key, title=title, max_items=max_items)
-
-    def review_action(self, item_type: str, actions: Sequence[str], *, primary: bool = True,
-                      ask: Sequence[str] = ()) -> Callable[[F], F]:
-        """``async def f(user, item, action, decision, today) -> str``: applying
-        a weekly-review item of ``item_type`` (``actions``: what the model may
-        propose for it; ``keep`` is always allowed). ``primary=False`` marks a
-        type that enriches a review without making a user eligible on its own.
-        ``ask``: the actions never ticked for the user, each listed for their
-        yes or no (``delete`` always is).
-        Returns the result's words."""
-        return self._hook("review_action", item_type, actions=tuple(actions), primary=primary, ask=tuple(ask))
 
     def search(self, func: F) -> F:
         """``def f(user, query, limit) -> list[Hit]``: at most ``limit`` results in

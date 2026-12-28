@@ -1,4 +1,4 @@
-"""Money savings: every detector with exact numbers, the lifecycle and Undo, outcomes, targets, price checks, the API, the tools, Now, the weekly review line and the insight card.
+"""Money savings: every detector with exact numbers, the lifecycle and Undo, outcomes, targets, price checks, the API, the tools, Now and the insight card.
 Run: bin/test test_money_savings   (WRITE_WEB_FIXTURE=1 writes tests/fixtures/money_savings_web.json)
 
 A synthetic 13 months, every name and amount made up, with today fixed at Wed
@@ -26,7 +26,7 @@ user's lines, a bundle not compared); ATM cash never a penalty; overlaps
 from subscriptions only; every supported currency fetched or none; the
 saving context chat; isolation (two users with money, 404 for the
 other's keys and undo, 403 not_connected); the tools; Now cards and acting
-on them; the weekly review line; the Overview insight card; no rates leaving
+on them; the Overview insight card; no rates leaving
 their items out; a provider's detector and outcome; the generic words without a
 provider; delete_all.
 """
@@ -66,13 +66,13 @@ import moneyfakes  # noqa: E402  (the made-up provider: moneyfakes.py)
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from core import actions_api, clock, context_chats, now as now_screen, session_runner, undo, weekly_review  # noqa: E402
+from core import actions_api, clock, context_chats, now as now_screen, session_runner, undo  # noqa: E402
 from core.cards import ActError  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.addons import store as connections  # noqa: E402
 from core.addons import registry  # noqa: E402
 from core.addons.store import NotConnected  # noqa: E402
-from addons.money import api as money_api, dashboard, ingest, providers, queries, savings, store, tools  # noqa: E402
+from addons.money import api as money_api, dashboard, ingest, providers, savings, store, tools  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -1061,10 +1061,6 @@ async def test_tools_and_cards() -> None:
     check("tool: a monthly target in ₪ on a habit", "target ₪300.00 a month" in out and row(ROBIN, SPREE_KEY)["target"] == 30_000, out)
     await tools.update_saving(conn, SPREE_KEY, status="accepted")
     await tools.update_saving(conn, "mortgage", status="open")
-    week = weekly_review.money_week(ROBIN, NOW)
-    check("weekly review: one savings line (ideas open, targets) in the Money section",
-          week and week["savings"].startswith("Savings: ") and "ideas open worth" in week["savings"]
-          and "Eating out ₪300 of ₪700 this month" in week["savings"] and week["savings"] in queries.week_lines(week), week and week["savings"])
     found = dashboard.month_insights(ROBIN)
     card = next((i for i in found["items"] if i["kind"] == "savings"), None)
     totals = savings.overview(ROBIN)["totals"]

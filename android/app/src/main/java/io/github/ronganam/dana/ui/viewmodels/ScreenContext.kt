@@ -27,8 +27,8 @@ data class ShellSnapshot(
     val person: Pair<String, String>? = null,
     /** The page drawn over the shell (it hides the place under it). */
     val fullPage: FullPage? = null,
-    /** The weekly review shown (id). */
-    val reviewId: String? = null,
+    /** The idea open on the page of what Dana suggests (id, title), while that page is shown. */
+    val idea: Pair<String, String>? = null,
     /** What Projects or Money has open ([ShellController.placeRef]). */
     val placeRef: ScreenRef? = null
 ) {
@@ -38,7 +38,7 @@ data class ShellSnapshot(
 
 object ScreenContext {
     /** Kinds the server accepts in `screen`. */
-    val KINDS = setOf("suggestion", "call", "task", "person", "notification", "review", "transaction", "saving")
+    val KINDS = setOf("suggestion", "call", "task", "person", "notification", "idea", "transaction", "saving")
 
     /** A card → kind + id; approvals (their thread) and checks have none. */
     fun fromNowItem(itemId: String, refType: String?, refId: String?): Pair<String, String>? {
@@ -47,7 +47,6 @@ object ScreenContext {
             "sug" -> "suggestion"
             "task" -> "task"
             "notif" -> "notification"
-            "review" -> "review"
             else -> null
         }
         if (byPrefix != null && rest.isNotBlank()) return byPrefix to rest
@@ -56,9 +55,9 @@ object ScreenContext {
     }
 
     /** What is open in the shell right now, as Dana should see it. */
-    fun forShell(s: ShellSnapshot): ScreenRef? = if (s.fullPage != null) {
-        if (s.fullPage == FullPage.REVIEW) s.reviewId?.let { ScreenRef("review", it, "Weekly review") } else null
-    } else when (s.place) {
+    fun forShell(s: ShellSnapshot): ScreenRef? = if (s.fullPage != null) null
+    else if (s.idea != null) ScreenRef("idea", s.idea.first, s.idea.second)
+    else when (s.place) {
         Place.DAY -> s.nowItem?.let { n ->
             fromNowItem(n.id, n.refType, n.refId)?.let { (k, id) -> ScreenRef(k, id, n.title) }
         }
@@ -94,7 +93,7 @@ object ScreenContext {
         "person" -> "A person"
         "notification" -> "A notification"
         "suggestion" -> "A suggestion"
-        "review" -> "Weekly review"
+        "idea" -> "Something Dana suggests"
         else -> kind.replaceFirstChar { it.uppercase() }
     }
 }

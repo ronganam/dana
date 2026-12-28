@@ -19,11 +19,11 @@ first user's values), tables from migrations `m0002_users` and
 | `name` | Display name; its first word is how prompts name them ("About Maya:"). |
 | `access` | `admin` or `member` (see below). |
 | `telegram_chat_id` | Telegram chat for proactive messages (NULL: none), used by `notify(user, …)` (see "Proactive messages"). |
-| `context` | Their profile for prompts: a short free text (who they are, family, work, who the people they talk about are), read by every prompt that analyses something for them (calls, notifications, people briefs, the briefing, the weekly review, the notification triage state). '' = nothing known. |
+| `context` | Their profile for prompts: a short free text (who they are, family, work, who the people they talk about are), read by every prompt that analyses something for them (calls, notifications, people briefs, the briefing, the notification triage state). '' = nothing known. |
 | `pronoun` | `he` / `she` / `they` (default `they`): how prompts refer to them, verbs agreeing ("she does", "they do"). |
 | `other_names` | Other spellings of their first name (another script), shown in brackets where a prompt reads a transcript: "Robin (רובין)". |
 | `prompt_name` | What Dana's own instructions call them (the agent prompt, the shared phone screen); '' = their first name. The first admin's is `the owner`. |
-| `languages` | Comma list of language codes (`he,en`), the first their default reply language: the agent's language rule and the transcription prompt are worded for them, and the first one is what their notification summaries, morning briefing, weekly review and people briefs are written in and what the apps listen in first (`core/user_locale.py`, core migration `m0004_user_locale`). '' = the server's `DEFAULT_LANGUAGES` (default `en`). |
+| `languages` | Comma list of language codes (`he,en`), the first their default reply language: the agent's language rule and the transcription prompt are worded for them, and the first one is what their notification summaries, morning briefing and people briefs are written in and what the apps listen in first (`core/user_locale.py`, core migration `m0004_user_locale`). '' = the server's `DEFAULT_LANGUAGES` (default `en`). |
 | `currency` | ISO 4217 code (`ILS`): what money values mean: all of money (transactions, dashboards, savings, tools: `user_locale.format_money` / `money_text`, money's `home_currency`), knowledge's budgets and prices, `{currency}` in a prompt part. '' = the server's `CURRENCY` (default `USD`). Changed by the user on the web Settings → Profile card (`PUT /api/profile`) or with `bin/dana users update --languages / --currency`. |
 | identities | Telegram user ids (`user_telegram`) and tokens (`user_tokens`, with a label, created / last-used) that resolve to this user: one per device, made by pairing (`devices`, docs/devices.md), plus any issued with `bin/dana users tokens issue`. |
 
@@ -133,7 +133,7 @@ work). One mechanism, bound in four places:
   request ends;
 - each background entry point, which takes a `User` and binds it; the
   composers' loops (`wake.wake_watch_loop`, `briefing.fallback_loop`,
-  `briefing.meeting_cards_loop`, `weekly_review.schedule_loop`) go over every
+  `briefing.meeting_cards_loop`) go over every
   user who has the addons the work needs with `core/composers.for_each` (each
   as that user, one failing not stopping the next); the phone's loops (notification retention,
   digest, re-nudge, triage retry (every 5 minutes: the notifications the judge
@@ -198,8 +198,8 @@ rows but no user yet).
 user's Telegram chat (`telegram_chat_id`); without a chat, without a registered
 channel (tests, no bot) or when sending fails it does nothing and returns
 False. The Telegram adapter registers itself (`notify.register_telegram`) when
-it is built; the core never imports it. Reminders, the wake briefing, the
-weekly review and the notification digest use it. Phone push is per user and
+it is built; the core never imports it. Reminders, the wake briefing
+and the notification digest use it. Phone push is per user and
 separate (`addons/phone/push.py`: `await push.send(user, type, data)` /
 `push.notify(user, title, text, …)` reach only that user's devices; nothing
 without the `phone` addon).
@@ -240,7 +240,7 @@ registered.`), so a refusal never says whether someone else has it.
 | Learned phrases | `core/shortcuts.py` `learn` / `match`, `core/session_runner.py` `run_shortcut_background` | never learned; never matched, so the message goes to the model as if no phrase matched (whose different answer then clears the phrase, as any different outcome does) |
 | Chat: the system prompt's addon sections (the home map, About facts, money accounts, an installed addon's) | `core/agent.py` `system_prompt(user, …)` → `registry.prompt_sections(user)` (each active addon's `prompt_section`) | no section (never another user's map, facts or accounts) |
 | Telegram `/memory` (command, buttons, typed input) | `core/telegram_bot.py` `handle_memory`, `handle_memory_callback`, `handle_message` | without `about`: "🧠 Memory isn't set up for you: the About you addon is not connected." |
-| Server code calling a tool function directly with `store.require(user, name)` (accepting a calendar suggestion over HTTP or Now, its undo) | `addons/phone/calls/actions.py` `accept_suggestion` (from `/api/suggestions/{id}/accept`, Now, the weekly review) | `store.NotConnected` → 403 `{"error": "not_connected", "addon": "<addon>"}` from one middleware (`core/auth.py` `addon_middleware`); handlers with a catch-all `except` re-raise it |
+| Server code calling a tool function directly with `store.require(user, name)` (accepting a calendar suggestion over HTTP or Now, its undo) | `addons/phone/calls/actions.py` `accept_suggestion` (from `/api/suggestions/{id}/accept`, Now) | `store.NotConnected` → 403 `{"error": "not_connected", "addon": "<addon>"}` from one middleware (`core/auth.py` `addon_middleware`); handlers with a catch-all `except` re-raise it |
 | Endpoints about the whole server | `core/auth.py` `requires(capability)` | 403 `{"error": "forbidden", "needs": "<capability>"}` |
 
 Not a tool surface (no change): the selection prompt (`request_user_selection`
@@ -262,7 +262,7 @@ Unchanged: `/api/debug/sessions*` (already the caller's own), `/api/usage*`
 design), `/api/app/upload` (guarded by `APP_PUBLISH_TOKEN`, not a user),
 `/api/health` (public liveness). Everything else is a user's data or
 addon and answers for the caller: the Now screen, its check cards,
-`/api/checks`, `/api/search`, `/api/briefing/*`, `/api/review/*`,
+`/api/checks`, `/api/search`, `/api/briefing/*`,
 `/api/signals` (the caller's own events and overview); `/api/phone/*` and `/api/notifications/*`, the caller's
 phone and Inbox; `/api/zones` and `/api/wizard*`, the caller's own zones and
 first-run wizard (every user, no addon needed); `/api/ha/*` (including `POST /api/ha/zones/import`) and the HA
@@ -486,10 +486,7 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
     (docs/watches.md, "What Dana measured itself");
   - exactly one call of the user's own watch, its arguments written in the
     watch, after three approvals and a yes; the tool must allow it and every
-    rule is checked again at each fire (docs/watches.md, "Without asking");
-  - a task Dana offered to take becomes a job on the user's yes, only while the
-    task still says what it said when she offered and no app or others'
-    messages wrote in it (docs/jobs.md, "I can take this one").
+    rule is checked again at each fire (docs/watches.md, "Without asking").
 
   A text sent in the user's name (a prepared answer, a message to a business)
   goes out only on their tap on the whole text. The server keeps the
@@ -526,7 +523,7 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   again, never a task of the mover's inside someone else's list). Either
   check failing refuses it ("You can no longer change this task…") and
   leaves the task as it is. Every other move follows the same rule through
-  `save_task` (HTTP `PUT /api/tasks/{id}`, the weekly review's `move_group`);
+  `save_task` (HTTP `PUT /api/tasks/{id}`);
   nothing else moves items between containers (entries never change project,
   shopping items change list only through the caller's own invitation `use`
   with `move_items`, from their own list, Now only changes status / triggers in
@@ -769,7 +766,7 @@ Rules:
 | `phone` | the Android phone: push, notifications Inbox, calls and suggestions, app icons (files per user under `app-icons/<user id>/`) | none (each device pairs and gets its own token; its push registration is keyed by that device) | none | built in. Devices, push events (one `seq` numbering for the server, each event fetched only by its user), notifications (FTS, rules, summaries, declines, action requests, digest state), calls (uploads, recordings, transcripts, labels, FTS search, processing / reanalysis / backfill as the owner), call and notification suggestions (only their owner's: listed, accepted, dismissed, edited, undone, popped up), context chats on them, the self-check marks `push` / `notification_sync` / `triage`, the calls check and the loops per user; `/api/phone/*`, `/api/notifications/*`, `/api/calls/*` and `/api/suggestions/*` for the caller, 403 `not_connected` without the addon (docs/notifications.md, docs/calls.md) |
 | `homeassistant` | Home Assistant | `host` (an address), `token` | `phone_battery_sensor` (the dashboards' Batteries widget default), `tv_entity` (the TV's media player `tv_open` / `tv_volume` / `control_android_tv` use when not given one; its device's other players are used too) + `tv_channel_command` (an ADB command with `{channel}` for `control_android_tv`'s `watch_channel`, e.g. a TV provider app's deep link; unset: no channel changes); `connector_domains` (default `light, fan, climate, media_player, cover`) and `connector_cover_classes` (default `awning, blind, curtain, shade, shutter, window`): what a connected app's `control_home_device` may run without asking ("Home Assistant" below) | no limits on Dana's side: whatever the token can do. Everything per connection: REST / WebSocket clients, zones, states cache, home map, media players' details. Tools, `/api/ha/*` (zone import included), the HA camera proxies (which also need `cameras`): the caller's connection, 403 `not_connected` without it |
 | `whatsapp` | WAHA | `url` (an address), `api_key` (optional), `session` (a name, not one another user's connection uses) | none | account: the session's WhatsApp id, learned from WAHA (routes inbound events, see "Inbound"). Tools, name maps, "me", dedupe, saved contacts (`whatsapp_contacts`) and the images its tools save per connection / user (docs/whatsapp.md). No HTTP endpoint of its own besides the inbound webhook |
-| `calendar` | Google Calendar | `refresh_token` (from the Google sign-in, "Google account") | `calendar_id` (`primary`): where new events go, `selected_calendars` (none): ids of the calendars shown and searched (none chosen: `calendar_id`) | OAuth client id/secret are server-wide. The tools take a calendar by name or ID (default: `calendar_id` for writes, the selected ones for `search_calendar`), times as `YYYY-MM-DDTHH:MM` (the user's zone) or `YYYY-MM-DD` (all day; an end names the last day); `search_calendar` defaults to today + 30 days (with a query: a year back and ahead) and cuts descriptions; `update_event` with only a new start keeps the event's length. Tools, `/api/calendar/*`, undo of events, accepting an event suggestion and the composers' calendar reads (Now, briefing, meeting cards, weekly review, the `calendar` self-check) use the acting user's connection; credentials (access token) and today's events cached per connection; 403 `not_connected` without it. No sharing on Dana's side: calendars Google shares with a user show through their own account (docs/now.md). Watches: `calendar.event.starting` (`addons/calendar/event_types.py`, the `starting` job every minute) is emitted once per event start per user about 10 minutes before a timed event (not all-day, started or declined ones) with `{event_id, title, start, end (local ISO), location, attendees (comma-joined, without the user), minutes_before, description (short, plain)}`; the next hour is read per connection every 5 minutes; each emit is claimed in `calendar_starting` (user, event id, start: once across restarts, again for a moved event), whose rows are its history (pruned after 30 days) |
+| `calendar` | Google Calendar | `refresh_token` (from the Google sign-in, "Google account") | `calendar_id` (`primary`): where new events go, `selected_calendars` (none): ids of the calendars shown and searched (none chosen: `calendar_id`) | OAuth client id/secret are server-wide. The tools take a calendar by name or ID (default: `calendar_id` for writes, the selected ones for `search_calendar`), times as `YYYY-MM-DDTHH:MM` (the user's zone) or `YYYY-MM-DD` (all day; an end names the last day); `search_calendar` defaults to today + 30 days (with a query: a year back and ahead) and cuts descriptions; `update_event` with only a new start keeps the event's length. Tools, `/api/calendar/*`, undo of events, accepting an event suggestion and the composers' calendar reads (Now, briefing, meeting cards, the `calendar` self-check) use the acting user's connection; credentials (access token) and today's events cached per connection; 403 `not_connected` without it. No sharing on Dana's side: calendars Google shares with a user show through their own account (docs/now.md). Watches: `calendar.event.starting` (`addons/calendar/event_types.py`, the `starting` job every minute) is emitted once per event start per user about 10 minutes before a timed event (not all-day, started or declined ones) with `{event_id, title, start, end (local ISO), location, attendees (comma-joined, without the user), minutes_before, description (short, plain)}`; the next hour is read per connection every 5 minutes; each emit is claimed in `calendar_starting` (user, event id, start: once across restarts, again for a moved event), whose rows are its history (pruned after 30 days) |
 | `contacts` | Google Contacts | `refresh_token` (from the Google sign-in) | none | a copy of the user's contacts, synced in the background (`CONTACTS_SYNC_MINUTES`) and deleted on disconnect; search / read tools, `add_contact` / `update_contact` ask first; fills the user's people and names unknown callers (docs/contacts.md) |
 | `gmail` | Gmail | `refresh_token` (from the Google sign-in) | none | account: the mailbox address. Chat tools only (`Addon(realtime=False)`: not offered or run in realtime voice), but the sends, offered there and handed to the chat for the card; sending asks first, other changes have Undo; reading tools are `untrusted_result`; no mail is stored. Watches: `gmail.email.received` from the inbox's history every minute (the `inbox` job; `gmail_inbox` / `gmail_received`: docs/gmail.md, "New mail for watches") |
 | `telegram_account` | the user's own Telegram account (Telethon) | `session` (from the QR sign-in, `/telegram/connect`) | none | account: the Telegram name and @username. The app (`TELEGRAM_API_ID` / `TELEGRAM_API_HASH`) is server-wide. Reading tools `untrusted_result`; one write, `send_telegram_message(chat, text)`, to any chat the account sees, asking first (`confirm`); chat only (`realtime=False`) but the send, offered in voice and handed to the chat; nothing is marked read; one client per connection (docs/telegram-account.md) |
@@ -1080,7 +1077,7 @@ facts and people are not shareable. Built: task lists, shopping lists, projects.
   to a shared list belongs to the list's owner and records who added it;
   deleting a shared list moves its tasks to the owner's General list and ends
   its shares; unsharing hides the list and its tasks again. Moving a task to
-  another list (tool, HTTP, weekly review, and the undo of a move) needs
+  another list (tool, HTTP, and the undo of a move) needs
   `edit` on both lists and gives the task to the target list's owner.
 - **Names.** When a name is ambiguous between an own item and a shared one,
   the user's own item wins (lookups, `add_task(group=…)`, `share_item`, which
@@ -1188,7 +1185,7 @@ Sessions and the `main` thread (the wire id stays `main`), runs, pending
 approvals, undo entries, learned phrases, usage rows, About-you facts and the
 learner, people, tasks, shopping lists, projects, calls, notifications and
 rules, phone devices and events, zones, the first-run wizard's progress,
-briefings, weekly reviews, Now, live activities (`docs/live.md`: rows keyed by user, add-on and key; hooks run only for add-ons active for that user), tokens of no device (listed and revoked on the Devices page by their owner or a `manage_users` admin), self-checks of that user's addons. Another user's ids answer 404.
+briefings, Now, live activities (`docs/live.md`: rows keyed by user, add-on and key; hooks run only for add-ons active for that user), tokens of no device (listed and revoked on the Devices page by their owner or a `manage_users` admin), self-checks of that user's addons. Another user's ids answer 404.
 
 In detail: sessions and `main`, runs, pending approvals, undo entries,
 learned phrases, usage rows and the Now screen's approval cards (see "The
@@ -1209,7 +1206,7 @@ retention, startup resume, the backfill, the calls self-check); their Home
 Assistant (tools, endpoints, zones, home map); their WhatsApp (tools, caches, saved contacts, inbound
 voice notes); their Google Calendar (tools,
 `/api/calendar/*`, the selected calendars, event undo, today's events in Now,
-the briefing, meeting cards, the weekly review, the `calendar` self-check);
+the briefing, meeting cards, the `calendar` self-check);
 their Frigate (every camera endpoint and its caches). Saved images
 (`/api/images/*`) belong to the user they were saved for. The composers
 (`core/composers.py`): the Now screen (items per addon, hidden cards
@@ -1217,12 +1214,11 @@ their Frigate (every camera endpoint and its caches). Saved images
 user and date, the raw signal mark, the check in flight; needs `phone` and
 `homeassistant`), the briefing (`briefings` per user and date; for `phone`,
 or a Telegram chat and an addon with something to say), meeting cards
-(`calendar` + `phone`), the weekly review (`weekly_reviews.user_id`;
-`tasks`), search (own and shared items), the self-checks (per user, ignore
+(`calendar` + `phone`), search (own and shared items), the self-checks (per user, ignore
 per user), context chats and the dashboards (a device token reads only its own; a user who may manage the device reads and edits it, a managing admin gets the layout with each widget's data withheld as `private`; any other id answers 404) — each from
 the user's connected addons only (a missing addon adds nothing; an action
-needing it is 403 `not_connected`; the polled `/api/briefing/today` and
-`/api/review/latest` answer null). Every prompt is written for its user from
+needing it is 403 `not_connected`; the polled `/api/briefing/today`
+answers null). Every prompt is written for its user from
 their profile (`core/user_profile.for_user`, see "User"); Dana's instructions
 hold only the parts of the addons they have (see "Addon").
 
@@ -1232,7 +1228,7 @@ each kind is told, how many a day; docs/speak.md), the calls a watch may make
 without asking (`standing`), how they write (`style_*`), their matters
 (`matters`, `matter_*`), when to leave (`travel_*`), the pages they follow
 (`pages`; two users of one page share only the fetch, half an hour in memory)
-and the tasks Dana offered to take (`job_offers`) are per user too, and go with
+are per user too, and go with
 them: every table by its `user_id`, and the marks core keeps by name
 (`system_marks`, `speak:<user id>:…`) in `users.remove`. Turning an add-on off
 deletes the messages' text it kept and what it still wanted to say; what the user

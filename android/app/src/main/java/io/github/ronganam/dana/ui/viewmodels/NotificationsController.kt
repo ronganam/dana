@@ -295,9 +295,9 @@ class NotificationsController(
 
     /**
      * Dismiss [ids] now (optimistic). Returns an undo action for the snackbar.
-     * With [dismissSuggestions] their pending suggestions go too. [first]: told to the server before it.
+     * [first]: told to the server before it.
      */
-    fun dismiss(ids: Collection<String>, dismissSuggestions: Boolean = false, first: suspend () -> Unit = {}): () -> Unit {
+    fun dismiss(ids: Collection<String>, first: suspend () -> Unit = {}): () -> Unit {
         val idSet = ids.toSet()
         if (idSet.isEmpty()) return {}
         val before = _items.value
@@ -306,19 +306,14 @@ class NotificationsController(
         _items.value = before.filterNot { it.id in idSet }
         _snoozed.value = _snoozed.value.filterNot { it.id in idSet }
         _counts.value = recount(_items.value, _counts.value)
-        val suggestionsBefore = _suggestions.value
-        if (dismissSuggestions) {
-            _suggestions.value = suggestionsBefore.filterNot { it.fromNotification && it.sourceId in idSet }
-        }
         idSet.forEach { id ->
             (appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
                 .cancel("alert:$id".hashCode())
         }
-        if (dismissSuggestions) reconcileSuggestionNotifications()
         ctx.scope.launch {
             try {
                 first()
-                val keys = ctx.api.notifications.setStatus(idSet.toList(), "dismissed", dismissSuggestions = dismissSuggestions)
+                val keys = ctx.api.notifications.setStatus(idSet.toList(), "dismissed")
                 DanaNotificationListener.cancel(keys)
                 onChanged()
             } catch (e: CancellationException) {
@@ -326,7 +321,6 @@ class NotificationsController(
             } catch (e: Exception) {
                 back(idSet)
                 _items.value = (_items.value + removed).sortedByDescending { it.postedAt }
-                _suggestions.value = suggestionsBefore
                 _counts.value = recount(_items.value, _counts.value)
                 ctx.messages.post("Couldn't dismiss: ${ctx.texts.reason(e)}")
             }
@@ -460,7 +454,6 @@ class NotificationsController(
             try {
                 val result = ctx.api.calls.accept(s.id, overrides)
                 _suggestions.value = _suggestions.value.filterNot { it.id == s.id }
-                dropEmbedded(setOf(s.id))
                 reconcileSuggestionNotifications()
                 val title = io.github.ronganam.dana.ui.components.isolate(s.title)
                 ctx.messages.post(if (result.kind == "event") "Added $title to your calendar" else "Added $title")
@@ -483,7 +476,6 @@ class NotificationsController(
         val ids = list.map { it.id }.toSet()
         val before = _suggestions.value
         _suggestions.value = before.filterNot { it.id in ids }
-        dropEmbedded(ids)
         reconcileSuggestionNotifications()
         ctx.scope.launch {
             try {
@@ -501,10 +493,4 @@ class NotificationsController(
 
     private fun reconcileSuggestionNotifications() =
         SuggestionsReceiver.reconcile(appContext, _suggestions.value.map { it.id }.toSet())
-
-    private fun dropEmbedded(ids: Set<String>) {
-        _items.value = _items.value.map { n ->
-            if (n.suggestions.any { it.id in ids }) n.copy(suggestions = n.suggestions.filterNot { it.id in ids }) else n
-        }
-    }
 }

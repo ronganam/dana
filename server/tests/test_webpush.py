@@ -192,10 +192,9 @@ async def test_send_and_routing() -> None:
             check("Robin chose briefings on his browser: it goes there too",
                   out.get("webpush") is True and service.got[-1][0] == "/robin"
                   and robin_browser.read(service.got[-1][2])["title"] == "Sunny", out)
-            check("a briefing opens the full-screen briefing; a review the review",
+            check("a briefing opens the full-screen briefing",
                   robin_browser.read(service.got[-1][2])["url"] == "/#briefing"
-                  and webpush.render("notify", {"title": "Hi", "text": "x"})["url"] == "/"
-                  and webpush.render("weekly_review", {"headline": "A calm week"})["url"] == "/#review")
+                  and webpush.render("notify", {"title": "Hi", "text": "x"})["url"] == "/")
 
             short_card = {"title": "Send a message to Noa", "question": "Send a message to Noa?", "body": "On my way",
                           "body_label": "Message", "facts": [], "yes": "Send", "no": "Don't send"}

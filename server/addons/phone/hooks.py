@@ -9,7 +9,7 @@
   while the user slept once they are up (``push.release_held``);
 - every hour: suggestions whose moment passed, or pending for ``SUGGESTION_EXPIRE_DAYS`` (14), to the
   dismissed list; every 5 minutes: the open loops' tick (``loops_hooks.py``,
-  with their Now section, briefing and weekly-review sections);
+  with their Now section and briefing section);
 - ``tasks.task.created``: pending suggestions of the same errand fold into the new task (``known.py``),
   and the needs-you notifications of the last two days are checked against it (``tracked.py``);
 - ``tasks.task.completed``: the notifications tracked on the task are dismissed and the pending
@@ -54,7 +54,7 @@ from core.notify import Message
 from core.text import mentions_amount
 from core.users import User
 from addons.phone import (agent_sessions, known, loops, loops_hooks as _loops_hooks, now_cards as _now_cards,  # noqa: F401
-                          push, reminder_group, signals as phone_signals, suggestions as phone_suggestions, tracked)
+                          push, reminder_group, signals as phone_signals, tracked)
 from addons.phone.addon import addon
 from addons.phone.calls import (actions as suggestion_actions, chat as phone_chat,
                                 processing as calls_processing, retention as calls_retention, store as calls_store)
@@ -65,8 +65,7 @@ from addons.phone.notifications import (digest, escalation, format as notif_form
                                         voice as notification_voice, whatsapp as notification_whatsapp)
 
 logger = logging.getLogger(__name__)
-SUGGESTION_DAYS = int(os.getenv("REVIEW_SUGGESTION_DAYS", "7"))
-# Pending suggestions this old go to the dismissed list (after the weekly review asked about them).
+# Pending suggestions this old go to the dismissed list.
 SUGGESTION_EXPIRE_DAYS = float(os.getenv("SUGGESTION_EXPIRE_DAYS", "14"))
 
 PUSH_FETCH_HOURS = float(os.getenv("CHECK_PUSH_FETCH_HOURS", "24"))
@@ -248,7 +247,7 @@ async def live_action(user: User, current: live.Current, action: str, choice: st
     return None
 
 
-# --- Briefing & weekly review ---------------------------------------------------------------
+# --- Briefing -------------------------------------------------------------------------------
 
 @addon.briefing("calls", rank=42)
 def briefing_calls(user: User, ctx: BriefingContext) -> Optional[Section]:
@@ -266,36 +265,6 @@ def briefing_calls(user: User, ctx: BriefingContext) -> Optional[Section]:
     if not today:
         return None
     return Section({"today": today[:5]}, points=[f"From a call: {t['title']} (today)" for t in today[:2]])
-
-
-@addon.review("phone", title="Old suggestions")
-def review_suggestions(user: User, ctx: BriefingContext) -> Section:
-    vis, vis_args = phone_suggestions.visible_sql(user)
-    with connection() as conn:
-        rows = conn.execute(
-            f"SELECT s.id, s.kind, s.payload, s.created_at FROM call_suggestions s WHERE s.status = 'pending' AND {vis} "
-            "ORDER BY s.created_at", vis_args).fetchall()
-    items = []
-    for s in rows:
-        age = helpers.age_days(s["created_at"], ctx.now)
-        if age is not None and age >= SUGGESTION_DAYS:
-            p = cards.loads(s["payload"], {})
-            items.append({"ref": s["id"], "type": "suggestion", "title": p.get("title") or "Suggestion",
-                          "why": "old_suggestion", "facts": [f"pending {age} days", f"a {s['kind']}"],
-                          "due_date": p.get("due_date")})
-    return Section(items=items)
-
-
-@addon.review_action("suggestion", ("accept", "dismiss", "keep"), primary=False)
-async def apply_review_suggestion(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                                  today: datetime.date) -> str:
-    ref = item["ref"]
-    if action == "accept":
-        res = await suggestion_actions.accept_suggestion(user, ref)
-        return str(res.get("result_ref") or "accepted")
-    if not suggestion_actions.dismiss_suggestion(user, ref):
-        raise LookupError("suggestion is no longer pending")
-    return "dismissed"
 
 
 # --- Context chats --------------------------------------------------------------------------

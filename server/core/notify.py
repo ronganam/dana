@@ -52,7 +52,7 @@ WEBPUSH = "webpush"
 # The kinds a person can choose where they go (Settings → Notifications), with their words.
 KINDS = (("dana_reply", "Answers and questions from Dana"), ("reminder", "Reminders"),
          ("notify", "Messages from Dana and add-ons"), ("briefing", "Morning briefing"),
-         ("weekly_review", "Weekly review"), ("context_card", "Before a meeting"))
+         ("context_card", "Before a meeting"))
 KIND_NAMES = tuple(k for k, _ in KINDS)
 GLANCE_DEFAULT = ("reminder", "notify")
 # One reminder of a ``reminder`` message: the fields every one has, and those a watch's adds.
@@ -325,7 +325,7 @@ async def send(user: User, message: Message) -> Dict[str, bool]:
         if isinstance(result, BaseException):
             logger.error(f"Channel {name} failed for user {user.id}: {result}")
         out[name] = result is True
-    told = [message.data]                  # and each thing of a push that tells several (the review's ``items`` is a number)
+    told = [message.data]                  # and each thing of a push that tells several
     for name in ("reminders", "items"):
         several = message.data.get(name)
         told += [d for d in several if isinstance(d, dict)] if isinstance(several, list) else []

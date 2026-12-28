@@ -12,6 +12,13 @@
     <string name="channel_know">Good to know</string>
     <string name="channel_know_description">Everything else Dana tells you, in one silent notification</string>
     <string name="good_to_know">Good to know</string>
+    <string name="dana_suggests">Dana suggests</string>
+    <string name="idea_one">Suggestion</string>
+    <string name="channel_ideas_description">What Dana thinks is worth doing, a few times a day, the first step ready</string>
+    <string name="idea_later">Later</string>
+    <string name="idea_no">No</string>
+    <string name="idea_unreachable">Can\'t reach Dana. Nothing was done.</string>
+    <string name="idea_no_word">Dana didn\'t say whether it was done. Look before you do it again.</string>
     <string name="good_to_know_many">Good to know · %1$d</string>
     <string name="good_to_know_more">and %1$d more</string>
     <plurals name="needs_you">

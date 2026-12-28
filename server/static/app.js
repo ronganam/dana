@@ -18,6 +18,7 @@
  *   app-thread.js    the shared conversation's memory line (pure, tested by test_web_thread.mjs)
  *                    and the open chat's cost
  *   app-chat.js      the Chat screen and its chats sidebar
+ *   app-ideas.js     what Dana suggests, a page of the Day: DanaIdeas (tested by test_web_ideas.mjs)
  *   app-now-core.js  the Day's pure part: DanaNow (tested by test_web_now.mjs)
  *   app-now.js       the Day, the screen the app opens on
  *   app-live-core.js live activities' pure part: DanaLive (tested by test_web_live.mjs)
@@ -27,9 +28,9 @@
  *   addon-screen.js  the screens add-ons describe as data, `/screens/<addon>/<id>` (tested by test_web_screens.mjs)
  *   app.js           this file, last
  * index.html loads them in this order, `defer`, before the self-contained core screens (moments.js with
- * moments-core.js, briefing.js, review.js,
+ * moments-core.js, briefing.js, today.js,
  * usage.js, addons.js, profile.js, devices.js, household.js, demo.js, zones.js, llm.js, backups.js): Chat is open and window.danaSwitchTab is set before any of those asks
- * for its own tab (`#review`, `#addons`). While it loads, a script only uses what the scripts before it
+ * for its own tab (`#briefing`, `#addons`). While it loads, a script only uses what the scripts before it
  * declared; functions may call any of them later. Addon pages are not listed here: each addon ships its
  * own from its web/ folder (server/docs/writing-an-addon.md, "Pages"). A new shell file goes in
  * index.html and in sw.js's SHELL list.
@@ -40,6 +41,7 @@
 // ══════════════════════════════════════════════════════════════════════
 if (routeOf(location.pathname, location.hash) === "chat") openScreen("chat", routeArgOf(location.pathname, location.hash));   // "/chat/<id>": that chat
 else if (window.DanaScreens?.here()) openScreen("screens", window.DanaScreens.here());   // "/screens/<addon>/<id>"
+else if (window.DanaIdeas.here() !== null) window.DanaIdeas.open(window.DanaIdeas.here());   // "/ideas", "/ideas/<id>": a page of the Day
 else switchTab("now");
 refreshIcons();
 startPanels();

@@ -11,22 +11,19 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
@@ -34,19 +31,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.ronganam.dana.data.models.CallSuggestion
-import io.github.ronganam.dana.data.notifications.AppIcons
 import io.github.ronganam.dana.ui.components.*
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.theme.ThemeSettings
 import io.github.ronganam.dana.ui.theme.edgeToEdge
 import io.github.ronganam.dana.ui.viewmodels.Texts
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Pops up when new suggestions come from something that just happened (a call
@@ -242,7 +236,7 @@ private fun SuggestionsPopupScreen(
             Spacer(Modifier.height(4.dp))
             Text(
                 heading ?: list?.firstOrNull()?.let { s ->
-                    if (s.fromNotification) "From ${s.source?.contact ?: "a notification"}" else "From the call with ${s.source?.contact ?: "someone"}"
+                    "From the call with ${s.source?.contact ?: "someone"}"
                 } ?: "",
                 style = MaterialTheme.typography.headlineSmall.copy(textDirection = TextDirection.Content)
             )
@@ -264,8 +258,8 @@ private fun SuggestionsPopupScreen(
                             item(key = "source") {
                                 SuggestionSourceBlock(
                                     suggestion = first,
-                                    icon = { SourceIcon(first, 36.dp) },
-                                    onOpen = if (!first.fromNotification && first.callId.isNotEmpty()) ({ onOpenCall(first.callId) }) else null
+                                    icon = { SourceIcon(36.dp) },
+                                    onOpen = if (first.callId.isNotEmpty()) ({ onOpenCall(first.callId) }) else null
                                 )
                             }
                         }
@@ -311,17 +305,8 @@ private fun SuggestionsPopupScreen(
 }
 
 @Composable
-private fun SourceIcon(s: CallSuggestion, size: Dp) {
-    val ctx = LocalContext.current.applicationContext
-    val pkg = s.source?.packageName?.takeIf { s.fromNotification }
-    val icon by produceState<ImageBitmap?>(null, pkg) {
-        value = pkg?.let { withContext(Dispatchers.IO) { AppIcons.load(ctx, it) } }?.asImageBitmap()
-    }
-    val bmp = icon
-    if (bmp != null) {
-        Image(bmp, contentDescription = null, modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)))
-    } else {
-        Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center) { Text(if (s.fromNotification) "🔔" else "📞") }
-    }
+private fun SourceIcon(size: Dp) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center
+    ) { Icon(Icons.Filled.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(size * 0.5f)) }
 }

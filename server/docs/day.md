@@ -8,7 +8,7 @@ No model call: a line is plain reads (about 50 ms on a real year of data), built
 
 ```json
 {"day": "2026-12-15",
- "queue": {"first": ["notif:…", "task:…"], "rest": ["review:…"]},
+ "queue": {"first": ["notif:…", "task:…"], "rest": ["money:…"]},
  "needs": {"count": 2, "items": [{"key": "notif:…", "card": "notif:…", "title": "Reply to Gal", …}]}, "know": {"count": 1, "ids": ["…"], "open": "/screens/essentials/told", "lines": [{"title": "…"}]},
  "briefing": {"date": "2026-12-15", "headline": "…", "points": 4},
  "earlier": {"count": 5, "summary": "Dana did 2 things, 1 call", "entries": [Entry]},
@@ -16,13 +16,13 @@ No model call: a line is plain reads (about 50 ms on a real year of data), built
  "ahead": [Point],
  "anytime": [LineItem],
  "tomorrow": {"date": "2026-12-16", "count": 3, "items": [LineItem], "first": "09:30 Stand-up", "open": false},
- "someday": {"count": 18, "late": 3, "suggestion": Card},
+ "someday": {"count": 18, "late": 3},
  "calendar": true,
  "track": {"date": "2026-12-15", "today": true, "from": "…T17:00+02:00", "to": "…T23:00+02:00", "blocks": [Block], "free": [Free]},
  "moment": {"tone": "event", "scene": "event", "title": "Dentist at 17:00", "text": "Room 4", "until": "…", "block": "…"}}
 ```
 
-A client that does not know `line` keeps working: every older key of the payload is still there. A payload without `line` (an older server) is drawn from the older keys. `null`: `briefing` not made, `tomorrow` with nothing in it, `someday` with no such reminder or no tasks add-on, `suggestion` none today.
+A client that does not know `line` keeps working: every older key of the payload is still there. A payload without `line` (an older server) is drawn from the older keys. `null`: `briefing` not made, `tomorrow` with nothing in it, `someday` with no such reminder or no tasks add-on.
 
 **The day turns at 04:00** (`routine.DAY_START`): at one in the morning it is still the evening before, "tomorrow" is the day after the user sleeps, and `day` says which day it is.
 
@@ -38,7 +38,7 @@ A client that does not know `line` keeps working: every older key of the payload
 | A security notice · any other app's notice | 12 h · 3 h |
 | A call's suggestion | 12 h |
 | Open loops | only while one is due, looks done or has an answer ready to send; what others owe, on its day and the next |
-| The weekly review, savings, the model budget, watch offers, people proposals | never: they wait |
+| Savings, the model budget, watch offers, people proposals | never: they wait |
 
 Nothing expires for good: what stopped asking is in `rest`, under "can wait". A task Dana closed herself is not a question: it is an entry of `earlier` with "Not done".
 
@@ -54,9 +54,9 @@ A reminder with two moments shows at the first. A moment is placed by the user's
 
 **Usual times** (`core/routine.py`). The raw place transitions cannot be averaged: a phone that lost its position "leaves" work at five in the morning. Each earlier day counts once, with the transition that ended its longest stay (or absence); the usual time is the median over the last 28 days of the same kind (work day or weekend), from three such days. It is *said* only when it was true within an hour on at least 60% of at least four days.
 
-### Someday
+### Without a time
 
-Most reminders are made without a time. `someday.count` is how many have no moment (or a moment long passed); `suggestion` is one Now card a day, `someday:<task id>`, with the next natural moment for it (`addons/tasks/moments.py`): `accept` gives it that moment (with Undo, not counted as put off), `later` ("Not today") leaves it for a week, `drop` deletes it (Undo). Only while at most two cards ask, between 09:00 and 22:00; once one is answered, none until tomorrow. One that is months old or was put off five times asks "Still want it?". The user's own "Someday" list is never offered.
+Most reminders are made without a time. `someday.count` is how many have no moment (or a moment long passed), `late` how many of them had a day that passed; of the user's own "Someday" list none is brought up. They are shown as one quiet line that opens Reminders, and those that fit a free time of the track are its `fits`.
 
 ### Track
 
@@ -84,10 +84,11 @@ The same parts, names and order on the phone and the web; the tokens and compone
 
 1. **The sentence** (`moment`) over its scene, with the date. A tap opens what it is about. When its card was answered or its `until` passed before a refresh, the client says what comes next from the track.
 2. **What needs you**, only when something does: one row, "3 things need you", who or what, the first letters of the people. The number is the one in the phone's notifications and on the watch (`docs/shade.md`). It opens a page: approvals whole, the first other card open with its buttons, the rest one line each.
-3. **The track** (`track`): the hours, a block for what takes time, a point for what does not, free time as an area with its length and what could go in it. "Tomorrow" is written over it when `today` is false.
-4. **Quiet lines**, each only when it holds something, each opening its page: Going on (live activities and jobs that only run), Any time today (`anytime` and moments without a time), the briefing, N good to know (`know`; gone once opened), N can wait (`rest` and `quiet`), Tomorrow, Earlier (`earlier`, with Undo), Without a time (`someday`), and on the web Home (the pinned controls).
+3. **Dana suggests** (`ideas`, absent when there is none), one row: the first idea, how many more, a dot while one is new. It opens the ideas (`docs/looks.md`), the first whole with its step and buttons, the others one line each. When nothing needs the user it is the row the eye starts at.
+4. **The track** (`track`): the hours, a block for what takes time, a point for what does not, free time as an area with its length and what could go in it. "Tomorrow" is written over it when `today` is false.
+5. **Quiet lines**, each only when it holds something, each opening its page: Going on (live activities and jobs that only run), Any time today (`anytime` and moments without a time), the briefing, N good to know (`know`; gone once opened), N can wait (`rest` and `quiet`), Tomorrow, Earlier (`earlier`, with Undo), Without a time (`someday`), and on the web Home (the pinned controls).
 
-**The pages** open beside the day where two panes fit (the phone unfolded, the web from 720 px of room), over it where not. With nothing picked, the second pane shows what needs you, or the next thing on the track, "Could go in your free time" and "Good to know". The page of a block says when and where, opens its `ref` and asks Dana about it; a free time's page lists reminders without a time, each with "At 14:30", which gives it that time (with Undo).
+**The pages** open beside the day where two panes fit (the phone unfolded, the web from 720 px of room), over it where not. With nothing picked, the second pane shows what needs you, else what Dana suggests, or the next thing on the track, "Could go in your free time" and "Good to know". The page of a block says when and where, opens its `ref` and asks Dana about it; a free time's page lists reminders without a time, each with "At 14:30", which gives it that time (with Undo).
 
 Not on it: Dana's own setup (Settings says it, with its count) and the hidden cards (Settings → Hidden cards; `GET /api/now/hidden`).
 

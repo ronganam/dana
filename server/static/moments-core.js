@@ -1,8 +1,6 @@
-/* The full-screen moments' pure part: the morning briefing (static/briefing.js) and the weekly review
- * (static/review.js). No DOM here: what each page shows, worked out from the server's payloads
- * (GET /api/briefing/today, GET /api/review/latest; server/docs/web-design.md, "Moments"), and the routes that
- * open them (`#briefing`, `#review`: the pushes' click URLs, core/webpush.py).
- * Exposes globalThis.DanaMoments; tested by tests/test_web_moments.mjs.
+/* The morning briefing's pure part (static/briefing.js). No DOM here: what the page shows, worked out from the server's
+ * payload (GET /api/briefing/today; server/docs/web-design.md, "Moments"), and the route that opens it (`#briefing`:
+ * the push's click URL, core/webpush.py). Exposes globalThis.DanaMoments.
  */
 (function (root) {
   "use strict";
@@ -13,7 +11,6 @@
   const HEBREW = /[֐-׿]/;
 
   const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + "s")}`;
   const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
   const dayOf = (s) => {
     if (!isDay(s)) return null;
@@ -27,12 +24,6 @@
     return d ? `${DAYS[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` : "";
   }
 
-  /** "Mon 14 Dec" for a YYYY-MM-DD; "" when it does not read. */
-  function shortDate(day) {
-    const d = dayOf(day);
-    return d ? `${DAYS[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)}` : "";
-  }
-
   /** YYYY-MM-DD of a local Date. */
   function isoDay(date) {
     const d = date instanceof Date ? date : new Date(date);
@@ -40,18 +31,10 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
   }
 
-  /** YYYY-MM-DD `n` days after `day`. */
-  function addDays(day, n) {
-    const d = dayOf(day);
-    if (!d) return "";
-    d.setUTCDate(d.getUTCDate() + n);
-    return d.toISOString().slice(0, 10);
-  }
-
   // ======================= Routes =======================
 
-  /** The screen a URL or a hash opens: "#briefing" → {screen: "briefing", arg: null}, "/#review" → {screen:
-   *  "review", arg: null}, "/#chat" → {screen: "chat"}; null for none ("/", ""). */
+  /** The screen a URL or a hash opens: "#briefing" → {screen: "briefing", arg: null},
+   *  "/#chat" → {screen: "chat"}; null for none ("/", ""). */
   function route(url) {
     const s = String(url || "");
     const hash = s.includes("#") ? s.slice(s.indexOf("#")) : "";
@@ -60,7 +43,7 @@
     return { screen: m[1], arg: m[1] === "briefing" ? null : m[2] || null };
   }
 
-  /** The hash a moment shows while open ("#briefing", "#review"). */
+  /** The hash a moment shows while open ("#briefing"). */
   const hashOf = (screen) => `#${screen}`;
 
   // ======================= Morning briefing =======================
@@ -239,279 +222,12 @@
     };
   }
 
-  // ======================= Weekly review =======================
-
-  const LABELS = {
-    complete: "Mark done", reschedule: "Give it a new date", delete: "Delete", move_group: "Move to another list", keep: "Keep as is",
-    remind_at_moment: "Remind me at a good moment", to_project: "Make it a project note",
-    someday: "Someday (no date)", break_down: "Break it down",
-    target: "Set a monthly target", done: "Mark done",
-    accept: "Accept", dismiss: "Dismiss", reach_out: "Remind me to reach out", snooze: "Snooze until…",
-  };
-  const ICONS = {
-    complete: "circle-check", done: "circle-check", reschedule: "calendar-clock", delete: "trash-2", move_group: "folder-input", keep: "minus",
-    remind_at_moment: "clock", to_project: "folder", someday: "moon", break_down: "list-checks", accept: "plus", dismiss: "x", reach_out: "message-square",
-    snooze: "alarm-clock", target: "target",
-  };
-  // The actions that take a date (snooze: until when; the rest: the new due date).
-  const DATED = ["reschedule", "reach_out", "snooze"];
-
-  const actionLabel = (a) => LABELS[a] || cap(String(a || "").replace(/_/g, " "));
-  const actionIcon = (a) => ICONS[a] || "circle";
-
-  /** The change a proposal makes, in words, for its one control: "Move to Mon 14 Dec", "Move to Work",
-   *  "Snooze until Mon 21 Dec", "Remind me Mon 14 Dec", "Mark done", "Keep as is". */
-  function changeLabel(it) {
-    const a = it && it.action;
-    const when = shortDate(it && it.due_date);
-    if (a === "reschedule") return when ? `Move to ${when}` : "New date";
-    if (a === "snooze") return when ? `Snooze until ${when}` : "Snooze for two weeks";
-    if (a === "reach_out") return when ? `Remind me ${when}` : "Remind me";
-    if (a === "move_group") return it.group ? `Move to ${it.group}` : "Move";
-    if (a === "accept") return it.type === "person_proposal" ? "Save it" : it.type === "suggestion" ? "Add it" : "Accept";
-    return { keep: "Keep", remind_at_moment: "Good moment", to_project: "Project note", someday: "Someday" }[a || "keep"] || actionLabel(a);
-  }
-
-  /** What Dana does with one item, as a line under its name: "Moves to Mon 14 Dec", "Gets a first step". */
-  function willDo(it) {
-    if (!isOn(it)) return "Stays as it is";
-    const when = shortDate(it.due_date);
-    switch (it.action) {
-      case "reschedule": return when ? `Moves to ${when}` : "Gets a new date";
-      case "reach_out": return `Dana reminds you to reach out${when ? ` on ${when}` : ""}`;
-      case "snooze": return when ? `Snoozed until ${when}` : "Snoozed";
-      case "move_group": return `Moves to ${it.group || "another list"}`;
-      case "remind_at_moment": return "Comes back at a good moment";
-      case "to_project": return "Becomes a project note";
-      case "someday": return "Moves to Someday";
-      case "break_down": return "Gets a first step";
-      case "complete": return "Gets marked done";
-      case "done": return "Gets closed";
-      case "delete": return "Will be deleted";
-      case "dismiss": return "Gets dismissed";
-      case "target": return "Gets a monthly target";
-      case "accept": return it.type === "person_proposal" ? "Gets saved" : it.type === "suggestion" ? "Gets added" : "You're going for it";
-      default: return changeLabel(it);
-    }
-  }
-
-  /** A fact in words: "due 2026-12-02 (10 days ago)" → "Due Wed 2 Dec (10 days ago)". */
-  const factWords = (f) => cap(String(f || "").trim().replace(/\d{4}-\d{2}-\d{2}/g, (d) => shortDate(d) || d));
-
-  /** An item's facts in one line. */
-  const factsLine = (it) => list(it && it.facts).map(factWords).join(" · ");
-
-  const ORDER = ["reschedule", "remind_at_moment", "reach_out", "break_down", "complete", "done", "move_group", "to_project", "someday", "accept", "dismiss", "snooze"];
-
-  /** What Dana does the same way to `n` things: "Give 3 reminders new dates". */
-  function verbTitle(action, type, n) {
-    const many = n !== 1;
-    const them = type === "task" ? (many ? `${n} reminders` : "a reminder") : many ? `${n} things` : "one thing";
-    switch (action) {
-      case "reschedule": return many ? `Give ${them} new dates` : `Give ${them} a new date`;
-      case "complete": return `Mark ${them} done`;
-      case "move_group": return many ? `Move ${them} to other lists` : `Move ${them} to another list`;
-      case "remind_at_moment": return `Bring back ${them} at a good moment`;
-      case "to_project": return many ? `Turn ${them} into project notes` : `Turn ${them} into a project note`;
-      case "someday": return `Move ${them} to Someday`;
-      case "break_down": return `Find a first step for ${them}`;
-      case "reach_out": return `Remind you to reach out to ${many ? `${n} people` : "someone"}`;
-      case "snooze": return `Snooze ${them}`;
-      case "accept": return type === "person_proposal" ? (many ? `Save ${n} details about people` : "Save a detail about someone")
-        : type === "suggestion" ? (many ? `Add ${n} suggestions` : "Add a suggestion") : `Accept ${them}`;
-      case "dismiss": return type === "suggestion" ? (many ? `Dismiss ${n} old suggestions` : "Dismiss an old suggestion") : `Dismiss ${them}`;
-      case "done": return many ? `Close ${n} open loops` : "Close an open loop";
-      default: return `${actionLabel(action)}: ${plural(n, "thing")}`;
-    }
-  }
-
-  /** The review sorted: {ask, groups, kept, leftOut}. `ask` waits for the user's own yes (each with its edits and
-   *  `answer`: null, true, false); `groups` is one per verb (one thing: titled with the thing itself), {key, one, action, type, icon, title, sub, items, on};
-   *  `kept` stays as it is. Where an item sits follows what Dana proposed, so a changed choice never moves it. */
-  function reviewPlan(rv, edits) {
-    const all = list(rv && rv.items);
-    const now = (it) => withEdits(it, edits);
-    const ask = all.filter((i) => i.ask || i.action === "delete");
-    const kept = all.filter((i) => !ask.includes(i) && i.action === "keep");
-    const by = new Map();
-    for (const i of all) {
-      if (ask.includes(i) || kept.includes(i)) continue;
-      const key = `${i.action}:${i.type}`;
-      if (!by.has(key)) by.set(key, { key, action: i.action, type: i.type, items: [] });
-      by.get(key).items.push(now(i));
-    }
-    const rank = (g) => { const r = ORDER.indexOf(g.action); return r < 0 ? ORDER.length : r; };
-    const groups = [...by.values()].map((g) => {
-      const on = g.items.filter(isOn).length, one = g.items.length === 1 ? g.items[0] : null;
-      // The group's title already says "Save": "Robin's birthday".
-      const names = g.items.map((i) => (g.type === "person_proposal" ? cap(String(i.title).replace(/^Save /, "")) : i.title)).join(" · ");
-      return { ...g, on, icon: g.action === "accept" && g.type === "person_proposal" ? "user-round" : actionIcon(g.action),
-               one: Boolean(one), title: one ? String(one.title) : verbTitle(g.action, g.type, g.items.length),
-               sub: one ? [willDo(one), isOn(one) ? one.reason : ""].filter(Boolean).join(" · ") : on < g.items.length ? `${on} of ${g.items.length} · ${names}` : names };
-    }).sort((a, b) => rank(a) - rank(b));
-    return { ask: ask.map((i) => { const x = now(i); return { ...x, answer: x.action === "keep" ? false : x.enabled ? true : null }; }),
-             groups, kept: kept.map(now), leftOut: list(rv && rv.left_out).map((x) => x.title).filter(Boolean) };
-  }
-
-  /** The question a proposal asks and its two answers: {text, yes, no, danger}. */
-  function question(it) {
-    const what = `‘${it.title}’`;
-    if (it.action === "delete") return { text: `Delete ${what}?`, yes: "Delete", no: "Keep it", danger: true };
-    if (it.action === "target") return { text: `Set a monthly target for ${what}?`, yes: "Set target", no: "Not now", danger: false };
-    if (it.action === "accept" && it.type === "saving") return { text: `Go for ${what}?`, yes: "Go for it", no: "Not now", danger: false };
-    return { text: `${actionLabel(it.action)}: ${what}?`, yes: actionLabel(it.action), no: "Not now", danger: false };
-  }
-
-  /** What Apply will do, deletions said apart: "Apply 11 changes and 1 deletion". */
-  function applyLabel(rv, edits) {
-    const on = list(rv && rv.items).map((i) => withEdits(i, edits)).filter(isOn);
-    const del = on.filter((i) => i.action === "delete").length, n = on.length - del;
-    if (!on.length) return "Nothing to apply";
-    if (!n) return `Delete ${plural(del, "thing")}`;
-    return `Apply ${plural(n, "change")}${del ? ` and ${plural(del, "deletion")}` : ""}`;
-  }
-
-  /** The week itself: {done: {title, sub, titles, more} | null, money: {title, sub, top, fill, mark} | null,
-   *  days: [{date, weekday, label, count, height (0–1), titles, more}], busiest (a date, when one day stands out), events}. */
-  function weekView(rv) {
-    const r = rv || {}, s = r.stats || {}, m = r.money || {}, nw = r.next_week || {};
-    const nDone = Number(s.done) || 0, made = Number(s.created) || 0, open = Number(s.open) || 0, late = Number(s.overdue) || 0;
-    const titles = list(s.done_titles).map(String);
-    const done = nDone || made || open ? {
-      title: nDone ? `${plural(nDone, "thing")} finished` : "Nothing finished", titles, more: titles.length ? Math.max(0, nDone - titles.length) : 0,
-      sub: [made ? `${made} added` : "", open ? `${open} still open` : "", late ? `${late} late` : ""].filter(Boolean).join(" · ") } : null;
-    const spent = Number(m.spent) || 0, usual = Number(m.usual) || 0, gap = spent - usual, top = Math.max(spent, usual, 1);
-    const amount = (v) => money(v, m.currency);
-    const spending = spent > 0 && m.currency ? {
-      title: `${amount(spent)} spent`,
-      sub: !usual ? "" : Math.abs(gap) * 20 < usual ? "About a usual week" : `${amount(Math.abs(gap))} ${gap < 0 ? "less" : "more"} than a usual week`,
-      fill: spent / top, mark: usual ? usual / top : null, top: list(m.top).slice(0, 3).map((t) => `${t.label} ${amount(t.total)}`).join(" · ") } : null;
-    const raw = list(nw.days), most = Math.max(1, ...raw.map((d) => Number(d.count) || 0));
-    const days = raw.map((d) => {
-      const count = Number(d.count) || 0, t = list(d.titles).map(String);
-      return { date: String(d.date || ""), weekday: String(d.weekday || "").slice(0, 3), label: longDate(d.date) || String(d.weekday || ""), count, height: count / most,
-               titles: t, more: t.length ? Math.max(0, count - t.length) : 0 };
-    });
-    const top1 = days.length ? days.reduce((a, b) => (b.count > a.count ? b : a)) : null;
-    return { done, money: spending, days, events: Number(nw.events) || 0,
-             busiest: top1 && top1.count && days.filter((d) => d.count === top1.count).length === 1 ? top1.date : null };
-  }
-
-  /** An item with the user's edits over the proposal. */
-  const withEdits = (it, edits) => ({ ...it, ...((edits || {})[it.ref] || {}) });
-
-  /** Whether an item (with edits) changes something when applied. */
-  const isOn = (it) => Boolean(it.enabled) && it.action !== "keep";
-
-  /** How many changes Apply would make. */
-  function changeCount(rv, edits) {
-    return ((rv && rv.items) || []).map((i) => withEdits(i, edits)).filter(isOn).length;
-  }
-
-  /** The body of POST /api/review/{id}/apply. */
-  function applyBody(rv, edits) {
-    return { items: ((rv && rv.items) || []).map((i) => {
-      const x = withEdits(i, edits);
-      return { ref: x.ref, action: x.action, due_date: x.due_date, group: x.group, enabled: Boolean(x.enabled) };
-    }) };
-  }
-
-  /** The edit after the user picks `action` for item `base` (its current edit `edit`), on `today` (YYYY-MM-DD,
-   *  `weekday` 0–6) with the review's `groups`: ticked unless "keep"; a dated action gets a date (snooze: two
-   *  weeks out, whatever the proposal had; the others keep a date they have, else the next week's first day);
-   *  a group move gets the first group that is not the item's own. */
-  function pickAction(base, edit, action, today, weekday, groups) {
-    const e = { ...(edit || {}), action, enabled: action !== "keep" };
-    const had = e.due_date || base.due_date;
-    if (action === "snooze") {
-      if (!e.due_date || e.due_date === base.due_date) e.due_date = addDays(today, 14);
-    } else if (DATED.includes(action) && !had) {
-      const wd = Number.isInteger(weekday) ? weekday : 0;
-      e.due_date = addDays(today, ((7 - wd) % 7) || 7);
-    }
-    if (action === "move_group" && !e.group) {
-      e.group = base.action === "move_group" && base.group ? base.group
-        : (groups || []).find((g) => g !== base.group) || (groups || [])[0];
-    }
-    return e;
-  }
-
-  /** "Week 50" from "2026-W50"; the raw week otherwise. */
-  function weekTitle(week) {
-    const m = /^(\d{4})-W(\d{1,2})$/.exec(String(week || ""));
-    return m ? `Week ${Number(m[2])}` : String(week || "");
-  }
-
-  /** What an applied change did, in the past tense: "Moved to Mon 14 Dec", "Moved to Home", "Marked done",
-   *  from the action, the server's result line (its date or group) and the item's proposal. */
-  function doneLabel(action, it, result) {
-    const r = String(result || "");
-    const dm = /(\d{4}-\d{2}-\d{2})/.exec(r);
-    const when = shortDate(dm ? dm[1] : (it && it.due_date));
-    switch (action) {
-      case "complete": return "Marked done";
-      case "delete": return "Deleted";
-      case "reschedule": return when ? `Moved to ${when}` : "Given a new date";
-      case "snooze": return when ? `Snoozed until ${when}` : "Snoozed";
-      case "reach_out": return when ? `Reminder to reach out ${when}` : "Reminder to reach out added";
-      case "move_group": {
-        const g = /moved to (.+)$/i.exec(r);
-        return `Moved to ${g ? g[1] : (it && it.group) || "another group"}`;
-      }
-      case "accept": return it && it.type === "person_proposal" ? "Saved" : it && it.type === "suggestion" ? "Added" : "Accepted";
-      case "target": return "Target set";
-      case "done": return "Closed";
-      case "dismiss": return "Dismissed";
-      case "to_project": return "Made a project note";
-      case "someday": return "Moved to Someday";
-      case "break_down": {
-        const s = /^first step: (.+?)(?: \(due [^)]*\))?$/i.exec(r);
-        return s ? `First step added: ${s[1]}` : "First step added";
-      }
-      case "remind_at_moment": return /^reminder/i.test(r) ? cap(r) : "Dana reminds you at a good moment";
-      default: return r && !/^[0-9a-f-]{20,}$/i.test(r) ? cap(r) : actionLabel(action);
-    }
-  }
-
-  /** After Apply (or Skip): the finished view. {title, line, rows: [{ref, undo, title, text, state: "ok" | "settled" | "failed"}]}. */
-  function resultView(rv) {
-    const r = rv || {};
-    const byRef = new Map(((r.items) || []).map((i) => [String(i.ref), i]));
-    if (r.status === "dismissed") {
-      return { title: "Skipped this week", line: "Nothing was changed. Dana makes a new review next week.", rows: [] };
-    }
-    const res = r.result || { applied: 0, failed: 0, items: [] };
-    // It no longer waits: nothing went wrong, there was nothing to change.
-    const settled = (x) => !x.ok && /no longer|already|is gone/i.test(String(x.error || ""));
-    const rows = (res.items || []).map((x) => {
-      const it = byRef.get(String(x.ref)) || {};
-      return { ref: String(x.ref), undo: x.undo_id || null, title: String(it.title || x.title || x.ref || ""), state: x.ok ? "ok" : settled(x) ? "settled" : "failed", icon: actionIcon(x.action),
-               text: settled(x) ? "Already dealt with, nothing to change" : x.ok ? doneLabel(x.action, it, x.result) : `Couldn't: ${x.error || "it failed"}` };
-    });
-    const n = Number(res.applied) || 0, already = rows.filter((x) => x.state === "settled").length, f = Math.max(0, (Number(res.failed) || 0) - already);
-    return {
-      title: n ? `${plural(n, "change")} made` : (f ? "Nothing could be changed" : "Nothing to change"),
-      line: [f ? `${plural(f, "change")} couldn't be made.` : "", already ? `${already} ${already === 1 ? "was" : "were"} already dealt with.` : ""].filter(Boolean).join(" "),
-      rows: [...rows.filter((x) => x.state !== "ok"), ...rows.filter((x) => x.state === "ok")],
-    };
-  }
-
-  // Initials on the name's hue (the same FNV-1a hash as People and Household), so a person looks the same everywhere.
-  const HUES = ["amber", "sage", "teal", "sky", "plum", "rose"];
-  function personHue(name) {
-    let h = 2166136261;
-    for (const c of String(name || "")) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
-    return HUES[h % HUES.length];
-  }
-  const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
-
   /** Whether a string reads right to left (a Hebrew title). */
   const rtl = (s) => HEBREW.test(String(s || ""));
 
   root.DanaMoments = {
-    longDate, shortDate, isoDay, addDays, route, hashOf, money,
+    longDate, isoDay, route, hashOf, money,
     weatherLine, greeting, dayPlan, facts, madeAt, briefingView,
-    DATED, actionLabel, actionIcon, changeLabel, willDo, factsLine, withEdits, isOn, changeCount, applyBody,
-    pickAction, reviewPlan, verbTitle, question, applyLabel, weekView, weekTitle, resultView, doneLabel, rtl, personHue, initials,
+    rtl,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

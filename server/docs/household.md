@@ -56,7 +56,7 @@ CASCADE` (or hangs off such a row), so deleting the demo users removes exactly t
 real user, whatever tables addons add later, with no tag column to keep in sync. Their usage rows (kept for a
 removed real user, as cost history) are deleted too. The demo users' ids are kept in
 `system_marks['users:demo']`; `users.list_users()` leaves them out, so no background job, composer
-(briefing, weekly review), sharing target, `share_item`, household list or user count sees them: they cost no
+(briefing), sharing target, `share_item`, household list or user count sees them: they cost no
 model call and send nothing to anyone. They are members, with no token, device or Telegram id, and cannot be
 made admin.
 

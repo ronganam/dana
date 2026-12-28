@@ -2,7 +2,7 @@
 
 Every prompt written for or about a user (the agent's instructions, the
 shared phone screen, call / notification analysis, people briefs, the
-briefing, the weekly review, context chats) takes these words from
+briefing, context chats) takes these words from
 :func:`for_user`, which reads only the user's own row (``core/users.py``:
 ``name``, ``context``, ``pronoun``, ``other_names``, ``prompt_name``; migration
 ``m0016_user_profile``). The first admin's row carries what the prompts said

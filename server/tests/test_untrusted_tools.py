@@ -75,6 +75,7 @@ ALLOWED = {
     # The Inbox's own writes and the suggestions' writes: counts, ids, the created task.
     "dismiss_notifications": "a count", "snooze_notifications": "a count and a time",
     "accept_call_suggestion": "the task or event the user accepted", "dismiss_call_suggestion": "a confirmation",
+    "look_now": "Dana's own fixed words: that she looks",
     "link_task_to_person": "a confirmation", "update_person": "what the user said about the person",
     # A number's chat id from WhatsApp, nothing anyone wrote.
     "check_whatsapp_number": "a chat id",

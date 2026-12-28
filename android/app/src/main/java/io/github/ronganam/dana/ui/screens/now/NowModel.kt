@@ -44,7 +44,7 @@ data class RowActions(
 )
 
 /** The icon of a row's leading tile when it is not an app's own (see [NowModel.visual]). */
-enum class NowGlyph { APPROVAL, ALERT, CALL, EVENT, REMINDER, CHECK, REVIEW, NOTIFICATION, SUGGESTION, MONEY, PERSON, LOOPS, JOB }
+enum class NowGlyph { APPROVAL, ALERT, CALL, EVENT, REMINDER, CHECK, NOTIFICATION, SUGGESTION, MONEY, PERSON, LOOPS, JOB }
 
 /**
  * What a row's leading tile shows: an app's real icon ([App]; [pkg] is null
@@ -87,12 +87,11 @@ object NowModel {
             "approval" -> NowVisual.Glyph(NowGlyph.APPROVAL)
             "reminder" -> NowVisual.Glyph(NowGlyph.REMINDER)
             "check" -> NowVisual.Glyph(NowGlyph.CHECK)
-            "review" -> NowVisual.Glyph(NowGlyph.REVIEW)
             "notification", "note" -> NowVisual.Glyph(NowGlyph.NOTIFICATION)
             "money" -> NowVisual.Glyph(NowGlyph.MONEY)
             "person_proposal" -> NowVisual.Glyph(NowGlyph.PERSON)
             "loops" -> NowVisual.Glyph(NowGlyph.LOOPS)
-            "job", "job_offer" -> NowVisual.Glyph(NowGlyph.JOB)
+            "job" -> NowVisual.Glyph(NowGlyph.JOB)
             else -> when {
                 ref?.type == "call" -> NowVisual.Glyph(NowGlyph.CALL)
                 ref?.type == "notification" ->
@@ -119,7 +118,7 @@ object NowModel {
         return parts[0].takeIf { it.isNotEmpty() && it.lowercase() !in NON_APP_SOURCES }
     }
 
-    private val NON_APP_SOURCES = setOf("call", "reminder", "check", "review", "approval", "dana", "money", "people", "open loops")
+    private val NON_APP_SOURCES = setOf("call", "reminder", "check", "approval", "dana", "money", "people", "open loops")
 
     /** The secondary that removes the card (dismiss / skip / ignore); an alert's "Got it" primary counts too. */
     fun dismissAction(item: NowItem): NowAction? =

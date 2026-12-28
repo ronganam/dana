@@ -23,7 +23,7 @@ replaces one not yet delivered). Everything is done with ``cryptography``.
 
 **What it shows** (:func:`render`): the service worker (static/sw.js) gets
 ``{title, body, tag, url, kind, actions, data}``. Only kinds a person reads
-are rendered (``notify``, ``reminder``, ``briefing``, ``weekly_review``,
+are rendered (``notify``, ``reminder``, ``briefing``,
 ``context_card``, ``dana_reply``); the others (``live``, ``shopping``, …) are
 for the phone app alone. A ``dana_reply`` approval carries Approve / Deny
 (the worker posts them with the push's action token: core/followup_api.py)
@@ -72,7 +72,7 @@ JWT_HOURS = 12
 TIMEOUT = aiohttp.ClientTimeout(total=10, sock_connect=5)
 # How long a push service keeps a message for a browser that is offline, per kind.
 TTL = {"dana_reply": 12 * 3600, "reminder": 12 * 3600, "notify": 24 * 3600, "briefing": 14 * 3600,
-       "weekly_review": 3 * 24 * 3600, "context_card": 20 * 60}
+       "context_card": 20 * 60}
 URGENT = ("dana_reply", "reminder")
 RENDERED = tuple(TTL)
 
@@ -359,8 +359,6 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     elif kind == "briefing":
         title, body, tag, url = d.get("headline") or "Your briefing", "\n".join((d.get("points") or [])[:6]), \
             "briefing", "/#briefing"
-    elif kind == "weekly_review":
-        title, body, tag, url = "Weekly review", d.get("headline") or "", "weekly-review", "/#review"
     elif kind == "context_card":
         title = d.get("event_title") or "Coming up"
         body = f"Starts in {d['minutes']} min" if d.get("minutes") is not None else ""

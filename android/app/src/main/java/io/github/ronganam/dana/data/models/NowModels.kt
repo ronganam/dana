@@ -44,7 +44,7 @@ data class NowNotificationCounts(val total: Int = 0, val noise: Int = 0, val nee
 
 /**
  * One row of the Now queue. [kind]: approval | notification | suggestion |
- * reminder | check | review (unknown kinds still render: source, title, why,
+ * reminder | check (unknown kinds still render: source, title, why,
  * buttons). [id] goes back to `/api/now/act` as is.
  */
 data class NowItem(
@@ -76,7 +76,7 @@ data class NowAction(
     val client: Boolean = false
 )
 
-/** What the item is about: `thread`, `call`, `notification`, `task`, `check`, `review`. */
+/** What the item is about: `thread`, `call`, `notification`, `task`, `check`. */
 data class NowRef(val type: String, val id: String)
 
 /** A notification item's shade handle: reply / open / press buttons through the listener. */

@@ -95,6 +95,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dana" android:host="thread" />
+                <!-- An idea too long for the watch: dana://ideas/<id> -->
+                <data android:scheme="dana" android:host="ideas" />
             </intent-filter>
         </activity>
 
@@ -211,6 +213,11 @@
         <!-- An answer Dana prepared, sent from "Answer …": Yes, No, Write (push/ReadyAnswers.kt) -->
         <receiver
             android:name=".push.AnswerReceiver"
+            android:exported="false" />
+
+        <!-- What Dana suggests: its step, Later, No (push/Ideas.kt) -->
+        <receiver
+            android:name=".push.IdeaReceiver"
             android:exported="false" />
 
         <!-- The "Dana" conversation notification's actions: Reply, Approve, Deny, Mark as read (push/DanaConversation.kt) -->

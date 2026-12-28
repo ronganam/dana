@@ -4,7 +4,7 @@ A widget is read in a second and never wrong about the time. Each one answers on
 
 | Widget (receiver) | Answers | What it does by itself |
 |---|---|---|
-| **Now** (`InboxWidgetReceiver`) | What about now? | The Day's sentence over its scene. Within the hour the next thing counts down; what is on shows how much is left. One button: Directions, Join or Open. Otherwise the next departure an add-on keeps at hand |
+| **Now** (`InboxWidgetReceiver`) | What about now? | The Day's sentence over its scene. Within the hour the next thing counts down; what is on shows how much is left. One button: Directions, Join or Open. Otherwise the next departure an add-on keeps at hand, or the first thing Dana suggests (a tap opens it) |
 | **Your day** (`TodayWidgetReceiver`) | How does the rest look? | The day to scale from now on, free time as blocks. A free block offers one reminder that fits, "At 14:30" gives it that time. One row high: a strip |
 | **Needs you** (`WaitingWidgetReceiver`) | What waits for me? | One thing at a time, "1 of 4 ›". Dana's prepared answer in full, with Send; else its own button; an approval only opens |
 | **Coming up** (`NextWidgetReceiver`) | When do I leave? | The next departure, or the next thing of the day, counting down, and the ones after it |

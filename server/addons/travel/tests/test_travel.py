@@ -39,7 +39,7 @@ users.bootstrap()
 import addons  # noqa: F401 — registers every addon
 
 from core import clock, day, notify, screens, signal_history, speak, undo, wake_window, zones
-from core.addons import Addon, NowContext, registry, store as addon_store
+from core.addons import Addon, BriefingContext, NowContext, registry, store as addon_store
 from core.db import connection
 from addons.calendar.events import _online
 from addons.travel import google, hooks, places, plan, store
@@ -618,6 +618,9 @@ async def test_users() -> None:
         {"title": "Leave for Dentist", "kind": "leave", "ref": {"type": "event", "id": "id Dentist"}, "note": "35 min from Home", "by": "dana"}], first)
     said = day.overview({**shown, "happening": [], "anytime": []})
     check("a model is not told that Dana leaves", "Leave for Dentist (Dana worked this out)" in said[0]["items"], said)
+    brief = [await hooks.briefing_leave(u, BriefingContext(now=n)) for u, n in ((ROBIN, _now[0]), (GAL, _now[0]), (ROBIN, at(11, 30)))]
+    check("the morning briefing: when to leave for the first event, each their own; nothing once it is past",
+          [b.points if b else None for b in brief] == [["Leave at 11:20 for Dentist"], ["Leave at 11:05 for Yoga"], None], brief)
     page = await _page(ROBIN)
     row = page["sections"][0]["rows"][0]
     check("the page: from where, how long, how it is known", row["title"] == "Dentist"

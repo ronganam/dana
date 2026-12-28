@@ -294,7 +294,7 @@ class NowModelTest {
             id = "1", key = "k", packageName = "gmail", appName = "Gmail", title = "Hi", text = null, sender = null,
             conversation = null, isGroup = false, postedAt = null, status = "active", removedReason = null,
             triageStatus = "done", category = null, categoryEmoji = "", priority = "important", bucket = "needs_you",
-            escalated = false, suggestions = emptyList()
+            escalated = false
         )
         val o = OverviewMath.withoutOne(overview, n)
         assertEquals(4, o.apps.first { it.packageName == "gmail" }.count)
@@ -357,7 +357,6 @@ class NowModelTest {
         fun item(json: String) = NowApi.parse("""{"items":[$json]}""").items.single()
         assertEquals(NowVisual.Glyph(NowGlyph.APPROVAL), NowModel.visual(item("""{"id":"approval:main","kind":"approval","title":"x","ref":{"type":"thread","id":"main"}}""")))
         assertEquals(NowVisual.Glyph(NowGlyph.CHECK), NowModel.visual(item("""{"id":"check:wake","kind":"check","title":"x"}""")))
-        assertEquals(NowVisual.Glyph(NowGlyph.REVIEW), NowModel.visual(item("""{"id":"review:1","kind":"review","title":"x"}""")))
         // Suggestions from a notification only know the app's name (the start of `source`).
         assertEquals(
             NowVisual.App(null, "Slack", NowGlyph.NOTIFICATION),

@@ -1,8 +1,8 @@
-"""Reminders without a time: the next natural moment from the user's habits, and the weekly review's
-snoozed-often nudge (addons/tasks/moments.py; docs/tasks-and-triggers.md, "No time given").
+"""Reminders without a time: the next natural moment from the user's habits
+(addons/tasks/moments.py; docs/tasks-and-triggers.md, "No time given").
 Run: bin/test test_task_moments
 
-Robin and Bob have tasks (and projects); Carl has neither. Checked, per user:
+Robin and Bob have tasks; Carl has none. Checked, per user:
 at a place that is not Home → when they leave it; just left one → when they
 get home; their location reported but where unknown, place reminders their
 habit → when they get home; daytime → this evening at their usual arrival home
@@ -10,10 +10,7 @@ habit → when they get home; daytime → this evening at their usual arrival ho
 half an hour after their usual wake-up; one user's transitions never move
 another's moment. add_task with no time stores that moment's trigger and
 names it in the result; remind=false and a due date leave it without one.
-The weekly review lists a task snoozed 3+ times with the moment to offer;
-applying remind_at_moment sets it and clears the snooze count; to_project
-makes it a note in a new project named after it (or its own project) and
-deletes it; without projects it fails and the task stays. Carl has no
+Carl has no
 add_task. Only the model (titles, groups) is faked.
 """
 
@@ -39,8 +36,7 @@ addons_bootstrap.bootstrap()
 from core import clock, zones  # noqa: E402
 from core.addons import registry, store  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
-from addons.knowledge import entries, projects  # noqa: E402
-from addons.tasks import groups, hooks as task_hooks, moments, service, titles  # noqa: E402
+from addons.tasks import groups, moments, service, titles  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -166,49 +162,9 @@ async def test_add_task() -> None:
     check("carl: no add_task", not registry.has_tool(CARL, "add_task"))
 
 
-async def test_review() -> None:
-    clear_marks(BOB)
-    tid = service.create_task(BOB, title="Fix the gate", triggers=json.dumps({"time": "2026-01-01 09:00"}))
-    with get_db_connection() as conn:
-        conn.execute("UPDATE tasks SET snooze_count = 4 WHERE id = ?", (tid,))
-        conn.commit()
-    section = task_hooks._review(BOB, at(11))
-    item = next((i for i in section.items if i["ref"] == tid), None)
-    check("review: a task snoozed 3+ times, with the moment to offer",
-          item is not None and item["why"] == "snoozed_often"
-          and any("remind_at_moment (this evening at 19:00)" in f and "to_project" in f for f in item["facts"]), item)
-    out = await task_hooks.apply_review_item(BOB, item, "remind_at_moment", {}, TODAY)
-    task = service.get_task(BOB, tid)
-    check("review: remind_at_moment sets the moment and clears the snooze count",
-          out.startswith("reminder ") and task["snooze_count"] == 0 and json.loads(task["triggers"]) != {"time": "2026-01-01 09:00"},
-          (out, task["triggers"]))
-    out = await task_hooks.apply_review_item(BOB, item, "to_project", {}, TODAY)
-    mine = [p for p in projects.list_projects(BOB) if p["title"] == "Fix the gate"]
-    notes = entries.entry_previews(BOB, mine[0]["id"]) if mine else []
-    check("review: to_project → a note in a new project named after it, the task gone",
-          out == "now a note in the project Fix the gate" and service.get_task(BOB, tid) is None
-          and [n["title"] for n in notes] == ["Fix the gate"], (out, notes))
-    pid = projects.create_project(BOB, "House")
-    tid = service.create_task(BOB, title="Paint the fence")
-    with get_db_connection() as conn:
-        conn.execute("UPDATE tasks SET project_id = ? WHERE id = ?", (pid, tid))
-        conn.commit()
-    out = await task_hooks.apply_review_item(BOB, {"ref": tid}, "to_project", {}, TODAY)
-    check("review: a task with a project → a note in that project", out == "now a note in the project House"
-          and [n["title"] for n in entries.entry_previews(BOB, pid)] == ["Paint the fence"], out)
-    store.disconnect(BOB, "knowledge")
-    tid = service.create_task(BOB, title="Sort photos")
-    try:
-        await task_hooks.apply_review_item(BOB, {"ref": tid}, "to_project", {}, TODAY)
-        failed = False
-    except ValueError:
-        failed = True
-    check("review: without projects to_project fails and the task stays", failed and service.get_task(BOB, tid))
-
-
 async def main() -> None:
     for user in (ROBIN, BOB):
-        for name in ("tasks", "knowledge"):
+        for name in ("tasks",):
             if not store.is_connected(user, name):
                 store.connect(user, name)
         zones.create(user, "Home", 32.1, 34.8, is_home=True)
@@ -217,8 +173,6 @@ async def main() -> None:
         test_moments()
         SIGNALS["location"], SIGNALS["wake"] = True, True
         await test_add_task()
-        SIGNALS["location"] = False
-        await test_review()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     raise SystemExit(1 if failed else 0)

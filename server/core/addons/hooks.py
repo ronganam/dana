@@ -12,7 +12,7 @@ What hooks get besides the user: :class:`NowContext`, :class:`BriefingContext`,
 
 - :class:`Card` — a card on the Now screen (``@addon.now_cards``);
 - :class:`DayItem` — an item in the Now screen's day strip (``@addon.day_items``);
-- :class:`Section` — a part of the morning briefing (``@addon.briefing``) or the weekly review (``@addon.review``);
+- :class:`Section` — a part of the morning briefing (``@addon.briefing``);
 - :class:`Hit` — a result of the global search (``@addon.search``);
 - :class:`StyleSource` / :class:`StyleItem` — the user's own messages for "How you write" (``style_source``), and
   :class:`DraftAsk` → :class:`Draft` of :class:`DraftOption` for text written as them (``write_as_user``);
@@ -54,7 +54,7 @@ class Nav:
 
 # The web app's own screens: no addon page may take one of these ids (static/app-nav.js, CORE_SCREENS).
 CORE_SCREENS = ("now", "chat", "settings", "attention", "actions", "addons", "devices", "connector", "household",
-                "usage", "debug", "review", "briefing", "more", "screens")
+                "usage", "debug", "briefing", "more", "screens")
 PAGE_ID = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 
@@ -395,7 +395,7 @@ class Channel:
 @dataclass(frozen=True)
 class Hook:
     """A hook declared with ``@addon.<kind>`` (``now_cards``, ``day_items``,
-    ``now_action``, ``briefing``, ``review``, ``review_action``, ``search``,
+    ``now_action``, ``briefing``, ``search``,
     ``selfcheck``, ``context``, ``context_card``, ``context_block``,
     ``provide``, ``widget``, ``fix``, ``live_refresh``, ``live_action``): ``key`` names what it is for when the hook has one (the card
     prefix it acts on, the section key, the item type, the context kind, the
@@ -596,12 +596,12 @@ class DemoContext:
         return self.now - datetime.timedelta(days=days, hours=hours, minutes=minutes)
 
 
-# --- Briefing / weekly review ---------------------------------------------------------
+# --- Briefing -------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class BriefingContext:
-    """What ``@addon.briefing`` and ``@addon.review`` get besides the user: the moment it is made."""
+    """What ``@addon.briefing`` gets besides the user: the moment it is made."""
     now: datetime.datetime
 
     @property
@@ -621,19 +621,13 @@ class Soon:
 
 @dataclass
 class Section:
-    """An addon's part of a briefing (``@addon.briefing``) or weekly review
-    (``@addon.review``), stored under the key its decorator declares.
+    """An addon's part of a briefing (``@addon.briefing``), stored under the key its decorator declares.
 
-    ``data``: what goes in the stored briefing / review data, for the apps
-    (the review's model reads it too). Briefing: ``points`` are today's facts that change what the
-    user does, a line each, the first ones first (the model picks and words
-    at most three of all the sections'; a line given yesterday too is left out; a line
-    that counts what waits is not one), ``soon`` what is dated in the coming days
-    (:class:`Soon`), ``headline`` is added to the plain headline, ``counts`` go to
-    the phone push (only the keys the decorator declares). Weekly review:
-    ``items`` are things to decide (each with ``ref``, ``type``, ``title``,
-    ``why``, ``facts``), acted on by the addon's ``@addon.review_action(type)``;
-    ``points`` are plain lines added after the model's summary, word for word.
+    ``data``: what goes in the stored briefing's data, for the apps. ``points`` are today's facts that change what
+    the user does, a line each, the first ones first (the model picks and words at most three of all the sections';
+    a line given yesterday too is left out; a line that counts what waits is not one), ``soon`` what is dated in the
+    coming days (:class:`Soon`), ``headline`` is added to the plain headline, ``counts`` go to the phone push (only
+    the keys the decorator declares).
 
     ``first`` / ``last``: briefing lines said word for word before / after the
     points the model writes. A section with either is never shown to the model
@@ -648,7 +642,6 @@ class Section:
     soon: List[Soon] = field(default_factory=list)
     headline: str = ""
     counts: Dict[str, int] = field(default_factory=dict)
-    items: List[Dict[str, Any]] = field(default_factory=list)
     first: List[str] = field(default_factory=list)
     last: List[str] = field(default_factory=list)
 

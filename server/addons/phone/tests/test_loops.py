@@ -1,4 +1,4 @@
-"""Open loops (addons/phone/loops.py): questions unanswered after 2 h, missed calls and what the other side of a call owes become loops; the user's reply, a call or a later message clear them (or propose "done?"); the API, the Now section, the briefing and weekly review, the tick (nudge once, expiry); suggestions with a moment, expiring into the dismissed list, the richer call and missed-call events; isolation (two users with phone, one without).
+"""Open loops (addons/phone/loops.py): questions unanswered after 2 h, missed calls and what the other side of a call owes become loops; the user's reply, a call or a later message clear them (or propose "done?"); the API, the Now section, the briefing, the tick (nudge once, expiry); suggestions with a moment, expiring into the dismissed list, the richer call and missed-call events; isolation (two users with phone, one without).
 
 Ann has phone + people, Bob has phone, Carl has neither. The judge and the
 extraction model are fakes. Every name and number is made up.
@@ -315,7 +315,7 @@ async def test_actions_api(client: TestClient) -> None:
           and on_disk["now_card"]["why"] == data["now_card"]["why"], (on_disk.get("now_card"), data["now_card"]))
 
 
-async def test_now_briefing_review() -> None:
+async def test_now_briefing() -> None:
     now = clock.now()
     with users.acting_as(ANN):
         built = await now_mod.build(ANN)
@@ -368,11 +368,6 @@ async def test_now_briefing_review() -> None:
         sec = loops_hooks.briefing_loops(ANN, BriefingContext(now=now))
     check("briefing: one due today is a fact, one of the coming days is told in time",
           sec.points == ["Today: Send form 0"] and [s.id for s in sec.soon] == ["2"], sec)
-    review = loops_hooks.review_loops(ANN, BriefingContext(now=now + datetime.timedelta(days=4)))
-    check("weekly review: loops open for 3+ days are items to decide",
-          review.items and all(i["type"] == "loop" for i in review.items), review.items)
-    out = await loops_hooks.apply_review_loop(ANN, review.items[0], "done", {}, now.date())
-    check("weekly review: done applies", out == "done", out)
 
 
 async def test_tick() -> None:
@@ -573,7 +568,7 @@ async def main() -> None:
             await test_call_loops()
             async with TestClient(TestServer(app)) as client:
                 await test_actions_api(client)
-            await test_now_briefing_review()
+            await test_now_briefing()
             await test_tick()
             await test_due_is_said()
             await test_suggestion_expiry()

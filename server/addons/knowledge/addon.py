@@ -42,7 +42,7 @@ KNOWLEDGE_GUIDE = (
     "-----------------------------------\n\n"
 )
 
-addon = Addon("knowledge", web=(Page("projects", panel="projects.js", style="projects.css", nav=Nav("Projects", icon="folder", order=50)),), order=40, default_on=True, llm_jobs={"media_summary": LlmJob("fast", "Link / media summaries", background=True), "knowledge_file": LlmJob("fast", "Reading project files (PDFs, photos, audio)")}, title="Projects", icon="folder",
+addon = Addon("knowledge", modules=("news",), web=(Page("projects", panel="projects.js", style="projects.css", nav=Nav("Projects", icon="folder", order=50)),), order=40, default_on=True, llm_jobs={"media_summary": LlmJob("fast", "Link / media summaries", background=True), "knowledge_file": LlmJob("fast", "Reading project files (PDFs, photos, audio)")}, title="Projects", icon="folder",
     needs=(Need("account", "a transcription model: an OpenAI or Gemini key, or your own Whisper server", "Transcripts of the videos and audio files you save (Claude does not hear audio)", optional=True),),
     touches=Touches(hosts=("the sites of the links you save (YouTube, TikTok, Instagram…)",), reads=("tasks",)),
     description="Projects, decisions and saved notes, links and files",

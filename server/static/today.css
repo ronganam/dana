@@ -1,11 +1,7 @@
-/* The Today strip on Tasks (static/review.js); the weekly review itself is a moment (static/moments.css). */
-
-/* --- Today strip (Tasks) --- */
-/* A row per greeting: its section title ("This morning"), the headline, the points as one supporting line. */
+/* The Today strip on Tasks (static/today.js): its section title ("This morning"), the headline, the points as one supporting line. */
 .today-strip { display: flex; flex-direction: column; padding: 6px 20px 0; border-bottom: 1px solid var(--hairline); }
 .today-strip.hidden { display: none; }
 .today-card { display: flex; align-items: flex-start; gap: 16px; padding: 12px 0 14px; }
-.today-card + .today-card { border-top: 1px solid var(--hairline); }
 .today-card .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .today-card .head { font-size: var(--fs-page); font-weight: 500; line-height: 1.25; color: var(--ink); }
 .today-card .pts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fs-support); color: var(--ink-soft); }

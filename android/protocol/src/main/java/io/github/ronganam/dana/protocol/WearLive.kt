@@ -126,6 +126,21 @@ data class WatchNeed(
     val acts: List<WatchNeedAct> = emptyList(),
 )
 
+/**
+ * Something Dana suggests (server docs/looks.md): [words] are everything its first step does, [button] the word on the
+ * button that does it, exactly so. [cut]: [words] were too long to show whole, so the watch does not offer it.
+ */
+@Serializable
+data class WatchIdea(
+    val id: String = "",
+    val title: String = "",
+    val why: String = "",
+    val words: String = "",
+    val button: String = "",
+    val step: Int = 0,
+    val cut: Boolean = false,
+)
+
 /** The live part of the snapshot; [rev] changes exactly when what the watch shows of it changes. */
 @Serializable
 data class WatchLivePart(
@@ -135,13 +150,16 @@ data class WatchLivePart(
     val day: List<WatchPoint>? = null,
     /** Everything that needs the owner; null until the phone knows (or from an older server). */
     val needs: List<WatchNeed>? = null,
+    /** What Dana suggests, best first. */
+    val ideas: List<WatchIdea> = emptyList(),
 ) {
     val rev: String
         get() {
             val text = WearJson.encodeToString(ListSerializer(WatchLive.serializer()), live) +
                 WearJson.encodeToString(ListSerializer(WatchApproval.serializer()), approvals) +
                 WearJson.encodeToString(ListSerializer(WatchPoint.serializer()), day.orEmpty()) +
-                needs?.let { WearJson.encodeToString(ListSerializer(WatchNeed.serializer()), it) }.orEmpty()
+                needs?.let { WearJson.encodeToString(ListSerializer(WatchNeed.serializer()), it) }.orEmpty() +
+                WearJson.encodeToString(ListSerializer(WatchIdea.serializer()), ideas)
             return Integer.toHexString(text.hashCode()) + ":" + text.length
         }
 
@@ -156,6 +174,9 @@ data class WatchLivePart(
         /** At most this many needs, each text at most [MAX_NEED_TEXT] long. */
         const val MAX_NEEDS = 20
         const val MAX_NEED_TEXT = 300
+        /** At most this many ideas; a step longer than [MAX_IDEA_WORDS] is done on the phone. */
+        const val MAX_IDEAS = 3
+        const val MAX_IDEA_WORDS = 400
 
         /** The part in [text]; empty when there is none or it doesn't read. */
         fun decode(text: String?): WatchLivePart = text?.let { serializer().decodeOrNull(it) } ?: WatchLivePart()
@@ -166,7 +187,8 @@ data class WatchLivePart(
  * [WearPaths.WAITING_ACTION]: the owner answered on the watch. [kind] `live`:
  * the live activity [id]'s action [action] (`stop` stops it); `approval`: the
  * Now item [id], [action] `approve` | `deny` for the call [callId]; `need`: a
- * [WatchNeedAct]'s [id] and [action]. [ref] is
+ * [WatchNeedAct]'s [id] and [action]; `idea`: the [WatchIdea] [id], `do` (its
+ * [step]) | `later` (tomorrow morning) | `no`. [ref] is
  * the watch's own id for the request, sent back with the answer.
  */
 @Serializable
@@ -176,6 +198,7 @@ data class WatchAnswer(
     val action: String = "",
     @SerialName("call_id") val callId: String = "",
     val ref: String = "",
+    val step: Int = 0,
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
@@ -183,6 +206,7 @@ data class WatchAnswer(
         const val LIVE = "live"
         const val APPROVAL = "approval"
         const val NEED = "need"
+        const val IDEA = "idea"
 
         fun decode(text: String): WatchAnswer? = serializer().decodeOrNull(text)
     }

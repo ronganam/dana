@@ -203,6 +203,13 @@ nothing here. `DanaNow.lineView` resolves the line to the cards; a server withou
   a card and on the Open loops page (`api.draft`), shows what the user has that day and what is missing, keeps what the user typed by question whatever is redrawn around
   it, sends, and tells the host with the document's `dana:draft` event. A card that has one comes with its details
   open. While the user types in it, a refresh that did not change it leaves the card alone.
+- **Dana suggests** (`static/app-ideas.js`, `static/ideas.css`, `line.ideas`: `docs/looks.md`): one row after what needs the user (`#day-suggests`: the
+  first idea, "+2", a dot while one is new), the strong one (`lead`) and the default second pane when nothing needs them. Its page (`ideas`) has an
+  address, `/ideas` and `/ideas/<id>`, over the day's, so Back returns; `openScreen("ideas", id)` opens it, the Library lists it. One idea open: title 20,
+  why, sources and time in one quiet line, `page` in Markdown (about 8 lines, then "Read all"), the step (the field of a message, or every call with
+  its facts), one filled button, then Ask Dana, Later, No; without a step a tonal Done. What was typed, picked and answered is kept by idea while the day is
+  read again; an answered one stays as one line with Undo (after a "no" the reasons) until a later reading, and the next opens. Under them, when the
+  user opened the page: Put off, Before, when she looked, Look now. `DanaIdeas.briefing(el, ideas)` draws them in the briefing.
 - **Needs you**: approvals first and whole: the shared approval
   card, answered in place (`approvalOf`, `jobApprovalOf`, the held calls). Then `first`: one card open
   (`DanaNow.autoOpen`: the first that is no approval, until it is gone), the others one line each that opens in place.
@@ -237,15 +244,15 @@ The pure part is `DanaNow` in `static/app-now-core.js` (`tests/test_web_now.mjs`
 
 ## Moments (`static/moments.js`, `static/moments-core.js`, `static/moments.css`)
 
-The morning briefing (`static/briefing.js`) and the weekly review (`static/review.js`) are **moments**, not
-places: core screens (`briefing`, `review`) drawn full screen over everything, the rail, the bottom bar and the
+The morning briefing (`static/briefing.js`) is a **moment**, not a
+place: a core screen (`briefing`) drawn full screen over everything, the rail, the bottom bar and the
 conversation pane included (`.screen-panel.moment`, fixed, under menus, snackbars and dialogs). A quiet bar holds
 the moment's name, a "⋯" and the ✕; ✕ or Esc goes back to the screen before (`danaBack`, never to another moment).
-Each has its own hash while open — `#briefing`, `#review` — which is what the pushes open
+It has its own hash while open — `#briefing` — which is what the push opens
 (`core/webpush.py`; a click while Dana is open is routed by `notifications.js`) and what a link or a `hashchange`
-opens. At most one filled action each.
+opens. At most one filled action.
 
-- **Both**: a kicker line, Dana's headline in display type over the full width, then joined rows (`DanaMomentKit.row`
+- **Layout**: a kicker line, Dana's headline in display type over the full width, then joined rows (`DanaMomentKit.row`
   / `fold` / `section`): a plain icon, the words, one action; the whole row opens what it is about. From 1000 px two
   columns, narrower one.
 - **Morning briefing** (`GET /api/briefing/today`, its rows read again with `?live=1`): the headline over the weather in
@@ -256,17 +263,9 @@ opens. At most one filled action each.
   line with the time now, the free stretches of an hour or more, the next event in the accent, and what is over folded
   into "N earlier". What waits is not listed: the Day has it. Ask Dana in the bar; "⋯": Make it again. None yet: "Make
   today's briefing" (`?generate=1`). The Day draws a row for it from the payload's `briefing` (`docs/now.md`).
-- **Weekly review** (`docs/people.md`, "Weekly review"): **Needs your OK**, a question per proposal marked `ask` (a
-  deletion, a saving, a target), off until its yes; **Dana will**, the rest by what happens to it, one row per verb
-  ("Give 3 reminders new dates", or the thing itself when there is one) that unfolds into its items, each with its
-  change as one control (a menu of its actions; dated ones open the date picker, a group move the groups); what stays
-  as it is; **Your week** (finished, spending against a usual week) and **Next week** (a bar per day, its events under
-  it). The one filled button sits under everything and says deletions apart ("Apply 11 changes and 1 deletion"). Wide:
-  the questions and the week | what Dana will do. Then the finished page (each change in the past tense with its Undo,
-  what was already dealt with or couldn't be made first) or "Make one now".
 
 Rows in a moment keep the interface's left edge whatever their language (design.md §4). The pure part (routes, the
-briefing's plan, the review's plan, labels, picks and receipts) is `DanaMoments`.
+briefing's plan) is `DanaMoments`.
 
 ## Chat (`static/app-chat.js`, `static/app-stream.js`, `static/app-thread.js`, `static/app-voice.js`)
 

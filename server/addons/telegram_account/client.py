@@ -185,6 +185,7 @@ class Chat:
     archived: bool
     read_inbox_max_id: int
     entity: Any
+    at: str = ""        # when its last message came (UTC ISO; "" unknown)
 
 
 @dataclass
@@ -236,7 +237,8 @@ def _to_chat(d: Any) -> Chat:
                 type=_chat_type(d), unread=int(getattr(d, "unread_count", 0) or 0),
                 mentions=int(getattr(d, "unread_mentions_count", 0) or 0), muted=_muted(raw),
                 archived=bool(getattr(d, "archived", False)),
-                read_inbox_max_id=int(getattr(raw, "read_inbox_max_id", 0) or 0), entity=d.entity)
+                read_inbox_max_id=int(getattr(raw, "read_inbox_max_id", 0) or 0), entity=d.entity,
+                at=d.date.isoformat() if isinstance(getattr(d, "date", None), datetime.datetime) else "")
 
 
 def cached_chat(conn: Connection, chat_id: Any) -> Optional[Chat]:

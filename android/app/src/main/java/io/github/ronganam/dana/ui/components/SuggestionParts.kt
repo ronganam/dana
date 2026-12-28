@@ -1,7 +1,6 @@
 package io.github.ronganam.dana.ui.components
 
 import io.github.ronganam.dana.data.network.Zones
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,15 +20,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.CallLabel
 import io.github.ronganam.dana.data.models.CallSuggestion
@@ -425,6 +421,7 @@ fun ContextAttachmentCard(
                     when (context.kind) {
                         "suggestion" -> if (done) "Attached · ${context.status}" else "Attached · suggestion"
                         "call" -> "Attached · call"
+                        "idea" -> "Attached · suggestion from Dana"
                         else -> "Attached · reminder"
                     },
                     color = MaterialTheme.colorScheme.primary
@@ -477,10 +474,8 @@ fun SuggestionSourceBlock(
     onOpen: (() -> Unit)? = null
 ) {
     val src = suggestion.source
-    val fromNotification = suggestion.fromNotification
     val kicker = buildList {
-        add(if (fromNotification) "From ${src?.contact?.let(::isolate) ?: "a notification"}" else "From the call with ${src?.contact?.let(::isolate) ?: "someone"}")
-        src?.sender?.takeIf { fromNotification && it != src.contact }?.let { add(isolate(it)) }
+        add("From the call with ${src?.contact?.let(::isolate) ?: "someone"}")
         relativeAge(src?.callTimestamp).takeIf { it.isNotEmpty() }?.let { add(it) }
     }.joinToString(" · ")
     val text = src?.text?.trim().orEmpty()
@@ -538,7 +533,7 @@ fun SuggestionSourceBlock(
         }
         if (onOpen != null) {
             TextButton(onClick = onOpen, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text(if (fromNotification) "Open the notification" else "Open the call")
+                Text("Open the call")
             }
         }
     }

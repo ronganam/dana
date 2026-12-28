@@ -179,6 +179,8 @@ data class DanaSnapshot(
     val day: List<WatchPoint>? = null,
     /** Everything that needs the owner ([WatchLivePart.needs]). */
     val needs: List<WatchNeed>? = null,
+    /** What Dana suggests ([WatchLivePart.ideas]). */
+    val ideas: List<WatchIdea> = emptyList(),
     @SerialName("live_rev") val liveRev: String = "",
     /** What the watch face shows; null from an older phone. */
     val agenda: WatchAgenda? = null,
@@ -200,13 +202,14 @@ data class DanaSnapshot(
         approvals = approvals.take(WatchLivePart.MAX_APPROVALS),
         day = day?.take(WatchLivePart.MAX_DAY),
         needs = needs?.take(WatchLivePart.MAX_NEEDS),
+        ideas = ideas.take(WatchLivePart.MAX_IDEAS),
         agenda = agenda?.let {
             WatchAgenda(it.events.take(WatchAgenda.MAX_EVENTS), it.reminders.take(WatchAgenda.MAX_REMINDERS), it.glances.take(WatchAgenda.MAX_GLANCES), it.readAt)
         },
     )
 
     /** This snapshot with [part] as its live part (its [liveRev] with it). */
-    fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, day = part.day, needs = part.needs, liveRev = part.rev)
+    fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, day = part.day, needs = part.needs, ideas = part.ideas, liveRev = part.rev)
 
     /**
      * Whether it takes the place of [had]: not one the watch already has, or one overtaken on the way. A clock

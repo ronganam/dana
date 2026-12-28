@@ -32,7 +32,6 @@ const nowState = {
     items: [],             // the cards on screen, what asks first, then what can wait (without the ones being acted on)
     rest: new Set(),       // the ids among them that can wait
     quiet: [],             // the quiet suggestions, under "N can wait" too
-    someday: [],           // the day's suggestion for a reminder without a time: none or one card
     line: null,            // DanaNow.lineView of the payload
     pending: new Set(),    // ids being acted on: kept off screen until the server answers
     expanded: new Set(),   // cards with their details (blocks) open
@@ -158,6 +157,10 @@ function nowFrame() {
                 <button type="button" class="day-needs" id="day-needs" data-page="needs" hidden>
                     <span class="day-needs-text"><b id="day-needs-t" aria-live="polite"></b><span id="day-needs-s"></span></span>
                     <span class="day-needs-who" id="day-needs-who" aria-hidden="true"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>
+                <button type="button" class="day-needs day-suggests" id="day-suggests" data-page="ideas" hidden>
+                    <i data-lucide="lightbulb" aria-hidden="true"></i>
+                    <span class="day-needs-text"><b>Dana suggests</b><span id="day-suggests-t"></span></span>
+                    <span class="day-suggests-n" id="day-suggests-n"></span><span class="day-suggests-new" id="day-suggests-new" role="img" aria-label="New"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>
                 <h2 class="day-track-h" id="day-track-h" hidden>Tomorrow</h2>
                 <section class="day-track" id="day-track" aria-label="The day" hidden></section>
                 <p class="now-cal-note" id="day-cal" hidden><i data-lucide="calendar-x" aria-hidden="true"></i>Your calendar couldn't be read.</p>
@@ -174,6 +177,7 @@ function nowFrame() {
                         <div class="now-list" id="now-list" hidden></div>
                     </div>
                 </div>
+                <div data-body="ideas" id="day-ideas"></div>
                 <div data-body="wait">
                     <div class="now-list" id="now-rest"></div>
                     <div class="now-quiet-list" id="now-quiet-list"></div>
@@ -219,9 +223,8 @@ function drawNow() {
     const rec = C.reconcile(nowState.items, [...queue.first, ...queue.rest], nowState.pending);
     nowState.items = rec.items;
     for (const id of rec.removed) { nowState.expanded.delete(id); nowState.open.delete(id); delete nowState.forms[id]; delete nowState.errors[id]; }
+    window.DanaIdeas.take(d.line && d.line.ideas);
     nowState.quiet = (d.quiet || []).filter(q => !nowState.pending.has(q.id));
-    const idea = nowState.line.someday && nowState.line.someday.suggestion;
-    nowState.someday = idea && !nowState.pending.has(idea.id) ? [idea] : [];
     drawCards(rec, first);
     drawQuiet();
     drawJobs();
@@ -294,21 +297,18 @@ function drawTomorrow() {
     }).join(""));
 }
 
-/** The reminders without a time: today's suggestion as a card, then how many there are, opening Reminders. */
+/** The reminders without a time: how many there are, opening Reminders. */
 function drawSomeday() {
     const el = nowEl("day-someday");
     const s = nowState.line.someday;
     const page = panelOpening("task");
-    const card = nowState.someday[0];
-    const key = JSON.stringify([s && s.text, card || null, card ? [nowState.errors[card.id], nowState.expanded.has(card.id)] : 0, page]);
-    if (!(s && (s.text || card))) { el.replaceChildren(); delete el.dataset.key; return; }
+    const key = JSON.stringify([s && s.text, page]);
+    if (!s) { el.replaceChildren(); delete el.dataset.key; return; }
     if (el.dataset.key === key) return;
     el.dataset.key = key;
-    const text = s.text ? `<span class="day-title">${escapeHtml(s.text)}</span>` : "";
-    el.innerHTML = `<div class="now-list" id="now-someday"></div>`
-        + (!text ? "" : page ? `<button type="button" class="day-item day-more" data-ref-type="task" data-ref-id="">${text}<i data-lucide="chevron-right" aria-hidden="true"></i></button>`
-            : `<div class="day-item">${text}</div>`);
-    if (card) nowEl("now-someday").append(cardEl(card)); else nowEl("now-someday").remove();
+    const text = `<span class="day-title">${escapeHtml(s.text)}</span>`;
+    el.innerHTML = page ? `<button type="button" class="day-item day-more" data-ref-type="task" data-ref-id="">${text}<i data-lucide="chevron-right" aria-hidden="true"></i></button>`
+        : `<div class="day-item">${text}</div>`;
 }
 
 /** Opens what an item of the line stands for (DanaNow.refTarget). */
@@ -369,8 +369,8 @@ const cardDomId = (id) => "now-c-" + String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
 
 // A row's glyph by its kind (an addon's own kind gets the neutral dot).
 const NOW_GLYPHS = { note: "bell", approval: "list-checks", suggestion: "lightbulb", reminder: "bell", money: "wallet", check: "wrench",
-                     reconnect: "plug-zap", review: "calendar-check", loops: "messages-square", budget: "piggy-bank",
-                     notification: "message-circle", job: "briefcase", someday: "calendar-clock" };
+                     reconnect: "plug-zap", loops: "messages-square", budget: "piggy-bank",
+                     notification: "message-circle", job: "briefcase" };
 
 function blockHtml(b, item, bi) {
     const C = window.DanaNow;
@@ -412,8 +412,8 @@ function blockHtml(b, item, bi) {
     }
 }
 
-// "Fewer like this" turns a kind of card down; not a question, nor the day's one suggestion for a loose reminder.
-const canFewer = (item) => Boolean(item.kind) && !["approval", "job", "someday"].includes(item.kind);
+// "Fewer like this" turns a kind of card down; not a question.
+const canFewer = (item) => Boolean(item.kind) && !["approval", "job"].includes(item.kind);
 
 /** The row's "⋯" menu: the actions it has no button for (`shown`: the indexes of those that have; a reply the web
  *  cannot send drawn disabled), then "Fewer like this". */
@@ -479,9 +479,9 @@ function approvalEl(item, ap) {
     return el;
 }
 
-/** Whether a card shows its buttons: what the user last did with it, else only the one open by itself. An approval, the
- *  suggestion for a reminder without a time and a card with an error always do. */
-const cardFixed = (item) => window.DanaNow.isApproval(item) || item.kind === "someday";
+/** Whether a card shows its buttons: what the user last did with it, else only the one open by itself. An approval
+ *  and a card with an error always do. */
+const cardFixed = (item) => window.DanaNow.isApproval(item);
 const cardOpen = (item) => cardFixed(item) || Boolean(nowState.errors[item.id])
     || (nowState.open.has(item.id) ? nowState.open.get(item.id) : item.id === nowState.auto);
 
@@ -654,7 +654,7 @@ function toggleCard(id, open) {
 // ── Acting ─────────────────────────────────────────────────────────────
 
 // The lists a card can be in: the queue, the quiet suggestions, the suggestion for a reminder without a time.
-const NOW_LISTS = ["items", "quiet", "someday"];
+const NOW_LISTS = ["items", "quiet"];
 
 let nowToastTimer = null;
 function nowToast(text, undoId) {
@@ -726,7 +726,6 @@ async function nowAct(id, which, read) {
     el?.remove();
     // The next card that asks opens by itself.
     if (list === "items") drawCards({ items: nowState.items, added: [], changed: [], removed: [id] }, false);
-    else if (list === "someday") { drawSomeday(); dayPaint(); }
     else { nowEl("now-quiet-list").dayHtml = null; paintQueue(); }
     refreshIcons();
     if (hadFocus) (focusNext(neighbour) || nowEl("now-greet"))?.focus?.();
@@ -748,8 +747,7 @@ async function nowAct(id, which, read) {
         nowToast(msg);
     } else {
         nowState.errors[id] = msg;
-        if (list === "someday") drawSomeday();
-        else drawCards({ items: nowState.items, added: [], changed: [id], removed: [] }, true);
+        drawCards({ items: nowState.items, added: [], changed: [id], removed: [] }, true);
         window.Dana.motion.flash(nowEl(cardDomId(id)));
     }
     refreshIcons();
@@ -1066,7 +1064,7 @@ function openRowMenu(holder, anchor) {
         const card = input.closest(".now-card");
         if (!card) return;
         const id = card.dataset.id;
-        const item = [...nowState.items, ...nowState.someday].find(i => i.id === id);
+        const item = nowState.items.find(i => i.id === id);
         if (!item) return;
         const form = nowState.forms[id] || (nowState.forms[id] = { choices: {}, checks: {} });
         if (input.dataset.choice !== undefined) {

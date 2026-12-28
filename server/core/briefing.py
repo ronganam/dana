@@ -47,7 +47,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import authorship, budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
 from core.addons import BriefingContext, Section, Unread, marks, registry, store
@@ -176,59 +176,57 @@ async def with_ideas(user: User, b: Dict[str, Any]) -> Dict[str, Any]:
 # Gathering
 # ---------------------------------------------------------------------------
 
-def _trim_counts(kind: str, hook: Any, section: Section) -> Section:
+def _trim_counts(hook: Any, section: Section) -> Section:
     declared = hook.option("counts", ())
     extra = sorted(set(section.counts) - set(declared))
     if extra:
-        logger.warning(f"The {kind} section of {hook.addon} gave undeclared counts {extra}; left out")
+        logger.warning(f"The briefing section of {hook.addon} gave undeclared counts {extra}; left out")
         section.counts = {k: v for k, v in section.counts.items() if k in declared}
     return section
 
 
-def collect(kind: str, user: User, now: datetime.datetime,
-            reserved: FrozenSet[str] = frozenset()) -> Dict[str, Section]:
-    """Section key → section of every synchronous ``@addon.<kind>`` hook
-    (``briefing`` or ``review``) of the addons active for ``user``, in rank /
-    addon order; one that fails or returns None is left out (logged), so is one
-    under a ``reserved`` key. A briefing section keeps only its declared ``counts``."""
+def _ranked(user: User) -> List[Any]:
+    """``user``'s ``@addon.briefing`` hooks in rank / addon order, without one under a key of core's (logged)."""
+    out = []
+    for hook in sorted(registry.hooks("briefing", user), key=lambda h: h.option("rank", 50)):
+        if hook.key in CORE_KEYS:
+            logger.warning(f"The briefing section {hook.key!r} of {hook.addon} is one of core's keys; left out")
+        else:
+            out.append(hook)
+    return out
+
+
+def sections(user: User, now: datetime.datetime) -> Dict[str, Section]:
+    """The addons' synchronous parts of ``user``'s briefing (``@addon.briefing``), by section key; one that
+    fails or returns None is left out (logged). A section keeps only its declared ``counts``."""
     out: Dict[str, Section] = {}
     ctx = BriefingContext(now=now)
-    hooks = sorted(registry.hooks(kind, user), key=lambda h: h.option("rank", 50))
-    for hook in hooks:
-        if hook.key in reserved:
-            logger.warning(f"The {kind} section {hook.key!r} of {hook.addon} is one of core's keys; left out")
-            continue
+    for hook in _ranked(user):
         if inspect.iscoroutinefunction(hook.func):
             continue
         try:
             with marks.watching() as read:
                 section = hook.func(user, ctx)
         except Unread as e:
-            logger.info(f"The {kind} section of {hook.addon} for user {user.id}: {e}")
+            logger.info(f"The briefing section of {hook.addon} for user {user.id}: {e}")
             continue
         except Exception as e:
-            logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+            logger.warning(f"The briefing section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
             continue
         if section is None:
             continue
         # A connected app's words in an installed add-on's section are marked, so the prompt frames them.
-        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section, read))
+        out[hook.key] = _trim_counts(hook, marks.mark_section(hook.addon, user, section, read))
     return out
 
 
-async def collect_async(kind: str, user: User, now: datetime.datetime,
-                        reserved: FrozenSet[str] = frozenset(),
-                        failed: Optional[Dict[str, str]] = None) -> Dict[str, Section]:
-    """Async counterpart to :func:`collect`: runs both sync (in a thread) and
-    async ``@addon.<kind>`` hooks for ``user`` in rank / addon order. ``failed``
+async def collect(user: User, now: datetime.datetime,
+                  failed: Optional[Dict[str, str]] = None) -> Dict[str, Section]:
+    """Like :func:`sections`, with the async hooks too (the sync ones in a thread). ``failed``
     collects the keys of the sections that raised, each with what could not be read (``Unread``; "" for a bug)."""
     out: Dict[str, Section] = {}
     ctx = BriefingContext(now=now)
-    hooks = sorted(registry.hooks(kind, user), key=lambda h: h.option("rank", 50))
-    for hook in hooks:
-        if hook.key in reserved:
-            logger.warning(f"The {kind} section {hook.key!r} of {hook.addon} is one of core's keys; left out")
-            continue
+    for hook in _ranked(user):
         try:
             with marks.watching() as read:
                 if inspect.iscoroutinefunction(hook.func):
@@ -238,22 +236,17 @@ async def collect_async(kind: str, user: User, now: datetime.datetime,
         except Exception as e:
             what = e.what if isinstance(e, Unread) else ""
             if what:
-                logger.info(f"The {kind} section of {hook.addon} for user {user.id}: {e}")
+                logger.info(f"The briefing section of {hook.addon} for user {user.id}: {e}")
             else:
-                logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+                logger.warning(f"The briefing section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
             if failed is not None:
                 failed[hook.key] = what
             continue
         if section is None:
             continue
         # A connected app's words in an installed add-on's section are marked, so the prompt frames them.
-        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section, read))
+        out[hook.key] = _trim_counts(hook, marks.mark_section(hook.addon, user, section, read))
     return out
-
-
-def sections(user: User, now: datetime.datetime) -> Dict[str, Section]:
-    """The addons' synchronous parts of ``user``'s briefing (``@addon.briefing``), by section key."""
-    return collect("briefing", user, now, CORE_KEYS)
 
 
 async def weather(user: User) -> Optional[Dict[str, Any]]:
@@ -335,7 +328,7 @@ async def gather(user: User) -> Dict[str, Any]:
         if hook.key not in CORE_KEYS and hook.option("has_default", False):
             data[hook.key] = copy.deepcopy(hook.option("default"))
     failed: Dict[str, str] = {}
-    parts = await collect_async("briefing", user, now, CORE_KEYS, failed)
+    parts = await collect(user, now, failed)
     data.update({key: section.data for key, section in parts.items()})
     before = _stored(user, today, SOON_DAYS)
     yesterday = (get_day(user, (today - datetime.timedelta(days=1)).isoformat()) or {}).get("data") or {}
@@ -367,7 +360,7 @@ async def refreshed(user: User, b: Dict[str, Any]) -> Dict[str, Any]:
     failed: Dict[str, str] = {}
     try:
         parts = await asyncio.wait_for(
-            collect_async("briefing", user, now, CORE_KEYS, failed), LIVE_SECONDS)
+            collect(user, now, failed), LIVE_SECONDS)
     except asyncio.TimeoutError:
         logger.info(f"Briefing of user {user.id}: the live read took too long, showing the stored one")
         return b

@@ -129,6 +129,13 @@ class MainActivity : ComponentActivity() {
             intent.data = null
             return
         }
+        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "dana" && intent.data?.host == "ideas") {
+            // From the watch: an idea whose words did not fit there.
+            val id = intent.data?.pathSegments?.firstOrNull()?.takeIf { SAFE_SESSION_ID.matches(it) }
+            vm.navigateTo(if (id == null) "ideas" else "ideas/$id")
+            intent.data = null
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "dana") {
             vm.pairingController.openLink(intent.dataString)
             // Handle once (not again after a configuration change).
@@ -146,7 +153,6 @@ class MainActivity : ComponentActivity() {
         val callId = intent.getStringExtra(CallDebriefActivity.EXTRA_OPEN_CALL_ID)
         val openInbox = intent.getBooleanExtra(EXTRA_OPEN_INBOX, false)
         val personId = intent.getStringExtra(EXTRA_OPEN_PERSON_ID)
-        val openReview = intent.getBooleanExtra(EXTRA_OPEN_REVIEW, false)
         val openScreen = intent.getStringExtra(EXTRA_OPEN_SCREEN)
         val openSession = intent.getStringExtra(EXTRA_OPEN_SESSION)
         when {
@@ -159,7 +165,6 @@ class MainActivity : ComponentActivity() {
             kind != null && id != null -> vm.openContextChat(kind, id, intent.getStringExtra(CallDebriefActivity.EXTRA_CONTEXT_TITLE).orEmpty())
             callId != null -> vm.openCall(callId)
             personId != null -> vm.openPerson(personId)
-            openReview -> vm.openReview()
             openInbox -> vm.navigateTo("inbox")
             // "waiting" (the Waiting-on-you widget) opens Now.
             openScreen == "waiting" -> vm.navigateTo("now")
@@ -168,7 +173,6 @@ class MainActivity : ComponentActivity() {
         }
         intent.removeExtra(EXTRA_OPEN_INBOX)
         intent.removeExtra(EXTRA_OPEN_PERSON_ID)
-        intent.removeExtra(EXTRA_OPEN_REVIEW)
         intent.removeExtra(EXTRA_OPEN_SCREEN)
         intent.removeExtra(EXTRA_OPEN_SESSION)
         // Handle once (not again after a configuration change).

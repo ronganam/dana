@@ -35,6 +35,12 @@
     <string name="label_calendar">Coming days</string>
     <string name="label_today">Today</string>
     <string name="label_waiting">Needs you</string>
+    <string name="label_ideas">Dana suggests</string>
+    <string name="ideas_more">Dana suggests · %1$d more</string>
+    <string name="ideas_nothing">Nothing to suggest now</string>
+    <string name="idea_later">Tomorrow morning</string>
+    <string name="idea_no">No</string>
+    <string name="idea_cut">Too long for the watch. Read it all on your phone.</string>
     <string name="label_inbox">Dana messages</string>
     <string name="complication_inbox">Messages</string>
     <string name="complication_shop">Shop</string>

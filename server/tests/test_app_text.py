@@ -5,7 +5,7 @@ Run: bin/test test_app_text
 A connected app of Robin's writes a task, a shopping item, a knowledge entry and a person whose words carry a
 planted instruction (each with its own marker). Then every place those words reach a prompt of Dana's own agent
 or of a background model is rendered on the real registry: every context hook and the "on screen" block, the
-briefing's and the weekly review's prompts and the review's chat, the people brief, the call prompts' list of
+briefing's prompt, the people brief, the call prompts' list of
 open tasks, and Dana's own tools that read the rows. Each marker must sit inside a frame naming the app, and a
 turn whose context holds one is untrusted (so Home Assistant's lock, garage and alarm actions ask first). A code
 scan fails when a module not reviewed here reads those tables' text columns. Then the marks per column (finding
@@ -37,7 +37,7 @@ users.bootstrap()
 from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
-from core import authorship, briefing, context_chats, session_runner, weekly_review  # noqa: E402
+from core import authorship, briefing, context_chats, session_runner  # noqa: E402
 from core.addons import registry, store  # noqa: E402
 from core.agent import for_model  # noqa: E402
 from core.connector import apps, protocol  # noqa: E402
@@ -171,7 +171,6 @@ check("in such a turn, unlocking a lock asks (Dana's own rule for an untrusted t
       if registry.has_tool(ROBIN, "call_ha_service") or True else True)
 
 # The briefing: its sections' data and its prompt.
-import datetime  # noqa: E402
 from core import clock  # noqa: E402
 with get_db_connection() as conn:
     conn.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (clock.now().date().isoformat(), TASK["id"]))
@@ -179,27 +178,6 @@ with users.acting_as(ROBIN):
     data = asyncio.run(briefing.gather(ROBIN))
 prompt = briefing.briefing_prompt(data, ROBIN)
 framed_everywhere("the morning briefing's prompt", prompt, [MARKS["task title"]], untrusted_turn=False)
-
-# The weekly review: what it is made from, its prompt, its chat.
-with users.acting_as(ROBIN):
-    cands = weekly_review.candidates(ROBIN, clock.now() + datetime.timedelta(days=400))
-check("the weekly review lists the app's task", any(MARKS["task title"] in str(i.get("title")) for i in cands["items"]),
-      [i.get("title") for i in cands["items"]])
-framed_everywhere("the weekly review's prompt", weekly_review.review_prompt(cands, None, datetime.date(2027, 2, 6), ROBIN),
-                  [MARKS["task title"]], untrusted_turn=False)
-
-
-def review_chat() -> str:
-    rid = "rv-app-text"
-    with get_db_connection() as conn:
-        conn.execute("INSERT INTO weekly_reviews (id, week, status, headline, data, created_at, user_id) "
-                     "VALUES (?, '2027-W05', 'pending', 'A week', ?, '2027-02-06T18:00:00', ?)",
-                     (rid, json.dumps({"items": cands["items"], "summary": [], "stats": cands["stats"]}), ROBIN.id))
-        conn.commit()
-    return weekly_review.context_prompt(ROBIN, rid) or ""
-
-
-framed_everywhere("the weekly review's chat", review_chat(), [MARKS["task title"]])
 
 # The people brief (the background model) and the call / notification prompts' list of open tasks.
 from addons.people import briefs  # noqa: E402
@@ -245,11 +223,12 @@ REVIEWED = {
     # module: what it does with the text an app can write (docs/connector.md, "Whose words": the full table)
     "addons/tasks/service.py",  # writes: each text column marked (authorship.writes / restored)
     "addons/tasks/tools.py",  # Dana's tools: titles and notes framed per column (for_prompt)
-    "addons/tasks/hooks.py",  # context, briefing, review: framed (for_prompt / item_of); to_project carries the mark
-    "addons/tasks/someday.py",  # the day line's one suggestion: a card on the screens, no model
+    "addons/tasks/hooks.py",  # context, briefing: framed (for_prompt / item_of)
+    "addons/tasks/someday.py",  # what fits a free time of the day: on the screens, no model
     "addons/tasks/matching.py",  # its prompt frames every task it compares
     "addons/tasks/triggers.py",  # reminders: the title goes to the phone and Telegram as a reminder, no model
     "addons/tasks/event_types.py",  # tasks.task.created's history: event data, framed by the watch run
+    "addons/tasks/news.py", "addons/knowledge/news.py",  # a look's list: framed as a whole (looks/look.py), each line naming the app (by_app)
     "addons/tasks/groups.py", "addons/tasks/moments.py", "addons/tasks/links.py",  # counts, triggers, ids
     "addons/shopping/items.py",  # writes: each text column marked; payload app_text
     "addons/shopping/aisles.py",  # the aisle model's prompt: names framed for an app's work
@@ -257,7 +236,7 @@ REVIEWED = {
     "addons/shopping/invites.py",  # moving items to a shared list: carries the marks
     "addons/knowledge/entries.py",  # writes: each text column marked
     "addons/knowledge/tools.py",  # Dana's tools: untrusted_result, and the app's columns framed naming it
-    "addons/knowledge/hooks.py",  # money_evidence names the app; project_note never names a project with app text
+    "addons/knowledge/hooks.py",  # money_evidence names the app
     "addons/knowledge/media.py",  # the media model's prompt frames the title and transcript
     "addons/knowledge/links.py", "addons/knowledge/projects.py", "addons/knowledge/sections.py",  # ids, counts
     "addons/people/store.py",  # writes: each text column marked (a renamed app's name carried into the aliases)
@@ -333,20 +312,6 @@ check("the user renaming an app's person: the old name kept as an alias stays th
 framed_everywhere("Dana's get_person after the rename",
                   for_model("get_person", asyncio.run(registry.execute(ROBIN, "get_person", {"person": "Lev"}))),
                   [MARKS["person name"], MARKS["person notes"]])
-
-
-# Moving an app's words keeps its mark: a task made a project's note (the review's to_project).
-from addons.tasks import hooks as tasks_hooks  # noqa: E402
-call("add_task", {"title": "ZQMOVE plant the seeds", "description": f"ZQMOVE {ORDER}"})
-with get_db_connection() as conn:
-    moving = dict(conn.execute("SELECT * FROM tasks WHERE title LIKE '%ZQMOVE%'").fetchone())
-with users.acting_as(ROBIN):
-    asyncio.run(tasks_hooks.to_project(ROBIN, moving["id"]))
-with get_db_connection() as conn:
-    note = dict(conn.execute("SELECT * FROM entries WHERE title LIKE '%ZQMOVE%'").fetchone())
-    named = conn.execute("SELECT title FROM projects WHERE id = ?", (note["project_id"],)).fetchone()[0]
-check("an app's task made a project's note stays the app's words, and no project is named with them",
-      set(authorship.marks(note).values()) == {APP.id} and "ZQMOVE" not in named, [note.get("app_text"), named])
 
 
 # The migration on a database of the previous schema (written_by_app only).

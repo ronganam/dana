@@ -1,6 +1,6 @@
 # Looks
 
-A few times a day Dana goes over everything new and everything open, the way a sharp assistant would, and comes back with at most a few **ideas**: each something worth doing now, with its first step already done, so that one tap finishes it. Most looks end with one or none, and then she says nothing. Add-on `addons/looks/` (on for everyone, can be turned off); the reading loop is `core/reader.py`, shared with `find-out.md`. Tests: `addons/looks/tests/test_looks.py`.
+A few times a day Dana goes over everything new and everything open, the way a sharp assistant would, and comes back with at most a few **ideas**: each something worth doing now, with its first step already done, so that one tap finishes it. Most looks end with one or none, and then she says nothing. Add-on `addons/looks/` (on for everyone, can be turned off); the reading loop is `core/reader.py`, shared with `find-out.md`. Tests: `addons/looks/tests/test_looks.py`; the web `tests/test_web_ideas.mjs`.
 
 It takes the place of three things there were before: the weekly review (a list to sort), the reminder suggested out of every single notification, and a daily offer to take a reminder over.
 
@@ -75,6 +75,23 @@ def news(user, ctx: NewsContext) -> News | None:  # ctx.now, ctx.since, ctx.week
 ```
 
 `new` is what happened since `ctx.since`; `open` what is there and still open whatever its age, with what makes it matter (due, how often put off, the amount). One line each, at most 600 characters, with exact names, times and amounts, and in brackets the id the add-on's own tools take, so the look can open it. Leave out what is only noise (ads, what is muted), and say when something is dealt with elsewhere already ("an answer is ready"). Codes and card numbers are hidden afterwards by core.
+
+Each add-on's is in its `news.py` (tests: `addons/looks/tests/test_news.py`):
+
+| Read in this order | New | Open |
+|---|---|---|
+| Calendar | events added or changed | events that overlap and places too close in time, computed; the next 8 days (15 in the weekly look) |
+| Travel | | when to leave, where it is known |
+| Tasks | added, done, and a deadline that came within 3 days, came or passed | every one: overdue and the next 14 days, then the most put off, then later ones |
+| WhatsApp, Telegram | each chat written in, whose turn it is, its last three messages | |
+| Gmail | the inbox without ads, file names, which were answered | a week's starred, and important ones not opened |
+| Phone | calls; notifications of people and those that matter, by conversation, without the apps an add-on of its own reads | who waits for whom, whether an answer is ready; suggestions not answered |
+| Matters | those a message came about | the others; what does not add up, what is only claimed |
+| Money | unusual charges, raised prices, new regular charges | low balance, a bigger card bill, renewals, the next 10 days, targets passed, savings |
+| People | | birthdays in 14 days (30 in the weekly look) and the reminders about them |
+| Jobs, Watches | a job that asks something or ended; what a watch found | the other jobs |
+| Knowledge | notes with a date or things to tick off that changed | dates within 14 days or passed |
+| Shopping, Home, Ops | an alert that fires | what is to buy; devices not answering for 2 days; alerts |
 
 ## What is kept
 

@@ -35,8 +35,8 @@ CORE_LABELS = [m.label for m in CORE_LATER]
 LATER = [m for _, ms in migrations.all_migrations() for m in ms if not (m.version == 1 and m.name == "baseline")]
 LATER_LABELS = [m.label for m in LATER]
 LATER_ROWS = [(m.addon, m.version, m.name) for m in LATER]
-# Tables a later core migration drops (m0003: the env import is gone).
-DROPPED = {"connection_imports", "connection_import_settings"}
+# Tables a later core migration drops (m0003: the env import; m0029: the weekly review).
+DROPPED = {"connection_imports", "connection_import_settings", "weekly_reviews"}
 # Old migration 34 renames these 9.0 tables (and the column ``kind`` → ``addon``).
 RENAMED = {"integrations": "connections", "integration_imports": "connection_imports",
            "integration_import_settings": "connection_import_settings"}
@@ -330,8 +330,6 @@ def test_convert_9_0():
         expected[table] = []  # core m0027: nothing told in lanes yet
     expected["kept_answers"] = []  # core m0028: no answer kept yet
     expected["standing"] = []  # core m0025: nothing asked for by a watch yet
-    for table in ("job_offers", "job_offer_pause"):
-        expected[table] = []  # jobs m0002: no task offered yet
     expected["action_log"] = []  # core m0015: nothing logged yet
     # core m0018: the 9.0 database has no mcp token, so no connected app, held call, recorded call or ask.
     for table in ("connected_apps", "held_calls", "connector_calls", "connector_asks"):
@@ -341,9 +339,9 @@ def test_convert_9_0():
         expected[table] = []
     # core m0021: no model step of an app's work counted yet.
     expected["connector_steps"] = []
-    # core m0016: no transitions kept, no review item snoozed, no evening edition set; each briefing the morning's;
+    # core m0016: no transitions kept, no evening edition set; each briefing the morning's;
     # watches m0003: no offer made yet.
-    for table in ("signal_history", "review_snoozes", "briefing_settings", "watch_offers"):
+    for table in ("signal_history", "briefing_settings", "watch_offers"):
         expected[table] = []
     expected["briefings"] = sorted(tuple(r[:2]) + ("'morning'",) + tuple(r[2:]) for r in expected.get("briefings", []))
     after["briefings"] = sorted(after.get("briefings", []))

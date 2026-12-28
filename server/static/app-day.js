@@ -120,6 +120,18 @@ function drawNeedsRow(needs) {
     nowEl("day-needs-who").innerHTML = letters.slice(0, 3).map(l => `<span>${l ? escapeHtml(l) : '<i data-lucide="alert-circle"></i>'}</span>`).join("");
 }
 
+/** What Dana suggests, in one row (static/app-ideas.js); with nothing asking (`lead`) it is where the eye starts. */
+function drawSuggestsRow(lead) {
+    const el = nowEl("day-suggests");
+    const r = window.DanaIdeas.row();
+    el.hidden = !r;
+    if (!r) return;
+    el.classList.toggle("lead", lead);
+    window.Dana.text(nowEl("day-suggests-t"), r.title);
+    nowEl("day-suggests-n").textContent = r.more ? `+${r.more}` : "";
+    nowEl("day-suggests-new").hidden = !r.fresh;
+}
+
 // ── The day to scale ───────────────────────────────────────────────────
 
 const TRACK_ICONS = { train: "train-front", trip: "car", leave: "car", shopping: "shopping-cart", watch: "eye", event: "calendar-days" };
@@ -134,7 +146,7 @@ function drawTrack() {
     head.hidden = !track || track.today;
     nowEl("day-cal").hidden = !nowState.line.calendarNote;
     if (!track) return;
-    const room = nowEl("now-scroll").clientHeight - (dayState.wide ? 270 : 250) - (nowEl("day-needs").hidden ? 0 : 88);
+    const room = nowEl("now-scroll").clientHeight - (dayState.wide ? 270 : 250) - (nowEl("day-needs").hidden ? 0 : 88) - (nowEl("day-suggests").hidden ? 0 : 72);
     const hour = C.perHour(track, room);
     const v = C.trackLayout(track, hour, TRACK_LINE, dayNow());
     const lead = (v.rows.find(r => r.key === dayState.moment.block) || v.rows[0] || {}).key;
@@ -203,7 +215,7 @@ function drawRest() {
 
 // ── The page beside the day ────────────────────────────────────────────
 
-const PAGE_TITLES = { going: "Going on", anytime: "Any time today", wait: "Can wait", tomorrow: "Tomorrow", earlier: "Earlier today", someday: "Without a time", home: "Home controls" };
+const PAGE_TITLES = { ideas: "Dana suggests", going: "Going on", anytime: "Any time today", wait: "Can wait", tomorrow: "Tomorrow", earlier: "Earlier today", someday: "Without a time", home: "Home controls" };
 const factHtml = (icon, text) => `<p class="day-fact"><i data-lucide="${icon}" aria-hidden="true"></i><span dir="auto">${escapeHtml(text)}</span></p>`;
 
 /** What could go in the free time `f`, each put there with one tap (only a reminder can). */
@@ -223,7 +235,7 @@ function trackPageHtml(page) {
     const v = C.pageOf(nowState.data, page);
     if (!v) return null;
     const track = nowState.data.line.track;
-    const more = nowState.line.someday && nowState.line.someday.text && panelOpening("task")
+    const more = nowState.line.someday && panelOpening("task")
         ? `<button type="button" class="btn-text" data-ref-type="task" data-ref-id="">${escapeHtml(nowState.line.someday.text)}</button>` : "";
     if (v.free) {
         const items = (v.free.fits || []).length ? v.free.fits : track.free.flatMap(f => f.fits || []);
@@ -260,9 +272,9 @@ function dayPaint() {
     const needs = C.needsOf(nowState.data, new Set([...nowState.pending, ...liveState.gone]));
     const asks = needs.length > 0 || nowState.items.some(i => !nowState.rest.has(i.id));
     const rows = new Set(dayRest().map(r => r.page));
-    const stands = (p) => (p === "needs" ? asks : /^(block|free):/.test(p) ? Boolean(C.pageOf(nowState.data, p)) : rows.has(p));
+    const stands = (p) => (p === "needs" ? asks : p === "ideas" ? true : /^(block|free):/.test(p) ? Boolean(C.pageOf(nowState.data, p)) : rows.has(p));
     if (dayState.page && !stands(dayState.page)) dayState.page = null;
-    const page = dayState.page || (dayState.wide ? C.firstPage(nowState.data, dayState.moment, asks) : "");
+    const page = dayState.page || (dayState.wide ? C.firstPage(nowState.data, dayState.moment, asks, window.DanaIdeas.row()) : "");
     const turned = page !== dayState.shown;
     dayState.shown = page;
     root.dataset.wide = String(dayState.wide);
@@ -271,16 +283,19 @@ function dayPaint() {
     nowEl("day-page").hidden = !dayState.wide && !page;
     nowEl("day-page-h").textContent = own ? own.title : page === "needs" ? C.needLine(Math.max(1, needs.length)) : PAGE_TITLES[page] || "";
     nowEl("day-page-s").textContent = own ? own.sub : page === "wait" ? "Nothing here is asking now" : page === "earlier" && nowState.line.earlier ? nowState.line.earlier.summary : "";
-    nowEl("day-page-head").hidden = dayState.wide && page === "needs";
+    nowEl("day-page-head").hidden = dayState.wide && ["needs", "ideas"].includes(page);
     for (const el of nowEl("day-page").querySelectorAll("[data-body]")) el.hidden = !page || el.dataset.body !== (own ? "own" : page);
     nowFill(nowEl("day-own"), own ? own.html : "");
     nowEl("day-own").hidden = !own;
     if (page === "anytime") nowFill(nowEl("day-anytime"), C.untimed(nowState.line).map((u, i) => lineItemHtml({ ...u.item, sub: [u.moment, u.item.sub].filter(Boolean).join(" · ") }, `any:${i}`)).join(""));
+    window.DanaIdeas.draw(nowEl("day-ideas"), { shown: page === "ideas", picked: dayState.page === "ideas", now: nowState.data.now });
     nowFill(nowEl("day-around"), dayState.wide && !dayState.page && page !== "needs" ? aroundHtml(page) : "");
     nowEl("day-calm").hidden = Boolean(page);
     if (turned) nowEl("day-page").scrollTop = 0;
     drawNeedsRow(needs);
+    drawSuggestsRow(!asks);
     nowEl("day-needs").toggleAttribute("aria-current", page === "needs");
+    nowEl("day-suggests").toggleAttribute("aria-current", page === "ideas");
     drawTrack();
     drawRest();
     refreshIcons();
@@ -290,6 +305,7 @@ function dayPaint() {
 function dayOpen(page) {
     const back = page === null ? dayState.shown : "";
     dayState.page = page;
+    window.DanaIdeas.address(page);
     dayPaint();
     if (dayState.wide) return;
     nowEl("now-scroll").scrollTop = 0;

@@ -10,7 +10,7 @@ from their own row (``core/user_profile.py``). Checked here:
   and nothing of an addon they have not connected;
 - a second user with a profile (she, her own context) and every addon a member
   may have: the agent's instructions, the shared phone screen, the on-screen
-  line, the briefing, the weekly review, call analysis, notification
+  line, the briefing, call analysis, notification
   triage / summaries, people briefs, the About learner and the
   call labels carry her name, pronoun and context and nothing of the first
   admin's (their name, context or pronoun);
@@ -51,7 +51,7 @@ testenv.connect_admin("whatsapp", credentials={"url": "http://127.0.0.1:9/api", 
 testenv.connect_admin("calendar", credentials={"refresh_token": "prompts-refresh-token"})
 testenv.connect_admin("ops")  # opt-in: the admin's prompt then mentions the cluster
 
-from core import briefing, device_screen, session_runner, user_profile, weekly_review  # noqa: E402
+from core import briefing, device_screen, session_runner, user_profile  # noqa: E402
 from core.agent import AgentOrchestrator, instructions  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.realtime import build_realtime_session_instructions  # noqa: E402
@@ -195,9 +195,6 @@ check("Maya: on-screen line names her", on_screen and on_screen.split("\n")[1].s
 
 day = {"weekday": "Tuesday", "events": [], "tasks": {"due": []}, "calendar_ok": True}
 own("briefing", briefing.briefing_prompt(day, MAYA), needs=("Maya Katz", MAYA_CONTEXT), forms=("She", "her"))
-cands = {"items": [], "stats": {"done": 1, "done_titles": ["x"], "created": 0, "open": 0}, "groups": ["General"]}
-own("weekly review", weekly_review.review_prompt(cands, None, datetime.date(2026, 3, 14), MAYA),
-    needs=("Maya Katz", MAYA_CONTEXT), forms=("her",))
 
 ctx = asyncio.run(context.gather_context(MAYA))
 call = {"when": datetime.datetime(2026, 3, 14, 10, 0), "duration_seconds": 75, "direction": "incoming",

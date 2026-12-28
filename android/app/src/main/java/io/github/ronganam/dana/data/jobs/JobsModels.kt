@@ -135,14 +135,8 @@ data class Job(
 
 data class JobCounts(val active: Int, val needsYou: Int)
 
-/** A task Dana offered to take and the user said no to: she may offer it again. */
-data class DeclinedOffer(val id: String, val title: String)
-
-/** Dana's offers to take a task (server docs/jobs.md, "I can take this one"): [pausedUntil] after three times no (ISO). */
-data class JobOffers(val on: Boolean = false, val pausedUntil: String? = null, val declined: List<DeclinedOffer> = emptyList())
-
-/** `GET /api/jobs`: active jobs (those needing the user first), the last closed ones, the counts, and the offers. */
-data class JobsList(val jobs: List<JobCard>, val closed: List<JobCard>, val counts: JobCounts, val offers: JobOffers = JobOffers()) {
+/** `GET /api/jobs`: active jobs (those needing the user first), the last closed ones and the counts. */
+data class JobsList(val jobs: List<JobCard>, val closed: List<JobCard>, val counts: JobCounts) {
     companion object {
         val EMPTY = JobsList(emptyList(), emptyList(), JobCounts(0, 0))
     }

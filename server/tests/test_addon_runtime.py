@@ -308,7 +308,7 @@ def test_purposes() -> None:
     os.environ["MODEL_RT_SUMMARY"] = "anthropic/some-other-model"
     try:
         check("purposes: MODEL_<PURPOSE> overrides that purpose alone",
-              llm.model_for("rt_summary") == "anthropic/some-other-model" and llm.model_for("weekly_review") != "anthropic/some-other-model")
+              llm.model_for("rt_summary") == "anthropic/some-other-model" and llm.model_for("wake_briefing") != "anthropic/some-other-model")
     finally:
         os.environ.pop("MODEL_RT_SUMMARY")
     try:
@@ -318,7 +318,7 @@ def test_purposes() -> None:
         refused = True
     check("purposes: an unknown purpose raises", refused)
     try:
-        purposes.register("weekly_review", "fast", addon="rt")
+        purposes.register("wake_briefing", "fast", addon="rt")
         taken = False
     except ValueError:
         taken = True

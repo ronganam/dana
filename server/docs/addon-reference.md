@@ -486,7 +486,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 ## Hooks
 
-Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
+Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `news`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
 ### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, calm=False, realtime=None, stores=None, standing=False, lookup=None)`
 
@@ -812,6 +812,23 @@ def next_watering(user: User, ctx: NowContext) -> List[Glance]:
             if at > ctx.now and store.plants(user)]
 ```
 
+### `@addon.news(*, rank=50)`
+
+`def f(user, ctx: NewsContext) -> News | None` (or async): what is new in this addon and what is open in it,
+read when Dana goes over everything a few times a day (docs/looks.md). `rank`: lower is read first.
+
+From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
+
+```python
+@addon.news
+def plants_news(user: User, ctx: NewsContext) -> News:
+    """The thirsty plants, for when Dana goes over everything: open until watered, new when it began since her last look."""
+    lines = {p["id"]: f"{p['name']} needs water: every {p['every_days']} days, last {p['last_watered'] or 'never'} [plant_id {p['id']}]"
+             for p in store.due(user, ctx.now)}
+    before = {p["id"] for p in store.due(user, ctx.since)}
+    return News(new=[line for id_, line in lines.items() if id_ not in before], open=list(lines.values()))
+```
+
 ### `@addon.still_true(name)`
 
 `async def f(user, key, data) -> bool`: whether the thing of its kind `name`
@@ -859,54 +876,6 @@ def briefing_section(user: User, ctx: BriefingContext) -> Optional[Section]:
     if not due:
         return None
     return Section(data={"thirsty": due}, points=[f"Water {', '.join(due)}"], counts={"thirsty_plants": len(due)})
-```
-
-### `@addon.review(key, *, title='', max_items=8)`
-
-`def f(user, ctx: BriefingContext) -> Section | None`: this addon's
-section of the weekly review (`key` unique across addons): its
-`items` are the decisions, acted on by its `@addon.review_action`
-(every item can also be snoozed, which core keeps), its `data` joins
-the review's facts. `title`: the section's heading (default: the key);
-`max_items`: at most this many of its items in one review, in the
-order given (the rest are counted as `more`).
-
-Example: under `@addon.review_action`.
-
-### `@addon.review_action(item_type, actions, *, primary=True, ask=())`
-
-`async def f(user, item, action, decision, today) -> str`: applying
-a weekly-review item of `item_type` (`actions`: what the model may
-propose for it; `keep` is always allowed). `primary=False` marks a
-type that enriches a review without making a user eligible on its own.
-`ask`: the actions never ticked for the user, each listed for their
-yes or no (`delete` always is).
-Returns the result's words.
-
-From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
-
-```python
-@addon.review("plants")
-def review_section(user: User, ctx: BriefingContext) -> Optional[Section]:
-    """The weekly review: plants not watered for two weeks, to keep or forget."""
-    cutoff = ctx.now - datetime.timedelta(days=14)
-    stale = [p for p in store.plants(user)
-             if p["last_watered"] and datetime.datetime.fromisoformat(p["last_watered"]) < cutoff]
-    if not stale:
-        return None
-    return Section(data={"stale_plants": len(stale)},
-                   items=[{"ref": str(p["id"]), "type": "plant", "title": p["name"],
-                           "why": "Not watered for two weeks", "facts": {"every_days": p["every_days"]}}
-                          for p in stale])
-
-
-@addon.review_action("plant", ("forget",))
-async def apply_review(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                       today: datetime.date) -> str:
-    """Apply the review's decision on a plant item: ``forget`` it (``keep`` changes nothing)."""
-    if action == "forget" and str(item.get("ref", "")).isdigit() and store.remove(user, int(item["ref"])):
-        return f"Forgot {item.get('title')}"
-    return "Kept"
 ```
 
 ### `@addon.search`
@@ -1366,27 +1335,44 @@ not read).
 
 ### BriefingContext
 
-What `@addon.briefing` and `@addon.review` get besides the user: the moment it is made.
+What `@addon.briefing` gets besides the user: the moment it is made.
 
 | Field | Type | Default |
 |---|---|---|
 | `now` | datetime | required |
 
+### News
+
+An addon's part of what Dana reads when she goes over everything (docs/looks.md): `new`, what happened since
+`ctx.since`, and `open`, what is there and still open whatever its age. One line each, newest or soonest first,
+with the exact names, times and amounts and, in brackets, the id the addon's own tools take
+(`[chat 97250…@c.us]`), so that it can be opened. With nothing `new` in any addon no model runs.
+
+| Field | Type | Default |
+|---|---|---|
+| `new` | list of str | `[]` |
+| `open` | list of str | `[]` |
+
+### NewsContext
+
+What `@addon.news` gets besides the user: `since`, when Dana last went over everything (aware), `now`, and
+`week`: this is the weekly look, which reads further back and ahead.
+
+| Field | Type | Default |
+|---|---|---|
+| `now` | datetime | required |
+| `since` | datetime | required |
+| `week` | bool | `False` |
+
 ### Section
 
-An addon's part of a briefing (`@addon.briefing`) or weekly review
-(`@addon.review`), stored under the key its decorator declares.
+An addon's part of a briefing (`@addon.briefing`), stored under the key its decorator declares.
 
-`data`: what goes in the stored briefing / review data, for the apps
-(the review's model reads it too). Briefing: `points` are today's facts that change what the
-user does, a line each, the first ones first (the model picks and words
-at most three of all the sections'; a line given yesterday too is left out; a line
-that counts what waits is not one), `soon` what is dated in the coming days
-(`Soon`), `headline` is added to the plain headline, `counts` go to
-the phone push (only the keys the decorator declares). Weekly review:
-`items` are things to decide (each with `ref`, `type`, `title`,
-`why`, `facts`), acted on by the addon's `@addon.review_action(type)`;
-`points` are plain lines added after the model's summary, word for word.
+`data`: what goes in the stored briefing's data, for the apps. `points` are today's facts that change what
+the user does, a line each, the first ones first (the model picks and words at most three of all the sections';
+a line given yesterday too is left out; a line that counts what waits is not one), `soon` what is dated in the
+coming days (`Soon`), `headline` is added to the plain headline, `counts` go to the phone push (only
+the keys the decorator declares).
 
 `first` / `last`: briefing lines said word for word before / after the
 points the model writes. A section with either is never shown to the model
@@ -1403,7 +1389,6 @@ A briefing section whose source cannot be read raises `Unread`
 | `soon` | list of Soon | `[]` |
 | `headline` | str | `''` |
 | `counts` | dict of str → int | `{}` |
-| `items` | list of dict of str → any | `[]` |
 | `first` | list of str | `[]` |
 | `last` | list of str | `[]` |
 

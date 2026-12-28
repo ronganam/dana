@@ -281,8 +281,8 @@ Every tool that changes something (`is_write`, `confirm` or `acts_outside`) says
 
 - A `UserTable` over a declared table (or one given `texts=("name", "note")`) records, per row and column, which connected app wrote the text (core table `addon_text_marks`): the app whose work the call is, or an app whose words Dana's agent read in that turn, or others' words when that turn read others' messages; the user's own words take the mark away. `update` compares each text column with the row before: a whole-row save (an edit form sending every field back) that leaves the app's text as it was keeps the mark. Its `get` / `list` rows come back with `app_text` / `written_by_app` when an app wrote any of their text.
 - Put such a column into a prompt (a prompt section, a context, a tool's result) through `framed(row, "name", "a place's name")` (from `core.addons`): an app's words come back inside a frame naming the app, anything else as it is.
-- What read an app's row is the app's: a tool, the prompt section, a context hook, a briefing or review section or a job that read a row an app wrote (through a `UserTable`) has its whole result framed as that app's words (a section: every text of it), what it then writes is marked as the app's, and a model it asks through `core.llm` (`complete`, `complete_json`, `complete_tools`) is told first that the prompt holds an app's words, its answer part of that same result. So a summary or a poem a model made from an app's text is never read as Dana's own.
-- As a net, the add-on's prompt section, its context hooks, its briefing and review sections and its tools' results pass through the framework: text that holds a value an app wrote in the add-on's declared tables, outside any frame, is framed whole as that app's words (compared by its words: case, spacing, punctuation, markdown escapes and zero-width characters ignored, after NFKC), and the turn that reads it asks before anything that matters. A short value (a one-word name) matches more than it should, so some of the add-on's own text may come framed; that only makes Dana ask more. Text the add-on keeps outside a `UserTable` (a file, a raw `INSERT`) is not marked: use `UserTable`, or `core.authorship` as the official add-ons do.
+- What read an app's row is the app's: a tool, the prompt section, a context hook, a briefing section or a job that read a row an app wrote (through a `UserTable`) has its whole result framed as that app's words (a section: every text of it), what it then writes is marked as the app's, and a model it asks through `core.llm` (`complete`, `complete_json`, `complete_tools`) is told first that the prompt holds an app's words, its answer part of that same result. So a summary or a poem a model made from an app's text is never read as Dana's own.
+- As a net, the add-on's prompt section, its context hooks, its briefing sections and its tools' results pass through the framework: text that holds a value an app wrote in the add-on's declared tables, outside any frame, is framed whole as that app's words (compared by its words: case, spacing, punctuation, markdown escapes and zero-width characters ignored, after NFKC), and the turn that reads it asks before anything that matters. A short value (a one-word name) matches more than it should, so some of the add-on's own text may come framed; that only makes Dana ask more. Text the add-on keeps outside a `UserTable` (a file, a raw `INSERT`) is not marked: use `UserTable`, or `core.authorship` as the official add-ons do.
 
 The showcase's plants are the example (`examples/addons/showcase/`: `showcase_add_plant`, `plants_section`).
 
@@ -339,7 +339,7 @@ To tell the user something they did not ask for, do not send it: declare the kin
 
 ### Composer hooks
 
-The Now screen, the briefing, the weekly review, search, self-checks and context chats are built from hooks; each is in the table of `../../docs/addons.md`, "The manifest", with its signature, and `examples/addons/hello/hooks.py` has a Now card with its action:
+The Now screen, the briefing, search, self-checks and context chats are built from hooks; each is in the table of `../../docs/addons.md`, "The manifest", with its signature, and `examples/addons/hello/hooks.py` has a Now card with its action:
 
 ```python
 @addon.now_cards
@@ -384,6 +384,17 @@ class TideSessions(SessionOwner):                                # from core.add
     async def finished(self, user, run): ...                     # after every run there
     def before_message(self, user, session_id, text): ...        # before the user's own message starts one
 ```
+
+**What Dana goes over**: a few times a day Dana reads what every add-on has to say and suggests what is worth doing (`looks.md`). An add-on with things that can be new or left open says them, in a small `news.py` named in `modules=`:
+
+```python
+@addon.news(rank=50)                                             # lower is read first; async when it asks a service (25 s at most)
+def news(user: User, ctx: NewsContext) -> News | None:           # from core.addons import News, NewsContext
+    return News(new=[f"High tide moved to {t['at']} [tide_id {t['id']}]" for t in store.changed(user, ctx.since)],
+                open=[f"“{t['title']}”: {on_day(t['day'], ctx.now.date())} [tide_id {t['id']}]" for t in store.open(user)])
+```
+
+One line for each thing: exact names, times and amounts, how near or late it is in words (`helpers.on_day`), and in brackets the name and value of the parameter your own reading tool takes, so that Dana can open it. The most pressing first: a look reads 60 lines of `new` and 40 of `open` (`helpers.at_most` says how many more there are). Work out in code what a model misses, such as two things at the same time. Leave out what the user need not hear of; `None` when there is nothing. Raise when the service cannot be read: the look goes on without you.
 
 `core_cards` is `from core import cards as core_cards`. Composer hooks are plain functions (they run in a worker thread); jobs, services, handlers, channels and the action hooks are `async`. Keys (a card prefix, a section, a check) are unique across addons. `core.addons.helpers` has shared time and search helpers (`parse_time`, `ago`, `when_phrase`, `match_score`, `like_pattern`…).
 
@@ -457,7 +468,7 @@ While an admin has disabled the addon its routes answer 404 `addon_disabled` bef
 
 ### Pages
 
-`web=(Page(id, panel, style="", nav=None), …)`: any number of pages. The id names the screen (`#panel-<id>`; `/<id>` and `#<id>` open it), unique across addons and never a core screen's (`now`, `chat`, `settings`, `addons`, `usage`, `debug`, `review`, `screens`). A page without `nav` has no button and opens from a link or `api.open(id)`. The shell loads each page's script when the app starts, the style the first time it opens, and gives it its own `<section>`.
+`web=(Page(id, panel, style="", nav=None), …)`: any number of pages. The id names the screen (`#panel-<id>`; `/<id>` and `#<id>` open it), unique across addons and never a core screen's (`now`, `chat`, `settings`, `addons`, `usage`, `debug`, `screens`). A page without `nav` has no button and opens from a link or `api.open(id)`. The shell loads each page's script when the app starts, the style the first time it opens, and gives it its own `<section>`.
 
 ```js
 Dana.panel({
@@ -481,10 +492,10 @@ With `opens`, the Now screen opens this page for a card or a day item that refer
 | `api.call(path, {method, body})` | a JSON request that throws `Error` (`.status`, `.body`) unless 2xx |
 | `api.fetch(path, init)` | `fetch`, signed in, never from a cache (uploads) |
 | `api.stream(path, {event: fn(data, ev)})` | Server-Sent Events; returns `{close()}` |
-| `api.open(id, arg)` | a core screen (`now`, `chat`, `settings`, `addons`, `review`, `usage`), any page by its id, or a described screen (`screens/<addon>/<id>?<params>`) |
+| `api.open(id, arg)` | a core screen (`now`, `chat`, `settings`, `addons`, `usage`), any page by its id, or a described screen (`screens/<addon>/<id>?<params>`) |
 | `api.openSession(sid)` | a chat session in Chat |
 | `api.draft.html(block)` | a prepared answer to a message (`draft` block, `docs/now.md`) with its Send; the document's `dana:draft` event says when to read the page's data again |
-| `api.piece(name, el)` | draws a core piece into an element of the page: `"today"` (the morning briefing and the weekly-review banner) |
+| `api.piece(name, el)` | draws a core piece into an element of the page: `"today"` (the morning briefing in a few lines) |
 | `api.badge(value, tone)` | this page's navigation badge: a count (0 / null hides it) or a short text; tone `"quiet"` |
 | `api.toast(text)`, `api.visible()`, `api.icons()`, `api.esc(text)` | a short message; whether this page is on screen; draw `<i data-lucide>` icons; HTML-escape |
 | `api.store.get(key, fallback)` / `.set` / `.remove` | `localStorage` that never throws |

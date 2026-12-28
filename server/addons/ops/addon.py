@@ -4,7 +4,7 @@ from core.addons import ADDRESS, Addon, Field, Need, Touches
 
 # Admin only (core/access.py: AccessLevel.ops), and never turned on by itself:
 # an admin connects it on purpose (Addons page, bin/dana addons connect).
-addon = Addon("ops", order=160, requires="ops", title="Ops", icon="terminal",
+addon = Addon("ops", modules=("news",), order=160, requires="ops", title="Ops", icon="terminal",
               needs=(Need("hardware", "Dana running in Kubernetes, with a service account allowed to read", "run_kubectl calls the cluster's API with it"),
                      Need("hardware", "a Prometheus and an Alertmanager Dana's server can reach",
                           "query_prometheus and list_alerts read them", optional=True)),

@@ -46,5 +46,5 @@ addon = Addon(
     says=(SayKind("leave", "Time to leave for an event", level="now", needs=True),
           SayKind("early", "An early start tomorrow", level="moment")),
     on_change=store.turned_off,
-    modules=("screens",),
+    modules=("screens", "news"),
 )

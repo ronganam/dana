@@ -11,7 +11,7 @@
  *   - the editor: a side pane from 840 px, a bottom sheet below — the title, When (Tonight 20:00 / Tomorrow
  *     09:00 / another date and time, the due date), Moments (On waking / Arriving home / In the car, and a
  *     place the reminder already had), List, Priority, Notes; Save, and Delete with a confirm step.
- * Above the list the core Today strip (the morning briefing and the weekly-review banner), api.piece("today").
+ * Above the list the core Today strip (the morning briefing in a few lines), api.piece("today").
  *
  *   GET  /api/tasks · POST /api/tasks · PUT|DELETE /api/tasks/{id}
  *   GET  /api/task-groups · POST /api/task-groups · DELETE /api/task-groups/{id}

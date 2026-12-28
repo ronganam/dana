@@ -1,5 +1,5 @@
 """The composers per user: Now, the wake flow, the briefing, meeting cards,
-the weekly review, search, the self-checks, context chats and the dashboard's
+search, the self-checks, context chats and the dashboard's
 endpoints.
 
 The first admin (converted from the 9.0 fixture) has every addon; Bob has
@@ -7,7 +7,7 @@ phone, tasks, people, knowledge, Home Assistant and calendar; Carl has tasks
 and calendar and a Telegram chat; Eve has nothing. Each composer answers for
 its user only, from the addons they have connected (a missing addon adds
 nothing; an action that needs it is 403 ``not_connected``); state (hidden
-cards, wake dates, briefings, reviews) is per user; every loop runs per
+cards, wake dates, briefings) is per user; every loop runs per
 eligible user, as that user (usage rows theirs), and one failing user does
 not stop the next; the first admin's prompts are byte for byte the old ones.
 
@@ -41,7 +41,7 @@ from cryptography.fernet import Fernet
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 sys.path.insert(0, ROOT)
 
-# A 9.0 production database (converted at start): its briefing, review, wake day and hidden card are the first admin's.
+# A 9.0 production database (converted at start): its briefing, wake day and hidden card are the first admin's.
 _conn = sqlite3.connect(DB_PATH)
 with open(os.path.join(testenv.FIXTURES, "db_9_0.sql"), encoding="utf-8") as _f:
     _conn.executescript(_f.read())
@@ -64,7 +64,7 @@ import core.server as server
 from core import sessions_api
 from addons.tasks import api as tasks_api
 from core import (actions_api, briefing, briefing_api, checks, clock, composers, context_chats, now as now_mod, now_api,
-                  notify as notify_mod, search, usage, user_rows, wake, wake_window, weekly_review)
+                  notify as notify_mod, search, usage, user_rows, wake, wake_window)
 from core.auth import setup_auth
 from core.db import get_db_connection
 from core.session import get_session_state
@@ -102,15 +102,13 @@ assert ADMIN is not None
 def test_migration() -> None:
     with get_db_connection() as conn:
         owners = {t: {r[0] for r in conn.execute(f"SELECT DISTINCT user_id FROM {t}")}
-                  for t in ("briefings", "weekly_reviews", "wake_log", "now_hidden")}
+                  for t in ("briefings", "wake_log", "now_hidden")}
         wake_row = conn.execute("SELECT date, why FROM wake_log").fetchone()
         hidden = conn.execute("SELECT item_id FROM now_hidden").fetchone()
-    check("migration: the briefing, review, wake day and hidden card are the first admin's",
+    check("migration: the briefing, wake day and hidden card are the first admin's",
           all(v == {ADMIN.id} for v in owners.values()), owners)
     check("migration: the wake day and the hidden card are kept as they were",
           tuple(wake_row) == ("2026-11-01", "phone alarm") and hidden[0] == "check:calls", (tuple(wake_row), hidden[0]))
-    check("migration: the first admin's old briefing / review are theirs to read",
-          weekly_review.get_review(ADMIN, "wr1") is not None)
 
 
 test_migration()
@@ -244,14 +242,6 @@ async def fake_acompletion(**kwargs):
         SEEN["model"].append({"user": uid, "job": "briefing", "prompt": prompt})
         kwargs["mock_response"] = json.dumps({"headline": f"Day of {NAMES.get(uid, '?')}",
                                               "points": [{"text": f"Point for {NAMES.get(uid, '?')}", "facts": [1]}]})
-    elif props == {"headline", "summary", "items"}:
-        SEEN["model"].append({"user": uid, "job": "review", "prompt": prompt})
-        refs = json.loads(prompt.split("Items that need a decision:\n", 1)[1].split("\n\nFor every item", 1)[0])
-        due = (TODAY + datetime.timedelta(days=3)).isoformat()
-        kwargs["mock_response"] = json.dumps({
-            "headline": f"Week of {NAMES.get(uid, '?')}", "summary": ["A fine week"],
-            "items": [{"ref": i["ref"], "action": "reschedule" if i["type"] == "task" else "keep", "due_date": due,
-                       "reason": "fresh date"} for i in refs]})
     else:
         SEEN["model"].append({"user": uid, "job": "other", "prompt": prompt})
         kwargs["mock_response"] = json.dumps({k: [] for k in props})
@@ -400,46 +390,7 @@ async def usage_rows(purpose: str) -> List[str]:
         return [r[0] for r in conn.execute("SELECT user_id FROM usage_events WHERE purpose = ? ORDER BY id", (purpose,))]
 
 
-# --- 2. First-admin prompts byte for byte ---------------------------------------------------------
-
-def old_review_prompt(c: Dict[str, Any], nw: Optional[Dict[str, Any]], today: datetime.date) -> str:
-    """core/weekly_review.py's prompt before composers were per user (git 1a98af3)."""
-    OWNER_NAME, OWNER_CONTEXT = testenv.OWNER_NAME, testenv.OWNER_CONTEXT
-    listing = [{"ref": i["ref"], "type": i["type"], "title": i["title"], "why": i["why"], "facts": i["facts"],
-                "group": i.get("group"), "allowed": list(weekly_review.actions_for(i["type"]))} for i in c["items"]]
-    return f"""You're helping {OWNER_NAME} with his weekly review (Saturday evening, before the week ahead).
-
-About Robin:
-{OWNER_CONTEXT}
-
-Today: {clock.describe_now()}
-This week: {c['stats']['done']} tasks done ({', '.join(c['stats']['done_titles']) or 'none'}), {c['stats']['created']} created, {c['stats']['open']} open.
-Next week's calendar: {json.dumps(nw, ensure_ascii=False) if nw else 'unknown'}
-Task groups: {', '.join(c['groups'])}
-
-Items that need a decision:
-{json.dumps(listing, ensure_ascii=False, indent=1)}
-
-For every item return one entry in `items` with its `ref`, an `action` from its `allowed` list, and a short `reason` (≤ 10 words).
-- reschedule → `due_date` (YYYY-MM-DD, after {today.isoformat()}); spread work away from next week's busiest day.
-- move_group → `group` (one of the task groups).
-- reach_out → `due_date` for a "call / message them" task.
-- complete only when the title or facts suggest it's already done or no longer relevant; delete for clearly dead items; keep when unsure.
-- Dismiss suggestions that are old and vague; accept ones still clearly useful.
-Also return `headline` (3–8 words on the week) and `summary`: 1–3 short fragments about the week and the one coming (no advice-speak, no emoji).
-Write in English; keep titles and names as written."""
-
-
-def old_context_prompt(r: Dict[str, Any]) -> str:
-    lines = [f"- [{i['type']} {i['ref']}] {i['title']} — {i['why']} ({'; '.join(i.get('facts') or [])}) → proposed "
-             f"{i.get('action')}{' ' + str(i.get('due_date')) if i.get('due_date') and i.get('action') in ('reschedule', 'reach_out') else ''}"
-             f"{' ' + str(i.get('group')) if i.get('action') == 'move_group' else ''}" for i in r["items"]]
-    return (f"## Opened from the weekly review {r['week']} (status {r['status']})\n"
-            f"{r['headline']}. {' '.join(r['summary'])}\n"
-            "Items and the proposed actions:\n" + ("\n".join(lines) or "- none") +
-            "\nHelp Robin decide. Make changes with the normal tools (update_task, complete_task, delete_task, "
-            "accept_call_suggestion, dismiss_call_suggestion, add_task + link_task_to_person). Keep replies short.")
-
+# --- 2. The briefing's prompts ---------------------------------------------------------
 
 def test_prompts() -> None:
     real_describe = clock.describe_now
@@ -455,25 +406,16 @@ def test_prompts() -> None:
                   and briefing.SECTIONS not in got
                   and '"section_points"' not in got
                   and (("could not be read today" in got) != calendar_ok), got[:300])
-        c = weekly_review.candidates(ADMIN)
-        nw = run(weekly_review.next_week(ADMIN))
-        check("prompts: the first admin's review prompt is the old one byte for byte",
-              weekly_review.review_prompt(c, nw, TODAY, ADMIN) == old_review_prompt(c, nw, TODAY))
         bob_b = briefing.briefing_prompt(run(briefing.gather(BOB)), BOB)
         check("prompts: Bob's briefing prompt is written for Bob (name, they / their / them)",
               bob_b.startswith("Write Bob Stone's morning briefing. They just woke up and will glance at it on their phone"),
               bob_b[:200])
-        bob_r = weekly_review.review_prompt(weekly_review.candidates(BOB), None, TODAY, BOB)
         bob_de = users.update(BOB.id, languages="de,en")
-        check("prompts: a German-first user's briefing and review are written in German",
-              "Use 24h times. Write in German;" in briefing.briefing_prompt(run(briefing.gather(bob_de)), bob_de)
-              and "Write in German; keep titles" in weekly_review.review_prompt(weekly_review.candidates(bob_de), None,
-                                                                                TODAY, bob_de))
+        check("prompts: a German-first user's briefing is written in German",
+              "Use 24h times. Write in German;" in briefing.briefing_prompt(run(briefing.gather(bob_de)), bob_de))
         users.update(BOB.id, languages="")
-        check("prompts: Bob's review prompt is written for Bob",
-              bob_r.startswith("You're helping Bob Stone with their weekly review"), bob_r[:120])
-        leaks = [p for p in (bob_b, bob_r) if "Robin" in p or "About " in p or testenv.OWNER_CONTEXT in p]
-        check("prompts: no first-admin name or context in Bob's prompts", not leaks)
+        check("prompts: no first-admin name or context in Bob's prompt",
+              not any(w in bob_b for w in ("Robin", "About ", testenv.OWNER_CONTEXT)), bob_b)
         check("prompts: Bob's briefing data is only his (no admin task)",
               "Admin" not in bob_b and "Coffee with Dafna Levi" in bob_b)
     finally:
@@ -668,8 +610,6 @@ async def test_now(client: TestClient) -> None:
     st, res = await act(client, EVE, f"task:{IDS['carl_task']}", "done")
     check("now: a reminder action without tasks → 403 not_connected",
           st == 403 and res.get("addon") == "tasks", (st, res))
-    st, res = await act(client, EVE, "review:whatever", "skip")
-    check("now: a review action without tasks → 403 not_connected", st == 403 and res.get("addon") == "tasks")
     st, res = await act(client, CARL, "check:push", "ignore", {"days": 7})
     check("now: a check that isn't the user's → 404", st == 404, (st, res))
 
@@ -715,7 +655,7 @@ async def test_checks(client: TestClient) -> None:
     check("checks: Bob undoes his ignore", r.status == 200 and not (await get_checks(client, BOB))["push"]["ignored_until"])
 
 
-# --- 7. Briefing / review routes, dashboard -------------------------------------------------------
+# --- 7. Briefing routes, dashboard -------------------------------------------------------
 
 async def test_routes(client: TestClient) -> None:
     r = await client.get("/api/briefing/today?generate=1", headers=auth(CARL))
@@ -735,70 +675,21 @@ async def test_routes(client: TestClient) -> None:
           and not any(t.startswith(("Admin", "Carl")) for t in titles), titles)
     r = await client.get("/api/tasks", headers=auth(EVE))
     check("dashboard: /api/tasks without tasks → 403 not_connected", r.status == 403)
-    r = await client.get("/api/review/latest", headers=auth(EVE))
-    check("review: Eve's latest review is null", (await r.json()) == {"review": None})
-    for path in ("/api/review/generate", "/api/review/x/apply", "/api/review/x/dismiss"):
-        r = await client.post(path, json={}, headers=auth(EVE))
-        check(f"review: {path} without tasks → 403 not_connected",
-              r.status == 403 and (await r.json()).get("addon") == "tasks")
+# --- 8. Context chats -----------------------------------------------------------------------------
 
-
-# --- 8. Weekly review -----------------------------------------------------------------------------
-
-async def test_review(client: TestClient) -> None:
-    cb, cc = weekly_review.candidates(BOB), weekly_review.candidates(CARL)
-    refs_b = {i["ref"] for i in cb["items"]}
-    check("review: Bob's candidates are his overdue task and old suggestion only",
-          refs_b == {IDS["bob_overdue"], IDS["bob_old_sug"]}, [(i["title"], i["why"]) for i in cb["items"]])
-    check("review: Carl's candidates have no suggestions (no phone)",
-          {i["ref"] for i in cc["items"]} == {IDS["carl_overdue"]}, cc["items"])
-    nw = await weekly_review.next_week(CARL)
-    check("review: next week from each user's own calendar (none there for Carl)",
-          nw is not None and nw["events"] == 0)
-    r = await client.post("/api/review/generate", json={}, headers=auth(BOB))
-    rev = (await r.json())["review"]
-    check("review: Bob's review is generated from his items with his headline",
-          r.status == 200 and rev["headline"] == "Week of bob" and {i["ref"] for i in rev["items"]} == refs_b, rev)
-    r = await client.get(f"/api/review/{rev['id']}", headers=auth(ADMIN))
-    check("review: the first admin can't read Bob's review (404)", r.status == 404)
-    r = await client.post(f"/api/review/{rev['id']}/apply", json={}, headers=auth(CARL))
-    check("review: Carl can't apply Bob's review (404)", r.status == 404)
-    latest_a = weekly_review.latest(ADMIN)
-    check("review: the first admin's latest is still their own", latest_a and latest_a["id"] != rev["id"])
-    # Now card and context chat for Bob's review.
-    b = await get_now(client, BOB)
-    check("now: Bob's pending review is on his Now screen only",
-          f"review:{rev['id']}" in ids_of(b) and f"review:{rev['id']}" not in ids_of(await get_now(client, ADMIN)))
-    r = await client.post("/api/chat/context", json={"kind": "review", "id": rev["id"]}, headers=auth(BOB))
+async def test_context_chat(client: TestClient) -> None:
+    body = {"kind": "task", "id": IDS["bob_task"]}
+    r = await client.post("/api/chat/context", json=body, headers=auth(BOB))
     chat = await r.json()
-    check("context chat: Bob opens a chat from his review", r.status == 200 and chat["context"]["kind"] == "review")
+    check("context chat: Bob opens a chat from his task", r.status == 200 and chat["context"]["kind"] == "task", chat)
     prompt = context_chats.session_context_prompt(BOB, chat["session_id"])
-    check("context chat: its prompt helps Bob decide (no first-admin name)",
-          prompt and "Help Bob decide." in prompt and "Robin" not in prompt, prompt)
+    check("context chat: its prompt names no first admin", prompt and "Robin" not in prompt, prompt)
     check("context chat: stored as Bob's session", get_session_state(BOB.id, chat["session_id"]) is not None
           and get_session_state(ADMIN.id, chat["session_id"]) is None)
-    r = await client.post("/api/chat/context", json={"kind": "review", "id": rev["id"]}, headers=auth(ADMIN))
-    check("context chat: the first admin can't open Bob's review (404)", r.status == 404)
-    r = await client.post("/api/chat/context", json={"kind": "review", "id": rev["id"]}, headers=auth(EVE))
-    check("context chat: a review chat without tasks → 403 not_connected", r.status == 403)
+    r = await client.post("/api/chat/context", json=body, headers=auth(EVE))
+    check("context chat: a task chat without tasks → 403 not_connected", r.status == 403)
     r = await client.post("/api/chat/context", json={"kind": "task", "id": IDS["bob_task"]}, headers=auth(CARL))
     check("context chat: Carl can't open Bob's task (404)", r.status == 404)
-    admin_rev = await weekly_review.generate(ADMIN)
-    check("context chat: the first admin's review prompt is the old one",
-          weekly_review.context_prompt(ADMIN, admin_rev["id"]) == old_context_prompt(admin_rev))
-    st, res = await act(client, BOB, f"review:{rev['id']}", "skip")
-    check("now: Bob skips his review (undoable)", st == 200 and weekly_review.get_review(BOB, rev["id"])["status"] == "dismissed")
-    r = await client.post(f"/api/undo/{res['undo_id']}", headers=auth(BOB))
-    check("now: undo puts Bob's review back to pending",
-          r.status == 200 and weekly_review.get_review(BOB, rev["id"])["status"] == "pending")
-    r = await client.post(f"/api/review/{rev['id']}/apply", json={}, headers=auth(BOB))
-    res = await r.json()
-    with get_db_connection() as conn:
-        due = conn.execute("SELECT due_date FROM tasks WHERE id = ?", (IDS["bob_overdue"],)).fetchone()[0]
-        admin_due = conn.execute("SELECT due_date FROM tasks WHERE id = ?", (IDS["admin_overdue"],)).fetchone()[0]
-    check("review: Bob applies his review — his overdue task rescheduled",
-          r.status == 200 and res["applied"] >= 1 and due == (TODAY + datetime.timedelta(days=3)).isoformat(), (res, due))
-    check("review: the first admin's overdue task untouched", admin_due == YESTERDAY)
 
 
 # --- 9. Search ------------------------------------------------------------------------------------
@@ -887,53 +778,14 @@ async def test_loops() -> None:
     check("briefing fallback: not before the fallback time",
           await briefing.fallback_once(clock.now().replace(hour=8, minute=0)) == {})
 
-    # Weekly review schedule: every user with tasks; Bob failing doesn't stop Carl.
-    with get_db_connection() as conn:
-        conn.execute("DELETE FROM weekly_reviews")
-        conn.commit()
-    await clear_usage()
-    for u in (ADMIN, BOB, CARL):  # something to decide on that Saturday too, whatever weekday the test runs
-        add_task(u, f"Long overdue {NAMES[u.id]}", due=(TODAY - datetime.timedelta(days=10)).isoformat())
-    SEEN["telegram"].clear()
-    SEEN["pings"].clear()
-    today = clock.now()
-    saturday = (today - datetime.timedelta(days=(today.weekday() - 5) % 7)).replace(hour=20, minute=30)
-    real_candidates = weekly_review.candidates
-
-    def candidates_failing_for_bob(user, now=None):
-        if user.id == BOB.id:
-            raise RuntimeError("bob's data broke")
-        return real_candidates(user, now)
-
-    weekly_review.candidates = candidates_failing_for_bob
-    try:
-        out = await weekly_review.schedule_once(saturday)
-    finally:
-        weekly_review.candidates = real_candidates
-    check("review schedule: made for the first admin and Carl although Bob failed in between",
-          out == {ADMIN.id: True, CARL.id: True}, out)
-    with get_db_connection() as conn:
-        owners = sorted(r[0] for r in conn.execute("SELECT user_id FROM weekly_reviews"))
-    check("review schedule: one review per user made, none for Eve", owners == sorted([ADMIN.id, CARL.id]), owners)
-    rows = await usage_rows("weekly_review")
-    check("review schedule: usage rows carry the right user", sorted(rows) == sorted([ADMIN.id, CARL.id]), rows)
-    check("review schedule: delivered to Carl's Telegram chat, the first admin's phone",
-          [c for c, _ in SEEN["telegram"]] == [7001] and len(pings_of(ADMIN, "weekly_review")) == 1
-          and not pings_of(CARL, "weekly_review"), (SEEN["telegram"], [(p["user"], p["type"]) for p in SEEN["pings"]]))
-    out = await weekly_review.schedule_once(saturday)
-    check("review schedule: Bob's made on the next run; one per user and week",
-          out == {ADMIN.id: False, BOB.id: True, CARL.id: False}, out)
-    check("review schedule: not when it isn't due", await weekly_review.schedule_once(saturday.replace(hour=9)) == {})
-
 
 def test_background_wiring() -> None:
     src = inspect.getsource(server)
     check("server: no interim owner for the background loops",
           "owner_of_unscoped_data" not in src and "owner_of_unscoped_data" not in inspect.getsource(briefing)
-          and "owner_of_unscoped_data" not in inspect.getsource(weekly_review)
           and "owner_of_unscoped_data" not in inspect.getsource(wake))
     params = {f.__name__: list(inspect.signature(f).parameters) for f in
-              (briefing.fallback_loop, weekly_review.schedule_loop, wake.wake_watch_loop, briefing.meeting_cards_loop)}
+              (briefing.fallback_loop, wake.wake_watch_loop, briefing.meeting_cards_loop)}
     check("server: the composer loops take no user (they go over every user)",
           all("user" not in p for p in params.values()), params)
 
@@ -947,7 +799,7 @@ async def main() -> None:
         await test_now(client)
         await test_checks(client)
         await test_routes(client)
-        await test_review(client)
+        await test_context_chat(client)
         await test_search(client)
     await test_meetings()
     await test_loops()

@@ -3,11 +3,11 @@
 Covers: GET /api/now composition (approval, needs-you notification with its
 chat and reply flag, call suggestions with transcript lines + trigger choices,
 an event suggestion, due reminders with history, failing checks with the week
-view, the weekly review with its proposals, quiet suggestions, notification
+view, quiet suggestions, notification
 counts, day slots, lede); every POST /api/now/act action and its undo (accept
 with a chosen trigger / home / a slot, dismiss, quiet dismiss-all, notification
 snooze / dismiss / schedule, reminder done / snooze / schedule / dismiss, card
-snoozes for checks and the review, review skip / apply, errors); the
+snoozes for checks, errors); the
 Notifications overview (rule mapping, noise, sorting, summaries) and rule
 suggestions accept / decline; clearing by app / the noise with undo; checks
 (ok, quiet, ignored, the Now card); search across kinds (Hebrew + English); a connected app's held call under
@@ -300,20 +300,6 @@ def seed():
         IDS["t_wake"] = task("Take vitamins", {"wake": True})
         IDS["t_done"] = task("Pay the bill", status="completed")
 
-        # Weekly review with two proposals and one "keep".
-        review_items = [
-            {"ref": IDS["t_wake"], "type": "task", "title": "Take vitamins", "why": "stale", "facts": [],
-             "action": "reschedule", "due_date": (NOW + datetime.timedelta(days=3)).date().isoformat(), "enabled": True},
-            {"ref": IDS["t_later"], "type": "task", "title": "להוציא את הכביסה", "why": "stale", "facts": [],
-             "action": "complete", "enabled": True},
-            {"ref": IDS["t_done"], "type": "task", "title": "Pay the bill", "why": "stale", "facts": [],
-             "action": "keep", "enabled": False},
-        ]
-        IDS["review"] = str(uuid.uuid4())
-        conn.execute("INSERT INTO weekly_reviews (id, user_id, week, status, headline, data, created_at) "
-                     "VALUES (?, ?, '2026-W46', 'pending', 'Two stale reminders', ?, ?)",
-                     (IDS["review"], OWNER.id, json.dumps({"items": review_items, "stats": {"done": 9, "created": 4, "open": 12},
-                                                 "summary": ["9 done"]}), local(NOW)))
         # A chat waiting for Approve.
         conn.execute("INSERT INTO sessions (user_id, session_id, history, pending_approval, status, title, updated_at) "
                      "VALUES (?, 'main', '[]', ?, 'waiting_approval', 'Dana', CURRENT_TIMESTAMP)",
@@ -470,7 +456,7 @@ async def main():
               "check" not in kinds and all(i["kind"] == "check" and i["source"] == "Dana check" for i in p["setup"]),
               (kinds, p["setup"]))
         check("now: kinds in order of urgency",
-              kinds == sorted(kinds, key=["approval", "notification", "suggestion", "reminder", "check", "review"].index),
+              kinds == sorted(kinds, key=["approval", "notification", "suggestion", "reminder", "check"].index),
               kinds)
         appr = item(p, "approval:main")
         check("approval: first, opens the thread; Approve / Deny answer the waiting call from the card",
@@ -562,14 +548,6 @@ async def main():
         check("check: healthy signals make no card",
               not any(item(p, f"check:{k}") for k in ("push", "notification_sync")),
               [i["id"] for i in p["items"] if i["kind"] == "check"])
-
-        rev = item(p, f"review:{IDS['review']}")
-        cb = block(rev, "checks")
-        check("review: card with the proposals as checks (keep left out)",
-              rev and rev["title"] == "3 items, 2 worth changing" and cb and cb["key"] == "items"
-              and [o["value"] for o in cb["options"]] == [IDS["t_wake"], IDS["t_later"]]
-              and all(o["checked"] for o in cb["options"]) and "move to" in cb["options"][0]["label"], rev)
-        check("review: opens (never applied from a list) + skip", rev["primary"].get("client") and rev["primary"]["action"] == "open" and rev["secondary"][0]["action"] == "skip")
 
         check("counts: total / noise (dismiss bucket + muted app) / needs you",
               p["notifications"] == {"total": 7, "noise": 4, "needs_you": 1, "people": 1}, p["notifications"])
@@ -959,7 +937,7 @@ async def main():
         await do_undo(res["undo_id"])
         check("dismiss reminder undo: back", item(await get_now(), f"task:{t}") is not None)
 
-        # --- checks + review card snoozes -----------------------------------------------------
+        # --- check card snoozes -----------------------------------------------------
         code, res = await act("check:wake", "ignore")
         r = await client.get("/api/checks")
         wake_c = next(c for c in (await r.json())["checks"] if c["key"] == "wake")
@@ -977,20 +955,6 @@ async def main():
         await do_undo(body["undo_id"])
         r = await client.post("/api/checks/nope/ignore", json={})
         check("ignore unknown check → 404", r.status == 404)
-
-        rid = IDS["review"]
-        code, res = await act(f"review:{rid}", "schedule", {"slot": "wake"})
-        check("review schedule: hidden until tomorrow morning", code == 200 and not item(await get_now(), f"review:{rid}"), res)
-        await do_undo(res["undo_id"])
-        code, res = await act(f"review:{rid}", "skip")
-        check("review skip: dismissed", code == 200 and not item(await get_now(), f"review:{rid}"), res)
-        await do_undo(res["undo_id"])
-        check("review skip undo: pending again", item(await get_now(), f"review:{rid}") is not None)
-        code, res = await act(f"review:{rid}", "apply", {"items": [IDS["t_wake"]]})
-        check("review apply: only the checked proposal applied, no undo",
-              code == 200 and res["applied"] == 1 and "undo_id" not in res
-              and task_row(IDS["t_later"])["status"] == "needs_action"
-              and task_row(IDS["t_wake"])["due_date"], res)
 
         code, res = await act("approval:main", "accept", status=400)
         check("approval: no server action → 400", code == 400)

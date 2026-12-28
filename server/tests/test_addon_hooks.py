@@ -1,9 +1,9 @@
-"""The hook API (core/addons/registry.py hooks / hook_for / active_addons): hooks only of addons a user has active (connected, with the addon's own needs), the briefing / review split with declared section and count keys, keyed hooks refusing a user without the addon, tool describe(user, args) with a fallback when it raises, channels and event handlers scoped the same way.
+"""The hook API (core/addons/registry.py hooks / hook_for / active_addons): hooks only of addons a user has active (connected, with the addon's own needs), briefing sections with declared section and count keys, keyed hooks refusing a user without the addon, tool describe(user, args) with a fallback when it raises, channels and event handlers scoped the same way.
 
 Run: bin/test test_addon_hooks
 
-Two installed addons (a DANA_ADDON_DIRS folder): ``hk`` declares every keyed hook,
-a briefing and a review section, and two confirm tools with describe=; ``hkx``
+Two installed addons (a DANA_ADDON_DIRS folder): ``hk`` declares the keyed hooks,
+a briefing section, and two confirm tools with describe=; ``hkx``
 needs ``hk`` and has a Now card hook, a channel and an event handler. Robin
 has both, Gal has only ``hkx`` (its need is missing), Maya has neither.
 """
@@ -29,15 +29,6 @@ ROOT = Path(testenv.scratch_path("addon_dirs"))
     @addon.briefing("hk", counts=("hk_due",))
     def briefing(user, ctx):
         return Section({"for": user.name, "day": ctx.today}, points=["2 hk things"], counts={"hk_due": 2, "sneaky": 9})
-
-    @addon.review("hk")
-    def review(user, ctx):
-        return Section({"hk_stats": {"open": 1}}, items=[{"ref": "h1", "type": "hk_item", "title": "Old hk thing",
-                                                         "why": "stale", "facts": []}])
-
-    @addon.review_action("hk_item", ("complete", "keep"))
-    async def apply(user, item, action, decision, today):
-        return f"{action} by {user.name}"
 
     @addon.now_action("hk")
     async def act(user, ref, action, args, now):
@@ -115,7 +106,6 @@ ROOT = Path(testenv.scratch_path("addon_dirs"))
 os.environ["DANA_ADDON_DIRS"] = str(ROOT)
 
 from core import approval_text, briefing, checks, clock, context_chats, db, events, notify, now as now_screen, users  # noqa: E402
-from core import weekly_review  # noqa: E402
 from core.addons import registry, store  # noqa: E402
 
 db.migrate()
@@ -174,20 +164,6 @@ def test_composers() -> None:
     check("briefing: the counts reach the push", briefing.counts(ROBIN).get("hk_due") == 2
           and "sneaky" not in briefing.counts(ROBIN))
     check("briefing: none for a user without the addon", "hk" not in briefing.sections(MAYA, NOW))
-    review = briefing.collect("review", ROBIN, NOW)
-    check("review: its own hook, not the briefing's", list(review) == [k for k in review if k in ("hk", "tasks")]
-          and review["hk"].items[0]["ref"] == "h1" and "for" not in (review["hk"].data or {}), review)
-    check("review: its items join the candidates", any(i["ref"] == "h1" for i in weekly_review.candidates(ROBIN, NOW)["items"]))
-    check("review action: actions for the type", weekly_review.actions_for("hk_item") == ("complete", "keep"))
-    msg = asyncio.run(weekly_review._apply_one({"ref": "h1", "type": "hk_item"}, "complete", {}, NOW.date(), ROBIN))
-    check("review action: applied as the user", msg == f"complete by {ROBIN.name}", msg)
-    try:
-        asyncio.run(weekly_review._apply_one({"ref": "h1", "type": "hk_item"}, "complete", {}, NOW.date(), MAYA))
-        refused = False
-    except store.NotConnected:
-        refused = True
-    check("review action: refused for a user without the addon", refused)
-
     out = asyncio.run(now_screen.act(ROBIN, "hk:7", "done"))
     check("now action: routed by prefix, as the user", out.get("message") == f"done 7 for {ROBIN.name}", out)
     try:

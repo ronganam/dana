@@ -1,10 +1,9 @@
 """Context chats: a chat opened from an item ("Ask the assistant" from a
-suggestion, call, notification, task, person, weekly review, transaction or
-saving idea), and the on-screen context of one turn (core/session_runner.py).
+suggestion, call, notification, task, person, transaction or saving idea), and the on-screen context of one turn (core/session_runner.py).
 
 A composer over the addons: each addon registers its own card, prompt and
 optional block through ``@addon.context_card`` / ``@addon.context`` /
-``@addon.context_block``; ``review`` is core's own. This module dispatches by
+``@addon.context_block``. This module dispatches by
 kind, stores the session for that user and rebuilds the prompt on every turn
 (so it reflects edits and acceptance).
 """
@@ -14,7 +13,7 @@ import logging
 import uuid
 from typing import Any, Dict, Optional
 
-from core import users, weekly_review
+from core import users
 from core.addons import ContextRequest, registry, store
 from core.session import create_new_session_db, get_session_state
 from core.users import User
@@ -31,17 +30,12 @@ def build_chat_context(user: Optional[User], kind: str, ref_id: str) -> Dict[str
         NotConnected: the addon owning ``kind`` is not active for ``user``.
     """
     kind = (kind or "").strip().lower()
-    if kind == "review":
-        if user is None:
-            raise LookupError("Review not found")
-        weekly_review.require(user)
-        return weekly_review.chat_context(user, ref_id)
     hook = registry.hook_for("context_card", kind, user)  # NotConnected → 403 not_connected
     if hook is not None:
         if user is None:
             raise LookupError(f"{kind.capitalize()} not found")
         return hook.func(user, ref_id)
-    kinds = ["review", *[h.key for h in registry.hooks("context_card", None)]]
+    kinds = [h.key for h in registry.hooks("context_card", None)]
     raise ValueError(f"kind must be one of {', '.join(kinds)}")
 
 
@@ -88,8 +82,6 @@ def context_prompt(user: Optional[User], ctx: Optional[Dict[str, Any]]) -> Optio
         if not ctx or user is None:
             return None
         kind, ref = ctx.get("kind"), ctx.get("ref_id")
-        if kind == "review":
-            return weekly_review.context_prompt(user, ref)
         try:
             hook = registry.hook_for("context", str(kind or ""), user)
         except store.NotConnected:

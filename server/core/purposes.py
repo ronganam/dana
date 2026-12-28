@@ -52,7 +52,6 @@ CORE: Dict[str, tuple] = {
     "voice_transcript": ("fast", "Voice note transcripts", False),
     "speech_check": ("fast", "Is this speech meant for Dana", False),
     "wake_briefing": ("fast", "Wake briefing", True),
-    "weekly_review": ("fast", "Weekly review", True),
     "web_search": ("fast", "Web search", False),
     "find_out": ("fast", "Looking things up for an answer", True),
     "kept_answer": ("fast", "Answers kept on the home screen", True),

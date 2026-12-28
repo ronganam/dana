@@ -477,7 +477,6 @@ The web server listens on port 8080. Every path but the public ones (`docs/acces
 | `POST /api/checks/{key}/fix {fix}` | Run a failing self-check's server fix for the caller → `{ok, message}` (`core/now_api.py`, `docs/now.md`) |
 | `GET` / `PUT /api/backups`, `POST /api/backups/run`, `GET /api/backups/download`, `GET /api/backups/files/{name}` | Backups: settings, the list, back up now, a fresh archive to the browser, a stored archive (admin; `core/backups_api.py`, `docs/backups.md`) |
 | `GET /api/briefing/today` | Today's wake briefing (`?generate=1` makes it) |
-| `GET /api/review/latest` | The latest weekly review with its proposals |
 | `GET /api/app/version` | The Android app versions offered (from releases and uploads; manifest in `<data dir>/app-updates/`; App updates above) |
 | `GET /api/app/download/{filename}` | Download an offered Android APK |
 | `POST /api/app/upload` | Publish an Android APK you built (Bearer `APP_PUBLISH_TOKEN`; an older `versionCode` than the offered one: 409) |

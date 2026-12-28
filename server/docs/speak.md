@@ -8,7 +8,7 @@ Every message nobody asked for (a refund is late, a page changed, a door was lef
 | `core/speak_choices.py` | Answers, lowering a kind, the offer to raise one, the user's choices (each with Undo) |
 | `core/speak_store.py` | The rows (core migration `m0024_speak`) |
 | `core/speak_api.py` | `POST /api/says/{id}` |
-| `addons/essentials/noticed.py` | Everyone's hooks: the minute job, the wake, the end of a drive, the briefing section, the day's line, the offer card, the weekly line, the screen |
+| `addons/essentials/noticed.py` | Everyone's hooks: the minute job, the wake, the end of a drive, the briefing section, the day's line, the offer card, the screen |
 
 Tests: `tests/test_speak.py`; the phone's event of one with answers and a link: `tests/fixtures/say_push_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_speak`). What answers a question, a reminder the user set, and an approval are not said unasked and do not pass here ("What passes here, and what does not").
 
@@ -128,7 +128,7 @@ Every other sender goes straight to `core.notify.send` (or the phone's `push`), 
 | `addons/watches/actions.py` | The user's own watches; that a watch was paused because its app is gone | They asked to be told each time; a watch that stopped would be missed |
 | `core/followup.py` | Approvals and what became of them | Dana cannot go on without the answer |
 | `addons/jobs/runner.py`, `addons/browser/agent.py` | A job or a browser task that needs the user or ended | The user started it |
-| `core/briefing.py`, `core/weekly_review.py` | The briefing, the weekly review | They have times of their own, and the briefing says what waited here |
+| `core/briefing.py` | The briefing | They have times of their own, and the briefing says what waited here |
 | `core/briefing.py` | Meeting cards | Tied to the minute the meeting starts, and shown, not told |
 | `addons/phone/notifications/digest.py` | The digest of notifications, on Telegram | At the hours of its setting; the phone's app shows none (what needs the user is there by itself, `docs/shade.md`) |
 | `addons/phone/notifications/escalation.py` | Urgent notifications, said again when not seen | Someone else said it, and it is urgent now |
@@ -146,7 +146,6 @@ A new message nobody asked for gets a kind, never a line in the second table.
 
 - **The day's line** (`docs/day.md`): an `earlier` entry of kind `noticed` for each thing said or shown, but those of a kind with `own_entry`.
 - **What Dana noticed** (`/screens/essentials/noticed`, `docs/screens.md`): what waits, was told, shown quietly or left out in the last two weeks, each with why; then the kinds whose level changed, each with **Put back** (the level it started at). A thing opens with its text, how Dana knows, what became of it, **Open** (its `link`) and one button per answer. **How Dana tells you** (`noticed_how`, the last row, and an entry of its own in the Library) holds the day's numbers and how each kind is told.
-- **The weekly review**: one line of its summary, "Dana told you 9 things: 6 useful, 2 you knew".
 
 ## Tables
 

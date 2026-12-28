@@ -70,7 +70,7 @@ const CONVERSATION_SOURCES = {
 };
 const CONTEXT_KINDS = {
     call: "From a call", suggestion: "From a suggestion", task: "From a reminder", notification: "From a notification",
-    person: "From a person", review: "From the weekly review",
+    person: "From a person",
 };
 const CONVERSATION_ICONS = {
     thread: "smartphone", telegram: "send", web: "globe", raycast: "command", watches: "eye", context: "paperclip",

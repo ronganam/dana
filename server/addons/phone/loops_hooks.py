@@ -1,5 +1,5 @@
 """Open loops on the user's surfaces (addons/phone/loops.py): the Now section,
-its actions, the briefing's and the weekly review's sections and the tick.
+its actions, the briefing's section and the tick.
 
 - **Now** (``@addon.now_cards``): one ``loops`` card, id ``loops:open``, while
   loops are open: who is waiting on the user, what they wait for, a ``checks``
@@ -9,8 +9,6 @@ its actions, the briefing's and the weekly review's sections and the tick.
   An option of a question with a prepared answer carries it (``draft``, with their message in ``detail``);
   both cards take ``send_draft`` and ``redraft`` (addons/phone/drafts.py, written by a job of their own).
 - **Briefing** ``loops``: what waits on the user with a deadline, today or in the coming days.
-- **Weekly review** ``loops``: loops open for 3 days or more, to mark done,
-  dismiss or keep.
 """
 from __future__ import annotations
 
@@ -29,7 +27,6 @@ NOW_MAX = 8
 DUE = "phone.loop_due"
 # A person's question or call asks for the user this long after it came; then it can wait, with the others.
 ASKS_HOURS = 24
-REVIEW_DAYS = 3
 SECTION_ID = "loops:open"
 
 
@@ -272,7 +269,7 @@ async def prepare_answers(user: User) -> int:
     return await drafts.prepare(user)
 
 
-# --- Briefing & weekly review ---------------------------------------------------------------
+# --- Briefing -------------------------------------------------------------------------------
 
 @addon.briefing("loops", default={"top": []}, rank=42)
 def briefing_loops(user: User, ctx: BriefingContext) -> Section:
@@ -282,28 +279,3 @@ def briefing_loops(user: User, ctx: BriefingContext) -> Section:
            for l in loops.list_loops(user, "open", "waiting_on_me", now=ctx.now) if ctx.today <= (l["deadline"] or "")[:10] <= until]
     return Section({"top": top}, points=[f"Today: {l['title']}" for l in top if l["deadline"][:10] == ctx.today],
                    soon=[Soon(str(l["id"]), l["title"], l["deadline"][:10]) for l in top if l["deadline"][:10] > ctx.today])
-
-
-@addon.review("loops")
-def review_loops(user: User, ctx: BriefingContext) -> Section:
-    items = []
-    for l in loops.list_loops(user, "open", limit=40, now=ctx.now):
-        opened = cards.parse_local(l["opened_at"])
-        days = (ctx.now - opened).days if opened else 0
-        if days < REVIEW_DAYS:
-            continue
-        side = "waiting on you" if l["direction"] == "waiting_on_me" else f"waiting on {l['who']}"
-        items.append({"ref": l["id"], "type": "loop", "title": l["title"], "why": "open_loop",
-                      "facts": [f"{side} for {days} days", *([f"due {l['deadline']}"] if l["deadline"] else []),
-                                *([f"{l['proposal']} — done?"] if l["proposal"] else [])],
-                      "due_date": (l["deadline"] or "")[:10] or None})
-    return Section(items=items)
-
-
-@addon.review_action("loop", ("done", "dismiss", "keep"), primary=False)
-async def apply_review_loop(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
-                            today: datetime.date) -> str:
-    if action == "keep":
-        return "kept"
-    res = loops.act(user, item["ref"], action)
-    return res["loop"]["state"]
