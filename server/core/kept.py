@@ -21,7 +21,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from core import answer_ui, budget, cards, clock, find_out, llm, text_guard, tool_failure, user_profile, users
+from core import answer_ui, budget, cards, clock, llm, reader, text_guard, tool_failure, user_profile, users
 from core.addons import registry
 from core.addons.addon import Tool, find_tool, get_addon
 from core.agent import for_model, limit_tool_output
@@ -125,7 +125,7 @@ def _instructions(user: User) -> str:
 # --- Calls and their datasets ---------------------------------------------------------------------------
 
 def _reads(user: User) -> Dict[str, Tool]:
-    return {t.name: t for t in find_out.tools(user)}
+    return {t.name: t for t in reader.tools(user)}
 
 
 async def _execute(user: User, tool: Tool, args: Mapping[str, Any]) -> Tuple[Any, List[answer_ui.Dataset]]:
@@ -360,7 +360,7 @@ async def _loop(user: User, ask: str, ref: str, before: str) -> _Plan:
         entry = msg.model_dump(exclude_none=True) if hasattr(msg, "model_dump") else dict(msg)
         entry.pop("reasoning_content", None)
         messages.append(entry)
-        calls = [find_out.parse_call(c) for c in entry.get("tool_calls") or []]
+        calls = [reader.parse_call(c) for c in entry.get("tool_calls") or []]
         if not calls:
             messages.append({"role": "user", "content": f"Go on with the tools, or call {KEEP} or {CANNOT}."})
             continue

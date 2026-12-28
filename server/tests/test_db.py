@@ -360,6 +360,7 @@ def test_convert_9_0():
                   "style_sources", "style_skips", "style_measures", "style_cards", "style_examples", "style_drafts",
                   "style_samples",  # style m0001: nothing learned yet
                   "matters", "matter_sources", "matter_queue", "matter_calls", "matter_flags",
+                  "looks", "ideas", "look_rules", "look_settings", "look_chats",  # looks m0001: no look yet
                   "matter_ignored",  # matters m0001: nothing followed yet
                   "travel_events", "travel_places", "travel_calls",  # travel m0001: nothing looked at yet
                   "pages",  # pages m0001: no page followed yet

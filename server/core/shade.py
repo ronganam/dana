@@ -95,7 +95,7 @@ def kinds(user: User) -> List[Dict[str, Any]]:
     with connection() as conn:
         known = _known(conn, user)
     out = {name: {"kind": name, "label": k.label, "lane": NEED if k.needs else KNOW,
-                  "default": NEED if k.needs else KNOW} for name, k in speak.kinds(user).items()}
+                  "default": NEED if k.needs else KNOW} for name, k in speak.kinds(user).items() if not k.own_place}
     now = clock.now()
     for name, r in known.items():
         if name not in out and not _in_use(r, now):

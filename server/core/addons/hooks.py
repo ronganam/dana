@@ -657,6 +657,28 @@ class Unread(Exception):
         self.what = what
 
 
+# --- What is new, for a look ----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NewsContext:
+    """What ``@addon.news`` gets besides the user: ``since``, when Dana last went over everything (aware), ``now``, and
+    ``week``: this is the weekly look, which reads further back and ahead."""
+    now: datetime.datetime
+    since: datetime.datetime
+    week: bool = False
+
+
+@dataclass
+class News:
+    """An addon's part of what Dana reads when she goes over everything (docs/looks.md): ``new``, what happened since
+    ``ctx.since``, and ``open``, what is there and still open whatever its age. One line each, newest or soonest first,
+    with the exact names, times and amounts and, in brackets, the id the addon's own tools take
+    (``[chat 97250…@c.us]``), so that it can be opened. With nothing ``new`` in any addon no model runs."""
+    new: List[str] = field(default_factory=list)
+    open: List[str] = field(default_factory=list)
+
+
 # --- What Dana says unasked ------------------------------------------------------------
 
 NOW, MOMENT, QUIET, NEVER = "now", "moment", "quiet", "never"
@@ -682,7 +704,8 @@ class SayKind:
     chooses another number, and each is a message of its own (never "3 things", nor a line of the briefing): for what
     is acted on from its notification. ``counted`` names that number for the user ("Prepared answers").
     ``needs``: it asks the user to do something, so its message comes under "Needs you", with a sound; else it is
-    good to know: shown without one, with the others (docs/shade.md; the user can change it)."""
+    good to know: shown without one, with the others (docs/shade.md; the user can change it).
+    ``own_place``: the thing has a place of its own on the day (Dana's ideas), so its message is in neither of the two."""
     name: str
     label: str
     level: str = QUIET
@@ -690,6 +713,7 @@ class SayKind:
     per_day: int = 0
     counted: str = ""
     needs: bool = False
+    own_place: bool = False
 
     def __post_init__(self) -> None:
         owner = f"SayKind({self.name!r})"

@@ -17,7 +17,7 @@ testenv.isolate("hostile_text_test")
 os.environ["TIMEZONE"] = "Asia/Jerusalem"
 sys.path.insert(0, str(testenv.SERVER))
 
-from core import charset, find_out, text_guard
+from core import charset, reader, text_guard
 from addons.gmail import content
 from addons.matters import moments, prefilter, records
 from addons.pages import compare, fetch, readable, robots
@@ -131,7 +131,7 @@ def test_messages() -> None:
     today = dt.date(2027, 1, 3)
     ends("the day and hour in a quote", lambda t: (moments.day_written(dt.date(2027, 1, 9), records.normal(t), today),
                                                   moments.time_written(dt.time(10, 0), records.normal(t))), 20_000, RUNS)
-    ends("the numbers of what was found, in what was read", lambda t: find_out._unread_numbers(t[:600], t), 20_000, [*RUNS, "1 ", "1,", "1-. "])
+    ends("the numbers of what was found, in what was read", lambda t: reader.unread_numbers(t[:600], t), 20_000, [*RUNS, "1 ", "1,", "1-. "])
     ends("codes and card numbers to hide", lambda t: text_guard.value_for_app(t, True), 30_000, [*RUNS, "1 ", "1-", "12 ", "4580 ", "4580-", "code 1 ", "code 123456 ", "tap 73 ", "https://x.example/abcdefghijklmnop1 "])
     ends("an event's place", lambda t: places.place_of(_event(t), []), 20_000, RUNS)
 

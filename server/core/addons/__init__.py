@@ -21,7 +21,7 @@
 from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon, InvalidValue,
                                PromptPart, Tool)
 from core.addons.data import UserTable
-from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, Draft, DraftAsk,
+from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, Draft, DraftAsk, News, NewsContext,
                                DraftOption, EventType, Fix, Follow, Glance, Hit, LearnItem, LlmJob, LoginError, MaybeSent, Nav, Need, NeedsUser, NowContext, Page, SayKind, Section, SessionOwner, SiteLogin, SiteLogins, StyleItem, StyleSource, Touches, Unread, WidgetContext, Worker,
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
@@ -38,7 +38,7 @@ def framed(row, column: str, what: str, text=None) -> str:
     from core.authorship import for_prompt
     return for_prompt(row, column, what, text)
 
-__all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Color", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
+__all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Color", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext", "News", "NewsContext",
            "Draft", "DraftAsk", "DraftOption",
            "Emoji", "EventType", "Field", "Fix", "Follow", "Forbidden", "Addon", "Glance", "Hit", "InvalidValue", "LearnItem", "LlmJob", "LoginError", "MaybeSent", "NAME", "Nav", "Need", "NeedsUser", "NotConnected",
            "NowContext", "Page", "PromptPart", "SayKind", "Section", "SessionOwner", "SiteLogin", "SiteLogins", "StyleItem", "StyleSource", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "Unread", "UserTable",

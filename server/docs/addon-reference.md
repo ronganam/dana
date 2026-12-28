@@ -372,6 +372,7 @@ chooses another number, and each is a message of its own (never "3 things", nor 
 is acted on from its notification. `counted` names that number for the user ("Prepared answers").
 `needs`: it asks the user to do something, so its message comes under "Needs you", with a sound; else it is
 good to know: shown without one, with the others (docs/shade.md; the user can change it).
+`own_place`: the thing has a place of its own on the day (Dana's ideas), so its message is in neither of the two.
 
 | Field | Type | Default |
 |---|---|---|
@@ -382,6 +383,7 @@ good to know: shown without one, with the others (docs/shade.md; the user can ch
 | `per_day` | int | `0` |
 | `counted` | str | `''` |
 | `needs` | bool | `False` |
+| `own_place` | bool | `False` |
 
 ## Functions on the manifest
 
@@ -2630,6 +2632,9 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
      "type": "string"
     },
     "needs": {
+     "type": "boolean"
+    },
+    "own_place": {
      "type": "boolean"
     }
    },

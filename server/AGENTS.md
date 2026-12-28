@@ -56,6 +56,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
   | watches | any request compiled into a watch (time / relative / repeating / event triggers, deadlines) and fired by a cheap engine: Python filter → keywords → fast-model check on candidates; notify / task / tool / agent actions; the web Watches page with the live pipeline diagram (SSE) | `docs/watches.md` |
   | jobs | something Dana takes care of over days until it is done: its own session `job-<id>` (`@addon.sessions`), woken by a check time, a wait (a watch bound to the job), the day before it is due or the user; `update_job` keeps its card; Now's "Needs you" and "Dana is on it", the Jobs page | `docs/jobs.md` |
   | style | How you write: learns how the user writes from the sources they turn on (never keeping their messages), and writes in their name for chat, prepared answers and matters; sends nothing itself | `docs/style.md` |
+  | looks | a few times a day Dana goes over everything new and open and suggests what to do, each idea with its first step prepared | `docs/looks.md` |
   | matters | bookings, orders, refunds, visits and invoices found in businesses' messages, followed until there is proof they are finished, compared with the calendar and the statements | `docs/matters.md` |
   | travel | Leave on time: when to leave for an event at a real place, by the user's own drives or Google's Routes API (off until turned on) | `docs/travel.md` |
   | pages | Web pages: looks at the pages the user's watches name and tells them what is new (the event `pages.page.changed`) | `docs/pages.md` |
@@ -121,6 +122,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/live.md` | Live activities: `core/live.py` (`live.start` / `update` / `end`, validation, no-op updates dropped, batched `live` pushes through the phone's push channel, expiry, the refresh loop), the hooks `@addon.live_refresh` / `@addon.live_action`, `/api/live`, the wire JSON (`tests/fixtures/live_web.json`) |
 | `docs/speak.md` | What Dana says unasked: `speak.say`, the kinds an add-on declares, the rules, the moments, the answers, the user's choices, `/api/says/{id}`, What Dana noticed |
 | `docs/shade.md` | What reaches the user's notifications: "Needs you" / "Good to know", `Message(about=, lane=)`, the one list and count (`core/shade.py`), the `shade` event, moving a kind |
+| `docs/looks.md` | Looks: when Dana goes over everything, what she reads (`@addon.news`), ideas and their prepared steps, the payload every client draws |
 | `docs/find-out.md` | Finding out what an answer needs: the search over every tool that only reads (`Tool.looks_up`, `lookup=`), what may be told and what only the user sees, what the code holds |
 | `docs/kept.md` | Kept answers: a question answered once and kept current on a home-screen widget: the plan (reading calls + blocks), refreshing without a model, dates, `/api/kept` (`tests/fixtures/kept_web.json`) |
 | `docs/style.md` | How you write: sources, learning, masking, what is kept, writing as the user (`write_as_user`, `draft_as_me`), sending (`send_text`), the line in the prompt |

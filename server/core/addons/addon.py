@@ -73,7 +73,7 @@ DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # sync or async functions (e.g. ``briefing`` sections that fetch weather, or ``provide``).
 SYNC_HOOKS = ("now_cards", "day_items", "day_past", "glance", "review", "search", "selfcheck", "context", "context_card",
               "context_block", "demo")
-FLEX_HOOKS = ("briefing", "provide", "widget", "screen")
+FLEX_HOOKS = ("briefing", "news", "provide", "widget", "screen")
 # Hooks declared for a key (a card prefix, a section key, a check key, an item
 # type, a context kind): one addon per key and kind across every addon (the
 # loader fails the later addon that repeats one). A provider key (``provide``)
@@ -966,6 +966,12 @@ class Addon:
         soonest first, the next train and the ones after it (docs/day.md, "Glances"). Only read what is already
         known: a job fetches."""
         return self._hook("glance")(func)
+
+    def news(self, func: Optional[F] = None, *, rank: int = 50) -> Any:
+        """``def f(user, ctx: NewsContext) -> News | None`` (or async): what is new in this addon and what is open in it,
+        read when Dana goes over everything a few times a day (docs/looks.md). ``rank``: lower is read first."""
+        dec = self._hook("news", rank=rank)
+        return dec(func) if func is not None else dec
 
     def still_true(self, name: str) -> Callable[[F], F]:
         """``async def f(user, key, data) -> bool``: whether the thing of its kind ``name``

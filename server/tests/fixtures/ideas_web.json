@@ -1,0 +1,147 @@
+{
+ "count": 3,
+ "new": 3,
+ "items": [
+  {
+   "id": "idea1",
+   "kind": "reply",
+   "title": "Tell Gal Friday works at 19:30",
+   "why": "Gal asked about dinner this morning. Your Friday is free after the dentist, which ends at 18:00.",
+   "sources": [
+    "WhatsApp",
+    "Google Calendar"
+   ],
+   "steps": [
+    {
+     "label": "Yes",
+     "button": "Send",
+     "sends": true,
+     "calls": [
+      {
+       "title": "Send a WhatsApp message to ⁨Gal⁩",
+       "body_label": "Message",
+       "body": "Friday works, 19:30 at yours?",
+       "facts": [
+        [
+         "Chat",
+         "picked by this name when it is sent"
+        ]
+       ]
+      }
+     ],
+     "text": "Friday works, 19:30 at yours?"
+    },
+    {
+     "label": "Another day",
+     "button": "Send",
+     "sends": true,
+     "calls": [
+      {
+       "title": "Send a WhatsApp message to ⁨Gal⁩",
+       "body_label": "Message",
+       "body": "Friday is hard for me. Saturday evening?",
+       "facts": [
+        [
+         "Chat",
+         "picked by this name when it is sent"
+        ]
+       ]
+      }
+     ],
+     "text": "Friday is hard for me. Saturday evening?"
+    }
+   ],
+   "state": "open",
+   "new": true,
+   "at": "2026-12-28T12:05:00+00:00",
+   "by": "2026-12-28T18:05:00+00:00",
+   "by_text": "By tonight 18:05"
+  },
+  {
+   "id": "idea2",
+   "kind": "money",
+   "title": "Claim the lamp's warranty before it ends",
+   "why": "It ends in 4 days. You put the reminder off six times; the form needs the order number, which is in the mail from March.",
+   "sources": [
+    "Gmail",
+    "Tasks"
+   ],
+   "steps": [],
+   "state": "open",
+   "new": true,
+   "at": "2026-12-28T12:05:00+00:00",
+   "by": "2027-01-01T12:05:00+00:00",
+   "by_text": "By Fri 12:05",
+   "page": "**Bright Lamps, desk lamp**\n\n- Order: BL-20418\n- Bought: 12 March\n- What is wrong: the switch\n\nThe form asks for these three and a photo of the switch."
+  },
+  {
+   "id": "idea3",
+   "kind": "remind",
+   "title": "Take the picture to be framed on Thursday",
+   "why": "The shop is next to your dentist and open until 19:00.",
+   "sources": [
+    "Tasks",
+    "Google Calendar"
+   ],
+   "steps": [
+    {
+     "label": "Remind me then",
+     "button": "Remind me then",
+     "sends": false,
+     "calls": [
+      {
+       "title": "Add the reminder ‘⁨Take the picture to be framed⁩’",
+       "body_label": "",
+       "body": "",
+       "facts": [
+        [
+         "Due",
+         "2026-12-31"
+        ]
+       ]
+      }
+     ]
+    }
+   ],
+   "state": "open",
+   "new": true,
+   "at": "2026-12-28T12:05:00+00:00"
+  }
+ ],
+ "later": [
+  {
+   "label": "In 2 hours",
+   "until": "2026-12-28T14:05:00+00:00"
+  },
+  {
+   "label": "This evening",
+   "until": "2026-12-28T19:00:00+00:00"
+  },
+  {
+   "label": "Tomorrow morning",
+   "until": "2026-12-29T08:00:00+00:00"
+  },
+  {
+   "label": "Next week",
+   "until": "2027-01-04T08:00:00+00:00"
+  }
+ ],
+ "reasons": [
+  {
+   "reason": "done",
+   "label": "Already done"
+  },
+  {
+   "reason": "known",
+   "label": "I know"
+  },
+  {
+   "reason": "wrong",
+   "label": "It's wrong"
+  },
+  {
+   "reason": "never",
+   "label": "Nothing like this again"
+  }
+ ]
+}

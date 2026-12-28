@@ -275,6 +275,8 @@ CARD = "now_card"
 def _lane(row: Row) -> Dict[str, Any]:
     """Where a thing shows (core/shade.py): its kind, the kind's words, and whether it asks for the user."""
     k = _declared(row["kind"])
+    if k.own_place:
+        return {}
     return {"about": row["kind"], "label": k.label, "lane": shade.NEED if k.needs else shade.KNOW}
 
 
@@ -284,7 +286,8 @@ def message_of(row: Row) -> notify.Message:
     offer = {"id": row["id"], "answers": [dict(a) for a in ANSWERS]}
     if row["message"]:
         ready = notify.Message(**row["message"])
-        return replace(ready, data={**ready.data, "say": offer}, **_lane(row))
+        # What has a place of its own has its own answers there.
+        return replace(ready, data={**ready.data, **({} if _declared(row["kind"]).own_place else {"say": offer})}, **_lane(row))
     data = {"title": row["title"], "text": row["text"], "tag": f"say-{row['id']}", "channel": "messages", "say": offer}
     if row["link"]:
         data["open"] = row["link"]

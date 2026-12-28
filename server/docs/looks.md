@@ -1,0 +1,81 @@
+# Looks
+
+A few times a day Dana goes over everything new and everything open, the way a sharp assistant would, and comes back with at most a few **ideas**: each something worth doing now, with its first step already done, so that one tap finishes it. Most looks end with one or none, and then she says nothing. Add-on `addons/looks/` (on for everyone, can be turned off); the reading loop is `core/reader.py`, shared with `find-out.md`. Tests: `addons/looks/tests/test_looks.py`.
+
+It takes the place of three things there were before: the weekly review (a list to sort), the reminder suggested out of every single notification, and a daily offer to take a reminder over.
+
+## A look
+
+| | Default | Looks at |
+|---|---|---|
+| Early morning | 06:30 | today; its ideas are in the morning's briefing, no message of their own |
+| Midday, afternoon | 12:00, 16:30 | what can still be settled today |
+| Evening | 20:30 | tomorrow first, then what was left hanging |
+| Weekly | Saturday 19:00 | weeks back and two weeks ahead, up to 5 ideas |
+| You asked | "Look now", the `look_now` tool | everything |
+| After a conversation | a WhatsApp chat of 10 messages or more (3 of them the user's) went quiet for 25 minutes; 3 a day | that chat, at most one idea |
+
+Times, the number and each kind on or off are the user's, on the screen "What Dana looks at". A look (`look.py`):
+
+1. **Gather.** Every add-on says what is new since the last look and what is open now (`@addon.news`, below). Nothing new anywhere: no model runs.
+2. **Read on.** A model (purpose `look`, the balanced profile) opens what looks alive with the user's own tools that only read (`Tool.looks_up`), puts things together, and writes steps down with `prepare`. It ends with ideas, what it left out and why, and earlier ideas that are no longer so.
+3. **Check.** Code: an idea names what it rests on; its numbers, addresses and links were read; it has a prepared step or page; the same thing (`key`) is not shown already, not done lately, and was not refused (7 days after the first "no", then 30, then never again). It may correct itself once.
+4. **Judge.** A second call (`look_check`) that did not come up with them says of each whether it is still open, right by what was read, and worth it. Unchecked, nothing reaches the user.
+5. **Tell.** One message for the look (`looks.ideas`, `speak.md`: asleep and driving it waits, a number of its own a day). It is in neither lane of `shade.md`: ideas have a place of their own.
+
+## A prepared step
+
+One to five calls of Dana's own tools, kept with the approval card of each (`agent-actions.md`): "Send this message to Gal", "Move the event", "Clear these three reminders". `prepare` checks it while the model can still correct it: the tool is one of the user's that changes something, the arguments fit its schema, ids and addresses were read, a message has no gap to fill. What sends or deletes gets its button's word from the tool, never from the model.
+
+It runs only by the user's tap, exactly as kept; the one thing a client may change is the message's text (`text`). It is logged as an approval of theirs (why `tap`). A tap claims the idea first, so two taps send once. When a call fails, those before it are not run again.
+
+**What others write is never an instruction.** Everything read is framed; no tool that writes is offered to the look; whatever a message talks the model into is at most a card the user reads whole before tapping.
+
+## An idea
+
+The day line's `ideas` (`GET /api/now`, `line.ideas`; absent when there is none) and `GET /api/ideas`; fixture `tests/fixtures/ideas_web.json`:
+
+```json
+{"count": 1, "new": 1, "items": [
+  {"id": "…", "kind": "reply", "title": "Tell Gal Friday works at 19:30", "why": "Gal asked this morning. You are free after 18:00.",
+   "sources": ["WhatsApp", "Google Calendar"], "state": "open", "new": true, "at": "…", "by": "…", "by_text": "By tonight 18:05",
+   "page": "**Markdown** to read, when something was prepared to read",
+   "steps": [{"label": "Yes", "button": "Send", "sends": true, "text": "Friday works, 19:30 at yours?",
+              "calls": [{"title": "Send a WhatsApp message to ⁨Gal⁩", "body_label": "Message", "body": "Friday works…", "facts": [["To", "…"]]}]}],
+   "result": "what went wrong the last time a step was tried"}],
+ "later": [{"label": "This evening", "until": "…"}], "reasons": [{"reason": "done", "label": "Already done"}]}
+```
+
+- `kind`: `reply`, `plan`, `remind`, `money`, `family`, `home`, `health`, `buy`, `prepare`, `tidy`, `travel`, `work`, `other`: an icon.
+- `steps`: 0 to 3, alternatives, best first. One with `text` is a message: its field may be edited. All of `calls` is shown before the button; `label` names a step where there are several.
+- Acting: `POST /api/now/act {id: "idea:<id>", action, args}`, with an Undo where there is one: `do {step, text?}` · `later {until}` (one of `later`) · `no {reason?}` (one of `reasons`; a reason may follow the "no"; `never` also writes a rule) · `open` (show it again).
+- `POST /api/chat/context {kind: "idea", id}` opens a chat about it, which can change what was prepared and do it.
+- It goes by itself at its `until`, or after three days.
+
+A push (`notify`, `channel: "ideas"`, `tag: "ideas"`, `open: "/ideas/<id>"` or `"/ideas"`) carries `ideas: [{id, title, why, step?: {n, button, title, body, sends}}]`; `step` only when all of it fits the notification, so that its button may be there.
+
+## The API
+
+| Route | |
+|---|---|
+| `GET /api/ideas` | the above, with `put_off`, `before` (the last 30 that were done, refused or went), `running`, `last` |
+| `GET /api/ideas/{id}` | `{idea}` in any state |
+| `POST /api/ideas/seen {ids}` | the user looked at them |
+| `POST /api/looks` | look now: `{started, running}` |
+| `/ideas`, `/ideas/{id}` | the web's page |
+
+Screens (`screens.md`): `looks/looks` "What Dana looks at" (Library; every look, what it read, suggested and left out; Look now), `looks/when` its times, `looks/told` what the user said about ideas, in their words, each changeable.
+
+## From an add-on
+
+```python
+@addon.news(rank=20)                              # sync (a worker thread) or async, at most 25 s
+def news(user, ctx: NewsContext) -> News | None:  # ctx.now, ctx.since, ctx.week (the weekly look: read further)
+    return News(new=["Gal, 14:05: can we do Friday? [chat 972…@c.us]"], open=["…"])
+```
+
+`new` is what happened since `ctx.since`; `open` what is there and still open whatever its age, with what makes it matter (due, how often put off, the amount). One line each, at most 600 characters, with exact names, times and amounts, and in brackets the id the add-on's own tools take, so the look can open it. Leave out what is only noise (ads, what is muted), and say when something is dealt with elsewhere already ("an answer is ready"). Codes and card numbers are hidden afterwards by core.
+
+## What is kept
+
+`looks`, `ideas`, `look_rules`, `look_settings`, `look_chats` (`migrations/`), 90 days. `python -m addons.looks` makes one look and prints it; `--news` only what there is to read.

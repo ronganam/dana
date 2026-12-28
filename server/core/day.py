@@ -426,6 +426,17 @@ def _briefing(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _ideas(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
+    """What Dana suggests now (provider ``day_ideas``, docs/looks.md); None when there is nothing."""
+    hook = registry.provider("day_ideas", user)
+    try:
+        found = hook.func(user, now) if hook is not None else None
+    except Exception as e:
+        logger.warning(f"The ideas for user {user.id} failed: {e}", exc_info=True)
+        return None
+    return found if found and found["count"] else None
+
+
 def _drawn(user: User, now: datetime.datetime, shown: Dict[str, Any], someday: Optional[Dict[str, Any]],
            asking: List[Dict[str, Any]], glances: Optional[List[Dict[str, Any]]], weather: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """``{track, moment}``: the day to scale and the sentence over it (core/day_track.py)."""
@@ -467,7 +478,9 @@ def line(user: User, now: datetime.datetime, *, items: List[Dict[str, Any]], hel
         except Exception as e:
             logger.warning(f"Someday of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
     shown = ahead(user, now, near, ctx, asked)
+    ideas = _ideas(user, now)
     return {"day": routine.day_of(now).isoformat(), "queue": order,
-            "needs": {"count": len(asking), "items": asking, **({"partial": True} if partial else {})}, "know": shade.known(user), "briefing": _briefing(user, now),
+            "needs": {"count": len(asking), "items": asking, **({"partial": True} if partial else {})}, "know": shade.known(user),
+            **({"ideas": ideas} if ideas else {}), "briefing": _briefing(user, now),
             "earlier": so_far, **shown, "someday": someday,
             "calendar": events is not None, **_drawn(user, now, shown, someday, asking, glances, weather)}

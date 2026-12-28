@@ -71,7 +71,7 @@ def names(schemas):
 
 # --- 1. Startup with nothing to protect -------------------------------------------------
 
-DEFAULTS = ["tasks", "shopping", "knowledge", "about", "people", "phone", "watches", "jobs", "style", "matters", "pages"]
+DEFAULTS = ["tasks", "shopping", "knowledge", "about", "people", "phone", "watches", "jobs", "looks", "style", "matters", "pages"]
 
 
 def test_startup_without_key():
@@ -101,7 +101,7 @@ def test_startup_without_key():
 
 EXPECTED_ORDER = ["essentials", "tasks", "shopping", "knowledge", "about", "people", "phone", "homeassistant", "whatsapp",
                   "calendar", "contacts", "gmail", "telegram_account", "money", "cameras", "ops", "mcp", "watches", "jobs",
-                  "style", "matters", "pages", "travel", "browser", "bitwarden"]
+                  "looks", "style", "matters", "pages", "travel", "browser", "bitwarden"]
 
 
 def test_discovery():
@@ -109,7 +109,7 @@ def test_discovery():
           str([k.name for k in all_addons()]))
     check("discovery: the loader's order is the order", list(loader.loaded()) == EXPECTED_ORDER)
     tools = all_tools()
-    check("discovery: 139 tools", len(tools) == 139, str(len(tools)))
+    check("discovery: 142 tools", len(tools) == 142, str(len(tools)))
     check("discovery: tool names unique", len({t.name for t in tools}) == len(tools))
     without = ("cameras", "mcp", "matters", "travel", "pages", "bitwarden")
     check("discovery: cameras, matters, travel, pages and bitwarden (no tools) and mcp (its tools come from each user's servers at run time) have none, "
@@ -193,7 +193,7 @@ def test_per_user_lists():
     check("tools: the admin's list is the tools of their addons, in addon then definition order",
           # two users: core has share_item (the admin has tasks, an addon with shareable items) and shopping
           # has choose_shopping_list
-          admin_tools == expected and len(admin_tools) == 11 + 7 + 5 + 17 + 4 + 4 + 11 + 6 + 5 + 1, str(len(admin_tools)))
+          admin_tools == expected and len(admin_tools) == 11 + 7 + 5 + 17 + 4 + 4 + 11 + 6 + 5 + 3 + 1, str(len(admin_tools)))
     check("tools: no HA / WhatsApp / calendar tools without those addons",
           not {"call_ha_service", "send_whatsapp_message", "add_event"} & set(admin_tools))
     check("tools: the order is deterministic (same list every time, realtime too, which has nothing to load "
