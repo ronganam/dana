@@ -409,8 +409,9 @@
   }
 
   /** The page beside the day before anything is picked: what asks, else what is on or next, else free time. */
-  function firstPage(payload, moment, asks) {
+  function firstPage(payload, moment, asks, ideas) {
     if (asks) return "needs";
+    if (ideas) return "ideas";
     const t = payload && payload.line && payload.line.track;
     if (!t) return "";
     const b = t.blocks.find(x => x.key === moment.block) || t.blocks.find(x => ["event", "trip", "train"].includes(x.kind));

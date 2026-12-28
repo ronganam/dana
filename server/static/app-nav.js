@@ -416,6 +416,7 @@ function switchTab(tabId, arg = null) {
 
     // An add-on's screen has an address of its own: it goes before the arriving page writes its hash.
     if (tabId !== "screens") window.DanaScreens?.hide(tabId);
+    if (tabId !== "now" && tabId !== "screens") window.DanaIdeas.leave(tabId);
     // Trigger screen data loading
     if (tabId !== "debug") stopDebugPolling();
     switchPanels(tabId, arg);
@@ -447,6 +448,7 @@ function openScreen(id, arg = null) {
     if (id === "chat" && arg) { window.danaOpenSession(arg); return Promise.resolve(true); }
     // A place in the Library that is an add-on's screen: "screens/<addon>/<id>".
     if (id.startsWith("screens/")) { switchTab("screens", id); return Promise.resolve(true); }
+    if (id === "ideas") { window.DanaIdeas.open(arg || ""); return Promise.resolve(true); }   // a page of the Day (app-ideas.js)
     if (CORE_SCREENS.includes(id)) { switchTab(id, arg); return Promise.resolve(true); }
     return openPanelById(id, arg);
 }

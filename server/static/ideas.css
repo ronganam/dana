@@ -1,0 +1,110 @@
+/* What Dana suggests (static/app-ideas.js; server/docs/web-design.md, "Day"): the row on the Day, its page, and the ideas in
+   the briefing. Two sizes: 20 what to do, 15 everything else. Icons share one column, words another. */
+
+/* The row on the Day: like the one of what needs you, quieter; `lead` when nothing needs you. */
+.day-suggests { min-height: 56px; padding: 6px 12px 6px 16px; gap: 12px; margin-top: 8px; background: var(--surface); }
+.day-needs[hidden] + .day-suggests { margin-top: 0; }
+.day-suggests > svg:first-child { width: 20px; height: 20px; }
+.day-suggests > svg:last-child { margin-inline-start: -4px; }
+.day-suggests .day-needs-text > * { text-align: left; }
+.day-suggests .day-needs-text b { font-size: 15px; line-height: 20px; }
+.day-suggests[aria-current] { background: var(--surface-high); }
+.day-suggests.lead { min-height: 72px; background: var(--surface-highest); }
+.day-suggests.lead .day-needs-text b { font-size: 20px; line-height: 26px; }
+.day-suggests-n { font-size: 15px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.day-suggests-n:empty { display: none; }
+.day-suggests-new { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--accent); }
+
+/* The page */
+#day-ideas { font-size: 15px; line-height: 22px; container-type: inline-size; }
+.idea { border-radius: 24px; }
+.idea.open { background: var(--surface-high); margin-block: 4px; }
+.idea:first-child { margin-top: 0; }
+.idea h3 { margin: 0; font: inherit; }
+.idea-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 16px; border-radius: 24px; text-align: start; color: var(--ink); cursor: pointer; transition: var(--t-state); }
+.idea-head:hover { background: rgb(var(--ink-rgb) / .05); }
+.idea-head:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.idea-head svg, .idea-said > svg { width: 20px; height: 20px; flex-shrink: 0; color: var(--accent); }
+.idea-title { flex: 1; min-width: 0; font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.idea-by { flex-shrink: 0; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.idea.open .idea-head { align-items: flex-start; padding: 16px 16px 6px; border-end-start-radius: 0; border-end-end-radius: 0; }
+.idea.open .idea-head:hover { background: none; }
+.idea.open .idea-head svg { margin-top: 3px; }
+.idea.open .idea-title { font-size: 20px; line-height: 26px; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
+.idea-body { padding: 0 16px 12px 48px; display: flex; flex-direction: column; }
+.idea-body p { margin: 0; overflow-wrap: anywhere; }
+.idea-from { margin-top: 4px !important; color: var(--ink-soft); }
+.idea-page { margin-top: 12px; border-radius: 16px; background: var(--surface); overflow: hidden; }
+.idea-page-text { max-height: 200px; padding: 12px 16px; overflow: hidden; }
+.idea-page .markdown-body { font-size: 15px; line-height: 22px; }
+.idea-page .markdown-body :is(h1, h2, h3, h4) { font-size: 15px; line-height: 22px; font-weight: 700; margin: 12px 0 4px; }
+.idea-page .markdown-body > :first-child { margin-top: 0; }
+.idea-page > button { display: none; margin: 0 4px 4px; }
+.idea-page.whole .idea-page-text { max-height: none; }
+.idea-page.long .idea-page-text { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+.idea-page:is(.long, .whole) > button { display: inline-flex; }
+
+.idea-step { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.idea-seg { align-self: flex-start; max-width: 100%; }
+.idea-seg .dn-seg-btn { flex: 0 1 auto; min-width: 0; font-size: 15px; }
+.idea-seg .dn-seg-btn > span { overflow: hidden; text-overflow: ellipsis; }
+.idea-seg .dn-seg-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: var(--radius-full); }
+.idea-to { color: var(--ink-soft); overflow-wrap: anywhere; }
+.idea-step textarea.form-control { field-sizing: content; min-height: 56px; max-height: 40vh; background: var(--surface); line-height: 22px; }
+.idea-calls { display: flex; flex-direction: column; gap: 2px; }
+.idea-call { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-radius: 12px; background: var(--surface); }
+.idea-call > p { font-weight: 500; text-align: left; }
+.idea-quote > span { color: var(--ink-soft); }
+.idea-quote p { white-space: pre-wrap; }
+.idea-facts { margin: 0; color: var(--ink-soft); }
+.idea-facts > div { display: flex; gap: 6px; }
+.idea-facts dt { flex-shrink: 0; }
+.idea-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.idea-call .idea-facts dd { color: var(--ink); }
+.idea-error { margin-top: 8px !important; color: var(--error); }
+.idea-acts { margin-top: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
+#day-ideas :is(.btn-primary, .btn-tonal, .btn-text) { min-height: var(--tap); font-size: 15px; }
+#day-ideas .btn-primary { padding: 0 24px; }
+.idea-quiet { display: flex; margin-inline-start: -12px; }
+#day-ideas [aria-disabled="true"] { opacity: .5; cursor: default; }
+@container (max-width: 419px) {
+  .idea-body { padding-inline: 16px; }
+  #day-ideas .idea-acts .btn-text { padding: 0 8px; }
+  #day-ideas .idea-acts .btn-primary { padding: 0 20px; }
+  .idea-quiet { margin-inline-start: -8px; }
+}
+
+.idea-none .day-none { padding: 12px 16px; }
+
+/* An idea answered: one line, and after a "no" why. */
+.idea-said { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 2px 4px 2px 16px; outline: none; }
+.idea-said > svg { color: var(--ink-soft); }
+.idea-said b { flex-shrink: 0; font-weight: 500; }
+.idea-said > span { flex: 1; min-width: 0; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.idea-reasons { display: flex; flex-wrap: wrap; padding: 0 4px 4px 36px; }
+
+/* Under them: put off, before, when she looked. */
+.idea-under:not(:empty) { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+.idea-list:empty ~ .idea-under { margin-top: 4px; }
+.idea-under .day-quiet { border-radius: 16px; }
+.idea-under .day-quiet svg { color: var(--ink-soft); }
+.idea-under .day-quiet svg:last-child { margin: 0; transition: transform var(--dur-fast) var(--ease-standard); }
+.idea-under .day-quiet[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.idea-old { list-style: none; margin: 0 0 8px; padding: 0 4px 0 48px; }
+.idea-old li { display: flex; align-items: center; gap: 8px; min-height: 52px; }
+.idea-old li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.idea-old li > div > * { text-align: left; overflow-wrap: anywhere; font-size: 15px; line-height: 20px; }
+.idea-old small { color: var(--ink-soft); }
+.idea-foot { display: flex; align-items: center; flex-wrap: wrap; padding: 0 4px 0 16px; min-height: 48px; color: var(--ink-soft); }
+.idea-what { margin-inline-start: auto; }
+
+/* In the briefing */
+.idea-brief { list-style: none; margin: 0; padding: 0; }
+.idea-brief button { display: flex; gap: 12px; width: 100%; padding: 10px 8px; border-radius: 16px; text-align: start; font-size: 15px; line-height: 21px; color: var(--ink); cursor: pointer; transition: var(--t-state); }
+.idea-brief button:hover { background: rgb(var(--ink-rgb) / .05); }
+.idea-brief button:focus-visible { box-shadow: var(--focus-ring); }
+.idea-brief svg { width: 20px; height: 20px; flex-shrink: 0; color: var(--accent); }
+.idea-brief button > span { min-width: 0; display: flex; flex-direction: column; }
+.idea-brief button > span > * { text-align: left; overflow-wrap: anywhere; }
+.idea-brief b { font-weight: 600; }
+.idea-brief b + span { color: var(--ink-soft); }

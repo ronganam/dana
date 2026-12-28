@@ -1,6 +1,6 @@
 # Looks
 
-A few times a day Dana goes over everything new and everything open, the way a sharp assistant would, and comes back with at most a few **ideas**: each something worth doing now, with its first step already done, so that one tap finishes it. Most looks end with one or none, and then she says nothing. Add-on `addons/looks/` (on for everyone, can be turned off); the reading loop is `core/reader.py`, shared with `find-out.md`. Tests: `addons/looks/tests/test_looks.py`.
+A few times a day Dana goes over everything new and everything open, the way a sharp assistant would, and comes back with at most a few **ideas**: each something worth doing now, with its first step already done, so that one tap finishes it. Most looks end with one or none, and then she says nothing. Add-on `addons/looks/` (on for everyone, can be turned off); the reading loop is `core/reader.py`, shared with `find-out.md`. Tests: `addons/looks/tests/test_looks.py`; the web `tests/test_web_ideas.mjs`.
 
 It takes the place of three things there were before: the weekly review (a list to sort), the reminder suggested out of every single notification, and a daily offer to take a reminder over.
 

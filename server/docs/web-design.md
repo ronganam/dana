@@ -203,6 +203,13 @@ nothing here. `DanaNow.lineView` resolves the line to the cards; a server withou
   a card and on the Open loops page (`api.draft`), shows what the user has that day and what is missing, keeps what the user typed by question whatever is redrawn around
   it, sends, and tells the host with the document's `dana:draft` event. A card that has one comes with its details
   open. While the user types in it, a refresh that did not change it leaves the card alone.
+- **Dana suggests** (`static/app-ideas.js`, `static/ideas.css`, `line.ideas`: `docs/looks.md`): one row after what needs the user (`#day-suggests`: the
+  first idea, "+2", a dot while one is new), the strong one (`lead`) and the default second pane when nothing needs them. Its page (`ideas`) has an
+  address, `/ideas` and `/ideas/<id>`, over the day's, so Back returns; `openScreen("ideas", id)` opens it, the Library lists it. One idea open: title 20,
+  why, sources and time in one quiet line, `page` in Markdown (about 8 lines, then "Read all"), the step (the field of a message, or every call with
+  its facts), one filled button, then Ask Dana, Later, No; without a step a tonal Done. What was typed, picked and answered is kept by idea while the day is
+  read again; an answered one stays as one line with Undo (after a "no" the reasons) until a later reading, and the next opens. Under them, when the
+  user opened the page: Put off, Before, when she looked, Look now. `DanaIdeas.briefing(el, ideas)` draws them in the briefing.
 - **Needs you**: approvals first and whole: the shared approval
   card, answered in place (`approvalOf`, `jobApprovalOf`, the held calls). Then `first`: one card open
   (`DanaNow.autoOpen`: the first that is no approval, until it is gone), the others one line each that opens in place.

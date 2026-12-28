@@ -220,7 +220,7 @@ function refreshPanels() {
         if (screens) panelHost.screens = screenEntries(screens);
         if (addons) DanaCards.setWatchScreens(panelHost.entries);   // "Watch" on a running step (app-chat.js)
         if (addons) panelHost.addonsOn = (addons.addons || []).filter(a => a && a.state === "on").map(a => a.name);
-        setNavPlaces([...panelHost.entries, ...panelHost.screens], panelHost.me);   // the navigation's places (app-nav.js)
+        setNavPlaces([...panelHost.entries, ...panelHost.screens, ...window.DanaIdeas.places(panelHost.addonsOn)], panelHost.me);   // the navigation's places (app-nav.js)
         if (!addons) return;
         await Promise.all(panelHost.entries.map(loadPanel));
         // A page the user no longer has stays registered (scripts cannot be unloaded) but leaves the screen.

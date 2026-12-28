@@ -18,6 +18,7 @@
  *   app-thread.js    the shared conversation's memory line (pure, tested by test_web_thread.mjs)
  *                    and the open chat's cost
  *   app-chat.js      the Chat screen and its chats sidebar
+ *   app-ideas.js     what Dana suggests, a page of the Day: DanaIdeas (tested by test_web_ideas.mjs)
  *   app-now-core.js  the Day's pure part: DanaNow (tested by test_web_now.mjs)
  *   app-now.js       the Day, the screen the app opens on
  *   app-live-core.js live activities' pure part: DanaLive (tested by test_web_live.mjs)
@@ -40,6 +41,7 @@
 // ══════════════════════════════════════════════════════════════════════
 if (routeOf(location.pathname, location.hash) === "chat") openScreen("chat", routeArgOf(location.pathname, location.hash));   // "/chat/<id>": that chat
 else if (window.DanaScreens?.here()) openScreen("screens", window.DanaScreens.here());   // "/screens/<addon>/<id>"
+else if (window.DanaIdeas.here() !== null) window.DanaIdeas.open(window.DanaIdeas.here());   // "/ideas", "/ideas/<id>": a page of the Day
 else switchTab("now");
 refreshIcons();
 startPanels();

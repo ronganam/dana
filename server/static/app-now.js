@@ -158,6 +158,10 @@ function nowFrame() {
                 <button type="button" class="day-needs" id="day-needs" data-page="needs" hidden>
                     <span class="day-needs-text"><b id="day-needs-t" aria-live="polite"></b><span id="day-needs-s"></span></span>
                     <span class="day-needs-who" id="day-needs-who" aria-hidden="true"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>
+                <button type="button" class="day-needs day-suggests" id="day-suggests" data-page="ideas" hidden>
+                    <i data-lucide="lightbulb" aria-hidden="true"></i>
+                    <span class="day-needs-text"><b>Dana suggests</b><span id="day-suggests-t"></span></span>
+                    <span class="day-suggests-n" id="day-suggests-n"></span><span class="day-suggests-new" id="day-suggests-new" role="img" aria-label="New"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>
                 <h2 class="day-track-h" id="day-track-h" hidden>Tomorrow</h2>
                 <section class="day-track" id="day-track" aria-label="The day" hidden></section>
                 <p class="now-cal-note" id="day-cal" hidden><i data-lucide="calendar-x" aria-hidden="true"></i>Your calendar couldn't be read.</p>
@@ -174,6 +178,7 @@ function nowFrame() {
                         <div class="now-list" id="now-list" hidden></div>
                     </div>
                 </div>
+                <div data-body="ideas" id="day-ideas"></div>
                 <div data-body="wait">
                     <div class="now-list" id="now-rest"></div>
                     <div class="now-quiet-list" id="now-quiet-list"></div>
@@ -219,6 +224,7 @@ function drawNow() {
     const rec = C.reconcile(nowState.items, [...queue.first, ...queue.rest], nowState.pending);
     nowState.items = rec.items;
     for (const id of rec.removed) { nowState.expanded.delete(id); nowState.open.delete(id); delete nowState.forms[id]; delete nowState.errors[id]; }
+    window.DanaIdeas.take(d.line && d.line.ideas);
     nowState.quiet = (d.quiet || []).filter(q => !nowState.pending.has(q.id));
     const idea = nowState.line.someday && nowState.line.someday.suggestion;
     nowState.someday = idea && !nowState.pending.has(idea.id) ? [idea] : [];
