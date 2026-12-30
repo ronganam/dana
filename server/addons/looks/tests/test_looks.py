@@ -257,6 +257,11 @@ async def as_it_happens(noon: datetime.datetime) -> None:
     check("a chat that never pauses is read as well", await tick(noon + 11 * minute))
     wrote(noon)
     check("what waited for hours is left to the next look", not await tick(noon + datetime.timedelta(hours=3)) and len(asked) == 3)
+    SEEN.clear()
+    with patch.object(look, "READ_LEAST", 0), model([call("lab_chat", chat_id="500@c.us")], [step()], [finish(idea(key="chat:501:friday"))]):
+        await look.look(ROBIN, store.CHAT, got[0], tell=False)
+    judged = next((x["judge"] for x in SEEN if "judge" in x), "")
+    check("who judges an idea out of a chat sees the chat and all that was opened", "20:00 at Bruno" in judged and "Can we eat on Friday" in judged, judged[-900:])
     store.set_settings(ROBIN, {"chats_most": 1})
     store.add_idea(ROBIN, store.start(ROBIN, store.CHAT, noon), {**samples()[2], "key": "chat:501"})
     wrote(noon)

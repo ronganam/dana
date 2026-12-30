@@ -122,7 +122,7 @@ FOCUS = {
           "- Something asked or promised for a certain moment (on getting home, at the office, tomorrow): a reminder at that moment or place, with what "
           "is needed in it, unless one is there already. Something to buy goes on the shopping list when there is one.\n"
           "- A fact needed today (an address, a code, an order to collect): put it where it will be looked for: the event, the reminder.\n"
-          "Never an answer to write: those are prepared elsewhere. shortlist is not needed. In why, say who said it.",
+          "Never an answer to write: those are prepared elsewhere. shortlist is not needed. In why, one short sentence: who said it and that it is not in the calendar, without the date or hour it was written.",
 }
 
 
@@ -376,8 +376,10 @@ def _schema(name: str, description: str, properties: Dict[str, Any]) -> Dict[str
         "type": "object", "properties": properties, "required": list(properties)}}}
 
 
-async def _judge(user: User, run: _Run, found: List[Dict[str, Any]], before: str, look_id: str) -> List[Dict[str, Any]]:
-    """The ideas of ``found`` a second look agrees with. When it can't be asked, none: nothing unchecked reaches the user."""
+async def _judge(user: User, run: _Run, found: List[Dict[str, Any]], before: str, look_id: str, about: str = "") -> List[Dict[str, Any]]:
+    """The ideas of ``found`` a second look agrees with. When it can't be asked, none: nothing unchecked reaches the user.
+    ``about``: the chat it looked at; then all that was opened is small and goes along, whatever the ideas name as their source: an idea was
+    dropped for a true word about the calendar that the judge was not shown."""
     if not found:
         return []
     who = user_profile.for_user(user)
@@ -387,6 +389,8 @@ async def _judge(user: User, run: _Run, found: List[Dict[str, Any]], before: str
         read = "\n".join([*run.listed(i), *(cards.clip(run.reader.read[x - 1][1], 5000) for x in i["from"][:6] if x)])
         parts.append(f"IDEA {n}: {i['title']}\nWhy: {i['why']}\n" + "".join(f"One tap does: {steps.shown(s)}\n" for s in i["steps"])
                      + (f"Page: {cards.clip(i['page'], 1500)}\n" if i["page"] else "") + untrusted("what it rests on", read))
+    if about:
+        parts.append(untrusted("the chat, and everything that was opened", "\n\n".join([about, *(cards.clip(text, 5000) for _, text in run.reader.read[:8])])))
     told = "\n".join(f"- {r['text']}" for r in store.rules(user))
     prompt = (
         f"Dana, {name}'s assistant, wants to interrupt {who.obj} with the ideas below. You are the one who protects {who.possessive} attention. "
@@ -398,7 +402,9 @@ async def _judge(user: User, run: _Run, found: List[Dict[str, Any]], before: str
         f"forgotten, work already done for {who.obj}. Low: {who.pronoun} knows it, would do it anyway, it is general advice, small, or could wait for no reason. "
         f"With a deadline in the next days and money or a right to lose, a doubt is no reason for silence: {who.pronoun} can dismiss it in a second. "
         f"What {who.pronoun} put off many times and is about to lose is high too, when the step does the part that was in the way. "
-        "Clearing a reminder that is wrong is worth 0.6 when the material shows that it is. Two ideas about one thing: the weaker gets 0.\n- why: under ten words.\n\n"
+        "Clearing a reminder that is wrong is worth 0.6 when the material shows that it is. Two ideas about one thing: the weaker gets 0."
+        + (f" A plan of {who.possessive} told in the chat that the calendar lacks, or has otherwise, is worth 0.7: it takes one tap, and is forgotten without it." if about else "")
+        + "\n- why: under ten words.\n\n"
         + (f"What {name} said about ideas:\n{told}\n\n" if told else "") + (f"Suggested before:\n{before}\n\n" if before else "")
         + f"{who.about()}Now: {clock.describe_now(user)}\n\n" + "\n\n".join(parts))
     try:
@@ -431,7 +437,7 @@ async def _read(user: User, kind: str, look_id: str, found: Sequence[Tuple[str, 
         f"Tools a step can use:\n{steps.catalog(user)}") if x)
     out = await loop(run.reader, purpose=store.LOOK, instructions=_instructions(user, kind, most), ask=ask, finish_tool=FINISH_TOOL, finish=run.finish,
                      steps={WEEK: WEEK_STEPS, CHAT: CHAT_STEPS}.get(kind, STEPS), calls=CALLS, ref=f"look:{look_id}", max_tokens=8000, timeout=180.0)
-    return run, await _judge(user, run, out or [], before, look_id)
+    return run, await _judge(user, run, out or [], before, look_id, about if kind == CHAT else "")
 
 
 async def look(user: User, kind: str, about: str = "", *, tell: bool = True) -> str:
