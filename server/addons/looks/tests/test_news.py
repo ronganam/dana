@@ -243,6 +243,9 @@ async def main() -> None:
     project = projects.create_project(robin, "Kitchen")
     await entries.create_entry(robin, project, title="Tiles", body="- [x] Measure\n- [ ] Order the tiles", due_at=at(6).date().isoformat())
     await entries.create_entry(robin, project, title="A thought", body="Green is nice")
+    with db.connection() as conn:  # written this morning, whatever the time is now
+        conn.execute("UPDATE entries SET updated_at = ?", ((NOW - datetime.timedelta(hours=1)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),))
+        conn.commit()
     watch = watches.create(robin, title="Concert tickets", kind="watch", request="", spec={}, task_id=None, next_time=None)
     watches.add_fire(robin, watch["id"], trigger_id="t", event_type="time", event={}, actions=[{"status": "done", "reply": "On sale from Sunday 10:00"}],
                      at=NOW - datetime.timedelta(hours=1))
