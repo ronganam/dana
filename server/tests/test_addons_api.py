@@ -280,7 +280,8 @@ async def test_me_and_list(client: TestClient) -> None:
                "required": True, "set": True,
                "type": "text", "secret": True, "can_change": True, "why_not": None, "rule": None}]
           and [f["name"] for f in ha["settings"]] == ["phone_battery_sensor", "tv_entity", "tv_channel_command",
-                                                  "connector_domains", "connector_cover_classes"]
+                                                  "connector_domains", "connector_cover_classes", "left_on_minutes",
+                                                  "left_on_domains", "left_on_keep"]
           and {"name": "tv_entity", "label": "TV",
                "description": get_addon("homeassistant").field("tv_entity").description,
                "help": get_addon("homeassistant").field("tv_entity").help, "url": None,
@@ -345,7 +346,9 @@ async def test_put(client: TestClient) -> None:
           status == 201 and body["connected"] is True and all(c["set"] for c in body["credentials"])
           and settings == {"phone_battery_sensor": None, "tv_entity": "media_player.den_tv",
                            "tv_channel_command": None, "connector_domains": "light, fan, climate, media_player, cover",
-                           "connector_cover_classes": "awning, blind, curtain, shade, shutter, window"}, body)
+                           "connector_cover_classes": "awning, blind, curtain, shade, shutter, window",
+                           "left_on_minutes": 7, "left_on_domains": "light, climate, fan, media_player",
+                           "left_on_keep": None}, body)
     check("connect: takes effect at once (tools, the agent's instructions)",
           registry.has_tool(BOB, "call_ha_service") and "HomeAssistant control" in agent.instructions(BOB))
     status, body = await call(client, "PUT", path, BOB_AUTH, {"settings": {"phone_battery_sensor": "sensor.b_battery"}})
