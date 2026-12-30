@@ -871,7 +871,8 @@ class DraftAsk:
     ``group`` | ``mail``; "" = as the channel and ``to_key`` say. ``to`` / ``to_key``: whom. ``intent``: what it should
     say or do. ``thread``: the latest messages as (who, text), oldest first ("Me": the user). ``own``: the
     user's latest messages in this same chat, never another's (read live, not stored). ``facts``: what is known
-    and may be used. ``language``: a code (``he``); "" = the chat's own."""
+    and may be used. ``language``: a code (``he``); "" = the chat's own. ``choices``: the user picks one with a tap, so a
+    question that is not a yes or no one gets two answers that differ in what they say, each with a label of its own."""
     channel: str
     to: str
     to_key: str
@@ -881,11 +882,13 @@ class DraftAsk:
     facts: Sequence[str] = ()
     language: str = ""
     register: str = ""
+    choices: bool = False
 
 
 @dataclass(frozen=True)
 class DraftOption:
-    """One text the user could send, under a short ``label`` ("Yes", "No", "Reply")."""
+    """One text the user could send, under a short ``label`` ("Yes", "No", "Reply", or of two answers what sets each
+    apart: "After 18:00")."""
     label: str
     text: str
 

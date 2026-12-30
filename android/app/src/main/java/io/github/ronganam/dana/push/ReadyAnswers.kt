@@ -62,6 +62,20 @@ data class ReadyAnswer(val loopId: String, val to: String, val madeAt: String, v
             return ReadyAnswer(loop, o.text("to").orEmpty(), madeAt, if (shown) all else emptyList())
         }
 
+        /**
+         * The answer of a need on the user's list, and the text to show with it: [text] and the answers written out as in the
+         * push. When the two don't both fit whole, the first stands alone, never one side of a yes and no.
+         */
+        fun written(event: JsonObject, text: String): Pair<ReadyAnswer, String>? {
+            fun out(all: List<Option>) = (listOf(text) + all.map { o -> if (o.label.isBlank()) o.text else "${o.label}: ${o.text}" }).filter { it.isNotBlank() }.joinToString("\n")
+            val all = optionsOf(event)
+            val whole = from(event, out(all))?.let { it to out(all) } ?: return null
+            if (whole.first.options.isNotEmpty() || all.size < 2 || all.map { it.label }.toSet() == setOf("Yes", "No")) return whole
+            val o = event["answer"] as JsonObject
+            val one = JsonObject(mapOf("answer" to JsonObject(o + ("options" to JsonArray((o["options"] as JsonArray).take(1))))))
+            return from(one, out(all.take(1)))?.takeIf { it.options.isNotEmpty() }?.let { it to out(all.take(1)) } ?: whole
+        }
+
         /** The whole answers an event has, shown or not. */
         fun optionsOf(event: JsonObject): List<Option> =
             ((event["answer"] as? JsonObject)?.get("options") as? JsonArray).orEmpty().mapNotNull { x ->

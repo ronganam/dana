@@ -39,10 +39,12 @@ import io.github.ronganam.dana.protocol.ReminderTaken
 import io.github.ronganam.dana.protocol.WatchAlert
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchGate
+import io.github.ronganam.dana.protocol.WatchMoment
 import io.github.ronganam.dana.protocol.WearCard
 import io.github.ronganam.dana.wear.alert.WatchAlerts
 import io.github.ronganam.dana.wear.gate.WatchGates
 import io.github.ronganam.dana.wear.live.ApprovalAlert
+import io.github.ronganam.dana.wear.moment.WatchMoments
 import io.github.ronganam.dana.wear.R
 
 /**
@@ -52,6 +54,7 @@ import io.github.ronganam.dana.wear.R
  *   /wear/dana_card_clear  {kind}                                → removes it (call ended)
  *   /wear/dana_approval    a request made here that waits for an OK → a buzz and its card ([ApprovalAlert])
  *   /wear/dana_gate        the gate is close, or what became of it → the big button ([WatchGates]); /wear/dana_gate_done takes it away
+ *   /wear/dana_moment      something answered with one press → a buzz and its card ([WatchMoments]); /wear/dana_moment_done takes it away
  *   /wear/dana_snapshot    trimmed widget snapshot, also as the data item /dana_snapshot → Today / Waiting / Shopping tiles, complications, the Shopping and Live / Waiting screens, the Ongoing Activity
  */
 class DanaCardListenerService : WearableListenerService() {
@@ -68,6 +71,8 @@ class DanaCardListenerService : WearableListenerService() {
             WearPaths.ALERT_DONE -> WatchAlert.decode(text)?.let { WatchAlerts.over(this, it.id) } ?: Log.w(TAG, "Bad payload on ${event.path}")
             WearPaths.GATE -> WatchGate.decode(text)?.let { WatchGates.said(this, it) } ?: Log.w(TAG, "Bad payload on ${event.path}")
             WearPaths.GATE_DONE -> WatchGate.decode(text)?.let { WatchGates.over(this, it.id) } ?: Log.w(TAG, "Bad payload on ${event.path}")
+            WearPaths.MOMENT -> WatchMoment.decode(text)?.let { WatchMoments.said(this, it) } ?: Log.w(TAG, "Bad payload on ${event.path}")
+            WearPaths.MOMENT_DONE -> WatchMoment.decode(text)?.let { WatchMoments.over(this, it.id) } ?: Log.w(TAG, "Bad payload on ${event.path}")
             WearPaths.REMINDER_TAKEN -> ReminderTaken.decode(text)?.let { ReminderOutbox.taken(this, it) } ?: Log.w(TAG, "Bad payload on ${event.path}")
             WearPaths.SNAPSHOT -> DanaSnapshot.decode(text)?.let { SnapshotStore.save(this, it) } ?: Log.w(TAG, "Bad payload on ${event.path}")
         }

@@ -53,9 +53,11 @@ data class WearRunAction(
  * Which conversation a request is about: the payload of [WearPaths.GET_SESSION_DETAIL] and
  * [WearPaths.VOICE_START] / [WearPaths.VOICE_STOP] from a watch that has the list. Older watches send the
  * bare session id ("main"), which doesn't read as this, so the phone answers with the thread.
+ * [talk]: a voice turn that starts a chat about something; the phone says which conversation it became
+ * ([WearReply.talk] with its session id).
  */
 @Serializable
-data class WearConversationRef(val conversation: String = "") {
+data class WearConversationRef(val conversation: String = "", val talk: WatchTalk? = null) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
     companion object {
@@ -174,7 +176,7 @@ data class WearThreadMessage(
  * One frame on a response path: a folded reply ([status] set), the words so far
  * while the user talks ([heard]), a live
  * transcript ([transcription] alone), the reply so far ([partialResponse]),
- * the thread ([messages]) or an [error].
+ * the thread ([messages]), the conversation a voice turn started ([talk], what it is about, with [sessionId]) or an [error].
  */
 @Serializable
 data class WearReply(
@@ -189,6 +191,7 @@ data class WearReply(
     @SerialName("extend_summary") val extension: WearExtension? = null,
     @SerialName("session_id") val sessionId: String? = null,
     val messages: List<WearThreadMessage>? = null,
+    val talk: WatchTalk? = null,
     val error: String? = null,
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)

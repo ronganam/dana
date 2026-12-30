@@ -12,11 +12,13 @@ import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchAnswerReply
+import io.github.ronganam.dana.protocol.WatchMoment
 import io.github.ronganam.dana.protocol.WearPaths
 import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.cards.SnapshotStore
 import io.github.ronganam.dana.wear.complications.WaitingComplicationService
 import io.github.ronganam.dana.wear.data.PhoneNode
+import io.github.ronganam.dana.wear.moment.WatchMoments
 import io.github.ronganam.dana.wear.tiles.WaitingTileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +124,11 @@ object WatchWaiting {
         submit(context, WaitingModel.stopKey(id), WatchAnswer(WatchAnswer.LIVE, id, "stop"))
     }
 
+    /** The owner pressed a button of the card [m]: the option [step], or its no. */
+    fun answerMoment(context: Context, m: WatchMoment, action: String, step: Int) {
+        submit(context, WaitingModel.momentKey(m), WatchAnswer(WatchAnswer.MOMENT, m.id, action, "${m.at}", step = step))
+    }
+
     private fun submit(context: Context, key: String, answer: WatchAnswer) {
         init(context)
         val c = context.applicationContext
@@ -148,7 +155,7 @@ object WatchWaiting {
 
     private fun setAnswer(key: String, state: AnswerState) {
         _answers.value = _answers.value + (key to state)
-        app?.let { ApprovalAlert.onAnswer(it, key, state) }
+        app?.let { ApprovalAlert.onAnswer(it, key, state); WatchMoments.onAnswer(it, key, state) }
     }
 
     private suspend fun send(context: Context, path: String, bytes: ByteArray): Boolean {

@@ -114,9 +114,14 @@ data class WatchPoint(
 @Serializable
 data class WatchNeedAct(val id: String = "", val action: String = "", val label: String = "")
 
+/** An answer Dana prepared, whole: "Yes", "Yes, see you there". */
+@Serializable
+data class WatchReply(val label: String = "", val text: String = "")
+
 /**
  * One thing that needs the owner, from the server's one list (server docs/shade.md): [key] names it on every device.
- * An approval's key is its [WatchApproval.id]; a live activity's is `live:<id>`.
+ * An approval's key is its [WatchApproval.id]; a live activity's is `live:<id>`. [replies]: the prepared answers of
+ * [madeAt], each sent with one press. [talk]: a chat about it can be started by voice.
  */
 @Serializable
 data class WatchNeed(
@@ -124,6 +129,9 @@ data class WatchNeed(
     val title: String = "",
     val text: String = "",
     val acts: List<WatchNeedAct> = emptyList(),
+    val replies: List<WatchReply> = emptyList(),
+    @SerialName("made_at") val madeAt: String = "",
+    val talk: WatchTalk? = null,
 )
 
 /**
@@ -187,8 +195,9 @@ data class WatchLivePart(
  * [WearPaths.WAITING_ACTION]: the owner answered on the watch. [kind] `live`:
  * the live activity [id]'s action [action] (`stop` stops it); `approval`: the
  * Now item [id], [action] `approve` | `deny` for the call [callId]; `need`: a
- * [WatchNeedAct]'s [id] and [action]; `idea`: the [WatchIdea] [id], `do` (its
- * [step]) | `later` (tomorrow morning) | `no`. [ref] is
+ * [WatchNeedAct]'s [id] and [action], or [SEND]: the reply [step] of the need [id] made at [callId]; `idea`: the
+ * [WatchIdea] [id], `do` (its [step]) | `later` (tomorrow morning) | `no`; `moment`: the [WatchMoment] [id] of
+ * [callId] (its `at`), `option` (number [step]) | `no`. [ref] is
  * the watch's own id for the request, sent back with the answer.
  */
 @Serializable
@@ -207,6 +216,11 @@ data class WatchAnswer(
         const val APPROVAL = "approval"
         const val NEED = "need"
         const val IDEA = "idea"
+        const val MOMENT = "moment"
+        /** The action that sends a prepared answer (the server's own name for it). */
+        const val SEND = "send_draft"
+        const val OPTION = "option"
+        const val NO = "no"
 
         fun decode(text: String): WatchAnswer? = serializer().decodeOrNull(text)
     }

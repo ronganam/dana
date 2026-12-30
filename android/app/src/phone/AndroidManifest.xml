@@ -99,6 +99,8 @@
                 <data android:scheme="dana" android:host="thread" />
                 <!-- An idea too long for the watch: dana://ideas/<id> -->
                 <data android:scheme="dana" android:host="ideas" />
+                <!-- A button of a card on the watch: dana://go?to=<a place to drive to> or ?open=<a page of Dana> -->
+                <data android:scheme="dana" android:host="go" />
             </intent-filter>
         </activity>
 

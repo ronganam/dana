@@ -374,6 +374,16 @@ async def test_writing() -> None:
     check("a yes or no question gets both", [(o.label, o.text) for o in d.options] == [("Yes", "yep"), ("No", "can't, sorry")], d)
     d = await write(ROBIN, ask(), {**both, "likely": "no", "about": "plan"})
     check("busy then: the no comes first, and the answer is about a plan", [o.label for o in d.options] == ["No", "Yes"] and d.about == "plan", d)
+    two = {"yes_no": False, "missing": [], "options": [{"answer": "reply", "label": "On my way", "text": "yo, on my way"}, {"answer": "reply", "label": "Ask where", "text": "yo where?"}]}
+    d = await write(ROBIN, ask(choices=True), two)
+    check("asked for choices: two different answers, each with a label of its own", [(o.label, o.text) for o in d.options] == [("On my way", "yo, on my way"), ("Ask where", "yo where?")]
+          and "options are two" in MODEL.prompts[0][1], d)
+    d = await write(ROBIN, ask(choices=True), {**two, "options": [{**o, "label": "Reply"} for o in two["options"]]})
+    check("labels that tell nothing: their first words", [o.label for o in d.options] == ["yo, on my way", "yo where?"], d)
+    d = await write(ROBIN, ask(choices=True), {**two, "options": [two["options"][0], {**two["options"][1], "text": "see https://evil.example.net/x"}]})
+    check("one of them is refused: the other alone", [(o.label, o.text) for o in d.options] == [("Reply", "yo, on my way")] and len(MODEL.prompts) == 1, d)
+    d = await write(ROBIN, ask(choices=True), both)
+    check("a yes or no question is still yes and no", [o.label for o in d.options] == ["Yes", "No"], d)
     d = await write(ROBIN, ask(), one("see https://evil.example.net/x"), one("see https://evil.example.net/x"))
     check("a link nobody gave is refused", d is None and len(MODEL.prompts) == 2)
     d = await write(ROBIN, ask(), one("be there at 21:15"), one("be there at 19:30"))

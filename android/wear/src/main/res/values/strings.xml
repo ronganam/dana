@@ -77,6 +77,10 @@
     <string name="gate_is_open">Gate open</string>
     <string name="gate_failed">Try again</string>
     <string name="gate_no_phone">No answer from your phone</string>
+    <string name="channel_moment">Answer with one press</string>
+    <string name="channel_moment_description">A plan to add, an answer to send, something left on, time to leave</string>
+    <string name="moment_talk">Say something else</string>
+    <string name="moment_close">Close</string>
     <string name="channel_live">Live</string>
     <string name="channel_live_description">What is live right now: trains, sessions that ask</string>
     <string name="channel_reminders">Task Reminders</string>

@@ -41,7 +41,8 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
 - ``otp_request``: request_id (a money sync waits for an SMS sign-in code: the app
   fetches ``GET /api/money/code-requests/{id}`` and posts the code; 4 minutes)
 - ``notify``: title, text, tag, channel (``messages`` | ``digest`` | ``important``); a question with an answer ready
-  also has ``answer`` (addons/phone/drafts.py: the texts to send with one tap)
+  also has ``answer`` (addons/phone/drafts.py: the texts to send with one tap); what one press answers has ``wrist``,
+  a card for the watch (core/wrist.py)
   ``lane`` (``need`` | ``know`` | ``off``: an app that knows lanes shows only a ``need`` for itself, the rest is
   in ``shade``), ``need`` (its key there), ``rev`` (which telling of a note) and ``items`` (several things in one message, each its own)
 - ``notify_clear``: tag (silent: that notification is settled and goes away)

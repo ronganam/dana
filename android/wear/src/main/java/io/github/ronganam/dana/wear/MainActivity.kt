@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.wear
 
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.ViewModelProvider
+import io.github.ronganam.dana.protocol.WatchTalk
 import io.github.ronganam.dana.wear.live.ApprovalAlert
+import io.github.ronganam.dana.wear.moment.WatchMoments
 import io.github.ronganam.dana.wear.perf.WearPerf
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
@@ -159,6 +162,13 @@ class MainActivity : ComponentActivity() {
     /** Returns true when the intent asked to start listening (and it did). */
     private fun handleIntent(intent: Intent?): Boolean {
         if (intent == null) return false
+        talkOf(intent)?.let { talk ->
+            // Once: coming back to the app later doesn't start it again.
+            intent.removeExtra(EXTRA_TALK_KIND)
+            intent.data?.takeIf { it.scheme == "dana-card" }?.lastPathSegment?.let { WatchMoments.over(this, it) }
+            wearViewModel?.talkAbout(talk, listen = hasMicPermission())
+            return wearViewModel != null
+        }
         val isAssist = intent.action == Intent.ACTION_ASSIST || intent.getBooleanExtra("start_listening", false)
         if (isAssist && hasMicPermission()) {
             wearViewModel?.startNewSessionAndListen(handsFree = true)
@@ -169,6 +179,20 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         WearConfigReceiver.onConfigUpdated = null
+    }
+
+    companion object {
+        private const val EXTRA_TALK_KIND = "talk_kind"
+        private const val EXTRA_TALK_ID = "talk_id"
+        private const val EXTRA_TALK_TITLE = "talk_title"
+
+        /** Opens listening, in a chat about [talk]. */
+        fun talkIntent(context: Context, talk: WatchTalk): Intent = Intent(context, MainActivity::class.java)
+            .putExtra(EXTRA_TALK_KIND, talk.kind).putExtra(EXTRA_TALK_ID, talk.id).putExtra(EXTRA_TALK_TITLE, talk.title)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        private fun talkOf(intent: Intent): WatchTalk? = intent.getStringExtra(EXTRA_TALK_KIND)?.takeIf { it.isNotBlank() }
+            ?.let { WatchTalk(it, intent.getStringExtra(EXTRA_TALK_ID).orEmpty(), intent.getStringExtra(EXTRA_TALK_TITLE).orEmpty()) }
     }
 }
 

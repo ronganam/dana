@@ -29,6 +29,7 @@ import io.github.ronganam.dana.RingingReminder
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.wear.WatchLiveBridge
+import io.github.ronganam.dana.data.wear.WearMoments
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.sync.LiveRefresh
 import io.github.ronganam.dana.data.sync.TaskActionQueue
@@ -153,7 +154,7 @@ object Shade {
     /** One thing that needs the user, from its push. */
     fun need(
         context: Context, ref: NeedRef, title: String, text: String, tag: String?, open: String, alert: Boolean,
-        answer: ReadyAnswer? = null, say: String? = null, phone: String = "", acts: List<ShadeAct> = usualActs(context, ref),
+        answer: ReadyAnswer? = null, say: String? = null, phone: String = "", acts: List<ShadeAct> = usualActs(context, ref), way: WearMoments.Way? = null,
     ) {
         val slot = tag ?: ref.key
         val b = mark(builder(context), ref, alert).setContentTitle(title).setAutoCancel(true)
@@ -166,7 +167,8 @@ object Shade {
         if (answer != null) AnswerReceiver.addTo(b, context, answer, slot, say)
         else {
             if (phone.isNotBlank()) b.addAction(0, context.getString(R.string.need_call), call(context, slot, phone))
-            buttons(context, b, ref.key, acts.take(if (phone.isNotBlank()) 2 else 3))
+            if (way != null) b.addAction(0, way.label, go(context, slot, way.place))
+            buttons(context, b, ref.key, acts.take(3 - listOfNotNull(phone.ifBlank { null }, way).size))
         }
         post(context, slot, 1, b.build(), ref)
     }
@@ -189,6 +191,7 @@ object Shade {
         keep(context, state)
         reconcile(context, state)
         news(context, state.news)
+        WearMoments.inStep(context, state)
         if (!state.partial) WatchLiveBridge.onNeeds(context, state)
     }
 
@@ -223,6 +226,7 @@ object Shade {
     /** Another pairing: nothing of the old one stays. */
     fun forget(context: Context) {
         prefs(context).edit(commit = true) { clear() }
+        WearMoments.forget(context)
         val nm = manager(context)
         active(nm).forEach { nm.cancel(it.tag, it.id) }
         nm.cancel(SUMMARY_TAG, 1)
@@ -271,9 +275,7 @@ object Shade {
         val answer = n.answer?.let { a ->
             val event = kotlinx.serialization.json.JsonObject(mapOf("answer" to a))
             // The buttons send only words that can be read above them: here they are written out as in the push.
-            val said = ReadyAnswer.optionsOf(event).joinToString("\n") { o -> if (o.label.isBlank()) o.text else "${o.label}: ${o.text}" }
-            val text = listOf(n.text, said).filter { it.isNotBlank() }.joinToString("\n")
-            ReadyAnswer.from(event, text)?.let { it to text }
+            ReadyAnswer.written(event, n.text)
         }
         need(context, ref, n.title, answer?.second ?: n.text, n.tag.ifBlank { null }, n.place, alert = false,
             answer = answer?.first, phone = n.phone, acts = n.acts)
@@ -374,6 +376,10 @@ object Shade {
         PendingIntent.getActivity(context, "$slot/call".hashCode(), Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", phone, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
+    /** The way to [place] in the phone's own map app. */
+    fun go(context: Context, slot: String, place: String): PendingIntent =
+        PendingIntent.getActivity(context, "$slot/go".hashCode(), Directions.intent(place), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
     /** The app was opened from a notification: what it showed is seen, a note is settled. */
     fun opened(context: Context, intent: Intent) {
         val app = context.applicationContext
@@ -390,6 +396,7 @@ object Shade {
     /** The need [key] was handled, on its button or elsewhere on the phone: its notification goes at once. */
     fun drop(context: Context, key: String) {
         val nm = manager(context)
+        WearMoments.handled(context, key)
         active(nm).filter { it.key == key }.forEach { nm.cancel(it.tag, it.id) }
         last(context)?.takeIf { s -> s.needs.any { it.key == key } }?.let { s -> keep(context, s.copy(count = maxOf(0, s.count - 1), needs = s.needs.filter { it.key != key })) }
         summary(context, gone = setOf(key))

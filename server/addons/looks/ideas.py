@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from core import cards, clock, routine, shade, speak, undo, users
+from core import cards, clock, routine, shade, speak, undo, users, wrist
 from core.addons import registry
 from core.addons.helpers import fmt_date, when_phrase
 from core.users import User
@@ -75,6 +75,24 @@ def for_push(i: Mapping[str, Any]) -> Dict[str, Any]:
         out["step"] = {"n": 0, "button": first["button"], "title": call["title"], "sends": first["sends"],
                        "body": "\n".join([*([call["body"]] if call["body"] else []), *(f"{k}: {v}" for k, v in call["facts"])])}
     return out
+
+
+def on_the_wrist(user: User, i: Mapping[str, Any], kicker: str) -> Dict[str, Any]:
+    """The idea on the user's watch (core/wrist.py): its steps whose every word fits as buttons, no, and a chat about it.
+    One that has to be read first opens on the phone."""
+    item, options = f"idea:{i['id']}", []
+    for n, step in enumerate(i["steps"]):
+        said = _words(steps.to_wire(steps.fresh(user, step)))
+        if steps.small(step) and wrist.fits(said) and len(options) < 2:
+            options.append(wrist.act(cards.clip(step["button"], wrist.LABEL_MAX), item, "do", {"step": n, "surface": "watch"}, words=said))
+    return wrist.card("ideas", i["title"], i["why"], kicker=kicker, options=options or [wrist.show("Open on phone", f"/ideas/{i['id']}")],
+                      no=wrist.act("No", item, "no"), talk=("idea", i["id"]))
+
+
+def _words(step: Mapping[str, Any]) -> str:
+    """Everything a step of one call does, in lines."""
+    call = step["calls"][0]
+    return "\n".join([call["title"], *([call["body"]] if call["body"] else []), *(f"{k}: {v}" for k, v in call["facts"])])
 
 
 async def gone(user: User, look_ids: Iterable[str]) -> None:

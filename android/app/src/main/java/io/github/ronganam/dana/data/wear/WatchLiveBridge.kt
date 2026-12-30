@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
 import io.github.ronganam.dana.DanaWidgets
+import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.connector.HeldCall
 import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.LiveActivity
@@ -14,6 +15,7 @@ import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.IdeasApi
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.data.network.text
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchAnswerReply
@@ -26,7 +28,10 @@ import io.github.ronganam.dana.protocol.WatchLivePart
 import io.github.ronganam.dana.protocol.WatchNeed
 import io.github.ronganam.dana.protocol.WatchNeedAct
 import io.github.ronganam.dana.protocol.WatchPoint
+import io.github.ronganam.dana.protocol.WatchReply
+import io.github.ronganam.dana.protocol.WatchTalk
 import io.github.ronganam.dana.data.sync.LiveRefresh
+import io.github.ronganam.dana.push.ReadyAnswer
 import io.github.ronganam.dana.push.ShadeState
 import io.github.ronganam.dana.ui.screens.day.DayModel
 import io.github.ronganam.dana.ui.screens.ideas.IdeaModel
@@ -168,6 +173,11 @@ object WatchLiveBridge {
         )
     }
 
+    /** The watch [took] the card of the need [key], or didn't. */
+    fun told(key: String, took: Boolean) {
+        if (took) toldOnWatch[key] = System.currentTimeMillis() else toldOnWatch.remove(key)
+    }
+
     /** The watch shows [key] by itself: a bridged copy would buzz it twice. */
     fun toldOnWatch(key: String): Boolean = toldOnWatch.containsKey(key)
 
@@ -201,7 +211,9 @@ object WatchLiveBridge {
 
     /** What needs the owner, from the day; null from a server without the list. */
     fun needsOf(p: NowPayload): List<WatchNeed>? = p.line?.needs?.map { n ->
-        need(n.key, n.title, n.text, n.acts.map { WatchNeedAct(it.id, it.action, it.label) })
+        val draft = p.items.firstOrNull { it.id == n.card }?.blocks?.filterIsInstance<NowBlock.Draft>()?.firstOrNull()?.takeIf { it.missing.isEmpty() && "loop:${it.loopId}" == n.key }
+        need(n.key, n.title, n.text, n.acts.map { WatchNeedAct(it.id, it.action, it.label) },
+            draft?.options.orEmpty().map { WatchReply(it.label, it.text) }, draft?.madeAt.orEmpty())
     }?.take(WatchLivePart.MAX_NEEDS)
 
     /** What Dana suggests, from the day: the first step in all its words, or cut (then it is done on the phone). */
@@ -219,11 +231,22 @@ object WatchLiveBridge {
 
     /** The same, from the `shade` event. */
     fun needsOf(state: ShadeState): List<WatchNeed> = state.needs.filter { it.key.isNotEmpty() && it.title.isNotBlank() }.map { n ->
-        need(n.key, n.title, n.text, n.acts.filter { it.label.isNotBlank() }.map { WatchNeedAct(it.id, it.action, it.label) })
+        need(n.key, n.title, n.text, n.acts.filter { it.label.isNotBlank() }.map { WatchNeedAct(it.id, it.action, it.label) },
+            n.answer?.let { a -> ReadyAnswer.optionsOf(JsonObject(mapOf("answer" to a))).map { WatchReply(it.label, it.text) } }.orEmpty(), n.answer?.text("made_at").orEmpty())
     }.take(WatchLivePart.MAX_NEEDS)
 
-    private fun need(key: String, title: String, text: String, acts: List<WatchNeedAct>) =
-        WatchNeed(key, title, if (text.length > WatchLivePart.MAX_NEED_TEXT) text.take(WatchLivePart.MAX_NEED_TEXT - 1).trimEnd() + "…" else text, acts)
+    /** The things on the list a chat can be about (their server's `@addon.context` has the same name as their key). */
+    private val TALKS = setOf("loop", "task", "left_on")
+
+    private fun need(key: String, title: String, text: String, acts: List<WatchNeedAct>, replies: List<WatchReply>, madeAt: String): WatchNeed {
+        // Only words that can be read whole there are sent from there.
+        val whole = replies.filter { it.text.isNotBlank() }.takeIf { all -> madeAt.isNotBlank() && all.all { it.text.length <= WatchLivePart.MAX_IDEA_WORDS } }.orEmpty()
+        return WatchNeed(
+            key, title, if (text.length > WatchLivePart.MAX_NEED_TEXT) text.take(WatchLivePart.MAX_NEED_TEXT - 1).trimEnd() + "…" else text, acts,
+            whole, if (whole.isEmpty()) "" else madeAt,
+            WatchTalk(key.substringBefore(':'), key.substringAfter(':'), title).takeIf { it.kind in TALKS && it.id.isNotBlank() && ':' in key },
+        )
+    }
 
     /** [part] with the list the server just sent: an approval no longer on it is gone. */
     fun withNeeds(part: WatchLivePart, needs: List<WatchNeed>, nowMs: Long = System.currentTimeMillis()): WatchLivePart {
@@ -245,6 +268,7 @@ object WatchLiveBridge {
 
     /** The sentence the watch shows when the server refused an answer. */
     fun refusal(e: Exception): String = when {
+        e is Said -> e.words
         e is HeldGone -> if (e.status == "expired") "It expired before you answered." else "It was already answered."
         e is CardOnly || (e is ApiException && e.code == 403) -> "Not approved. Open it on your phone to read it all and approve it."
         e is IOException -> "Dana isn't reachable."
@@ -258,6 +282,9 @@ object WatchLiveBridge {
 
     /** A held call answered elsewhere first, or expired ([status] how it ended; "" unknown). */
     class HeldGone(val status: String) : Exception("Held call already $status")
+
+    /** Not done, with the sentence that says why. */
+    class Said(val words: String) : Exception("Not done")
 
     private const val HELD_PREFIX = "held:"
 
@@ -361,7 +388,13 @@ object WatchLiveBridge {
                         api.now.act(request.id, request.action, args)
                     }
                 }
-                WatchAnswer.NEED -> api.now.act(request.id, request.action)
+                WatchAnswer.NEED -> if (request.action == WatchAnswer.SEND) {
+                    val need = part(context).needs?.firstOrNull { it.key == request.id && it.madeAt == request.callId }
+                    val words = need?.replies?.getOrNull(request.step)?.text ?: throw Said(context.getString(R.string.moment_gone))
+                    WearMoments.reply(context, api, request.id.substringAfter(':'), words, request.callId)?.let { throw Said(it) }
+                    io.github.ronganam.dana.push.Shade.drop(context, request.id)
+                } else api.now.act(request.id, request.action)
+                WatchAnswer.MOMENT -> WearMoments.act(context, api, request)?.let { throw Said(it) }
                 WatchAnswer.IDEA -> {
                     api.ideas.act(request.id, request.action, if (request.action == "do") IdeasApi.doArgs(request.step, null, "watch") else JsonObject(emptyMap()))
                     LiveRefresh.ping("ideas")

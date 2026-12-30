@@ -159,5 +159,5 @@ class NowWidget : DayGlance() {
     }
 }
 
-internal fun directions(place: String) = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(place.replace(" ; ", ", "))}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+internal fun directions(place: String) = io.github.ronganam.dana.push.Directions.intent(place)
 internal fun link(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

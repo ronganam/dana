@@ -32,6 +32,7 @@ import io.github.ronganam.dana.data.network.long
 import io.github.ronganam.dana.data.network.text
 import io.github.ronganam.dana.data.sync.LiveRefresh
 import io.github.ronganam.dana.data.sync.TaskActionQueue
+import io.github.ronganam.dana.data.wear.WearMoments
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -112,11 +113,11 @@ object IdeasShade {
         }
     }
 
-    /** [say]: the id of what Dana said, counted as opened when it is. */
-    fun show(context: Context, push: IdeasPush, say: String?) {
+    /** [say]: the id of what Dana said, counted as opened when it is. [onWatch]: the watch has its own card of it, not a copy of this. */
+    fun show(context: Context, push: IdeasPush, say: String?, onWatch: Boolean = false) {
         channel(context)
         val open = push.open.ifBlank { push.one?.let { "/ideas/${it.id}" } ?: "/ideas" }
-        val b = builder(context, push.ideas.map { it.id }, open, say)
+        val b = builder(context, push.ideas.map { it.id }, open, say).setLocalOnly(onWatch)
         val one = push.one
         if (one != null) {
             b.setSubText(context.getString(R.string.idea_one)).setContentTitle(one.title.ifBlank { push.title })
@@ -157,7 +158,10 @@ object IdeasShade {
         Log.w(LOG, "No notification permission", e)
     }
 
-    fun cancel(context: Context) = Shade.manager(context).cancel(TAG, 1)
+    fun cancel(context: Context) {
+        Shade.manager(context).cancel(TAG, 1)
+        WearMoments.over(context, TAG)
+    }
 
     /** [day] was asked for at [askedAt]: the notification goes when the day lists none of its ideas any more. */
     fun inStep(context: Context, day: NowPayload, askedAt: Long) {

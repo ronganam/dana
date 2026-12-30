@@ -1,19 +1,20 @@
 """Writing as the user (docs/style.md, "Writing"): one model call without tools, then checks in code.
 
 :func:`write` is the ``write_as_user`` provider. It answers only from the thread and the facts it is given,
-says what it does not know (``missing``), gives two options for a yes/no question, and returns None when
-nothing sound came out, so the caller falls back to its own words."""
+says what it does not know (``missing``), gives two options for a yes/no question (and, asked for ``choices``, two
+different answers to any other), and returns None when nothing sound came out, so the caller falls back to its own words."""
 from __future__ import annotations
 
 import dataclasses
 import datetime
 import logging
 import re
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from core import budget, clock, llm, user_locale, user_profile
 from core.addons import Draft, DraftAsk, DraftOption
 from core.addons.hooks import DRAFT_ABOUT
+from core.cards import clip
 from core.text import untrusted
 from core.users import User
 from addons.style import measure, store, words
@@ -31,6 +32,7 @@ EXAMPLES_SHOWN = 12
 MAX_MISSING = 5
 ONE_LINE = 60                       # a mail longer than this has lines
 LABELS = {"yes": "Yes", "no": "No", "reply": "Reply"}
+LABEL_MAX = 24                      # what stands on a button, also on a watch
 ME = "Me"
 _BLANK = re.compile(r"\[[^\]\n]{1,40}\]|<[^>\n]{1,40}>|_{3,}")
 
@@ -49,6 +51,15 @@ SCHEMA: Dict[str, Any] = {
     },
     "required": ["yes_no", "options", "missing", "likely", "about", "by"],
 }
+
+
+def _schema(choices: bool) -> Dict[str, Any]:
+    """:data:`SCHEMA`; with ``choices`` each option also has the label of its button."""
+    if not choices:
+        return SCHEMA
+    option = SCHEMA["properties"]["options"]["items"]
+    option = {**option, "properties": {**option["properties"], "label": {"type": "string"}}, "required": ["answer", "label", "text"]}
+    return {**SCHEMA, "properties": {**SCHEMA["properties"], "options": {"type": "array", "items": option}}}
 
 
 def register_of(ask: DraftAsk) -> str:
@@ -110,6 +121,12 @@ def _prompt(user: User, ask: DraftAsk, register: str, language: str, limit: int)
     name = who.first_name or "the user"
     lang = user_locale.language_name(language)
     card, measured, examples, other = _learned(user, register, language)
+    one = "options is one, answer \"reply\"." if not ask.choices else (
+        f"options are two, both answer \"reply\": two messages {name} could honestly send now, that differ in what they say or "
+        "agree to (sooner or later, this or that, warm and short or with a question back), not only in their wording, the "
+        f"likelier first. Both keep every rule here: neither says something about {name} that nobody told you. Only when nothing "
+        f"else can honestly be said, options is one. label: what sets each apart, for {name}'s button: one to three English words "
+        f"of at most {LABEL_MAX} characters (\"After 18:00\", \"Ask where\", \"Not today\"), never \"Reply\"; of a yes and a no, \"Yes\" and \"No\".")
     parts = [
         f"Write a {'mail' if register == 'mail' else 'chat message'} that {name} will send as {who.reflexive}, in {lang}. "
         f"It is {name} speaking, in the first person ({name}'s pronoun is \"{who.pronoun}\": use the matching grammatical "
@@ -127,7 +144,7 @@ def _prompt(user: User, ask: DraftAsk, register: str, language: str, limit: int)
         "don't: busy during any part of the time asked about (an evening with 19:00 to 21:30 taken) points to no, and that no may "
         "say they already have something then, never what. What the other side left open (which hour, where) isn't missing: "
         "the yes may ask it. "
-        "Else yes_no is false and options is one, answer \"reply\". A question "
+        f"Else yes_no is false and {one} A question "
         "what, when, who or which is not a yes or no one, nor is a choice between times or things: take what the facts allow, "
         "and when they don't tell, it is missing.\n"
         f"- When {name} is busy or free and where {who.pronoun} {'are' if who.pronoun == 'they' else 'is'} are facts for you: "
@@ -209,9 +226,37 @@ def _faults(user: User, text: str, register: str, language: str, limit: int, giv
     return out
 
 
+def _labelled(options: Sequence[Mapping[str, Any]]) -> List[DraftOption]:
+    """One or two answers with labels that tell them apart; without such labels the first words of each stand on it."""
+    if len(options) < 2:
+        return [DraftOption(LABELS["reply"], str(o["text"]).strip()) for o in options]
+    labels = [" ".join(str(o.get("label") or "").split()).strip(".:") for o in options]
+    if len({x.casefold() for x in labels}) < 2 or any(not x or len(x) > LABEL_MAX or x.casefold() in ("reply", "yes", "no") for x in labels):
+        labels = [clip(o["text"], LABEL_MAX) for o in options]
+    return [DraftOption(label, str(o["text"]).strip()) for label, o in zip(labels, options)]
+
+
+def _two(user: User, raw: Dict[str, Any], register: str, language: str, limit: int, given: str) -> Tuple[List[DraftOption], List[str], bool]:
+    """:func:`_checked` of an open question asked for choices: one sound answer is enough."""
+    good: List[Mapping[str, Any]] = []
+    faults: List[str] = []
+    for o in raw.get("options") if isinstance(raw.get("options"), list) else []:
+        text = str(o.get("text") or "").strip() if isinstance(o, dict) else ""
+        if not text or any(text.casefold() == str(g["text"]).strip().casefold() for g in good) or len(good) == 2:
+            continue
+        wrong = _faults(user, text, register, language, limit, given)
+        if wrong:
+            faults += wrong
+        else:
+            good.append(o)
+    return _labelled(good), faults or ["there is no text"], bool(good)
+
+
 def _checked(user: User, raw: Dict[str, Any], register: str, language: str, limit: int,
-             given: str) -> Tuple[List[DraftOption], List[str], bool]:
+             given: str, choices: bool = False) -> Tuple[List[DraftOption], List[str], bool]:
     """The options that pass, what was wrong with the others, and whether every one passed."""
+    if choices and raw.get("yes_no") is not True:
+        return _two(user, raw, register, language, limit, given)
     yes_no = raw.get("yes_no") is True
     first = ("no", "yes") if raw.get("likely") == "no" else ("yes", "no")
     kinds = ("yes", "no") if yes_no else ("reply", "yes", "no")
@@ -266,11 +311,11 @@ async def write(user: User, ask: DraftAsk) -> Optional[Draft]:
     for attempt in range(2):
         again = ("\n\nYour last text could not be used: " + "; ".join(faults) + ". Write it again.") if faults else ""
         try:
-            raw = await llm.complete_json(prompt + again, SCHEMA, purpose=PURPOSE, temperature=0.5, timeout=45.0, attempts=2)
+            raw = await llm.complete_json(prompt + again, _schema(ask.choices), purpose=PURPOSE, temperature=0.5, timeout=45.0, attempts=2)
         except Exception as e:
             logger.warning(f"How you write: no draft for user {user.id}: {type(e).__name__}: {e}")
             return None
-        options, faults, ok = _checked(user, raw, register, language, limit, given)
+        options, faults, ok = _checked(user, raw, register, language, limit, given, ask.choices)
         if ok:
             missing = [" ".join(str(m).split())[:120] for m in raw.get("missing") or [] if str(m).strip()][:MAX_MISSING]
             about = str(raw.get("about") or "")

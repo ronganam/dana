@@ -370,8 +370,8 @@ line and in the next briefing). The user can change it, also to never. Every kin
 `per_day`: the kind is counted by itself, not among the day's messages, up to this many a day until the user
 chooses another number, and each is a message of its own (never "3 things", nor a line of the briefing): for what
 is acted on from its notification. `counted` names that number for the user ("Prepared answers").
-`needs`: it asks the user to do something, so its message comes under "Needs you", with a sound; else it is
-good to know: shown without one, with the others (docs/shade.md; the user can change it).
+`needs`: it asks the user to do something, so its message comes under "Needs you", with a sound; else it
+is a quiet notification (docs/shade.md; the user can change it).
 `own_place`: the thing has a place of its own on the day (Dana's ideas), so its message is in neither of the two.
 
 | Field | Type | Default |
@@ -1695,7 +1695,8 @@ actions are ignored).
 ### live.Final
 
 What an ended activity leaves behind for a few minutes ("Arrived"). `told`: the add-on tells the user itself how
-it ended, so it is no notification of its own.
+it ended, so it is no notification of its own. `news`: what it brought the user, told as a quiet notification (its
+title and these words, whole); without it, how it ended is only kept in Dana.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1704,6 +1705,7 @@ it ended, so it is no notification of its own.
 | `tone` | str | `'neutral'` |
 | `open` | str | `''` |
 | `told` | bool | `False` |
+| `news` | str | `''` |
 
 ### live.Current
 

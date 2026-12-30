@@ -5,6 +5,7 @@ import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchApproval
 import io.github.ronganam.dana.protocol.WatchIdea
 import io.github.ronganam.dana.protocol.WatchLive
+import io.github.ronganam.dana.protocol.WatchMoment
 import io.github.ronganam.dana.protocol.WatchNeed
 
 /**
@@ -44,8 +45,8 @@ sealed interface WaitingEntry {
     }
 }
 
-/** One answer button: [label] shown, [answer] sent; [positive] draws it as going ahead. */
-data class AnswerButton(val label: String, val answer: WatchAnswer, val positive: Boolean)
+/** One answer button: [label] shown, [answer] sent; [positive] draws it as going ahead; [words]: everything it sends, shown on it. */
+data class AnswerButton(val label: String, val answer: WatchAnswer, val positive: Boolean, val words: String = "")
 
 /** How an answer the owner gave on the watch is doing. */
 sealed interface AnswerState {
@@ -73,6 +74,9 @@ object WaitingModel {
 
     /** The key in [answers] for stopping live activity [id] (kept apart from a prompt's answer). */
     fun stopKey(id: String): String = "stop:$id"
+
+    /** The key in the answers for a card's button; a newer card of the same id has its own. */
+    fun momentKey(m: WatchMoment): String = "moment:${m.id}@${m.at}"
 
     /** The one the Ongoing Activity shows: what needs the owner, else the nearest countdown, else the newest. */
     fun soonest(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): WatchLive? =
@@ -139,7 +143,9 @@ object WaitingModel {
             AnswerButton(it.label, WatchAnswer(WatchAnswer.LIVE, entry.live.id, it.id), positive = !it.id.startsWith("deny"))
         }
         is WaitingEntry.Idea -> emptyList()
-        is WaitingEntry.Need -> entry.need.acts.map { AnswerButton(it.label, WatchAnswer(WatchAnswer.NEED, it.id, it.action), positive = false) }
+        is WaitingEntry.Need -> entry.need.replies.mapIndexed { i, r ->
+            AnswerButton(r.label, WatchAnswer(WatchAnswer.NEED, entry.need.key, WatchAnswer.SEND, entry.need.madeAt, step = i), positive = false, words = r.text)
+        } + entry.need.acts.map { AnswerButton(it.label, WatchAnswer(WatchAnswer.NEED, it.id, it.action), positive = false) }
     }
 
     /** An approval answered on the phone only: too long to read here, or a connected app asks. */

@@ -508,6 +508,11 @@ async def main() -> None:
                       and data.get("answer") == {"loop_id": loop, "to": "Noa", "made_at": block["made_at"], "options": block["options"]}
                       and "Dentist with Tom" in data["text"] and "Yes: Yes, see you there" in data["text"], data)
                 pushed_as = {**data, "tag": "answer-l1", "open": "/loops/l1", "answer": {**data["answer"], "loop_id": "l1", "made_at": "2026-12-05T11:30:00+00:00"}} if data else {}
+                on_watch = json.dumps(data.get("wrist")).replace(loop, "l1").replace(block["made_at"], "2026-12-05T11:30:00+00:00")
+                pushed_as["wrist"] = json.loads(on_watch)
+                check("the watch gets the question whole, a button for each answer and a chat about it", pushed_as["wrist"].get("kicker") == "Noa asks"
+                      and [(o["label"], o["text"], o["act"]["args"]["text"]) for o in pushed_as["wrist"]["options"]]
+                      == [(o["label"], o["text"], o["text"]) for o in block["options"]] and pushed_as["wrist"]["talk"] == {"kind": "loop", "id": "l1"}, on_watch)
                 if os.environ.get("WRITE_WEB_FIXTURE"):
                     FIXTURE.write_text(json.dumps(pushed_as, ensure_ascii=False, indent=1) + "\n")
                 check("fixture: tests/fixtures/answer_push_web.json is this push, which the phone's tests read (WRITE_WEB_FIXTURE=1 rewrites it)",
@@ -679,6 +684,14 @@ async def main() -> None:
                   drafts._lines(text) <= drafts.SHOWN_LINES and all(o["text"] in text for o in long["options"]) and "Do you need" in text, (drafts._lines(text), text))
             short = drafts._shown_text("Free tomorrow?", {"options": [{"label": "Reply", "text": "I'll check"}], "note": "Calendar: a day off", "missing": ["the hour"]})
             check("a short one says it all", short == "Free tomorrow?\nCalendar: a day off\nAnswer: I'll check\nNot known: the hour", short)
+
+            two = {"to": "Noa", "made_at": "m", "note": "", "missing": [], "options": [{"label": "After 18:00", "text": "After six works " * 9}, {"label": "Not today", "text": "Not today, sorry " * 9}]}
+            check("two answers the notification has no room for: the likelier one there, both on the watch", len(drafts._on_the_phone(two)["options"]) == 1
+                  and [o["label"] for o in drafts._card({"id": "l1", "detail": "When?", "title": ""}, two)["options"]] == ["After 18:00", "Not today"])
+            check("a yes never without its no", len(drafts._on_the_phone(long)["options"]) == 2)
+            alone = drafts._card({"id": "l1", "detail": "When?", "title": ""}, {**two, "options": [{"label": "Reply", "text": "I'll check"}]})
+            check("a single answer is a Send", [o["label"] for o in alone["options"]] == ["Send"], alone)
+            check("too long to be read whole on a watch: no card", drafts._card({"id": "l1", "detail": "When?", "title": ""}, {**two, "options": [{"label": "Reply", "text": "x" * 401}]}) is None)
 
             # --- Voice notes ----------------------------------------------------------------
             reset(a)

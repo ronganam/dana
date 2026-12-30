@@ -127,6 +127,8 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/kept.md` | Kept answers: a question answered once and kept current on a home-screen widget: the plan (reading calls + blocks), refreshing without a model, dates, `/api/kept` (`tests/fixtures/kept_web.json`) |
 | `docs/style.md` | How you write: sources, learning, masking, what is kept, writing as the user (`write_as_user`, `draft_as_me`), sending (`send_text`), the line in the prompt |
 | `docs/matters.md` | Matters: which messages are read, what counts as written, who may change a matter, the checks, closing, writing to the business |
+| `docs/wrist.md` | Cards for the watch: what one press answers, with its buttons and a chat about it by voice; who sends one |
+| `docs/left-on.md` | What was left on at home when the last one went out: when, what counts, the one button |
 | `docs/travel.md` | Leave on time: which events, from where, how long, what Google gets, when it is said, an early start |
 | `docs/pages.md` | Web pages: looking (the gate, robots.txt, limits), reading a page and its price, what counts as news, when a page can't be read |
 | `docs/browser.md` | The browser add-on: sessions and profiles, staying signed in, saved logins, the browsing sub-agent, ask modes and approvals, needs-you, the worker's HTTP / WS contract and egress proxy, the API and live view, clients |

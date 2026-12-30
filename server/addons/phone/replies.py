@@ -153,7 +153,7 @@ async def _from_phone(user: User, row: Mapping[str, Any], another: bool) -> Dict
     # Who it is comes from the name they gave themselves in that app: nothing of the user's is looked up for it.
     try:
         draft = await asyncio.wait_for(registry.provider(drafts.WRITER, user).func(user, DraftAsk(
-            app, to, "", drafts.ANOTHER if another else drafts.INTENT, thread=tuple(_thread(row, who)), register=_register(row))),
+            app, to, "", drafts.ANOTHER if another else drafts.INTENT, thread=tuple(_thread(row, who)), register=_register(row), choices=True)),
             drafts.WRITE_SECONDS)
     except Exception as e:
         logger.warning(f"Suggested replies: one for user {user.id} failed: {type(e).__name__}: {e}")

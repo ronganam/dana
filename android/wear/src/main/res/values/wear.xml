@@ -4,5 +4,7 @@
     <string-array name="android_wear_capabilities" translatable="false" tools:ignore="UnusedResources">
         <!-- Rings by itself for an alert that must not be missed (WatchAlert.CAPABILITY) -->
         <item>dana_alert</item>
+        <!-- Shows the cards that are answered with one press (WatchMoment.CAPABILITY) -->
+        <item>dana_moment</item>
     </string-array>
 </resources>

@@ -136,6 +136,15 @@ class MainActivity : ComponentActivity() {
             intent.data = null
             return
         }
+        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "dana" && intent.data?.host == "go") {
+            // From the watch: the way somewhere, in the phone's own map app, or a page of Dana.
+            val link = intent.data!!
+            intent.data = null
+            io.github.ronganam.dana.data.wear.WearMoments.placeOf(link)?.let { io.github.ronganam.dana.push.Directions.start(this, it) }
+            io.github.ronganam.dana.data.wear.WearMoments.pageOf(link)?.let { io.github.ronganam.dana.push.LiveActivities.inApp(it) }
+                ?.let { startActivity(io.github.ronganam.dana.push.LiveActivities.openIntent(this, it)) }
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "dana") {
             vm.pairingController.openLink(intent.dataString)
             // Handle once (not again after a configuration change).

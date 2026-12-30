@@ -29,7 +29,7 @@ import logging
 import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from core import budget, cards, clock, find_out, notify, routine, speak, user_profile
+from core import budget, cards, clock, find_out, notify, routine, speak, user_profile, wrist
 from core.addons import DraftAsk, MaybeSent, helpers, registry, store
 from core.db import connection
 from core.text import untrusted
@@ -269,7 +269,7 @@ async def _write(user: User, row: Mapping[str, Any], found: Mapping[str, Any], n
     draft = await asyncio.wait_for(registry.provider(WRITER, user).func(user, DraftAsk(
         row["channel"], to, row["chat_id"], intent,
         thread=tuple((ME if m["from_me"] else m["sender"] or to, m["text"]) for m in messages[-SHOWN:]),
-        own=tuple(m["text"] for m in messages if m["from_me"])[-OWN:], facts=tuple(facts))), WRITE_SECONDS)
+        own=tuple(m["text"] for m in messages if m["from_me"])[-OWN:], facts=tuple(facts), choices=True)), WRITE_SECONDS)
     if draft is None or not draft.options:
         return None
     text = json.dumps({"id": draft.id, "to": to, "address": found.get("address") or "", "options": [{"label": o.label, "text": o.text} for o in draft.options],
@@ -438,14 +438,41 @@ def _shown_text(asked: str, block: Mapping[str, Any]) -> str:
     return "\n".join(x for x in (question, note, answers, missing) if x)
 
 
+def _on_the_phone(block: Mapping[str, Any]) -> Dict[str, Any]:
+    """``block`` as the phone's notification shows it: when two answers don't both fit whole, the likelier one alone (a yes
+    is never shown without its no)."""
+    options = block["options"]
+    if len(options) < 2 or {o["label"] for o in options} == {"Yes", "No"} or _lines("\n".join(f"{o['label']}: {o['text']}" for o in options)) < SHOWN_LINES:
+        return dict(block)
+    return {**block, "options": options[:1]}
+
+
+def _card(row: Mapping[str, Any], block: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The question on the user's watch: every answer there is as a button that sends its words, and a chat to say another
+    one. None when they are too long to stand whole there."""
+    if not all(wrist.fits(o["text"]) for o in block["options"]):
+        return None
+    loop_id = row["id"]
+    return wrist.card(
+        tag(loop_id), helpers.one_line(row["detail"]) or row["title"], kicker=f"{helpers.one_line(block['to'])} asks",
+        options=[wrist.act(cards.clip("Send" if o["label"] == "Reply" else o["label"], wrist.LABEL_MAX), f"loop:{loop_id}", "send_draft",
+                           {"loop_id": loop_id, "text": o["text"], "made_at": block["made_at"], "brief": True}, words=o["text"])
+                 for o in block["options"][:2]],
+        talk=("loop", loop_id))
+
+
 async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key: str, due: str = "") -> Optional[speak.Decision]:
     """Say that somebody waits, with the answer there is and its buttons. ``due``: said first, at the question's deadline."""
     loop_id, d = row["id"], cards.loads(row["draft"], {})
     title = f"Answer {helpers.one_line(block['to'])}"
-    text = _shown_text(f"{due}: {row['detail']}" if due else row["detail"], block)
+    shown = _on_the_phone(block)
+    text = _shown_text(f"{due}: {row['detail']}" if due else row["detail"], shown)
     data = {"title": title, "text": text, "tag": tag(loop_id), "channel": "messages", "open": loops.path(loop_id)}
     # Also with something missing: the text is then what one says for now (style/compose.py), never one with a gap.
-    data["answer"] = {"loop_id": loop_id, "to": block["to"], "made_at": block["made_at"], "options": block["options"]}
+    data["answer"] = {"loop_id": loop_id, "to": block["to"], "made_at": block["made_at"], "options": shown["options"]}
+    on_watch = _card(row, block)
+    if on_watch:
+        data[wrist.KEY] = on_watch
     asked = loops._parse(row["opened_at"]) or clock.now()
     by = loops.last_moment(row["deadline"]) if due else loops.last_moment(d["by"]) if d.get("by") else None
     return await speak.say(user, speak.Say(

@@ -18,7 +18,7 @@ import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from core import cards, clock, llm, notify, speak, text_guard, user_locale, user_profile, users
+from core import cards, clock, llm, notify, speak, text_guard, user_locale, user_profile, users, wrist
 from core.addons import News, NewsContext, registry
 from core.addons.addon import Tool, get_addon
 from core.reader import End, Own, Reader, loop
@@ -508,6 +508,8 @@ async def _tell(user: User, look_id: str, now: datetime.datetime, kind: str = ""
         title, text = f"Dana suggests {len(mine)} things", "\n".join(f"• {i['title']}" for i in mine)
     data = {"title": title, "text": text, "tag": "ideas", "channel": "ideas", "open": f"/ideas/{first['id']}" if len(mine) == 1 else "/ideas",
             "ideas": [ideas.for_push(i) for i in mine]}
+    if len(mine) == 1:
+        data[wrist.KEY] = ideas.on_the_wrist(user, first, "From a chat" if kind == CHAT else "Dana suggests")
     soon = min((x for x in (store.when(i["by_at"]) for i in mine) if x), default=None)
     await speak.say(user, speak.Say("looks.ideas", key=f"{look_id}:told", title=title, text=text, why="From a chat, a moment ago" if kind == CHAT else "From going over what is new", by=soon,
                                     until=now + store.SHOWN_FOR, link=data["open"], data={"look": look_id},

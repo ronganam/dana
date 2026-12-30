@@ -36,7 +36,7 @@ from core.users import User
 
 logger = logging.getLogger(__name__)
 
-TITLE_MAX, TEXT_MAX, WHY_MAX, KEY_MAX, DATA_MAX = 120, 300, 200, 200, 8000
+TITLE_MAX, TEXT_MAX, WHY_MAX, KEY_MAX, DATA_MAX = 120, 300, 200, 200, 12000
 # While driving only what helps for less than this is said.
 DRIVING_URGENT = datetime.timedelta(minutes=20)
 # A car that was entered this long ago and never left is a lost signal, not a drive.

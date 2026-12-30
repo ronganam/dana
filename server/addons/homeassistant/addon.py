@@ -1,10 +1,24 @@
 """The ``homeassistant`` addon (Home Assistant)."""
 
-from core.addons import ADDRESS, Field, Addon, PromptPart, Need, Touches
+from typing import Any, Mapping, Optional
+
+from core.addons import ADDRESS, Field, Addon, InvalidValue, PromptPart, Need, SayKind, Touches
+from core.users import User
 from addons.homeassistant import client, home_map, options, states
 from addons.homeassistant.event_types import HOMEASSISTANT_EVENTS
 from addons.homeassistant.config import (ADDON, APP_COVERS, APP_DOMAINS, BATTERY_SENSOR, DEFAULT_APP_COVERS,
-                                         DEFAULT_APP_DOMAINS, TV, TV_CHANNEL)
+                                         DEFAULT_APP_DOMAINS, DEFAULT_LEFT_ON_DOMAINS, DEFAULT_LEFT_ON_MINUTES,
+                                         LEFT_ON_DOMAINS, LEFT_ON_KEEP, LEFT_ON_MINUTES, LEFT_ON_MINUTES_MAX, TV,
+                                         TV_CHANNEL)
+
+
+def check_values(user: User, given: Mapping[str, Any], credentials: Mapping[str, Any], settings: Mapping[str, Any],
+                 by: Optional[User]) -> None:
+    """Refuse a wait that is not a whole number of minutes."""
+    value = str(settings.get(LEFT_ON_MINUTES) if settings.get(LEFT_ON_MINUTES) is not None else "").strip()
+    if value and not (value.isascii() and value.isdigit() and int(value) <= LEFT_ON_MINUTES_MAX):
+        raise InvalidValue(LEFT_ON_MINUTES, f"A whole number of minutes, 0 to {LEFT_ON_MINUTES_MAX}.")
+
 
 # Entity settings have no default: whose entities they are is the user's
 # choice, set on the Addons page.
@@ -41,6 +55,14 @@ addon = Addon(
               "asking (comma-separated; empty: the default); other covers, and covers with no class, ask",
               default=DEFAULT_APP_COVERS, label="Covers apps may move without asking",
               help="Cover device classes, e.g. blind, shutter, window. Covers of other classes (a door, a gate, a garage) ask."),
+        Field(LEFT_ON_MINUTES, "Minutes after everybody left at which Dana says what is still on at home", default=DEFAULT_LEFT_ON_MINUTES,
+              label="Left on: minutes to wait", help="Longer than your home's own automation takes to turn things off, if it has one. "
+              "How it is said, or never: Settings, How Dana tells you."),
+        Field(LEFT_ON_DOMAINS, "Domains that count as left on when everybody is out (comma-separated)", default=DEFAULT_LEFT_ON_DOMAINS,
+              label="Left on: what counts", help="Home Assistant domains, e.g. light, climate, fan, switch. Of the media players only TVs count."),
+        Field(LEFT_ON_KEEP, "Entities that may stay on when everybody is out (comma-separated); \"Always leave on\" adds to them",
+              label="Left on: may stay on", help="Entity ids. \"Always leave on\" on the notification adds them here.",
+              placeholder="light.porch, climate.server_room"),
     ),
     needs=(Need("hardware", "a Home Assistant server Dana's server can reach", "Lights, devices and rooms come from it"),
            Need("account", "a Home Assistant long-lived access token", "Dana signs in to Home Assistant with it")),
@@ -48,11 +70,14 @@ addon = Addon(
     description="Lights, devices and the TV, and which room each one is in",
     features=("Turn lights, the AC, gates and other devices on and off",
               "Knows which devices are in which room",
-              "Opens apps, inputs and links on the TV and sets its volume"),
+              "Opens apps, inputs and links on the TV and sets its volume",
+              "When the last one left home and something is still on: says so once, with a button that turns it off"),
     examples=("Turn off the living room lights", "Which lights are on?", "Open Netflix on the TV"),
     prompt_section=home_map.prompt_section,
     events=HOMEASSISTANT_EVENTS,
     on_change=states.poke,
+    validate=check_values,
+    says=(SayKind("left_on", "Something was left on at home", level="now", needs=True, per_day=5, counted="Things left on at home"),),
     modules=("widgets", "news"),
     test=client.check,
     options=options.entity_options,

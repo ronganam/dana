@@ -189,6 +189,39 @@ fun TonalButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
 fun TextButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = DanaWear.Accent, icon: ImageVector? = null, enabled: Boolean = true) =
     DanaButton(label, onClick, ButtonKind.TEXT, modifier, icon, color, enabled)
 
+/** A round button that is only its icon ([says] it aloud), beside another. */
+@Composable
+fun RoundButton(icon: ImageVector, says: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).background(DanaWear.AccentContainer).clickable(role = Role.Button, onClickLabel = says, onClick = onClick)
+            .semantics { contentDescription = says },
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, contentDescription = null, tint = DanaWear.Accent, modifier = Modifier.size(24.dp)) }
+}
+
+/** The way out beside a [RoundButton]: No, Leave on, Close. */
+@Composable
+fun QuietPill(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 52.dp).clip(RowShape).background(DanaWear.Surface).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, style = DanaType.Button, color = DanaWear.InkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+}
+
+/** An answer that is sent as it stands: all of its [words] on the button, under its [label] when it is [named]. */
+@Composable
+fun WordsButton(label: String, words: String, onClick: () -> Unit, modifier: Modifier = Modifier, filled: Boolean = false, named: Boolean = true) {
+    val ink = if (filled) DanaWear.OnFilled else DanaWear.Ink
+    Column(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(24.dp)).background(if (filled) DanaWear.Filled else DanaWear.AccentContainer)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+    ) {
+        if (named) Text(label, style = DanaType.Label.copy(textDirection = TextDirection.Content), color = ink.copy(alpha = 0.8f), modifier = Modifier.fillMaxWidth())
+        Text(words, style = DanaType.Row, color = ink, modifier = Modifier.fillMaxWidth())
+    }
+}
+
 /**
  * The bottom edge's shape: a pill whose bottom follows the round screen's curve (Wear Material 3's edge button).
  * [screenRadius] is half the screen's width; [gap] the space kept between the button and the screen's edge.

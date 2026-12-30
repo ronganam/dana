@@ -52,6 +52,10 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.wear.R
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import io.github.ronganam.dana.protocol.WatchTalk
+import io.github.ronganam.dana.wear.MainActivity
 import io.github.ronganam.dana.wear.data.PhoneHandoff
 import io.github.ronganam.dana.wear.ui.components.ApprovalCard
 import io.github.ronganam.dana.wear.ui.components.IdeaCard
@@ -63,6 +67,7 @@ import io.github.ronganam.dana.wear.ui.components.RowShape
 import io.github.ronganam.dana.wear.ui.components.ScreenHeader
 import io.github.ronganam.dana.wear.ui.components.TextButton
 import io.github.ronganam.dana.wear.ui.components.TonalButton
+import io.github.ronganam.dana.wear.ui.components.WordsButton
 import io.github.ronganam.dana.wear.ui.components.rotaryScroll
 import io.github.ronganam.dana.wear.ui.theme.DanaInsets
 import io.github.ronganam.dana.wear.ui.theme.DanaType
@@ -140,7 +145,7 @@ private fun rememberNow(): Long {
 
 @OptIn(ExperimentalWearFoundationApi::class)
 @Composable
-private fun ListScaffold(content: ScalingLazyListScope.() -> Unit) {
+internal fun ListScaffold(content: ScalingLazyListScope.() -> Unit) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
@@ -173,16 +178,23 @@ private fun TimeLine(live: WatchLive, now: Long) {
 }
 
 @Composable
-private fun Sending() {
+internal fun Sending() {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, indicatorColor = DanaWear.Accent)
         Text(stringResource(R.string.waiting_sending), style = DanaType.Supporting, color = DanaWear.InkSoft, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
+/** Say something else about it, in a chat that knows what it is about. */
+@Composable
+private fun TalkButton(talk: WatchTalk) {
+    val context = LocalContext.current
+    TonalButton(stringResource(R.string.moment_talk), icon = Icons.Default.Mic, onClick = { context.startActivity(MainActivity.talkIntent(context, talk)) })
+}
+
 /** A failed answer, in the error colour, where the buttons are. */
 @Composable
-private fun Failed(error: String) {
+internal fun Failed(error: String) {
     if (error.isNotBlank()) Text(error, style = DanaType.Supporting, color = DanaWear.Error, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
 }
 
@@ -302,11 +314,13 @@ fun WaitingScreen() {
                                 WatchWaiting.answer(context, entry, button)
                             }
                             when {
+                                button.words.isNotBlank() -> WordsButton(button.label, button.words, onClick)
                                 i == primary -> FilledButton(button.label, onClick = onClick)
                                 button.positive || entry is WaitingEntry.Need -> TonalButton(button.label, onClick = onClick)
                                 else -> TextButton(button.label, onClick = onClick)
                             }
                         }
+                        (entry as? WaitingEntry.Need)?.need?.talk?.let { TalkButton(it) }
                         if (entry is WaitingEntry.Approval && WaitingModel.phoneOnly(entry.approval)) {
                             TonalButton(stringResource(R.string.open_on_phone), onClick = {
                                 scope.launch {
@@ -369,6 +383,7 @@ private fun OpenIdea(entry: WaitingEntry.Idea, state: AnswerState?) {
                     else -> TextButton(button.label, onClick = onClick)
                 }
             }
+            TalkButton(WatchTalk("idea", idea.id, idea.title))
             if (idea.cut || idea.button.isBlank()) TonalButton(stringResource(R.string.open_on_phone), onClick = {
                 scope.launch {
                     val ok = PhoneHandoff.openIdea(context, idea.id)

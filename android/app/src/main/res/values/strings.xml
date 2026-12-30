@@ -60,6 +60,8 @@
     <string name="answer_look">Your answer to %1$s</string>
     <string name="answer_yours">You wrote: %1$s</string>
     <string name="answer_too_long">That is too long to send from here.</string>
+    <string name="no_map_app">No map app on this phone</string>
+    <string name="moment_gone">That isn\'t waiting any more.</string>
     <string name="answer_no_word">Dana didn\'t say whether it was sent. Look in the chat before you send it again.</string>
     <string name="toast_snoozing">Snoozing · %1$s</string>
     <string name="toast_session_id_copied">Session ID copied!</string>

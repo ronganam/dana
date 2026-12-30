@@ -35,6 +35,7 @@ Built and measured on a OnePlus Watch 2 (OPWE242, Wear OS 4, 32-bit arm); an emu
   - `/wear/dana_card {kind, title, subtitle, lines[], ref}` posts one notification per kind (`caller`, `meeting`, `briefing`).
   - `/wear/dana_card_clear {kind}` removes it.
   - `/wear/dana_approval` a request made here waits for the owner's OK (see "Live and waiting").
+  - `/wear/dana_moment` and `/wear/dana_moment_done`: a card that is answered with one press shows, is over (see "Cards").
   - `/wear/dana_gate` and `/wear/dana_gate_done`: the gate button shows or changes, is over (see "The gate button").
   - `/wear/dana_alert` and `/wear/dana_alert_done`: an alert that must not be missed starts, is over (see "Act now").
   - `/wear/dana_snapshot` stores the phone's trimmed widget snapshot (`DanaSnapshot.forWatch()`, kept by `SnapshotStore` in `cards/DanaCards.kt`). It comes twice: the message is there at once on a watch in reach, the data item `/dana_snapshot` waits for one that isn't (not urgent, so nobody is woken twice). `sentAt` tells them apart (`DanaSnapshot.replaces`).
@@ -85,6 +86,18 @@ A live activity's alert that must not be missed (`insist`: "Board now", "Get off
 - **Trying it** (debug builds): `B=$(printf '{"id":"x:t","title":"Get off next · Harbour","text":"Arrives 08:40","moment_at":%s,"until":%s}' $(( ($(date +%s)+90)*1000 )) $(( ($(date +%s)+90)*1000 )) | base64 -w0)`, then the `DebugSampleReceiver` broadcast (below) with `--es alert_b64 $B`; the same `id` without `until` ends it.
 - **Tests**: `WearAlertTest` (`:protocol`), `AlertRuleTest` (`:wear`).
 
+## Cards (`wear/.../moment/`, phone `data/wear/WearMoments.kt`)
+
+Something that is answered with one press: a plan from a chat (Add / No), a question with the answers Dana prepared, something left on at home, time to leave. The server makes the card (`data.wrist` of a `notify` event, server `docs/wrist.md`); the payload is `WatchMoment` (`protocol/.../WearMoment.kt`). A new kind of card needs no change here.
+
+- **From the phone** (`WearMoments.offer`): sent to a watch in reach whose app announces `dana_moment` (`res/values/wear.xml`). When one takes it within 2 seconds, the phone's own notification is local, so the watch buzzes once; else the notification is bridged as before. The card as the server sent it stays on the phone, by id; the watch gets only what it shows.
+- **On the watch** (`WatchMoments`): one soft buzz, and the card (`MomentActivity`) is what the raised wrist shows: the screen does not light by itself. Its answers are big buttons with every word each sends; when there are two messages to choose from, the button is the message. Under them a microphone ("Say something else") and the no. A card with `full` lights the screen, with the buzz of an alarm. A notification with the same buttons, and the words over them, stands in when another of Dana's screens is open, or without the permission below. Do not disturb and theatre mode silence the soft buzz.
+- **A press** goes as `WatchAnswer.MOMENT` with the card's `at`, so one on an older card never does what a newer one says. The phone does the button's Now action and answers; a refusal shows the server's sentence, on the card or on the notification, with the buttons still there. A button that only opens something (`Navigate`, an idea too long for here) opens a `dana://go` link on the phone: `?to=` starts the way in the phone's map app, `?open=` a page of Dana.
+- **It goes** when it was answered on either side, when its thing leaves the user's list (`Shade.apply`), on `notify_clear`, or at its `until`. Swiping it away answers nothing: what needs the owner is still in Needs you.
+- **Saying something else** (`WearViewModel.talkAbout`): the app opens listening. `/voice_start` says what it is about (`WearConversationRef.talk`); the phone makes the chat that knows it (`POST /api/chat/context`) while the audio waits, and tells the watch which conversation it is (`WearReply.talk`), so what is said next, and an approval, are in it too. Needs you and Dana suggests have the same button.
+- **Trying it** (debug builds): `B=$(printf '{"id":"a1","kicker":"Noa asks","title":"Are you free?","options":[{"label":"Yes","text":"Yes, see you there"},{"label":"No","text":"Sorry, no"}],"talk":{"kind":"loop","id":"1"},"at":%s}' $(date +%s%3N) | base64 -w0)`, then the `DebugSampleReceiver` broadcast (below) with `--es moment_b64 $B`; `"full":true` lights the screen.
+- **Tests**: `WearMomentTest` (`:protocol`), `MomentRuleTest` (`:wear`), `WearMomentsTest` (`:app`, on the server's own payloads).
+
 ## The gate button (`wear/.../gate/`, phone `data/gate/` + `src/phone/.../data/signals/GateWatch.kt`)
 
 One big button that opens the gate, over the watch face, when the owner drives home or gets in the car there (Settings → Signals → Car → "Gate button on the watch"; `phone.md` → Signals). The payload is `WatchGate` (`protocol/.../WearGate.kt`).
@@ -96,7 +109,7 @@ One big button that opens the gate, over the watch face, when the owner drives h
 
 ## Opening over the watch face
 
-Android blocks an activity started from the background ("Background activity launch blocked", result code 102; tried on the watch above), and Wear OS doesn't open a notification's full-screen intent. What lets it through is "Display over other apps" (`SYSTEM_ALERT_WINDOW`): the gate button, "Act now" and a waiting approval need it. Watches rarely have a settings page for it, so it is given over adb, once (an update keeps it): `adb -s <watch> shell appops set io.github.ronganam.dana SYSTEM_ALERT_WINDOW allow`. `bin/deploy-app.sh --watch-ip` does it. Without it the notification is what shows.
+Android blocks an activity started from the background ("Background activity launch blocked", result code 102; tried on the watch above), and Wear OS doesn't open a notification's full-screen intent. What lets it through is "Display over other apps" (`SYSTEM_ALERT_WINDOW`): the gate button, "Act now", a card that cannot wait and a waiting approval need it. Watches rarely have a settings page for it, so it is given over adb, once (an update keeps it): `adb -s <watch> shell appops set io.github.ronganam.dana SYSTEM_ALERT_WINDOW allow`. `bin/deploy-app.sh --watch-ip` does it. Without it the notification is what shows.
 
 ## Shopping (`wear/.../shopping/`)
 

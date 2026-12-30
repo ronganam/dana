@@ -6,9 +6,10 @@ import datetime
 from typing import Any, Dict, List, Optional
 
 from core import clock
-from core.addons import BriefingContext, Check, DayItem, NowContext, Section, helpers, minutes
+from core.addons import BriefingContext, Check, ContextRequest, DayItem, NowContext, Section, helpers, minutes
 from core.aloud import Fact
-from core.cards import clip
+from core.cards import clip, parse_local
+from core.text import untrusted
 from core.users import User
 from addons.travel import google, plan, store
 from addons.travel.addon import addon
@@ -42,6 +43,33 @@ async def still_true(user: User, key: str, data: Dict[str, Any]) -> Optional[boo
 @addon.still_true("early")
 async def still_tomorrow(user: User, key: str, data: Dict[str, Any]) -> Optional[bool]:
     return await plan.still_planned(user, data, clock.now())
+
+
+@addon.context_card("trip")
+def trip_card(user: User, ref_id: str) -> Dict[str, Any]:
+    told = plan.told_of(user, ref_id)
+    if told is None:
+        raise LookupError("Event not found")
+    return {"kind": "trip", "ref_id": ref_id, "call_id": None, "emoji": "🚗", "title": told["title"],
+            "subtitle": f"Leave at {_hour(told['leave'])}, {told['minutes']} min", "quick_prompts": [
+                "Tell them I'm running late", "Is there parking near there?", "Move it by half an hour"]}
+
+
+@addon.context("trip")
+def trip_prompt(user: User, ref: str, req: ContextRequest) -> Optional[str]:
+    told = plan.told_of(user, ref)
+    if told is None:
+        return None
+    return ("## Opened from when to leave for an event\n"
+            "The user is about to leave, so they have a few seconds: answer in a sentence or two. When they are late or cannot come, "
+            "write to whom they meet or move the event, as they ask; nothing is sent without their approval.\n"
+            f"It starts at {_hour(told['start'])}. The way there takes about {told['minutes']} minutes, so they were told to leave at {_hour(told['leave'])}.\n\n"
+            + untrusted("the event", f"Title: {told['title']}\nWhere: {told['where']}\nLeaving from: {told['from']}"))
+
+
+def _hour(at: str) -> str:
+    when = parse_local(at)
+    return f"{local(when):%H:%M}" if when else ""
 
 
 @addon.day_items

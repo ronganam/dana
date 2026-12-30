@@ -21,7 +21,9 @@ addon = Addon(
     store.ADDON, order=181, title="Leave on time", icon="map-pin",
     description="Tells you when to leave for an event at a real place. With a Google key, the addresses of your events, and "
                 "where you leave from, are sent to Google to ask how long the way takes",
-    features=("Says once, about 15 minutes before, when to leave for an event with an address",
+    features=("Says about 15 minutes before when to leave for an event with an address, and once more when it is time and "
+              "you are still there",
+              "A watch with Dana then shows it full screen, with a button that starts the way on the phone",
               "Says it the evening before when you need to leave before 8 in the morning",
               "Knows the way from your own drives between places you saved",
               "Asks Google about the traffic when a key is set: it then gets your event's address and where you leave "
@@ -43,7 +45,7 @@ addon = Addon(
     validate=check_values,
     touches=Touches(hosts=("routes.googleapis.com (gets your events' addresses and where you leave from)",),
                     reads=("calendar", "phone")),
-    says=(SayKind("leave", "Time to leave for an event", level="now", needs=True),
+    says=(SayKind("leave", "Time to leave for an event", level="now", needs=True, per_day=10, counted="Times to leave"),
           SayKind("early", "An early start tomorrow", level="moment")),
     on_change=store.turned_off,
     modules=("screens", "news"),

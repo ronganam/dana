@@ -1,0 +1,33 @@
+{
+ "title": "Bedroom AC and Kitchen light are still on",
+ "text": "Nobody is home",
+ "tag": "left_on-l1",
+ "open": "/",
+ "channel": "messages",
+ "wrist": {
+  "id": "left_on-l1",
+  "title": "Bedroom AC and Kitchen light are still on",
+  "options": [
+   {
+    "label": "Turn off",
+    "act": {
+     "id": "left_on:l1",
+     "action": "off"
+    }
+   }
+  ],
+  "kicker": "Nobody is home",
+  "no": {
+   "label": "Leave on",
+   "act": {
+    "id": "left_on:l1",
+    "action": "keep"
+   }
+  },
+  "talk": {
+   "kind": "left_on",
+   "id": "l1"
+  },
+  "until": "2026-12-30T11:00:00+02:00"
+ }
+}

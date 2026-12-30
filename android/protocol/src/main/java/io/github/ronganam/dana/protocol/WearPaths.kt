@@ -98,6 +98,11 @@ object WearPaths {
     /** The button's moment is over ([WatchGate], only its id). */
     const val GATE_DONE = "/wear/dana_gate_done"
 
+    /** Something to answer with one press, or by talking about it ([WatchMoment]). */
+    const val MOMENT = "/wear/dana_moment"
+    /** It was answered elsewhere, or is over ([WatchMoment], only its id). */
+    const val MOMENT_DONE = "/wear/dana_moment_done"
+
     // --- Watch → phone notices ---
 
     /** The gate button was pressed ([WatchGate], only its id): the phone opens it and says so on [GATE]. */

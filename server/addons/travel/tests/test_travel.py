@@ -38,7 +38,7 @@ db.migrate()
 users.bootstrap()
 import addons  # noqa: F401 — registers every addon
 
-from core import clock, day, notify, screens, signal_history, speak, undo, wake_window, zones
+from core import context_chats, clock, day, notify, screens, shade, signal_history, speak, undo, wake_window, zones
 from core.addons import Addon, BriefingContext, NowContext, registry, store as addon_store
 from core.db import connection
 from addons.calendar.events import _online
@@ -80,6 +80,7 @@ async def _near(user: Any, wait: float = 0) -> Optional[List[Dict[str, Any]]]:
 
 async def fake_notify(user: Any, message: notify.Message) -> Dict[str, bool]:
     TOLD.append((user.id, message.data))
+    shade.route(user, about=message.about, label=message.label, lane=message.lane, data=message.data, hours=message.hours)
     return {"push": True}
 
 notify.send = fake_notify
@@ -125,11 +126,11 @@ def moved(user: Any, signal: str, action: str, when: datetime.datetime, zone: st
 def fresh(*events: Dict[str, Any], user: Any = ROBIN, now: datetime.datetime = at(9), home: bool = True) -> None:
     """A clean start for ``user``: these events, at Home since seven (or nowhere known), nothing said or known."""
     with connection() as conn:
-        for table in ("travel_events", "travel_places", "travel_calls", "says", "signal_history"):
+        for table in ("travel_events", "travel_places", "travel_calls", "says", "signal_history", "shade_notes"):
             conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user.id,))
         conn.commit()
     EVENTS[user.id] = list(events)
-    TOLD.clear(), ASKED.clear(), plan._ways.clear(), plan._told_early.clear()
+    TOLD.clear(), ASKED.clear(), plan._ways.clear(), plan._told_early.clear(), plan._told_go.clear()
     WAY.update(minutes=35, geo={}, status=200, error=None, end=(32.1, 34.9), routes=None)
     _now[0] = now
     if home:
@@ -149,6 +150,9 @@ async def run(until: datetime.datetime, user: Any = ROBIN) -> None:
 
 def why(user: Any = ROBIN) -> List[str]:
     return [t.why for t in plan.trips(user, EVENTS[user.id], _now[0])]
+
+
+GO = "Leave now: 35 min to Dentist"      # said when the leaving time came and they are still there
 
 
 def titles() -> List[str]:
@@ -364,9 +368,31 @@ async def test_said() -> None:
     check("said: not before 15 minutes to go", not TOLD)
     await run(at(11, 59))
     s = _says(ROBIN)
-    check("said: once, when it helps", titles() == ["Leave by 11:20 (35 min)"] and TOLD[0][1]["text"] == "Dentist, 12:00", TOLD)
+    check("said: when it helps, and once more when it is time", titles() == ["Leave by 11:20 (35 min)", GO] and TOLD[0][1]["text"] == "Dentist, 12:00", TOLD)
     check("said: by the leaving time, worth nothing after the start",
           [store.when(s[0][x]) for x in ("by_at", "until_at", "said_at")] == [at(11, 20), at(12), at(11, 5)], s)
+    soft, go = (d["wrist"] for _, d in TOLD)
+    check("the watch: softly first, then over the whole face, with the way there as its button",
+          (soft["title"], soft.get("full"), go["title"], go.get("full")) == ("Leave by 11:20", None, "Leave now", True)
+          and go["options"] == [{"label": "Navigate", "navigate": "12 Oak Street, Rivertown"}] and go["kicker"] == "Dentist, 12:00"
+          and go["id"] == soft["id"] == TOLD[0][1]["tag"] == TOLD[1][1]["tag"], (soft, go))
+    ref = go["talk"]["id"]
+    chat = context_chats.build_chat_context(ROBIN, "trip", ref)
+    prompt = context_chats.context_prompt(ROBIN, chat) or ""
+    check("a chat about it knows the event, the way and the hour", chat["title"] == "Dentist" and "12 Oak Street" in prompt and "leave at 11:20" in prompt, (chat, prompt))
+    try:
+        context_chats.build_chat_context(GAL, "trip", ref)
+        check("a chat about it: nobody else's", False)
+    except LookupError:
+        check("a chat about it: nobody else's", True)
+
+    fresh(event("Work", at(12), "Office"))
+    await run(at(11, 6))
+    check("the watch: a place of their own by its point", TOLD[0][1]["wrist"]["options"][0]["navigate"] == "32.1,34.85", TOLD)
+    check("it needs them until they go", [n["title"] for n in shade.notes(ROBIN, shade.NEED)] == ["Leave by 11:20 (35 min)"], shade.notes(ROBIN, shade.NEED))
+    moved(ROBIN, "location", "leave", at(11, 15), "Home")
+    await run(at(11, 59))
+    check("they left: it goes, and nothing more is said", len(TOLD) == 1 and not shade.notes(ROBIN, shade.NEED), titles())
 
     fresh(event("Dentist", at(12)))
     await run(at(11, 6))
@@ -383,12 +409,12 @@ async def test_said() -> None:
     await run(at(11, 6))
     EVENTS[ROBIN.id] = [event("Dentist", at(14))]
     await run(at(13, 59))
-    check("moved to later: said again for the new time", titles() == ["Leave by 11:20 (35 min)", "Leave by 13:20 (35 min)"], titles())
+    check("moved to later: said again for the new time", titles() == ["Leave by 11:20 (35 min)", "Leave by 13:20 (35 min)", GO], titles())
     fresh(event("Dentist", at(12)))
     await run(at(11, 6))
     EVENTS[ROBIN.id] = [event("Dentist", at(12, 5))]
     await run(at(12, 4))
-    check("moved by 5 minutes: nothing new", len(TOLD) == 1, titles())
+    check("moved by 5 minutes: nothing new", titles() == ["Leave by 11:20 (35 min)", GO], titles())
     fresh(event("Dentist", at(12)))
     await run(at(10, 50))
     EVENTS[ROBIN.id] = []
@@ -416,7 +442,7 @@ async def test_said() -> None:
 
     fresh(event("Dentist", at(12)), event("Dentist", at(12), id="the same in another calendar"))
     await run(at(11, 59))
-    check("one event in two calendars is said once", len(TOLD) == 1, titles())
+    check("one event in two calendars is said once", titles() == ["Leave by 11:20 (35 min)", GO], titles())
     fresh(event("\u202eDent\nist " + "x" * 300, at(9, 20)))
     await run(at(9, 2))
     check("others' words: one line, cut, no direction tricks", len(TOLD[0][1]["title"]) <= 120 and "\n" not in TOLD[0][1]["title"]
@@ -456,7 +482,7 @@ async def test_early() -> None:
     _now[0] = at(2, 0, next_day)
     await run(at(5, 40, next_day))
     s = _says(ROBIN)
-    check("early: the morning's own word stays as it is", [x["kind"] for x in s] == ["travel.early", "travel.leave"] and s[1]["title"] == "Leave by 05:40 (35 min)", s)
+    check("early: the morning's own word stays as it is", [x["kind"] for x in s] == ["travel.early", "travel.leave", "travel.leave"] and s[1]["title"] == "Leave by 05:40 (35 min)", s)
 
     fresh(flight, now=at(18), home=False)
     moved(ROBIN, "location", "arrive", at(17), "Office")
@@ -534,7 +560,7 @@ async def test_failures() -> None:
     await run(at(10, 52))
     WAY["status"] = 500
     await run(at(11, 59))
-    check("Google fails at the last look: what it said a moment before is said", titles() == ["Leave by 11:20 (35 min)"], titles())
+    check("Google fails at the last look: what it said a moment before is said", titles() == ["Leave by 11:20 (35 min)", GO], titles())
     fresh(event("Dentist", at(12)))
     await run(at(9, 55))
     WAY["status"] = 500
@@ -574,7 +600,7 @@ async def test_restart() -> None:
     k = next(iter(store.known(ROBIN).values()))
     store.save(ROBIN, plan.replace(k, said=0, said_leave_at=None))  # it stopped between saying and keeping that it did
     await run(at(11, 59))
-    check("a restart in between: not said twice", len(TOLD) == 1, titles())
+    check("a restart in between: not said twice", titles() == ["Leave by 11:20 (35 min)", GO], titles())
     store.prune(ROBIN, at(9, 0, DAY + datetime.timedelta(days=3)))
     check("old events are forgotten, addresses stay", not store.known(ROBIN) and store.places(ROBIN, _now[0]))
     late = at(9, 0, DAY + datetime.timedelta(days=91))

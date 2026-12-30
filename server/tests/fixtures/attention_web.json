@@ -53,7 +53,8 @@
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Opens apps, inputs and links on the TV and sets its volume"
+      "Opens apps, inputs and links on the TV and sets its volume",
+      "When the last one left home and something is still on: says so once, with a button that turns it off"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -157,6 +158,48 @@
        "type": "text",
        "url": null,
        "value": "awning, blind, curtain, shade, shutter, window",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": 7,
+       "description": "Minutes after everybody left at which Dana says what is still on at home",
+       "help": "Longer than your home's own automation takes to turn things off, if it has one. How it is said, or never: Settings, How Dana tells you.",
+       "label": "Left on: minutes to wait",
+       "name": "left_on_minutes",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": 7,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": "light, climate, fan, media_player",
+       "description": "Domains that count as left on when everybody is out (comma-separated)",
+       "help": "Home Assistant domains, e.g. light, climate, fan, switch. Of the media players only TVs count.",
+       "label": "Left on: what counts",
+       "name": "left_on_domains",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "light, climate, fan, media_player",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": null,
+       "description": "Entities that may stay on when everybody is out (comma-separated); \"Always leave on\" adds to them",
+       "help": "Entity ids. \"Always leave on\" on the notification adds them here.",
+       "label": "Left on: may stay on",
+       "name": "left_on_keep",
+       "placeholder": "light.porch, climate.server_room",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": null,
        "why_not": null
       }
      ],
@@ -298,6 +341,21 @@
       {
        "cells": [
         {
+         "label": "Thu",
+         "ok": false,
+         "value": "–"
+        },
+        {
+         "label": "Fri",
+         "ok": false,
+         "value": "–"
+        },
+        {
+         "label": "Sat",
+         "ok": false,
+         "value": "–"
+        },
+        {
          "label": "Sun",
          "ok": false,
          "value": "–"
@@ -314,21 +372,6 @@
         },
         {
          "label": "Wed",
-         "ok": false,
-         "value": "–"
-        },
-        {
-         "label": "Thu",
-         "ok": false,
-         "value": "–"
-        },
-        {
-         "label": "Fri",
-         "ok": false,
-         "value": "–"
-        },
-        {
-         "label": "Sat",
          "ok": false,
          "value": "–"
         }
@@ -375,13 +418,13 @@
      "blocks": [
       {
        "items": [
-        "Pixel · FCM · last check-in 13h ago"
+        "Pixel · FCM · last check-in 13 min ago"
        ],
        "label": "Push",
        "type": "facts"
       }
      ],
-     "detail": "Last check-in 13h ago",
+     "detail": "Last check-in 13 min ago",
      "fix": null,
      "ignored_until": null,
      "key": "push",

@@ -310,6 +310,18 @@
             android:name=".gate.GatePressReceiver"
             android:exported="false" />
 
+        <!-- A card that is answered with one press; one that cannot wait opens over the watch face -->
+        <activity
+            android:name=".moment.MomentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="io.github.ronganam.dana.moment"
+            android:theme="@android:style/Theme.DeviceDefault" />
+        <receiver
+            android:name=".moment.MomentReceiver"
+            android:exported="false" />
+
         <!-- The yes and no on the notification of a request that waits for an OK -->
         <receiver
             android:name=".live.ApprovalAnswerReceiver"

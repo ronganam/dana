@@ -2,6 +2,7 @@ package io.github.ronganam.dana.push
 
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.sync.LiveRefresh
+import io.github.ronganam.dana.data.wear.WearMoments
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -202,10 +203,10 @@ object PhoneEvents {
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
             // Several things at once are one notification each, with one sound.
-            "notify" -> IdeasPush.from(d)?.let { ideas(context, it, Say.from(d)) }
+            "notify" -> IdeasPush.from(d)?.let { ideas(context, it, Say.from(d), onWatch = WearMoments.offer(context, d, need = null, buzz = true)) }
                 ?: ShadePlan.messages(d).forEachIndexed { i, m -> message(context, m, at, alert = i == 0) }
             // What it was about is settled (the question was answered somewhere).
-            "notify_clear" -> s("tag")?.let { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(it, 1) }
+            "notify_clear" -> s("tag")?.let { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(it, 1); WearMoments.over(context, it) }
             // A browser task ended (server docs/browser.md): a notification opening the Browser screen. One that asks
             // or needs the user is already alerting as its Live Update, so it only refreshes.
             "browser" -> if (shown && (s("status") == "done" || s("status") == "failed")) {
@@ -237,9 +238,9 @@ object PhoneEvents {
         }
     }
 
-    /** What Dana suggests: the day, the widgets and the watch have it with the notification. */
-    private fun ideas(context: Context, push: IdeasPush, say: Say?) {
-        IdeasShade.show(context, push, say?.id)
+    /** What Dana suggests: the day, the widgets and the watch have it with the notification ([onWatch]: the watch shows its card). */
+    private fun ideas(context: Context, push: IdeasPush, say: Say?, onWatch: Boolean) {
+        IdeasShade.show(context, push, say?.id, onWatch)
         LiveRefresh.ping("ideas")
         io.github.ronganam.dana.DanaWidgets.refresh(context)
     }
@@ -250,9 +251,10 @@ object PhoneEvents {
     /**
      * One message of a `notify` event: something that needs the user ([Shade.need]), or one an older server put in no
      * group (a code to type in, too). A tap opens the path inside Dana it names, else the app; something Dana said unasked
-     * ([Say]) counts as opened then. With an answer to send, that has the buttons ([AnswerReceiver]).
+     * ([Say]) counts as opened then. With an answer to send, that has the buttons ([AnswerReceiver]). One with a card for
+     * the watch ([WearMoments]) goes there first: the watch shows that, not a copy of this.
      */
-    private fun message(context: Context, d: JsonObject, at: Long, alert: Boolean) {
+    private suspend fun message(context: Context, d: JsonObject, at: Long, alert: Boolean) {
         fun s(k: String) = d.text(k)?.takeIf { it.isNotBlank() }
         val say = Say.from(d)
         val text = s("text").orEmpty()
@@ -264,17 +266,21 @@ object PhoneEvents {
             say != null || s("tag")?.startsWith(Say.TAG) == true -> "/"
             else -> ""
         }
-        if (need != null) Shade.need(context, need, s("title") ?: "Dana", text, s("tag"), open, alert, answer, say?.id, phone = s("phone").orEmpty())
-        else plain(context, s("title") ?: "Dana", text, s("tag"), open, say, answer)
+        val onWatch = WearMoments.offer(context, d, need?.key, buzz = alert)
+        val way = WearMoments.way(d)
+        if (need != null) Shade.need(context, need, s("title") ?: "Dana", text, s("tag"), open, alert, answer, say?.id, phone = s("phone").orEmpty(), way = way)
+        else plain(context, s("title") ?: "Dana", text, s("tag"), open, say, answer, onWatch, way)
     }
 
     /** A notification that is about nothing on the user's list. Same tag = replace (a redelivered one doesn't stack). */
-    private fun plain(context: Context, title: String, text: String, tag: String?, open: String, say: Say? = null, answer: ReadyAnswer? = null) {
+    private fun plain(context: Context, title: String, text: String, tag: String?, open: String, say: Say? = null, answer: ReadyAnswer? = null,
+                      onWatch: Boolean = false, way: WearMoments.Way? = null) {
         val tap = LiveActivities.inApp(open)?.let { LiveActivities.openIntent(context, it) }
             ?: context.packageManager.getLaunchIntentForPackage(context.packageName)
         if (say != null) tap?.putExtra(EXTRA_SAY_OPENED, say.id)
         val number = if (tag != null) 1 else (title + text).hashCode()
-        val builder = Shade.builder(context).setContentTitle(title).setAutoCancel(true)
+        val builder = Shade.builder(context).setContentTitle(title).setAutoCancel(true).setLocalOnly(onWatch)
+        if (way != null) builder.addAction(0, way.label, Shade.go(context, tag ?: title, way.place))
         if (text.isNotBlank()) builder.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
         if (tap != null) {
             builder.setContentIntent(PendingIntent.getActivity(context, (tag ?: title).hashCode(), tap,

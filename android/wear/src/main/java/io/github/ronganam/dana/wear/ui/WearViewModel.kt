@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import io.github.ronganam.dana.protocol.WatchApproval
+import io.github.ronganam.dana.protocol.WatchTalk
 import io.github.ronganam.dana.wear.debug.DebugSamples
 import io.github.ronganam.dana.wear.live.ApprovalAlert
 import java.util.UUID
@@ -163,8 +164,15 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     private var conversation: String = THREAD_ID
     private val sessionId: String get() = conversation
 
+    /**
+     * What the next thing said starts a chat about ([talkAbout]); null once the phone said which conversation that is
+     * ([conversation] is then that one), and in every other conversation.
+     */
+    private var talk: WatchTalk? = null
+
     /** Back to the shared thread (every way of starting over leads there). */
     private fun toThread() {
+        talk = null
         conversation = THREAD_ID
         _conversationTitle.value = null
         _currentSessionId.value = THREAD_ID
@@ -307,6 +315,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         speaker?.stop()
         lastTurnWasSpoken = false
         resetConversationState()
+        talk = null
         conversation = id
         _conversationTitle.value = title.ifBlank { null }
         _currentSessionId.value = id
@@ -358,6 +367,23 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         startVoiceRecording(handsFree)
     }
 
+    /**
+     * Say something about [about] (a card, something Dana suggests): its title on a clean screen, and the microphone at once
+     * ([listen]). The phone makes the chat that knows what it is about; what is said after that goes there too.
+     */
+    fun talkAbout(about: WatchTalk, listen: Boolean) {
+        if (!initialized) return
+        if (_isRecording.value) cancelVoiceRecording(str(R.string.status_ready))
+        speaker?.stop()
+        lastTurnWasSpoken = false
+        toThread()
+        resetConversationState()
+        talk = about
+        _conversationTitle.value = about.title.ifBlank { null }
+        _statusText.value = str(R.string.tap_mic_to_talk)
+        if (listen) startVoiceRecording(handsFree = true)
+    }
+
     private fun resetConversationState() {
         awaitingReply = false
         _pendingApproval.value = null
@@ -368,7 +394,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     }
 
     /** One push-to-talk utterance: mic capture → buffered chunks → phone. */
-    private class VoiceTurn(val sessionId: String, val handsFree: Boolean) {
+    private class VoiceTurn(val sessionId: String, val handsFree: Boolean, val talk: WatchTalk?) {
         /** PCM batches waiting for the phone; filled from the first mic frame. */
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         @Volatile var stopRequested = false
@@ -400,7 +426,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         markActivity()
         _statusText.value = str(R.string.status_listening)
 
-        val turn = VoiceTurn(sessionId, handsFree)
+        val turn = VoiceTurn(sessionId, handsFree, talk)
         voiceTurn = turn
         Thread({ captureAudio(turn) }, "dana-mic").start()
         tick() // feedback at the press, while the mic opens
@@ -525,7 +551,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         }
         WearPerf.mark("phone node")
         try {
-            client.sendMessage(phoneId, WearPaths.VOICE_START, WatchConversationRules.ref(turn.sessionId)).addOnFailureListener { PhoneNode.invalidate() }
+            client.sendMessage(phoneId, WearPaths.VOICE_START, WatchConversationRules.ref(turn.sessionId, turn.talk)).addOnFailureListener { PhoneNode.invalidate() }
             var sentAny = false
             for (chunk in turn.chunks) {
                 if (turn.endPath == WearPaths.VOICE_CANCEL) continue // drain without sending
@@ -607,7 +633,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
             delay(REPLY_SILENCE_MS)
             if (!awaitingReply) return@launch
             _statusText.value = str(R.string.status_no_answer_yet)
-            loadSessionHistory(sessionId)
+            // A chat the phone never told of has nothing to load (and the shared thread isn't it).
+            if (talk == null) loadSessionHistory(sessionId)
         }
     }
 
@@ -685,6 +712,15 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
                                     replyWatchdog?.cancel()
                                     _statusText.value = json.error.orEmpty()
                                 }
+                            }
+                            return@launch
+                        }
+                        // The chat about a card is there: this turn, its approvals and what is said next are in it.
+                        json.talk?.let {
+                            if (it == talk) {
+                                talk = null
+                                conversation = json.sessionId ?: THREAD_ID
+                                _currentSessionId.value = conversation
                             }
                             return@launch
                         }

@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.wear.ui
 
+import io.github.ronganam.dana.protocol.WatchTalk
 import io.github.ronganam.dana.protocol.WearConversation
 import io.github.ronganam.dana.protocol.WearConversationList
 import io.github.ronganam.dana.protocol.WearConversationRef
@@ -52,8 +53,8 @@ object WatchConversationRules {
     /** What the watch sends as `conversation` for [id]: nothing for the shared thread (its wire stays as it was). */
     fun wire(id: String): String? = if (isThread(id)) null else id
 
-    /** The payload naming [id] (a conversation's detail, a voice turn; "" = the shared thread). */
-    fun ref(id: String): ByteArray = WearConversationRef(wire(id).orEmpty()).encode().toByteArray()
+    /** The payload naming [id] (a conversation's detail, a voice turn; "" = the shared thread); [talk]: a voice turn that starts a chat about it. */
+    fun ref(id: String, talk: WatchTalk? = null): ByteArray = WearConversationRef(wire(id).orEmpty(), talk).encode().toByteArray()
 
     /**
      * Whether a detail reply for [replyId] belongs on the screen showing [shownId]

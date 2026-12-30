@@ -141,6 +141,9 @@ async def main() -> None:
         check("the idea is kept with its step", len(shown) == 1 and shown[0]["steps"][0]["button"] == "Send" and not SENT, shown)
         check("one message tells it, with the step's button and its whole text", len(PUSHED) == 1 and PUSHED[0].data["ideas"][0]["step"]["body"] == "Friday works, 19:30!"
               and PUSHED[0].data["open"] == f"/ideas/{shown[0]['id']}" and not PUSHED[0].about, PUSHED)
+        card = PUSHED[0].data["wrist"]
+        check("the watch gets it with the step as a button, a no and a chat about it", card["options"][0]["act"] == {"id": f"idea:{shown[0]['id']}", "action": "do", "args": {"step": 0, "surface": "watch"}}
+              and "Friday works, 19:30!" in card["options"][0]["text"] and card["no"]["act"]["action"] == "no" and card["talk"] == {"kind": "idea", "id": shown[0]["id"]}, card)
         line = (await now_screen.build(ROBIN, fresh=True))["line"]
         check("it is on the day, not among what needs the user", line["ideas"]["count"] == 1 and line["needs"]["count"] == 0 and line["know"]["count"] == 0, line.get("ideas"))
 

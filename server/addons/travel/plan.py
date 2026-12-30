@@ -2,7 +2,9 @@
 
 - :func:`trips` puts together, from the calendar and what is kept, what is known of each event: where from, how long,
   when to leave, or why not. It asks nobody, so the page and the day's line use it too.
-- :func:`tick` (every minute) looks again at the events whose time has come (:func:`look`) and says what is due.
+- :func:`tick` (every minute) looks again at the events whose time has come (:func:`look`) and says what is due: once
+  shortly before the leaving time, and once more when it has come and they are still there (:func:`goes`). Once they left,
+  or the event is gone, what was said goes from their devices.
 - In the evening it also looks at tomorrow's early events, and says when to leave for one while the user is still up
   (:func:`tell_early`): in the morning it would come while they sleep.
 """
@@ -14,7 +16,7 @@ from dataclasses import dataclass, replace
 from time import monotonic
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from core import clock, routine, speak, wake_window, zones as zone_store
+from core import clock, notify, routine, shade, speak, speak_store, wake_window, wrist, zones as zone_store
 from core.addons import registry
 from core.cards import clip
 from core.users import User
@@ -37,6 +39,8 @@ AHEAD = datetime.timedelta(minutes=LOOKS[0] + FIRST_GUESS)
 # A longer way is a trip the user plans, a shorter one is next door.
 LONGEST, SHORTEST = 180, 4
 TELL_BEFORE = 15 * MINUTE
+# Who has not left by the leaving time is told so for this long after it.
+GO_FOR = 10 * MINUTE
 # After it was said, an earlier leaving time is said again from this much; an event moved this much is a new one.
 MOVED = 10 * MINUTE
 # With traffic, a time older than this is not said.
@@ -61,6 +65,7 @@ SAME_WHY = "It is at the same place as the event before it"
 
 _ways: Dict[Tuple[str, str, int], Tuple[float, int]] = {}
 _told_early: Set[Tuple[str, str]] = set()
+_told_go: Set[Tuple[str, str]] = set()
 
 
 @dataclass(frozen=True)
@@ -234,11 +239,29 @@ async def look(user: User, t: Trip, now: datetime.datetime) -> None:
 
 def tells(t: Trip, now: datetime.datetime) -> bool:
     """Whether it is time to say when to leave for ``t``, for the first time or because it became earlier."""
-    if t.why or t.leave is None or t.row is None or t.leave - now > TELL_BEFORE:
-        return False
-    if t.source == GOOGLE and (t.row.looked_at is None or now - t.row.looked_at > FRESH):
+    if t.leave is None or t.row is None or t.leave - now > TELL_BEFORE or not _sound(t, now):
         return False
     return t.row.said_leave_at is None or t.row.said_leave_at - t.leave >= MOVED
+
+
+def _sound(t: Trip, now: datetime.datetime) -> bool:
+    """The leaving time is known, and with traffic it is a fresh one."""
+    return not t.why and t.row is not None and (t.source != GOOGLE or (t.row.looked_at is not None and now - t.row.looked_at <= FRESH))
+
+
+def _go_key(t: Trip) -> str:
+    return f"{t.event.key}:{store.utc(t.event.start)}:go"
+
+
+def goes(user: User, t: Trip, now: datetime.datetime) -> bool:
+    """Whether the leaving time they were told has come and they are still there (said once for each event and its start)."""
+    return (t.leave is not None and t.row is not None and t.row.said_leave_at is not None and t.leave <= now < t.leave + GO_FOR
+            and _sound(t, now) and (user.id, _go_key(t)) not in _told_go)
+
+
+def tag(event: str) -> str:
+    """The notification about when to leave for the event of this key: the second telling takes the first one's place."""
+    return f"leave-{event}"
 
 
 async def tell(user: User, t: Trip, now: datetime.datetime) -> speak.Decision:
@@ -247,13 +270,41 @@ async def tell(user: User, t: Trip, now: datetime.datetime) -> speak.Decision:
     e, row, late = t.event, t.row, t.leave <= now
     title = f"Leave now: {t.minutes} min to {clip(e.title, 80)}" if late else f"Leave by {local(t.leave):%H:%M} ({t.minutes} min)"
     text = f"It starts at {local(e.start):%H:%M}" if late else f"{clip(e.title, 120)}, {local(e.start):%H:%M}"
+    how = source_words(t.source, store.choices(user).mode)
+    # The way there opens in the phone's map app: a place of their own by its point, as no map knows it by their name for it.
+    zone = t.place.zone
+    way = wrist.navigate("Navigate", f"{zone.latitude},{zone.longitude}" if zone is not None else t.place.address)
+    card = wrist.card(tag(e.key), "Leave now" if late else f"Leave by {local(t.leave):%H:%M}",
+                      f"{t.minutes} min from {clip(t.origin.name, 60)}, by {how}", kicker=f"{clip(e.title, 40)}, {local(e.start):%H:%M}",
+                      options=[way], talk=("trip", e.key), until=e.start, full=late)
+    message = notify.Message(text=f"{title}\n{text}", kind="notify", hours=max((e.start - now).total_seconds() / 3600, 0.1),
+                             data={"title": title, "text": text, "tag": tag(e.key), "channel": "messages", "open": PAGE, wrist.KEY: card})
     said = await speak.say(user, speak.Say(
-        KIND, key=f"{e.key}:{store.utc(e.start)}:{row.said}", title=title, text=text,
-        why=f"From {clip(t.origin.name, 80)}, by {source_words(t.source, store.choices(user).mode)}",
-        by=e.start if late else t.leave, until=e.start, link=PAGE,
-        data={"event": e.key, "start": store.utc(e.start), "place": row.place}))
+        KIND, key=_go_key(t) if late else f"{e.key}:{store.utc(e.start)}:{row.said}", title=title, text=text,
+        why=f"From {clip(t.origin.name, 80)}, by {how}",
+        by=e.start if late else t.leave, until=e.start, link=PAGE, message=message,
+        data={"event": e.key, "start": store.utc(e.start), "place": row.place, "title": clip(e.title, 120), "where": clip(e.location, 200),
+              "from": t.origin.name, "minutes": t.minutes, "leave": store.utc(t.leave)}))
     store.save(user, replace(row, start_at=e.start, said=row.said + 1, said_leave_at=t.leave))
+    if late:
+        if len(_told_go) >= CACHE_MAX:
+            _told_go.clear()
+        _told_go.add((user.id, _go_key(t)))
     return said
+
+
+def told_of(user: User, event: str) -> Optional[Dict[str, Any]]:
+    """What ``user`` was last told about leaving for the event of this key (None: nothing in the last day)."""
+    rows = speak_store.listed(user, since=clock.now() - datetime.timedelta(days=1))
+    return next((r["data"] for r in rows if r["kind"] == KIND and r["data"].get("event") == event and r["data"].get("title")), None)
+
+
+def settle(user: User, known: Sequence[Trip], now: datetime.datetime) -> None:
+    """Take away what was said of an event they left for, are at, or that is gone, moved or began."""
+    waits = {t.event.key for t in known if not t.why and not t.moved}
+    for key, row in store.known(user).items():
+        if row.said_leave_at is not None and row.start_at > now - datetime.timedelta(hours=1) and key not in waits:
+            shade.settle(user, tag=tag(key))
 
 
 async def tell_early(user: User, t: Trip, now: datetime.datetime) -> None:
@@ -306,8 +357,9 @@ async def near(user: User) -> Optional[List[Dict[str, Any]]]:
 async def tick(user: User, now: datetime.datetime) -> None:
     now = now.astimezone(UTC)
     events = await near(user)
-    if not events:
+    if events is None:
         return
+    settle(user, trips(user, events, now), now)
     until = early_until(user) if local(now).time() >= EVENING else None
     for t in trips(user, events, now):
         early = until is not None and tomorrow_early(t, now, until)
@@ -317,7 +369,7 @@ async def tick(user: User, now: datetime.datetime) -> None:
             if due(t, now, early):
                 await look(user, t, now)
                 t = next(x for x in trips(user, events, now) if x.event.key == t.event.key)
-            if tells(t, now):
+            if tells(t, now) or goes(user, t, now):
                 await tell(user, t, now)
             elif until is not None and not t.why and t.leave is not None and tomorrow_early(t, now, until):
                 await tell_early(user, t, now)

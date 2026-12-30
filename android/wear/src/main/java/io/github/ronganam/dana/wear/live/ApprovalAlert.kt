@@ -103,6 +103,9 @@ object ApprovalAlert {
         _open.value?.let { notify(context.applicationContext, it, alert = false) }
     }
 
+    /** One of Dana's screens is being used. */
+    val onScreen: Boolean get() = screens > 0
+
     /** One waits whose card wasn't on the screen yet. */
     fun unseen(): Boolean = _open.value.let { it != null && it != shown }
 

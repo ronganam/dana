@@ -30,6 +30,9 @@ object PhoneHandoff {
     /** Opens what Dana suggests on the paired phone, at [id]. */
     suspend fun openIdea(context: Context, id: String): Boolean = open(context, "dana://ideas/" + Uri.encode(id))
 
+    /** Opens a link the phone app sent with a card: the way somewhere, or a page. */
+    suspend fun openLink(context: Context, link: String): Boolean = open(context, link)
+
     private suspend fun open(context: Context, link: String): Boolean {
         val app = context.applicationContext
         val node = PhoneNode.await(app) ?: return false

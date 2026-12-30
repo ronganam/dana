@@ -1,6 +1,6 @@
 # Leave on time
 
-"Leave by 14:10 (35 min)" for a calendar event at a real place: once, about 15 minutes before, and only when Dana knows. When she does not know where the event is, where the user leaves from or how long the way takes, she says nothing and the page says why. An add-on, `addons/travel`, off until the user turns it on; it needs Google Calendar. No model takes part.
+"Leave by 14:10 (35 min)" for a calendar event at a real place: about 15 minutes before, once more when it is time, and only when Dana knows. When she does not know where the event is, where the user leaves from or how long the way takes, she says nothing and the page says why. An add-on, `addons/travel`, off until the user turns it on; it needs Google Calendar. No model takes part.
 
 | File | What |
 |---|---|
@@ -62,7 +62,7 @@ Otherwise nothing is said. Whoever left Home and is at none of their places is o
 
 `leave = start - way - minutes to spare` (setting, 5; 0 to 30), in real minutes, also on the night the clock changes. Dana first looks 4 hours before the event, then 180, 90, 60, 45, 30, 20, 10 and 0 minutes before the leaving time, and at once when the event moved, when they are somewhere else, or when the way of travelling or the key changed. A failed look waits for the next one; what was known of the same way stays, but a time from Google older than 40 minutes is not said.
 
-It is said through `core.speak` as `travel.leave` (`speak.md`), about 15 minutes before leaving: "Leave by 14:10 (35 min)", helpful until the leaving time, worth nothing after the start. A leaving time that passed already when it is first known: "Leave now: 35 min to Dentist". Again only when the leaving time became 10 minutes or more earlier, or the event itself moved by 10 minutes or more or to another place. Right before something that waited is said: the event is still where and when it was, and they have not left.
+It is said through `core.speak` as `travel.leave` (`speak.md`), about 15 minutes before leaving: "Leave by 14:10 (35 min)", helpful until the leaving time, worth nothing after the start. A leaving time that passed already when it is first known: "Leave now: 35 min to Dentist". When the leaving time comes and they are still there: "Leave now: 35 min to Dentist", with a fresh time, once for each event and its start (`plan.goes`, up to 10 minutes after it). Both are one notification (tag `leave-<event>`), which goes when they leave, are there, or the event is gone or began. Again only when the leaving time became 10 minutes or more earlier, or the event itself moved by 10 minutes or more or to another place. Right before something that waited is said: the event is still where and when it was, and they have not left.
 
 ### An early start
 
@@ -78,6 +78,7 @@ still where and when it was.
 
 - **The day's line**: "Leave for Dentist" at the leaving time, by Dana, opening the event; only once it is known (`@addon.day_items`).
 - **The morning briefing**: "Leave at 08:20 for Dentist", for the first of today's events whose way is known (`@addon.briefing("travel")`).
+- **The watch** (`docs/wrist.md`): softly the first time, over the whole face when it is time, with "Navigate" (the phone's map app: the address, or the point of a place of their own) and a chat about it by voice (`{kind: "trip", id}`: "tell them I'm running late").
 - **The page** `/screens/travel/leave`: today's events, each with its time, where from, how long, by "your own drives" or "Google, with traffic", and the leaving time, or why not; what is missing (the calendar, the phone's location, Home, a key); how they travel (car, public transport, walking) and the minutes to spare; what Google gets.
 - **The self-check** fails when Google refuses the key, or has not answered for 3 hours.
 
