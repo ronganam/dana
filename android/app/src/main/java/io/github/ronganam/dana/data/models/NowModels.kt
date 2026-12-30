@@ -64,7 +64,9 @@ data class NowItem(
      * approved only on its card in the app, never from the car or the watch (server
      * docs/connector.md, "Approve only on the card").
      */
-    val asker: String = ""
+    val asker: String = "",
+    /** The card of who waits: what is open, drawn by person (empty from a server before 10.26). */
+    val loops: List<Loop> = emptyList()
 )
 
 /** `client = true`: the phone does it itself (`open`, `reply`) and never posts it. */

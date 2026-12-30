@@ -29,7 +29,7 @@ and a small character to make it Dana's, **time drawn to scale**, and nothing of
    colour, with a retry or a manual path. Never a past-tense success verb on a failure; never only a fading toast.
 7. **Two levels.** Place → item. Details of an item (steps, transcript, its settings) open inside it or in a sheet,
    not a third page.
-8. **Same thing, same name, same look, everywhere.** Day, Messages, Library; Earlier, Tomorrow, Can wait, Good to know;
+8. **Same thing, same name, same look, everywhere.** Day, Messages, Library; Earlier, Tomorrow, Can wait, Waiting;
    Reminders, Watching, Settings. An approval is one object on the phone, the sheet, the web, the watch and the car. A navigation
    label is the screen's title.
 9. **Choices stay visible.** Anything the user dismissed, muted, targeted or told Dana not to flag stays listed

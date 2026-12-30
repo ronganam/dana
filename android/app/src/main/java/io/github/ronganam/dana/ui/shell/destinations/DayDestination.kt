@@ -30,6 +30,8 @@ import io.github.ronganam.dana.data.network.text
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.push.LiveActivities
 import io.github.ronganam.dana.push.ShadeWorker
+import io.github.ronganam.dana.ui.screens.loops.WaitingUi
+import io.github.ronganam.dana.ui.screens.loops.rememberWaitingHandlers
 import io.github.ronganam.dana.ui.screens.now.DraftHandlers
 import io.github.ronganam.dana.ui.screens.now.HomeDetailSheet
 import io.github.ronganam.dana.ui.screens.now.HomeEditSheet
@@ -97,7 +99,7 @@ internal fun rememberHomeState(viewModel: MainViewModel): HomeState {
  * matters most ([DayPages.first]).
  *
  * Client actions are done here: `open` (approval → its thread, notification →
- * its app, Open loops → Messages, a job → its
+ * its app, who waits → Messages, a job → its
  * page), "Ask Dana about this" (the conversation with the item attached), and
  * where a thing of the day lives ([openRef]).
  */
@@ -108,7 +110,9 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
     val context = LocalContext.current
     val pick by shell.now.collectAsState()
     val payload by nc.payload.collectAsState()
-    val hidden by nc.hidden.collectAsState()
+    val hiddenCards by nc.hidden.collectAsState()
+    val acted by viewModel.loopsController.acted.collectAsState()
+    val hidden = remember(hiddenCards, acted) { hiddenCards + acted.map { "loop:$it" } }
     val drafts by nc.drafts.collectAsState()
     val undoing by nc.undoing.collectAsState()
     val loading by nc.loading.collectAsState()
@@ -126,7 +130,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
     val cards = remember(line, payload, hidden, held) {
         val p = payload
         if (line == null || p == null) null
-        else DayModel.cards(line, held, p.items.filter { it.id !in hidden }, p.quiet.filter { it.id !in hidden })
+        else DayModel.cards(line, held, p.items.mapNotNull { DayModel.without(it, hidden) }, p.quiet.filter { it.id !in hidden })
     }
     val live = remember(liveList) { NowLive.rows(liveList) }
     val needs = remember(line, cards, hidden, held, live) {
@@ -168,7 +172,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
             n != null -> if (!PhoneNotificationActions.open(context, n.key, n.packageName)) {
                 nc.notice("Couldn't open ${n.app ?: "it"}")
             }
-            // "All loops": Open loops, in Messages.
+            // Everyone who waits, in Messages.
             NowModel.opensLoops(item) -> shell.fromDay(item = false) { shell.openRoute("loops") }
             // An unusual charge: "Ask Dana" about that transaction.
             item.ref?.type == "transaction" -> askAbout(viewModel, item)
@@ -238,7 +242,8 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
         heldRefusals = heldRefusals
     )
     val page: (String) -> Unit = remember(viewModel) { { id -> shell.closeThread(); shell.selectNow(id) } }
-    val actions = remember(viewModel) {
+    val waiting = rememberWaitingHandlers(viewModel)
+    val actions = remember(viewModel, waiting) {
         DayActions(
             refresh = { nc.refresh() },
             page = page,
@@ -251,6 +256,7 @@ fun rememberDayDestination(viewModel: MainViewModel): Destination {
                 ShadeWorker.seen(context, know.ids.toTypedArray())
                 shell.fromDay(item = false) { openPath(viewModel, know.open) }
             },
+            waiting = WaitingUi(waiting, viewModel.loopsController.writing),
             quietAct = { q, a -> nc.actQuiet(q, a) },
             openReminders = { shell.fromDay(item = false) { shell.openRoute("reminders") } },
             openJob = { id -> shell.fromDay { shell.openJob(id) } },

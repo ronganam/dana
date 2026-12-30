@@ -1061,7 +1061,7 @@
     g("bd-more").addEventListener("click", (e) => A.menu(e.currentTarget, [
       { label: S.showSummaries ? "Hide Dana's summaries" : "Show Dana's summaries", icon: "sparkles", hint: "i", onSelect: () => { S.showSummaries = !S.showSummaries; store("bd.summaries", S.showSummaries ? "1" : "0"); render(); } },
       { label: S.preview ? "Don't preview on click" : "Preview on click", icon: "panel-right", hint: "Space", onSelect: () => { S.preview = !S.preview; render(); } },
-      { label: "Open loops", icon: "repeat", onSelect: () => A.open("loops") },
+      { label: "Waiting", icon: "repeat", onSelect: () => A.open("loops") },
       null,
       { label: "Refresh", icon: "refresh-cw", hint: "r", onSelect: () => { load(); loadSummaries(true); } },
       { label: "Keyboard shortcuts", icon: "keyboard", hint: "?", onSelect: help },

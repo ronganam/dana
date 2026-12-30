@@ -49,7 +49,7 @@ import java.io.IOException
  *   `live_<addon>_alert`; one that must not be missed (`insist`) goes to
  *   [LiveAlert] instead, which buzzes until it is answered.
  * - waiting for the user (`needs`) → in the group of what needs them ([Shade]).
- * - ended or missing from the list → cancelled: how it ended is in "Good to know", or needs the user when it failed.
+ * - ended or missing from the list → cancelled: what it brought is a quiet notification, and it needs the user when it failed.
  *
  * Buttons go to [LiveActivityReceiver]: `next` / `prev` switch the choice
  * here at once (from the cached payload) and tell the server after (kept
@@ -152,7 +152,7 @@ object LiveActivities {
     /** The app's screens a "/path" can name (`ShellController.openRoute`); other paths open the web app. */
     private val SCREENS = setOf(
         "chat", "now", "tasks", "reminders", "inbox", "notifications", "projects", "calls", "people", "shopping",
-        "money", "memory", "about", "settings", "signals", "ideas", "browser", "jobs", "loops", "watches", "watching", "actions",
+        "money", "memory", "about", "settings", "signals", "ideas", "browser", "jobs", "loops", "watches", "watching", "actions", "briefing",
     )
 
     @DrawableRes
@@ -218,6 +218,8 @@ object LiveActivities {
                 first == "jobs" && parts.size == 2 && parts[1].isNotBlank() -> Open.Screen("jobs/${parts[1]}")
                 // One of what Dana suggests (server docs/looks.md): "/ideas/<id>".
                 first == "ideas" && parts.size == 2 && parts[1].isNotBlank() -> Open.Screen("ideas/${parts[1]}")
+                // One who waits for an answer, and one card of the Day ("/now/needs": all that needs the user).
+                (first == "loops" || first == "now") && parts.size == 2 && parts[1].isNotBlank() -> Open.Screen("$first/${parts[1]}")
                 first in SCREENS -> Open.Screen(first)
                 // An add-on's screen (server docs/screens.md), with its params: "/screens/<addon>/<id>?id=5".
                 first == "screens" && parts.size == 3 && parts.all { it.isNotBlank() } -> {

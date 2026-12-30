@@ -51,6 +51,8 @@ import io.github.ronganam.dana.data.jobs.JobTone
 import io.github.ronganam.dana.data.models.FreeTime
 import io.github.ronganam.dana.data.models.LineItem
 import io.github.ronganam.dana.data.models.LineTomorrow
+import io.github.ronganam.dana.data.models.Loop
+import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.PastEntry
 import io.github.ronganam.dana.data.models.QuietEntry
 import io.github.ronganam.dana.data.models.TodayLine
@@ -62,6 +64,7 @@ import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.riseIn
 import io.github.ronganam.dana.ui.screens.jobs.JobChipView
 import io.github.ronganam.dana.ui.screens.jobs.JobLead
+import io.github.ronganam.dana.ui.screens.loops.WaitingOnDay
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.LiveHandlers
 import io.github.ronganam.dana.ui.screens.ideas.IdeasPage
@@ -183,14 +186,14 @@ fun DayPage(page: String?, state: DayState, handlers: NowHandlers, live: LiveHan
     }
 }
 
-/** Under a page nobody picked: what could go in the day's free time, and what is good to know. */
+/** Under a page nobody picked: what could go in the day's free time, and what Dana told. */
 @Composable
 private fun Around(line: TodayLine, page: String?, state: DayState, actions: DayActions) = Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     val free = DayModel.track(line, state.now).free.filter { it.fits.isNotEmpty() && DayPages.FREE + it.from != page }
     if (free.isNotEmpty()) Label("Could go in your free time")
     free.forEach { f -> Fits(f, state, actions) }
     line.know?.let { k ->
-        Label("Good to know")
+        Label("New from Dana")
         k.titles.forEach { NowRowLayout(title = it, supporting = null, lines = 2, dense = true, leading = { IconCircle(Icons.Outlined.Info, circuitColors.accent) }, onClick = { actions.openKnow(k) }) }
     }
 }
@@ -273,7 +276,7 @@ private fun Needs(state: DayState, handlers: NowHandlers, live: LiveHandlers, ac
     }
     // The one tapped on takes the first's place; the first is open until then.
     val chosen = cards.cards.firstOrNull { it.id == state.pick } ?: cards.cards.firstOrNull()
-    chosen?.let { item -> key(item.id) { DayCard(item, state.drafts[item.id], open = true, handlers, Modifier.riseIn(item.id in fresh), holds = DayModel.holds(state.line, item.id)) } }
+    chosen?.let { item -> key(item.id) { if (item.loops.isNotEmpty()) People(item, DayModel.asking(state.line, item), actions) else DayCard(item, state.drafts[item.id], open = true, handlers, Modifier.riseIn(item.id in fresh), holds = DayModel.holds(state.line, item.id)) } }
     val after = cards.cards.filter { it !== chosen }
     if (after.isNotEmpty()) Label("After this")
     after.forEach { item ->
@@ -286,12 +289,16 @@ private fun Needs(state: DayState, handlers: NowHandlers, live: LiveHandlers, ac
     }
 }
 
+/** Who waits, by person: [loops] of the card, the others one tap away. */
+@Composable
+private fun People(item: NowItem, loops: List<Loop>, actions: DayActions) = WaitingOnDay(loops, more = loops.size < item.loops.size, actions.waiting)
+
 /** The cards that stopped asking, and the quieter suggestions. */
 @Composable
 private fun Waits(state: DayState, handlers: NowHandlers, actions: DayActions) {
     val cards = state.cards ?: return
     cards.rest.forEach { item ->
-        key(item.id) { DayCard(item, state.drafts[item.id], open = item.id == state.pick, handlers, onToggle = { handlers.open(item) }) }
+        key(item.id) { if (item.loops.isNotEmpty() && item.id == state.pick) People(item, item.loops, actions) else DayCard(item, state.drafts[item.id], open = item.id == state.pick, handlers, onToggle = { handlers.open(item) }) }
     }
     cards.quiet.forEach { q -> key(q.id) { QuietRow(q, actions) } }
 }

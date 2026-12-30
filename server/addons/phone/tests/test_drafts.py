@@ -507,7 +507,7 @@ async def main() -> None:
                 check("the user is told once, with the texts that a tap sends and nothing else", len(said) == 1 and said[0].title == "Answer Noa"
                       and data.get("answer") == {"loop_id": loop, "to": "Noa", "made_at": block["made_at"], "options": block["options"]}
                       and "Dentist with Tom" in data["text"] and "Yes: Yes, see you there" in data["text"], data)
-                pushed_as = {**data, "tag": "answer-l1", "answer": {**data["answer"], "loop_id": "l1", "made_at": "2026-12-05T11:30:00+00:00"}} if data else {}
+                pushed_as = {**data, "tag": "answer-l1", "open": "/loops/l1", "answer": {**data["answer"], "loop_id": "l1", "made_at": "2026-12-05T11:30:00+00:00"}} if data else {}
                 if os.environ.get("WRITE_WEB_FIXTURE"):
                     FIXTURE.write_text(json.dumps(pushed_as, ensure_ascii=False, indent=1) + "\n")
                 check("fixture: tests/fixtures/answer_push_web.json is this push, which the phone's tests read (WRITE_WEB_FIXTURE=1 rewrites it)",

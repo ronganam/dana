@@ -2,7 +2,7 @@
 
 For Robin (a paired phone) and Gal (none): where a kind goes and the user's own choice for it, with its Undo; one thing
 is one entry however often it is told; what needs them, counted once each, on the day and in the state their phone gets;
-what is good to know until it is seen; settled from anywhere; the state is sent once per change, and again when it did
+what is told quietly until it is seen; settled from anywhere; the state is sent once per change, and again when it did
 not arrive; several things as one message keep their own lanes; the two screens; the API, per user.
 
 Run: bin/test test_shade
@@ -115,16 +115,23 @@ async def test_lanes() -> None:
           and now_needs[0]["title"] == "Platform changed again" and now_needs[0]["rev"] == 2, now_needs)
     quiet = await tell(ROBIN, "You arrived", about="live.travel", lane=shade.KNOW, label="Trips")
     state = await shade.state(ROBIN)
-    check("good to know: in its own lane, never counted as something that needs them",
-          quiet["lane"] == "know" and "need" not in quiet and state["count"] == 1 and state["know"]["count"] == 1
-          and state["know"]["lines"][0]["title"] == "You arrived", state)
+    check("told quietly: a notification of its own, never counted as something that needs them",
+          quiet["lane"] == "know" and "need" not in quiet and state["count"] == 1
+          and [(n["title"], n["rev"]) for n in state["news"]] == [("You arrived", 1)] and state["news"][0]["open"].endswith(state["news"][0]["id"]), state)
+    quiet = await tell(ROBIN, "Session ended", about="live.phone", lane=shade.LOG, label="Sessions")
+    check("only in Dana: no notification on any device, there to look back on", quiet["lane"] == "know"
+          and len((await shade.state(ROBIN))["news"]) == 1 and shade.known(ROBIN)["count"] == 1
+          and any(n["title"] == "Session ended" for n in shade.notes(ROBIN, open_only=False)), quiet)
+    await tell(ROBIN, "Trains", text="**Two** trains:\n- 19:27 [platform 2](https://x.y)", about="live.watches", lane=shade.KNOW)
+    check("its words are plain: a notification draws no Markdown",
+          [n["text"] for n in (await shade.state(ROBIN))["news"] if n["title"] == "Trains"] == ["Two trains:\n• 19:27 platform 2"])
     carded = await tell(ROBIN, "Reply to Maya", about="phone.loop_due", card="loop:9")
     check("about something Now has a card for: named, no entry of its own", carded["need"] == "loop:9" and len(await needs(ROBIN)) == 1, carded)
     check("a message in no lane is as before", "lane" not in await tell(ROBIN, "x", about="", lane=""))
     check("none of it is Gal's", (await shade.state(GAL))["count"] == 0 and not shade.notes(GAL))
     later(hours=25)
     state = await shade.state(ROBIN)
-    check("a day later nothing of it counts any more", state["count"] == 0 and state["know"]["count"] == 0, state)
+    check("a day later nothing of it counts any more", state["count"] == 0 and not state["news"], state)
     await tell(ROBIN, "Leave now", hours=1)
     later(hours=2)
     check("what counts for an hour is gone after two", not await needs(ROBIN))
@@ -136,7 +143,7 @@ async def test_choice() -> None:
     with users.acting_as(ROBIN):
         undo_id = shade.choose(ROBIN, {"watch.1": shade.KNOW})
     got = await tell(ROBIN, "Platform changed twice")
-    check("moved to good to know: the next one is", got["lane"] == "know" and "need" not in got, got)
+    check("moved to the quiet ones: the next one is", got["lane"] == "know" and "need" not in got, got)
     check("choosing what it is already changes nothing", shade.choose(ROBIN, {"watch.1": shade.KNOW}) is None)
     shade.choose(ROBIN, {"watch.1": shade.OFF})
     before = len(PUSHED)
@@ -216,9 +223,9 @@ async def test_settled() -> None:
     fresh_note = await tell(ROBIN, "Again", tag="w1")
     check("told again after that: a new entry", fresh_note["need"] != got["need"])
     await tell(ROBIN, "Arrived", about="live.travel", lane=shade.KNOW)
-    ids = (await shade.state(ROBIN))["know"]["ids"]
-    check("seen: counted once, and only what is good to know", shade.seen(ROBIN, [*ids, fresh_note["need"].split(":")[1]]) == 1
-          and (await shade.state(ROBIN))["know"]["count"] == 0 and len(await needs(ROBIN)) == 1)
+    ids = shade.known(ROBIN)["ids"]
+    check("seen: counted once, and never what asks for them", shade.seen(ROBIN, [*ids, fresh_note["need"].split(":")[1]]) == 1
+          and not (await shade.state(ROBIN))["news"] and len(await needs(ROBIN)) == 1)
     check("what was seen is still there to look back on", any(n["title"] == "Arrived" for n in shade.notes(ROBIN, open_only=False)))
 
 
@@ -283,6 +290,11 @@ async def test_failed_ends() -> None:
     for key, told in (("a", False), ("b", True)):
         await live.start(ROBIN, watches, key, live.Activity(title="Runs"))
         await live.end(ROBIN, watches, key, live.Final(f"Failed {key}", tone="bad", told=told))
+    for key, news in (("c", ""), ("d", "**Two** parcels")):
+        await live.start(ROBIN, watches, key, live.Activity(title="Runs"))
+        await live.end(ROBIN, watches, key, live.Final(f"Ended {key}", news=news))
+    check("what an end brought is told quietly; that it only ended is kept in Dana",
+          [(n["title"], n["text"]) for n in shade.news(ROBIN)] == [("Ended d", "Two parcels")])
     check("how something failed is told once: not beside what its add-on says itself", [n["title"] for n in await needs(ROBIN)] == ["Failed a"])
 
 
@@ -309,13 +321,13 @@ async def test_screens() -> None:
     await tell(ROBIN, "You arrived", about="live.travel", lane=shade.KNOW, label="Trips", open="/screens/travel/leave")
     page = await screens.render(ROBIN, "essentials", "told", {})
     rows = [r for s in page["sections"] for r in s.get("rows") or []]
-    check("Good to know: what they were told, new, but not what still needs them",
+    check("What Dana told you: new, but not what still needs them",
           [r["title"] for r in rows][:1] == ["You arrived"] and "New" in json.dumps(rows[0]) and "Platform changed" not in json.dumps(page), page)
-    check("reading it marks nothing: a client reads screens ahead", (await shade.state(ROBIN))["know"]["count"] == 1)
+    check("reading it marks nothing: a client reads screens ahead", shade.known(ROBIN)["count"] == 1)
     with users.acting_as(ROBIN):
         await screens.act(ROBIN, addon="essentials", action="told_seen", args={})
     page = await screens.render(ROBIN, "essentials", "told", {})
-    check("Mark all as seen", (await shade.state(ROBIN))["know"]["count"] == 0 and not page.get("primary"), page)
+    check("Mark all as seen", shade.known(ROBIN)["count"] == 0 and not page.get("primary"), page)
     await now_screen.act(ROBIN, got["need"], "done", {})
     page = json.dumps(await screens.render(ROBIN, "essentials", "told", {}))
     check("what needed them and is settled stays to look back on", "Platform changed" in page)
@@ -328,12 +340,12 @@ async def test_screens() -> None:
         refused = e.status
     check("not for Gal", refused == 404)
     where = await screens.render(ROBIN, "essentials", "told_where", {})
-    check("the menu: the three groups, each kind in its own", [s["title"] for s in where["sections"]] == list(shade.LANES.values())
+    check("the menu: the groups, each kind in its own", [s["title"] for s in where["sections"]] == list(shade.LANES.values())
           and "Train to work" in json.dumps(where["sections"][0]) and "Trips" in json.dumps(where["sections"][1]), where)
     with users.acting_as(ROBIN):
         done = await screens.act(ROBIN, addon="essentials", action="told_move", args={"kind": "watch.1", "lane": "off"})
     where = await screens.render(ROBIN, "essentials", "told_where", {})
-    check("moved, with an Undo, and it says where it was", (done.get("undo_id") or done.get("undo")) and "Train to work" in json.dumps(where["sections"][2])
+    check("moved, with an Undo, and it says where it was", (done.get("undo_id") or done.get("undo")) and "Train to work" in json.dumps(where["sections"][3])
           and "You moved it from Needs you" in json.dumps(where), done)
 
 
@@ -348,11 +360,12 @@ async def test_api() -> None:
     auth = {u.id: {"Authorization": f"Bearer {users.issue_token(u.id, 'test')[0]}"} for u in (ROBIN, GAL)}
     async with TestClient(TestServer(app)) as client:
         body = await (await client.get("/api/shade", headers=auth[ROBIN.id])).json()
-        check("GET /api/shade: the count, what needs them, what is good to know", body["count"] == 1 == len(body["needs"])
-              and body["know"]["count"] == 2 == len(body["know"]["ids"]) and body["know"]["open"] == shade.SCREEN, body)
-        r = await client.post("/api/shade/seen", json={"ids": body["know"]["ids"]}, headers=auth[GAL.id])
+        check("GET /api/shade: the count, what needs them, what is told quietly", body["count"] == 1 == len(body["needs"])
+              and len(body["news"]) == 2, body)
+        ids = [n["id"] for n in body["news"]]
+        r = await client.post("/api/shade/seen", json={"ids": ids}, headers=auth[GAL.id])
         check("another user's ids: none of them", r.status == 200 and (await r.json())["count"] == 0)
-        r = await client.post("/api/shade/seen", json={"ids": body["know"]["ids"]}, headers=auth[ROBIN.id])
+        r = await client.post("/api/shade/seen", json={"ids": ids}, headers=auth[ROBIN.id])
         check("seen: both", (await r.json())["count"] == 2)
         r = await client.post("/api/shade/seen", json={"ids": "all"}, headers=auth[ROBIN.id])
         check("ids that are no list: 400", r.status == 400)
@@ -364,13 +377,14 @@ def fixture() -> None:
     data = {"at": "2030-01-01T10:00:00+00:00", "count": 5, "needs": [
         {"key": "task:7", "card": "task:7", "title": "Water the plants", "text": "Due 10:00", "open": "/", "tag": "reminder-7",
          "acts": [{"id": "task:7", "action": "done", "label": "Done"}]},
-        {"key": "loop:3", "card": "loops", "title": "Answer Maya", "text": "Are you coming on Friday?", "open": "/", "tag": "answer-3"},
+        {"key": "loop:3", "card": "loops", "title": "Answer Maya", "text": "Are you coming on Friday?", "open": "/loops/3", "tag": "answer-3"},
         {"key": "loop:4", "card": "loops", "title": "Call back Gal", "text": "Missed call at 09:40", "open": "/", "phone": "+10000000000"},
         {"key": "note:abc", "card": "note:abc", "title": "Your train changed platform", "text": "The 17:59 leaves from platform 3",
          "open": "/", "tag": "watch-1", "rev": 2, "acts": [{"id": "note:abc@2", "action": "done", "label": "Got it"}]},
         {"key": "notif:n1", "card": "notif:n1", "title": "Reply to Noa", "text": "Chat", "open": "/", "elsewhere": True}],
-        "know": {"count": 2, "ids": ["k1", "k2"], "open": shade.SCREEN, "lines": [
-            {"title": "Arrived at Work", "text": ""}, {"title": "Coding session finished", "text": "Tests pass", "open": "/"}]}}
+        "news": [
+            {"id": "k1", "rev": 1, "at": "2030-01-01T09:00:00+00:00", "title": "Trains to Oak Street", "text": "19:27 from platform 2, 17 min late", "open": "/chat/watch-1"},
+            {"id": "k2", "rev": 2, "at": "2030-01-01T08:00:00+00:00", "title": "Maya: voice message", "text": "I'm leaving now", "open": f"{shade.SCREEN}_one?id=k2"}]}
     if os.environ.get("WRITE_WEB_FIXTURE"):
         FIXTURE.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
     check("the Android app's fixture is this state", json.loads(FIXTURE.read_text()) == data)

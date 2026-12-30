@@ -69,6 +69,11 @@ def attach(user: User, chat: str, transcript: str, only: Optional[Iterable[str]]
     return pick["id"]
 
 
+def ref(chat_id: str) -> str:
+    """What the notification of a chat's voice message is about: it goes when the user writes there."""
+    return f"voice:{chat_id}" if chat_id else ""
+
+
 async def on_message(user: User, data: Mapping[str, Any]) -> Optional[str]:
     """The ``whatsapp.message.received`` handler for voice notes: the transcript
     on its Inbox row (now or when the row arrives) and in one phone
@@ -83,8 +88,8 @@ async def on_message(user: User, data: Mapping[str, Any]) -> Optional[str]:
         waiting = [p for p in _pending.get(user.id, []) if time.monotonic() - p["at"] < PENDING_SECONDS]
         waiting.append({"message_id": message_id, "chat": chat, "transcript": transcript, "at": time.monotonic()})
         _pending[user.id] = waiting
-    title, tag = f"🎙️ {chat or 'WhatsApp voice'}", f"wa_voice_{message_id}"
-    to = shade.route(user, about="phone.voice", label="What a voice message says", hours=12,
+    title, tag = f"{chat}: voice message" if chat else "Voice message", f"wa_voice_{message_id}"
+    to = shade.route(user, about="phone.voice", label="What a voice message says", hours=12, ref=ref(str(data.get("chat_id") or "")),
                      data={"title": title, "text": transcript, "tag": tag})
     if to.lane != shade.OFF:
         await push.notify(user, title, transcript, tag=tag, channel="messages", wait_while_asleep=True, lane=to.lane, need=to.need)

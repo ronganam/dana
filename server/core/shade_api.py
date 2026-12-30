@@ -1,7 +1,7 @@
 """The state of the user's notifications (core/shade.py, docs/shade.md):
 
-- ``GET /api/shade`` → ``{at, count, needs, know, more?, partial?}``: what the ``shade`` event carries
-- ``POST /api/shade/seen {ids}`` → ``{ok, count}``: the caller saw these good-to-know things
+- ``GET /api/shade`` → ``{at, count, needs, news, more?, partial?}``: what the ``shade`` event carries
+- ``POST /api/shade/seen {ids}`` → ``{ok, count}``: the caller saw these quiet ones
 """
 
 from aiohttp import web
@@ -12,7 +12,7 @@ from core.same_origin import json_body
 
 
 async def state_api(request: web.Request) -> web.Response:
-    """GET /api/shade — what needs the caller and what is good to know."""
+    """GET /api/shade — what needs the caller and what is told quietly."""
     return web.json_response(await shade.state(request_user(request)))
 
 

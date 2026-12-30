@@ -149,7 +149,9 @@ internal data class NowItemWire(
     val notification: NowNotificationWire? = null,
     val blocks: LenientList<NowBlockWire> = emptyList(),
     /** An approval's card: only who asks is read here (the blocks carry its words). */
-    val card: NowCardWire? = null
+    val card: NowCardWire? = null,
+    /** On the card of who waits: each loop as `/api/loops` gives it. */
+    val loops: LenientList<LoopWire> = emptyList()
 ) {
     fun toModel(): NowItem? = id?.let {
         NowItem(
@@ -157,7 +159,7 @@ internal data class NowItemWire(
             why = why?.takeIf { it.isNotBlank() } ?: asked?.trim()?.takeIf { it.isNotEmpty() }?.let { "You asked: ${io.github.ronganam.dana.ui.components.quoted(it)}" }.orEmpty(),
             primary = primary?.toModel(), secondary = secondary.mapNotNull { a -> a.toModel() }, schedulable = schedulable,
             ref = ref?.toModel(), notification = notification?.toModel(), blocks = blocks.map { b -> b.toModel() },
-            asker = card?.asker?.trim().orEmpty()
+            asker = card?.asker?.trim().orEmpty(), loops = loops.mapNotNull { l -> l.toModel() }
         )
     }
 }

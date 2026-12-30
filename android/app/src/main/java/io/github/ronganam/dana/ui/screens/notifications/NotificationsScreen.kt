@@ -302,7 +302,7 @@ private fun LazyListScope.inboxView(state: InboxState, selectedId: String?, sele
                         actions.setView(InboxModel.View.TO_CLEAR)
                     } else {
                         val l = state.loops!!
-                        LinkRow("Open loops", loopsLine(l), Icons.Outlined.Autorenew, warm = l.waitingOnMe > 0) { actions.openLoops?.invoke() }
+                        LinkRow("Waiting", loopsLine(l), Icons.Outlined.Autorenew, warm = l.waitingOnMe > 0) { actions.openLoops?.invoke() }
                     }
                 }
             }
@@ -311,9 +311,9 @@ private fun LazyListScope.inboxView(state: InboxState, selectedId: String?, sele
 }
 
 private fun loopsLine(l: LoopCounts): String = listOfNotNull(
-    l.waitingOnMe.takeIf { it > 0 }?.let { "$it waiting on you" },
+    l.waitingOnMe.takeIf { it > 0 }?.let { "$it on you" },
     l.waitingOnThem.takeIf { it > 0 }?.let { "$it on others" }
-).joinToString(" · ").ifEmpty { "Nothing open" }
+).joinToString(" · ").ifEmpty { "Nobody is waiting" }
 
 /** What Dana suggests, a group of its own: the first three, then "Show n more". */
 private fun LazyListScope.suggestionRows(list: List<CallSuggestion>, state: InboxState, selected: String?, now: Long, actions: InboxActions, modifier: Modifier) {

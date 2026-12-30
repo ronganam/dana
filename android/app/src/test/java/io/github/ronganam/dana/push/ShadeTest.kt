@@ -24,8 +24,10 @@ class ShadeTest {
         assertEquals("+10000000000", state.needs[2].phone)
         assertEquals(2, state.needs[3].rev)
         assertTrue(state.needs[4].elsewhere)
-        assertEquals(listOf("k1", "k2"), state.know.ids)
-        assertEquals("Arrived at Work", state.know.lines.first().title)
+        assertEquals("Trains to Oak Street", state.news.first().title)
+        assertTrue(ShadeState.millis(state.news.first().at) > 0)
+        assertEquals("nowhere of its own to open: its card on the Day", "/now/note:abc", state.needs[3].place)
+        assertEquals("/loops/3", state.needs[1].place)
         assertTrue(state.atMs > 0)
     }
 
@@ -36,6 +38,19 @@ class ShadeTest {
         assertTrue(steps.cancel.isEmpty())
         // The same state again draws nothing: also not what the user swiped away.
         assertTrue(ShadePlan.of(state, emptyList(), steps.shown, draw = true).post.isEmpty())
+    }
+
+    @Test
+    fun `a quiet notification is drawn once for each telling and goes with its news`() {
+        fun n(id: String, rev: Int = 1) = ShadeNews(id, rev, AT, id)
+        val first = ShadePlan.news(listOf(n("a"), n("b")), emptySet(), emptyMap(), draw = true)
+        assertEquals(listOf("a", "b"), first.post.map { it.id })
+        // "a" was swiped away and "b" told again; "c" is over.
+        val next = ShadePlan.news(listOf(n("a"), n("b", 2)), setOf("b", "c"), first.shown, draw = true)
+        assertEquals(listOf("b"), next.post.map { it.id })
+        assertEquals(listOf("c"), next.cancel)
+        // Dana is on the screen: nothing is drawn, nor counted as drawn.
+        assertEquals(ShadePlan.NewsSteps(emptyList(), emptyList(), emptyMap()), ShadePlan.news(listOf(n("a")), emptySet(), emptyMap(), draw = false))
     }
 
     @Test

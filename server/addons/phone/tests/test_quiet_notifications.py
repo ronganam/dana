@@ -312,7 +312,7 @@ async def test_voice(client: TestClient) -> None:
           and item.get("transcript") == "Running late, start without me", item)
     check("voice: good to know, no sound", lanes == [("know", "")], lanes)
     check("voice: one phone notification, tagged by the message, waiting while Ann sleeps",
-          sent == [(ANN.id, "🎙️ Gal", "Running late, start without me", "wa_voice_m1", True)], sent)
+          sent == [(ANN.id, "Gal: voice message", "Running late, start without me", "wa_voice_m1", True)], sent)
     with patch.object(push, "notify", fake_notify):
         got = await voice.on_message(ANN, {"message_id": "m2", "chat": "Noa", "transcript": "Call me back"})
     check("voice: the row not there yet → the transcript waits", got is None)

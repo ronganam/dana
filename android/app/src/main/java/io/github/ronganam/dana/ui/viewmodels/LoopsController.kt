@@ -1,22 +1,26 @@
 package io.github.ronganam.dana.ui.viewmodels
 
+import io.github.ronganam.dana.data.models.DraftAnswer
 import io.github.ronganam.dana.data.models.Loop
 import io.github.ronganam.dana.data.models.LoopCounts
 import io.github.ronganam.dana.data.network.UndoOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The Open loops views, in the web's order and words (server `addons/phone/web/loops.js`). */
-enum class LoopView(val label: String, val state: String, val direction: String?, val empty: String) {
-    ON_ME("Waiting on you", "open", "waiting_on_me", "Nothing is waiting on you."),
-    ON_THEM("Waiting on them", "open", "waiting_on_them", "You're not waiting on anyone."),
-    SNOOZED("Snoozed", "snoozed", null, "Nothing snoozed."),
-    DONE("Done", "done", null, "Nothing done yet."),
-    DISMISSED("Dismissed", "dismissed", null, "Nothing dismissed.");
+/** The views of Waiting, in the web's words (server `addons/phone/web/loops.js`): the two open ones, then what is put off or over. */
+enum class LoopView(val label: String, val state: String, val empty: String) {
+    ON_ME("On you", "open", "Nobody is waiting for you."),
+    ON_THEM("On others", "open", "You're not waiting for anyone."),
+    SNOOZED("Put off", "snoozed", "Nothing put off."),
+    DONE("Done", "done", "Nothing done yet."),
+    DISMISSED("Not followed", "dismissed", "Nothing here.");
+
+    val closed: Boolean get() = state != "open"
 
     fun count(c: LoopCounts): Int = when (this) {
         ON_ME -> c.waitingOnMe
@@ -25,21 +29,26 @@ enum class LoopView(val label: String, val state: String, val direction: String?
         DONE -> c.done
         DISMISSED -> c.dismissed
     }
+
+    companion object {
+        val OPEN = entries.filter { !it.closed }
+        val CLOSED = entries.filter { it.closed }
+    }
 }
 
 /**
- * Open loops (Library → Open loops, route "loops"; server docs/notifications.md →
- * "Open loops"): `GET /api/loops` per view, `POST /api/loops/{id}/act` for
- * Done / Snooze / Not done yet / Dismiss / Back to open, each optimistic
- * (the row leaves the view at once) with the server's Undo.
+ * Waiting (route "loops"; server docs/notifications.md → "Open loops"):
+ * `GET /api/loops` per state, `POST /api/loops/{id}/act` for Done / Tomorrow /
+ * Not yet / Not followed / back to open, each optimistic (it leaves the screen
+ * at once, here and on the Day) with the server's Undo. [onActed]: the server changed one.
  */
-class LoopsController(private val ctx: ControllerContext) {
+class LoopsController(private val ctx: ControllerContext, private val onActed: () -> Unit = {}) {
 
     private val _view = MutableStateFlow(LoopView.ON_ME)
     val view: StateFlow<LoopView> = _view.asStateFlow()
 
     private val _loops = MutableStateFlow<List<Loop>?>(null)
-    /** The open view's loops (null while the first load runs). */
+    /** The loops of the view's state: both directions of the open ones (null while the first load runs). */
     val loops: StateFlow<List<Loop>?> = _loops.asStateFlow()
 
     private val _counts = MutableStateFlow(LoopCounts())
@@ -48,14 +57,32 @@ class LoopsController(private val ctx: ControllerContext) {
     private val _failed = MutableStateFlow(false)
     val failed: StateFlow<Boolean> = _failed.asStateFlow()
 
-    private var loadJob: Job? = null
-    private var picked = false
+    private val _acted = MutableStateFlow<Set<String>>(emptySet())
+    /** Closed or put off here, until every list was read again. */
+    val acted: StateFlow<Set<String>> = _acted.asStateFlow()
 
-    /** Show [view] (the first open picks "Waiting on them" when nothing waits on the user). */
+    private val _writing = MutableStateFlow<Set<String>>(emptySet())
+    /** The loops Dana writes an answer for, asked by "Suggest a reply". */
+    val writing: StateFlow<Set<String>> = _writing.asStateFlow()
+
+    private var loadJob: Job? = null
+    /** Which open view to show is still Dana's to choose. */
+    private var free = true
+    private var focus: String? = null
+
+    /** The screen opened, at the loop [focus] when a link named one. */
+    fun open(focus: String?) {
+        this.focus = focus
+        free = true
+        if (_view.value.closed) { _view.value = LoopView.ON_ME; _loops.value = null }
+        fetch()
+    }
+
     fun select(view: LoopView) {
-        picked = true
-        if (_view.value == view && _loops.value != null) return
+        free = false
+        val same = view.state == _view.value.state && _loops.value != null
         _view.value = view
+        if (same) return
         _loops.value = null
         fetch()
     }
@@ -64,43 +91,56 @@ class LoopsController(private val ctx: ControllerContext) {
         val v = _view.value
         loadJob?.cancel()
         loadJob = ctx.scope.launch {
-            val page = ctx.load("Loops") { ctx.api.loops.list(v.state, v.direction) }
+            val page = ctx.load("Loops") { ctx.api.loops.list(v.state) }
             if (page == null) { _failed.value = true; return@launch }
             _failed.value = false
             _counts.value = page.counts
-            if (!picked && v == LoopView.ON_ME && page.loops.isEmpty() && page.counts.waitingOnThem > 0) {
-                picked = true
-                _view.value = LoopView.ON_THEM
-                fetch()
-                return@launch
-            }
-            if (_view.value == v) _loops.value = page.loops
+            if (_view.value.state != v.state) return@launch
+            _loops.value = page.loops
+            if (free && !v.closed) place(page.loops)
         }
+    }
+
+    /** The view with the loop a link named, else the one that holds something. */
+    private fun place(open: List<Loop>) {
+        val wanted = focus
+        val at = open.firstOrNull { it.id == wanted }
+        if (wanted != null && at == null) ctx.messages.post("That one is closed already")
+        focus = null
+        free = false
+        _view.value = if (at?.onMe ?: (open.isEmpty() || open.any { it.onMe })) LoopView.ON_ME else LoopView.ON_THEM
     }
 
     /** [action]: done | dismiss | snooze | restore | keep; [minutes] for a snooze (tomorrow 08:00 without). */
     fun act(loop: Loop, action: String, minutes: Int? = null) {
-        val before = _loops.value
         val counts = _counts.value
-        _loops.value = before?.filterNot { it.id == loop.id }
+        val before = _loops.value
+        if (action == "keep") _loops.value = before?.map { if (it.id == loop.id) it.copy(proposal = null) else it }
+        else if (loop.state == "open") _acted.value += loop.id
+        else _loops.value = before?.filterNot { it.id == loop.id }
         _counts.value = LoopMath.afterAct(counts, loop, action)
         ctx.scope.launch {
             try {
                 val r = ctx.api.loops.act(loop.id, action, minutes)
                 val undoId = r.undoId
-                if (undoId != null) ctx.messages.postUndoable(r.message, onUndo = { undo(undoId) }) else ctx.messages.post(r.message)
+                if (undoId != null) ctx.messages.postUndoable(r.message, onUndo = { undo(loop.id, undoId) }) else ctx.messages.post(r.message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                _acted.value -= loop.id
                 _loops.value = before
                 _counts.value = counts
                 ctx.messages.post("Couldn't change it: ${e.message ?: ctx.texts.reason(e)}")
             }
             fetch()
+            onActed()
+            // By then the lists no longer hold it; put off, it may come back later.
+            delay(SETTLED_MS)
+            _acted.value -= loop.id
         }
     }
 
-    private fun undo(undoId: String) {
+    private fun undo(id: String, undoId: String) {
         ctx.scope.launch {
             try {
                 if (ctx.api.now.undo(undoId) == UndoOutcome.TOO_LATE) ctx.messages.post("Too late to undo that")
@@ -109,7 +149,28 @@ class LoopsController(private val ctx: ControllerContext) {
             } catch (e: Exception) {
                 ctx.messages.post("Couldn't undo: ${e.message ?: ctx.texts.reason(e)}")
             }
+            _acted.value -= id
             fetch()
+            onActed()
+        }
+    }
+
+    /** Have Dana write an answer to a question that has none. */
+    fun suggest(loop: Loop) {
+        if (loop.id in _writing.value) return
+        _writing.value += loop.id
+        ctx.scope.launch {
+            try {
+                (ctx.api.now.redraft(loop.cardId, loop.id) as? DraftAnswer.Answered)?.let { ctx.messages.post(it.sentence) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post(e.message ?: ctx.texts.reason(e))
+            } finally {
+                _writing.value -= loop.id
+            }
+            fetch()
+            onActed()
         }
     }
 
@@ -117,12 +178,19 @@ class LoopsController(private val ctx: ControllerContext) {
     fun forget() {
         _loops.value = null
         _counts.value = LoopCounts()
-        picked = false
+        _acted.value = emptySet()
+        _writing.value = emptySet()
+        free = true
+        focus = null
         _view.value = LoopView.ON_ME
+    }
+
+    private companion object {
+        const val SETTLED_MS = 10_000L
     }
 }
 
-/** Pure parts of the Loops screen (tested). */
+/** Pure parts of Waiting's closed views (tested). */
 object LoopMath {
 
     /** The counts right after [action] on [loop], before the server answers. */
@@ -147,9 +215,6 @@ object LoopMath {
             else -> n
         }
     }
-
-    /** A row's one visible action: Done for an open (or snoozed) loop, Restore for a closed one (the web's pill). */
-    fun primary(loop: Loop): Pair<String, String> = if (loop.isOpen) "done" to "Done" else "restore" to "Restore"
 
     private val CLOSED_BY = mapOf("you" to "by you", "reply" to "you replied", "call" to "you spoke", "expired" to "expired")
 

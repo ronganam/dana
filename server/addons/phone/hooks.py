@@ -47,7 +47,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import cards, clock, devices, live, users
+from core import cards, clock, devices, live, shade, users
 from core.addons import BriefingContext, Check, ContextRequest, Fix, Hit, LearnItem, Section, helpers, hours, minutes
 from core.db import connection
 from core.notify import Message
@@ -191,6 +191,7 @@ def _own_whatsapp(user: User, data: Dict[str, Any]) -> None:
     if data.get("from_me"):
         loops.on_own_message(user, str(data.get("chat") or ""), str(data.get("chat_id") or ""),
                              data.get("chat_kind") != "person", at=data.get("at"))
+        shade.settle(user, ref=notification_voice.ref(str(data.get("chat_id") or "")))
 
 
 @addon.on("whatsapp.message.received")

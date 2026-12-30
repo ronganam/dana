@@ -179,11 +179,13 @@
 
   // ---------- Loops ----------
 
+  // The two open views, then what was put off or is over (the phone app's words: LoopView in LoopsController.kt).
   const LOOP_VIEWS = [
-    { id: "open", label: "Open", state: "open" },
-    { id: "snoozed", label: "Snoozed", state: "snoozed", count: "snoozed" },
-    { id: "done", label: "Done", state: "done", count: "done" },
-    { id: "dismissed", label: "Dismissed", state: "dismissed", count: "dismissed" },
+    { id: "me", label: "On you", state: "open", count: "waiting_on_me", empty: "Nobody is waiting for you." },
+    { id: "them", label: "On others", state: "open", count: "waiting_on_them", empty: "You're not waiting for anyone." },
+    { id: "snoozed", label: "Put off", state: "snoozed", count: "snoozed", empty: "Nothing put off." },
+    { id: "done", label: "Done", state: "done", count: "done", empty: "Nothing done yet." },
+    { id: "dismissed", label: "Not followed", state: "dismissed", count: "dismissed", empty: "Nothing here." },
   ];
   const CLOSED_BY = { you: "Closed by you", reply: "You replied", call: "You spoke", expired: "Expired" };
 
@@ -198,23 +200,36 @@
     return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
   }
 
-  /** The open view's sections: Waiting on you, then Waiting on them (each only when it holds something);
-   *  the closed views one section. */
-  function loopSections(loops, view) {
-    const list = Array.isArray(loops) ? loops : [];
-    if (view && view !== "open") {
-      const v = LOOP_VIEWS.find((x) => x.id === view);
-      return list.length ? [{ key: view, title: v ? v.label : view, loops: list }] : [];
-    }
-    const me = list.filter((l) => l.direction === "waiting_on_me");
-    const them = list.filter((l) => l.direction !== "waiting_on_me");
-    const out = [];
-    if (me.length) out.push({ key: "me", title: "Waiting on you", loops: me });
-    if (them.length) out.push({ key: "them", title: "Waiting on them", loops: them });
-    return out;
+  /** What an open thing is: a "message" to answer, a "missed" call, or a "promise" one of the two made. */
+  function loopKind(l) {
+    if (l.source === "missed_call") return "missed";
+    return l.direction === "waiting_on_me" && l.source !== "call" && l.detail ? "message" : "promise";
   }
 
-  /** A loop's supporting line: who · app · calls · age · due · back when · how it closed · "<why> — done?". */
+  /** `loops` of one open view by person, in the order they came; the person of `focus` first, and that thing first of
+   *  theirs: [{key, name, person_id, phone, chat (their WhatsApp link), loops}]. */
+  function loopPeople(loops, view, focus) {
+    const mine = (loops || []).filter((l) => (l.direction === "waiting_on_me") === (view === "me"));
+    const people = new Map();
+    for (const l of [...mine.filter((x) => x.id === focus), ...mine.filter((x) => x.id !== focus)]) {
+      const key = l.person_id || String(l.who || "").trim().toLowerCase() || l.id;
+      const p = people.get(key) || { key, name: l.who || l.app || l.title, person_id: null, phone: "", chat: "", loops: [] };
+      p.loops.push(l);
+      p.person_id = p.person_id || l.person_id || null;
+      p.phone = p.phone || l.phone || "";
+      if (!p.chat && l.app === "WhatsApp" && l.phone) p.chat = `https://wa.me/${l.phone.replace(/\D/g, "")}`;
+      people.set(key, p);
+    }
+    return [...people.values()];
+  }
+
+  /** Where one thing came from and when: "WhatsApp · 3 h ago", "2 missed calls · 3 h ago", "From your call · 2 days ago · due today". */
+  function loopFrom(l, nowMs) {
+    const from = l.source === "missed_call" ? (l.count > 1 ? `${l.count} missed calls` : "Missed call") : l.source === "call" ? "From your call" : l.app;
+    return [from, ago(l.opened_at, nowMs), l.deadline ? `due ${dateLabel(l.deadline, nowMs)}` : ""].filter(Boolean).join(" · ");
+  }
+
+  /** A closed loop's supporting line: who · app · calls · age · due · back when · how it closed. */
   function loopLine(l, nowMs) {
     const bits = [];
     if (l.who && !String(l.title || "").includes(l.who)) bits.push(l.who);
@@ -224,17 +239,16 @@
     if (l.deadline) bits.push(`due ${dateLabel(l.deadline, nowMs)}`);
     if (l.state === "snoozed" && l.snoozed_until) bits.push(`back ${whenLabel(l.snoozed_until, nowMs)}`);
     if ((l.state === "done" || l.state === "dismissed") && l.closed_by) bits.push(CLOSED_BY[l.closed_by] || l.closed_by);
-    if (l.proposal) bits.push(`${l.proposal} — done?`);
     return bits.filter(Boolean).join(" · ");
   }
 
-  /** The Loops page's supporting line: "2 waiting on you · 1 on others", or "Nothing open". */
+  /** Messages' line about who waits: "2 on you · 1 on others", or "Nobody is waiting". */
   function loopKicker(counts) {
     const c = counts || {};
     const bits = [];
-    if (c.waiting_on_me) bits.push(`${c.waiting_on_me} waiting on you`);
+    if (c.waiting_on_me) bits.push(`${c.waiting_on_me} on you`);
     if (c.waiting_on_them) bits.push(`${c.waiting_on_them} on others`);
-    return bits.join(" · ") || "Nothing open";
+    return bits.join(" · ") || "Nobody is waiting";
   }
 
   /** The conversation's earlier messages: those the notification itself doesn't say (the server cuts long ones with "…"). */
@@ -255,7 +269,7 @@
 
   globalThis.DanaInboxCore = {
     VIEWS, viewId, hue, nameHue, initials, appName, rowText, parts, timeLabel, whenLabel, dateLabel,
-    sections, byApp, order, kicker, LOOP_VIEWS, ago, loopSections, loopLine, loopKicker,
+    sections, byApp, order, kicker, LOOP_VIEWS, ago, loopKind, loopPeople, loopFrom, loopLine, loopKicker,
     earlier, replyView,
   };
 })();

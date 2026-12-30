@@ -200,7 +200,7 @@ nothing here. `DanaNow.lineView` resolves the line to the cards; a server withou
 - **Pages**: one `[data-body]` per quiet line (`needs`, `wait`, `going`, `earlier`, `tomorrow`, `anytime`, `someday`, `home`) and `own` for a block or a
   free time (`trackPageHtml`); `dayOpen(page)`.
 - **A prepared answer** (`static/app-draft.js`, a `draft` block: `docs/now.md`): `DanaDraft.html(block)` draws it on
-  a card and on the Open loops page (`api.draft`), shows what the user has that day and what is missing, keeps what the user typed by question whatever is redrawn around
+  a card and on the Waiting page (`api.draft`), shows what the user has that day and what is missing, keeps what the user typed by question whatever is redrawn around
   it, sends, and tells the host with the document's `dana:draft` event. A card that has one comes with its details
   open. While the user types in it, a refresh that did not change it leaves the card alone.
 - **Dana suggests** (`static/app-ideas.js`, `static/ideas.css`, `line.ideas`: `docs/looks.md`): one row after what needs the user (`#day-suggests`: the
@@ -372,7 +372,7 @@ whose `open` is a Dana path (`/jobs/12`) opens it (`notifications.js`, `DanaNoti
 
 Their pages belong to their add-ons and are described there: Reminders in `docs/tasks-and-triggers.md` ("Web"),
 Messages (the phone's notifications: Waiting for you, a person's message that needs an answer; Worth knowing, the other
-asks and what Dana suggests; Everything else), its Board view and Open loops in `docs/notifications.md`. Both follow the same patterns: sections and
+asks and what Dana suggests; Everything else), its Board view and Waiting in `docs/notifications.md`. Both follow the same patterns: sections and
 groups of joined rows, one visible action per row plus ⋯, chips that become a dropdown below 600 px, every change
 a snackbar with Undo. The Board is a desktop view (from 840 px; narrower it opens the list).
 

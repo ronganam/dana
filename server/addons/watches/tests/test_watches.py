@@ -1465,8 +1465,8 @@ async def test_sessions() -> None:
           second["status"] == "skipped" and second["detail"].startswith("nothing new: The courier's SMS is about the same")
           and "reply" not in second, second)
     mine = [c for c in live.listed(BOB) if c.addon == "watches" and base in c.key]
-    check("it ends silently: the first run's live activity ends with Done, the second is gone with no final or notice",
-          [c.final.title for c in mine if c.final] == ["Done"] and len(mine) == 1
+    check("it ends silently: the first run's live activity ends with what it found, the second is gone with no final or notice",
+          [c.final.title for c in mine if c.final] == ["Parcel waiting"] and len(mine) == 1
           and not [m for _, m in SENT if m.kind != "live"], mine)
     check("the pipeline and the trace show it",
           any(p["stage"] == "action" and p["result"] == "nothing_new" for p in pipeline.recent(BOB.id))

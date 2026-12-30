@@ -182,6 +182,11 @@ def _row(conn, user: User, loop_id: str) -> Optional[Dict[str, Any]]:
     return dict(r) if r else None
 
 
+def path(loop_id: str) -> str:
+    """Where one loop opens inside Dana: the Waiting page, at it."""
+    return f"/loops/{loop_id}"
+
+
 def get_loop(user: User, loop_id: str, now: Optional[datetime.datetime] = None) -> Optional[Dict[str, Any]]:
     """``user``'s loop (None: unknown, another user's, or not shown yet)."""
     with connection() as conn:
@@ -808,7 +813,7 @@ async def _say_due(user: User, row: Mapping[str, Any]) -> None:
     due = "due now" if len(row["deadline"]) > 10 else "due today"
     await speak.say(user, speak.Say(
         "phone.loop_due", card=f"loop:{row['id']}", key=f"{row['id']}:{row['deadline']}", title=row["title"], text=f"{head}, {due}",
-        why=FROM.get(row["source"], ""), by=last_moment(row["deadline"]), link="/loops", data={"id": row["id"]}))
+        why=FROM.get(row["source"], ""), by=last_moment(row["deadline"]), link=path(row["id"]), data={"id": row["id"]}))
 
 
 def still_open(user: User, loop_id: str) -> bool:

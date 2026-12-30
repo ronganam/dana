@@ -7,6 +7,8 @@ import io.github.ronganam.dana.data.network.LoopsApi
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.ui.screens.now.DraftModel
 import io.github.ronganam.dana.ui.screens.now.NowModel
+import io.github.ronganam.dana.ui.screens.loops.WaitingKind
+import io.github.ronganam.dana.ui.screens.loops.WaitingModel
 import io.github.ronganam.dana.ui.viewmodels.LoopMath
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-/** Contract + unit tests for Open loops against `server/tests/fixtures/loops_web.json`. */
+/** Contract + unit tests for Waiting against `server/tests/fixtures/loops_web.json`. */
 class LoopsContractTest {
 
     private val fixture: JsonObject by lazy {
@@ -70,6 +72,23 @@ class LoopsContractTest {
     }
 
     @Test
+    fun whoWaitsIsOnePersonWithEverythingOpen() {
+        val card = NowApi.parse("""{"items":[${fixture.getValue("now_card")}]}""").items.single()
+        val page = LoopsApi.parse(fixture.getValue("list").toString()).loops
+        assertEquals("the card has the page's loops", page.map { it.id }.toSet(), card.loops.map { it.id }.toSet())
+        val question = page.single { it.onMe }.copy(personId = null)
+        val call = question.copy(id = "2", who = "dor example ", source = "missed_call", detail = "", count = 2)
+        val noa = page.first()
+        val people = WaitingModel.people(listOf(noa, question, call), focus = "2")
+        assertEquals("the one a notification led to stands first", listOf(listOf("2", question.id), listOf(noa.id)), people.map { p -> p.loops.map { it.id } })
+        assertEquals("https://wa.me/972500000011", people.first().chat)
+        assertNull("a call alone has no chat", people.last().chat)
+        assertEquals(listOf(WaitingKind.MISSED_CALL, WaitingKind.MESSAGE), people.first().loops.map(WaitingModel::kind))
+        assertEquals(WaitingKind.PROMISE, WaitingModel.kind(noa))
+        assertTrue(WaitingModel.line(call).startsWith("2 missed calls · "))
+    }
+
+    @Test
     fun parsesServerActFixture() {
         val act = LoopsApi.parseAct(fixture.getValue("act").toString())
         assertEquals("Dismissed", act.message)
@@ -82,16 +101,13 @@ class LoopsContractTest {
     }
 
     @Test
-    fun primaryActionAndCountsMath() {
+    fun countsMathAndTheClosedLine() {
         val openMe = Loop(
             id = "1", direction = "waiting_on_me", state = "open", source = "notification", sourceId = "n1",
             who = "Dor Example", personId = null, app = "WhatsApp", title = "Reply to Dor Example", detail = "Ping?",
             deadline = "2026-12-06", count = 1, proposal = "Dor wrote after this", closedBy = null,
             openedAt = "2026-12-05T08:00:00Z", closedAt = null, snoozedUntil = null
         )
-        assertEquals("done" to "Done", LoopMath.primary(openMe))
-        assertEquals("restore" to "Restore", LoopMath.primary(openMe.copy(state = "dismissed")))
-
         val counts = LoopCounts(waitingOnMe = 2, waitingOnThem = 1, proposals = 1, snoozed = 0, done = 3, dismissed = 0)
         val afterDone = LoopMath.afterAct(counts, openMe, "done")
         assertEquals(1, afterDone.waitingOnMe)

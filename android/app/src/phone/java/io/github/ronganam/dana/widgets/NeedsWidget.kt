@@ -59,7 +59,7 @@ class NeedsWidget : DayGlance() {
         val n = needs.getOrNull(at)
         if (n == null) { Clear(s); return }
         val next = needs.getOrNull((at + 1) % needs.size)?.takeIf { needs.size > 1 }
-        val open = screen(context, if (n.need.key.startsWith("loop:")) "loops" else "now")
+        val open = screen(context, if (n.need.key.startsWith("loop:")) "loops/" + n.need.key.removePrefix("loop:") else "now/" + n.need.key)
         val low = size.height < 120.dp
         // Two rows high, their words stand under the name, so that the answer has the middle.
         val tight = size.height < 180.dp

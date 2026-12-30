@@ -49,7 +49,7 @@ A reminder that rings while Android Auto is on (`PhoneEvents`, `reminder`) is sa
 
 ## The start of a drive (`CarBrief`)
 
-When Android Auto connects (`CarConnection`, `PhoneSignals.watch`), one card on the car's screen: the next event within two hours, how many approvals wait, who has waited since today. A tap opens Drive. Quiet when there is nothing, when Dana is already open there, and at most once an hour (`CarBriefRules`); it tries again after 20 seconds and after a minute, because a car park has no reception.
+When Android Auto connects (`CarConnection`, `PhoneSignals.watch`), one card on the car's screen: the next event within two hours, how many approvals wait, who has waited since today. A tap opens Drive. It is a notification of its own (`car-brief`), silent on the phone, gone after three minutes or with the drive, and never a line of the conversation with Dana. Quiet when there is nothing, when Dana is already open there, and at most once an hour (`CarBriefRules`); it tries again after 20 seconds and after a minute, because a car park has no reception.
 
 Tests: `CarModelsTest` (rows, words, the endpointer, sentences), `CarContractTest` (the wire).
 

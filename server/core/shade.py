@@ -1,8 +1,9 @@
 """What reaches the user's notifications, and what it asks of them (docs/shade.md).
 
-Everything Dana tells a user goes in one of two **lanes**: ``need`` (it asks for them: it makes a sound and stays until
-it is handled) or ``know`` (good to know: never a sound, all of it in one notification). A message names its kind and
-lane (``notify.Message(about=, label=, lane=)``); the user's own choice for the kind wins (:func:`choose`), also ``off``.
+Everything Dana tells a user goes in one **lane**: ``need`` (it asks for them: it makes a sound and stays until it is
+handled), ``know`` (something they wanted to hear: a quiet notification of its own, which says it) or ``log`` (it only
+happened: no notification, kept in Dana to look back on). A message names its kind and lane
+(``notify.Message(about=, label=, lane=)``); the user's own choice for the kind wins (:func:`choose`), also ``off``.
 
 - :func:`route` decides the lane of one message and writes it down (``shade_notes``). A message about something Now has
   a card for names it (``Message.card``) and gets no note of its own.
@@ -10,7 +11,7 @@ lane (``notify.Message(about=, label=, lane=)``); the user's own choice for the 
   thing, and what runs and waits for them (``live.Activity.needs``). The day, the phone and the watch show this list
   and its count.
 - :func:`touch` sends the whole state to the user's devices when it changed (the ``shade`` event): a device takes away
-  what is settled, silently shows what it misses, and draws the one "Good to know" notification.
+  what is settled or seen and silently shows what it misses.
 """
 
 import asyncio
@@ -26,12 +27,13 @@ from core.addons.hooks import one_line
 from core.addons.helpers import ago
 from core.cards import action, clip
 from core.db import connection
+from core.text import without_markdown
 from core.users import User
 
 logger = logging.getLogger(__name__)
 
-NEED, KNOW, OFF = "need", "know", "off"
-LANES = {NEED: "Needs you", KNOW: "Good to know", OFF: "Not at all"}
+NEED, KNOW, LOG, OFF = "need", "know", "log", "off"
+LANES = {NEED: "Needs you", KNOW: "Quiet notification", LOG: "Only in Dana", OFF: "Not at all"}
 EVENT = "shade"
 SCREEN = "/screens/essentials/told"  # everything told, new and seen (addons/essentials/shade_screens.py)
 CARD = "note"                      # a note's Now card: note:<id>
@@ -40,8 +42,9 @@ TITLE_MAX, TEXT_MAX, SAID_MAX = 160, 600, 200
 NEED_FOR, KNOW_FOR = datetime.timedelta(hours=24), datetime.timedelta(hours=24)
 KEEP = datetime.timedelta(days=14)
 KIND_KEPT = datetime.timedelta(days=60)  # how long a kind nothing came of is still offered as a choice
-# The state a device gets: at most this many things in full (the keys of the others follow), and lines of "Good to know".
-NEEDS_MAX, LINES_MAX = 24, 6
+# The state a device gets: at most this many things in full (the keys of the others follow), and quiet notifications.
+NEEDS_MAX, NEWS_MAX = 24, 6
+LINES_MAX = 6                             # titles on the day
 SETTLE_SECONDS = 1.5
 TICK_SECONDS = 60
 
@@ -49,14 +52,15 @@ TICK_SECONDS = 60
 @dataclass(frozen=True)
 class Routed:
     """Where a message goes: its ``lane`` ("" for one that belongs in none) and ``need``, the key of what it is about in
-    :func:`needs` ("" for one that is only good to know). ``rev``: which telling of a note this is."""
+    :func:`needs` ("" for one that asks nothing). ``rev``: which telling of a note this is."""
     lane: str = ""
     need: str = ""
     rev: int = 0
 
     def mark(self) -> Dict[str, Any]:
-        """What a push says about where it belongs."""
-        return {"lane": self.lane, **({"need": self.need} if self.need else {}), **({"rev": self.rev} if self.rev else {})}
+        """What a push says about where it belongs. What asks nothing is no notification by its push (the state draws the
+        quiet ones), so a device hears one word for both."""
+        return {"lane": KNOW if self.lane == LOG else self.lane, **({"need": self.need} if self.need else {}), **({"rev": self.rev} if self.rev else {})}
 
 
 def _iso(at: datetime.datetime) -> str:
@@ -137,7 +141,8 @@ def choose(user: User, lanes: Mapping[str, str]) -> Optional[str]:
 def _words(data: Mapping[str, Any]) -> Tuple[str, str]:
     title = next((data[k] for k in ("title", "headline", "heading", "event_title", "task_title") if data.get(k)), "")
     text = data.get("text") or "\n".join(str(p) for p in data.get("points") or data.get("summary") or ())
-    return clip(one_line(str(title)), TITLE_MAX), clip(str(text).strip(), TEXT_MAX)
+    text = without_markdown(str(text))  # its lines stay
+    return clip(one_line(without_markdown(str(title))), TITLE_MAX), text if len(text) <= TEXT_MAX else text[:TEXT_MAX - 1].rstrip() + "…"
 
 
 def route(user: User, *, about: str, label: str = "", lane: str = KNOW, data: Optional[Mapping[str, Any]] = None,
@@ -232,11 +237,11 @@ def settle(user: User, *, tag: str = "", ref: str = "") -> int:
 
 
 def seen(user: User, ids: Iterable[str]) -> int:
-    """``user`` saw these good-to-know notes."""
+    """``user`` saw these notes (what asks for them is settled by :func:`done`)."""
     ids = [str(i) for i in ids][:200]
     if not ids:
         return 0
-    return _mark(user, "seen_at", f"seen_at IS NULL AND lane = '{KNOW}' AND id IN ({','.join('?' * len(ids))})", ids,
+    return _mark(user, "seen_at", f"seen_at IS NULL AND lane != '{NEED}' AND id IN ({','.join('?' * len(ids))})", ids,
                  _iso(clock.now()))
 
 
@@ -314,12 +319,19 @@ def needs(user: User, cards: Iterable[Mapping[str, Any]], first: Sequence[str]) 
 
 
 def known(user: User) -> Dict[str, Any]:
-    """What is good to know and not seen yet: ``{count, ids, open, lines: [{title, text, open?}]}``, newest first;
-    ``open``: the page with all of it."""
+    """What Dana told quietly and the user has not seen yet, for the day: ``{count, ids, open, lines: [{title, text,
+    open?}]}``, newest first; ``open``: the page with all of it."""
     rows = notes(user, KNOW)
     return {"count": len(rows), "ids": [r["id"] for r in rows], "open": SCREEN,
             "lines": [{"title": r["title"], "text": clip(one_line(r["text"]), SAID_MAX), **({"open": r["link"]} if r["link"] else {})}
                       for r in rows[:LINES_MAX]]}
+
+
+def news(user: User) -> List[Dict[str, Any]]:
+    """The quiet notifications: ``[{id, rev, at, title, text, open}]``, newest first; ``open``: what it is about, else its own
+    page. Older ones than :data:`NEWS_MAX` are only in Dana."""
+    return [{"id": r["id"], "rev": r["rev"], "title": r["title"], "text": r["text"], "at": r["created_at"], "open": r["link"] or f"{SCREEN}_one?id={r['id']}"}
+            for r in notes(user, KNOW, limit=NEWS_MAX)]
 
 
 # --- Telling the devices --------------------------------------------------------------------
@@ -366,7 +378,7 @@ async def _soon(user: User) -> None:
 
 
 async def state(user: User) -> Dict[str, Any]:
-    """The whole state for ``user``'s devices: ``{at, count, needs, know, more?, partial?}`` (tests/fixtures/shade_web.json).
+    """The whole state for ``user``'s devices: ``{at, count, needs, news, more?, partial?}`` (tests/fixtures/shade_web.json).
     ``more``: the keys of what needs them beyond :data:`NEEDS_MAX`. ``partial``: something could not be read just now, so
     what is missing here is not settled."""
     from core import now as now_screen
@@ -374,7 +386,7 @@ async def state(user: User) -> Dict[str, Any]:
     line = (await now_screen.build(user, fresh=True))["line"]
     needs_ = line["needs"]
     more = [n["key"] for n in needs_["items"][NEEDS_MAX:]]
-    return {"at": at, "count": needs_["count"], "needs": [{k: v for k, v in n.items() if k not in HEADLINE} for n in needs_["items"][:NEEDS_MAX]], "know": line["know"],
+    return {"at": at, "count": needs_["count"], "needs": [{k: v for k, v in n.items() if k not in HEADLINE} for n in needs_["items"][:NEEDS_MAX]], "news": news(user),
             **({"more": more} if more else {}), **({"partial": True} if needs_.get("partial") else {})}
 
 

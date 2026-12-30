@@ -118,7 +118,7 @@ object NowModel {
         return parts[0].takeIf { it.isNotEmpty() && it.lowercase() !in NON_APP_SOURCES }
     }
 
-    private val NON_APP_SOURCES = setOf("call", "reminder", "check", "approval", "dana", "money", "people", "open loops")
+    private val NON_APP_SOURCES = setOf("call", "reminder", "check", "approval", "dana", "money", "people", "open loops", "waiting")
 
     /** The secondary that removes the card (dismiss / skip / ignore); an alert's "Got it" primary counts too. */
     fun dismissAction(item: NowItem): NowAction? =

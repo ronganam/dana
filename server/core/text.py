@@ -53,6 +53,16 @@ def escape_markdown(text: str) -> str:
     return text
 
 
+def without_markdown(text: str) -> str:
+    """``text`` as plain words, for where Markdown is not drawn (a notification): no emphasis, headings or code marks, a
+    link by its words, a list item with a "•"."""
+    text = re.sub(r"!?\[([^\]\n]*)\]\([^)\s]*\)", r"\1", text or "")
+    text = re.sub(r"(?m)^\s*(?:#{1,6}\s+|>\s?|```.*$)", "", text)
+    text = re.sub(r"(?m)^\s*[-*]\s+", "• ", text)
+    text = re.sub(r"(\*\*|__)(\S(?:.*?\S)?)\1", r"\2", text)
+    return re.sub(r"`([^`\n]+)`", r"\1", text).strip()
+
+
 def transliterate_he_to_en(text: str) -> str:
     """Convert Hebrew characters to a rough Latin phonetic equivalent."""
     return "".join(_HE_EN.get(ch, ch) for ch in text).lower()

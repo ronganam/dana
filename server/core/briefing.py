@@ -525,7 +525,7 @@ def push_payload(b: Dict[str, Any], counts: Optional[Dict[str, int]] = None) -> 
     last of the ``points``, a line of its own) and the addons' ``counts`` (``due`` from tasks)."""
     ideas = [{k: i.get(k) or "" for k in ("id", "title", "why")} for i in b.get("ideas") or []]
     evs = (b.get("data") or {}).get("events") or []
-    return {"date": b["date"], "headline": b["headline"], "points": [*b["points"], *(i["title"] for i in ideas)], "ideas": ideas,
+    return {"date": b["date"], "headline": b["headline"], "open": "/briefing", "points": [*b["points"], *(i["title"] for i in ideas)], "ideas": ideas,
             "next_event": (f"{evs[0]['time']} {evs[0]['title']}" if evs else None),
             "due": (counts or {}).get("due", 0)}
 

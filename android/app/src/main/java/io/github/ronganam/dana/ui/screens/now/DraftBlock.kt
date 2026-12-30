@@ -70,10 +70,11 @@ class DraftHandlers(
  * which app, the switch between two answers, the whole text in a field the
  * user edits (it grows, then scrolls), what the user has that day, what is
  * still missing, then Send, "Write another" and "Ask Dana to find it". [open] false (a card with several): one line that opens it.
+ * [addressed] false: it stands under the name of who gets it, so "To …" is not said again.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, open: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, open: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier, addressed: Boolean = true) {
     val c = circuitColors
     val edit = handlers.edit(served.key)
     val block = DraftModel.block(served, edit)
@@ -82,7 +83,7 @@ fun DraftBlock(cardId: String, served: NowBlock.Draft, handlers: DraftHandlers, 
     else Column(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
         val busy = edit?.busy
         val chosen = DraftModel.chosen(served, edit)
-        Text(
+        if (addressed) Text(
             isolatedParts(DraftModel.toWords(block)),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = c.ink,
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)

@@ -118,7 +118,7 @@ The kinds Dana's own add-ons declare, and where each starts:
 
 The money kinds are told by the default money watches (`docs/money.md`): a watch an add-on made with a `say_kind` hands its words here instead of sending them, until the user changes what it does (`docs/watches.md`).
 
-Where a message shows ("Needs you" or "Good to know") is `docs/shade.md`: a kind that asks for the user is declared with `SayKind(needs=True)`.
+Where a message shows ("Needs you" or a quiet notification) is `docs/shade.md`: a kind that asks for the user is declared with `SayKind(needs=True)`.
 
 Every other sender goes straight to `core.notify.send` (or the phone's `push`), because the user asked for it or it is not a message:
 

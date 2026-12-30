@@ -113,11 +113,11 @@
   /** The heading over them: "3 things need you"; "" when nothing does. */
   const needLine = (n) => (n > 0 ? (n === 1 ? "1 thing needs you" : `${n} things need you`) : "");
 
-  /** The row of what is good to know: {title, sub, ids, open}, or null when nothing is new. */
+  /** The row of what Dana told quietly: {title, sub, ids, open}, or null when nothing is new. */
   function knowRow(payload) {
     const k = payload && payload.line && payload.line.know;
     if (!k || !(Number(k.count) > 0)) return null;
-    return { title: `${Number(k.count)} good to know`, sub: (Array.isArray(k.lines) ? k.lines : []).map(x => x && x.title).filter(Boolean).join(" · "),
+    return { title: `${Number(k.count)} new from Dana`, sub: (Array.isArray(k.lines) ? k.lines : []).map(x => x && x.title).filter(Boolean).join(" · "),
              ids: (Array.isArray(k.ids) ? k.ids : []).map(String), open: String(k.open || "") };
   }
 

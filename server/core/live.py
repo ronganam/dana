@@ -169,12 +169,14 @@ class Activity:
 @dataclass(frozen=True)
 class Final:
     """What an ended activity leaves behind for a few minutes ("Arrived"). ``told``: the add-on tells the user itself how
-    it ended, so it is no notification of its own."""
+    it ended, so it is no notification of its own. ``news``: what it brought the user, told as a quiet notification (its
+    title and these words, whole); without it, how it ended is only kept in Dana."""
     title: str
     text: str = ""
     tone: str = "neutral"
     open: str = ""
     told: bool = False
+    news: str = ""
 
 
 @dataclass(frozen=True)
@@ -653,11 +655,13 @@ async def _end(user: User, addon: str, key: str, final: Optional[Final]) -> bool
 
 
 async def _tell_final(user: User, addon: str, key: str, final: Final) -> None:
-    """How it ended is good to know (core/shade.py); one that failed asks for the user."""
+    """What it brought is a quiet notification, that it only ended is kept in Dana (core/shade.py); one that failed asks
+    for the user."""
     name = _source(addon)
     tag, words = f"live-{addon}:{key}", {"title": final.title, "text": final.text, "open": final.open}
     if final.tone != "bad":
-        shade.route(user, about=f"live.{addon}", label=f"{name}: what ended", data={**words, "tag": tag}, hours=12)
+        shade.route(user, about=f"live.{addon}", label=f"{name}: what ended", lane=shade.KNOW if final.news else shade.LOG,
+                    data={**words, "text": final.news or final.text, "tag": tag}, hours=12)
         return
     await notify.send(user, notify.Message(kind="notify", data={**words, "tag": tag, "channel": "messages"},
                                            about=f"live.{addon}.failed", label=f"{name}: what failed", lane=shade.NEED, hours=12))

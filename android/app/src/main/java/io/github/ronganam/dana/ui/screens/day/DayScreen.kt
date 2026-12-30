@@ -156,8 +156,10 @@ class DayActions(
     val answer: (PastEntry.Act) -> Unit = {},
     /** A path inside Dana an entry leads to ("/money"). */
     val openPath: (String) -> Unit = {},
-    /** The things good to know, opened: seen from now on. */
+    /** What Dana told, opened: seen from now on. */
     val openKnow: (LineKnow) -> Unit = {},
+    /** Who waits, by person. */
+    val waiting: io.github.ronganam.dana.ui.screens.loops.WaitingUi = io.github.ronganam.dana.ui.screens.loops.WaitingUi(),
     val quietAct: (QuietEntry, NowAction) -> Unit = { _, _ -> },
     val openReminders: () -> Unit = {},
     val openJob: (String) -> Unit = {},
@@ -377,7 +379,7 @@ private fun Rest(line: TodayLine, state: DayState, today: Boolean, actions: DayA
         val untimed = DayModel.untimed(line)
         if (untimed.isNotEmpty()) row(Icons.Outlined.Circle, "Any time today", untimed.joinToString(", ") { isolate(it.item.title) }, DayPages.ANYTIME)
         line.briefing?.let { b -> row(Icons.Outlined.WbSunny, "This morning", b.headline, null) { actions.openBriefing() } }
-        line.know?.let { k -> row(Icons.Outlined.Info, "${k.count} good to know", k.titles.joinToString(", ") { isolate(it) }, null) { actions.openKnow(k) } }
+        line.know?.let { k -> row(Icons.Outlined.Info, "${k.count} new from Dana", k.titles.joinToString(", ") { isolate(it) }, null) { actions.openKnow(k) } }
         val cards = state.cards
         if (cards != null && cards.waits > 0) row(Icons.Outlined.HourglassEmpty, DayModel.waitWords(cards.waits), (cards.rest.map { it.title } + cards.quiet.map { it.title }).joinToString(", ") { isolate(it) }, DayPages.WAIT)
         line.tomorrow?.takeIf { today }?.let { t -> row(Icons.Outlined.CalendarMonth, "Tomorrow", DayModel.tomorrowSummary(t.first, t.count), DayPages.TOMORROW) }

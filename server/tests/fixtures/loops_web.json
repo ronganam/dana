@@ -127,7 +127,7 @@
   "now_card": {
     "id": "loops:open",
     "kind": "loops",
-    "source": "Open loops",
+    "source": "Waiting",
     "title": "Waiting on you: Dor Example",
     "why": "1 waiting on you · 1 answer ready · 2 waiting on others · 2 may be done",
     "primary": {
@@ -141,7 +141,7 @@
       },
       {
         "action": "open",
-        "label": "All loops",
+        "label": "Everyone waiting",
         "client": true
       }
     ],
@@ -211,6 +211,94 @@
       "done": 3,
       "dismissed": 0
     },
+    "loops": [
+      {
+        "id": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
+        "direction": "waiting_on_me",
+        "state": "open",
+        "source": "notification",
+        "source_id": "2f32544c-e89b-49f2-83f9-0b3461061e47",
+        "who": "Dor Example",
+        "person_id": "1498dbf1-471a-4773-9ef3-e641c65ff04f",
+        "app": "WhatsApp",
+        "title": "Reply to Dor Example",
+        "detail": "Did you see the plans?",
+        "deadline": null,
+        "count": 1,
+        "proposal": null,
+        "closed_by": null,
+        "opened_at": "2026-12-05T07:59:02+00:00",
+        "closed_at": null,
+        "snoozed_until": null,
+        "nudged": false,
+        "phone": "+972500000011",
+        "draft": {
+          "type": "draft",
+          "loop_id": "d74d96d9-8322-4fab-ba93-9f3c53366dff",
+          "to": "Dor Example",
+          "app": "WhatsApp",
+          "made_at": "2026-12-05T10:59:10+00:00",
+          "options": [
+            {
+              "label": "Yes",
+              "text": "Yes, I looked at them last night. The kitchen"
+            },
+            {
+              "label": "Not yet",
+              "text": "Not yet, I'll look tonight"
+            }
+          ],
+          "missing": [
+            "what you think of the kitchen"
+          ],
+          "note": "Tomorrow: 17:00–18:30 Parents' evening"
+        }
+      },
+      {
+        "id": "26b760a9-dbb9-483c-8947-7763ca43f9b2",
+        "direction": "waiting_on_them",
+        "state": "open",
+        "source": "call",
+        "source_id": "call-1",
+        "who": "Noa Example",
+        "person_id": "1498dbf1-471a-4773-9ef3-e641c65ff04f",
+        "app": "Phone",
+        "title": "Send the quote by Thursday",
+        "detail": "I'll send it",
+        "deadline": null,
+        "count": 1,
+        "proposal": "Noa Example wrote after this",
+        "closed_by": null,
+        "opened_at": "2026-12-05T07:59:02+00:00",
+        "closed_at": null,
+        "snoozed_until": null,
+        "nudged": false,
+        "phone": "+500000301",
+        "draft": null
+      },
+      {
+        "id": "4526ab30-1bd7-4f02-ad82-9da05ae6cd81",
+        "direction": "waiting_on_them",
+        "state": "open",
+        "source": "call",
+        "source_id": "call-1",
+        "who": "Noa Example",
+        "person_id": "1498dbf1-471a-4773-9ef3-e641c65ff04f",
+        "app": "Phone",
+        "title": "Book the venue together",
+        "detail": "",
+        "deadline": null,
+        "count": 1,
+        "proposal": "Noa Example wrote after this",
+        "closed_by": null,
+        "opened_at": "2026-12-05T07:59:02+00:00",
+        "closed_at": null,
+        "snoozed_until": null,
+        "nudged": false,
+        "phone": "+500000301",
+        "draft": null
+      }
+    ],
     "asks": [
       {
         "key": "loop:d74d96d9-8322-4fab-ba93-9f3c53366dff",

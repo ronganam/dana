@@ -37,7 +37,7 @@ enum class SettingsPage(val title: String) {
  */
 enum class LibraryItem(val label: String) {
     REMINDERS("Reminders"), WATCHING("Watching"),
-    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), BROWSER("Browser"), JOBS("Jobs"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
+    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), BROWSER("Browser"), JOBS("Jobs"), CALLS("Calls"), PEOPLE("People"), LOOPS("Waiting"),
     ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
     SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), IDEAS("Dana suggests"), SETUP("Dana's setup"),
     /** An add-on's screen ([ShellController.addonScreen] says which; server docs/screens.md). */
@@ -111,8 +111,12 @@ class ShellController(
     val notifSuggestion: StateFlow<String?> = _notifSuggestion.asStateFlow()
 
     private val _notifLoopsOpen = MutableStateFlow(false)
-    /** Messages: Open loops is open on the stage. */
+    /** Messages: Waiting is open on the stage. */
     val notifLoopsOpen: StateFlow<Boolean> = _notifLoopsOpen.asStateFlow()
+
+    private val _loopFocus = MutableStateFlow<String?>(null)
+    /** The one a link led to on Waiting: it stands first there, open. */
+    val loopFocus: StateFlow<String?> = _loopFocus.asStateFlow()
 
     private val _doneOpen = MutableStateFlow(false)
     val doneOpen: StateFlow<Boolean> = _doneOpen.asStateFlow()
@@ -387,9 +391,10 @@ class ShellController(
         _notifItem.value = id?.let { Pick(it, auto) }
     }
 
-    /** Open or close Open loops on Messages' stage. */
-    fun selectNotifLoops(open: Boolean) {
+    /** Open or close Waiting on Messages' stage, at the loop [focus]. */
+    fun selectNotifLoops(open: Boolean, focus: String? = null) {
         _notifLoopsOpen.value = open
+        _loopFocus.value = focus
         if (open) { _notifItem.value = null; _notifSuggestion.value = null }
     }
 
@@ -441,7 +446,7 @@ class ShellController(
     /**
      * Routes used by deep links, notifications, widgets and shortcuts
      * (`MainViewModel.navigateTo`): "chat", "now", "inbox" / "notifications",
-     * "loops" (Open loops, in Messages); the Library's items: "tasks" /
+     * "now/<card>" (one card of the Day; "now/needs" all that needs the user), "loops" / "loops/<id>" (Waiting, in Messages); the Library's items: "tasks" /
      * "reminders", "watching" / "watches", "shopping", "money", "projects",
      * "browser" (the session that needs you or runs in front), "calls",
      * "people", "actions" (What Dana did), "memory", "about", "settings",
@@ -471,12 +476,25 @@ class ShellController(
             _now.value = Pick(IDEAS_PAGE)
             return
         }
+        if (path[0] == "loops" && path.size <= 2) {
+            // Who waits lives in Messages (it comes from messages and calls).
+            closeFullPage()
+            closeThread()
+            moveTo(Place.MESSAGES)
+            selectNotifLoops(true, path.getOrNull(1)?.ifBlank { null })
+            return
+        }
+        if (path[0] == "now" && path.size == 2 && path[1].isNotBlank()) {
+            closeFullPage()
+            closeThread()
+            moveTo(Place.DAY)
+            _now.value = Pick(if (path[1] == "needs") NEEDS_PAGE else path[1])
+            return
+        }
         when (route) {
             "chat" -> openThread()
             "now" -> { closeThread(); moveTo(Place.DAY) }
             "inbox", "notifications" -> { closeThread(); moveTo(Place.MESSAGES) }
-            // Open loops live in Messages (they come from your messages and calls).
-            "loops" -> { closeThread(); moveTo(Place.MESSAGES); selectNotifLoops(true) }
             "briefing", "morning" -> openFullPage(FullPage.MORNING)
             else -> LIBRARY_ROUTES[route]?.let { item ->
                 if (item == LibraryItem.BROWSER) _browserFocus.value++
@@ -486,6 +504,7 @@ class ShellController(
     }
 
     private companion object {
+        const val NEEDS_PAGE = io.github.ronganam.dana.ui.screens.day.DayPages.NEEDS
         const val IDEAS_PAGE = io.github.ronganam.dana.ui.screens.day.DayPages.IDEAS
         val LIBRARY_ROUTES = mapOf(
             "tasks" to LibraryItem.REMINDERS, "reminders" to LibraryItem.REMINDERS,

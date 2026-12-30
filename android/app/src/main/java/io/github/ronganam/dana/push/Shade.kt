@@ -45,13 +45,13 @@ import java.util.concurrent.TimeUnit
 
 /** On the intent a tapped notification opens the app with: the note it settles (`MainActivity`). */
 const val EXTRA_NEED_OPENED = "io.github.ronganam.dana.NEED_OPENED"
-/** On the intent of the "Good to know" notification: the ids it showed. */
+/** On the intent of a quiet notification: the ids it showed. */
 const val EXTRA_KNOW_OPENED = "io.github.ronganam.dana.KNOW_OPENED"
 
 /**
  * Dana's part of the notification shade (docs/notifications.md): what needs the user, one notification for each thing in
- * one group with a sound; what runs ([LiveActivities]); and one quiet "Good to know" that is kept current and is empty
- * once it was opened or swiped away. The server says what is in which (server docs/shade.md): a push that asks for the
+ * one group with a sound; what runs ([LiveActivities]); and, without a sound, each thing the user wanted to hear, until it
+ * was opened or swiped away. The server says what is in which (server docs/shade.md): a push that asks for the
  * user is shown by [need] with a sound, and the `shade` event ([apply]) brings the rest in step: settled things go,
  * missing ones come back without a sound.
  */
@@ -62,7 +62,9 @@ object Shade {
     /** The group of what needs the user. */
     const val GROUP = "needs"
     private const val SUMMARY_TAG = "needs-summary"
-    private const val KNOW_TAG = "good-to-know"
+    private const val NEWS_TAG = "news:"
+    /** The one bundle of everything that was told quietly, up to 10.25. */
+    private const val OLD_KNOW_TAG = "good-to-know"
     private const val EXTRA_KEY = "dana.need"
     private const val EXTRA_AT = "dana.need_at"
     /** Notes are only words: opening or swiping one away settles it (server `core/shade.py`). */
@@ -73,6 +75,8 @@ object Shade {
     private const val KEY_SHOWN = "shown"
     private const val KEY_BOOT = "boot"
     private const val KEY_STATE = "state"
+    private const val KEY_NEWS = "news"
+    private const val KEY_NEWS_BOOT = "news_boot"
     private const val KEY_HEARD = "heard_at"
     /** Without a word from the server for this long, the app asks for the state itself ([sync]). */
     private const val HEARD_MS = 30L * 60 * 1000
@@ -83,6 +87,7 @@ object Shade {
         "suggestion_review", "suggestion_review_quiet", "reminders_quiet")
     private val lock = Any()
     private val shownSerializer = MapSerializer(String.serializer(), String.serializer())
+    private val newsSerializer = MapSerializer(String.serializer(), Int.serializer())
 
     /** The app is on screen: it shows the same list, so nothing is added to the shade without a sound. */
     @Volatile private var visible = false
@@ -152,7 +157,7 @@ object Shade {
     ) {
         val slot = tag ?: ref.key
         val b = mark(builder(context), ref, alert).setContentTitle(title).setAutoCancel(true)
-            .setContentIntent(tap(context, slot, open) { i ->
+            .setContentIntent(tap(context, slot, open.takeIf { it.isNotBlank() && it != "/" } ?: "/now/${ref.key}") { i ->
                 if (say != null) i.putExtra(EXTRA_SAY_OPENED, say)
                 if (ref.key.startsWith(NOTE)) i.putExtra(EXTRA_NEED_OPENED, ref.act)
             })
@@ -183,7 +188,7 @@ object Shade {
         if (state.atMs < (last(context)?.atMs ?: 0L)) return  // read before the one there is
         keep(context, state)
         reconcile(context, state)
-        know(context, state.know)
+        news(context, state.news)
         if (!state.partial) WatchLiveBridge.onNeeds(context, state)
     }
 
@@ -206,7 +211,7 @@ object Shade {
     /** The phone started again, or the app was [updated]: Android took its notifications away, so they are drawn again. */
     fun restarted(context: Context, updated: Boolean) = prefs(context).edit(commit = true) {
         remove(KEY_HEARD)
-        if (updated) remove(KEY_SHOWN)
+        if (updated) { remove(KEY_SHOWN); remove(KEY_NEWS) }
     }
 
     /** [act] was refused: what it was about is shown again if the server still lists it. */
@@ -221,7 +226,7 @@ object Shade {
         val nm = manager(context)
         active(nm).forEach { nm.cancel(it.tag, it.id) }
         nm.cancel(SUMMARY_TAG, 1)
-        nm.cancel(KNOW_TAG, 1)
+        newsThere(nm).forEach { nm.cancel(NEWS_TAG + it, 1) }
     }
 
     private fun keep(context: Context, state: ShadeState) =
@@ -232,7 +237,7 @@ object Shade {
         visible = on
         if (on) return
         val app = context.applicationContext
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { last(app)?.let { reconcile(app, it) } }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { last(app)?.let { reconcile(app, it); news(app, it.news) } }
     }
 
     private fun last(context: Context): ShadeState? =
@@ -270,7 +275,7 @@ object Shade {
             val text = listOf(n.text, said).filter { it.isNotBlank() }.joinToString("\n")
             ReadyAnswer.from(event, text)?.let { it to text }
         }
-        need(context, ref, n.title, answer?.second ?: n.text, n.tag.ifBlank { null }, n.open, alert = false,
+        need(context, ref, n.title, answer?.second ?: n.text, n.tag.ifBlank { null }, n.place, alert = false,
             answer = answer?.first, phone = n.phone, acts = n.acts)
     }
 
@@ -312,7 +317,7 @@ object Shade {
         titles.values.filter { it.isNotBlank() }.forEach { style.addLine(it) }
         val b = builder(context).setGroup(GROUP).setGroupSummary(true).setSilent(true).setContentTitle(title).setSubText(title)
             .setContentText(titles.values.filter { it.isNotBlank() }.joinToString(" · ")).setStyle(style).setAutoCancel(true)
-            .setContentIntent(tap(context, SUMMARY_TAG, "/") {})
+            .setContentIntent(tap(context, SUMMARY_TAG, "/now/needs") {})
         try {
             nm.notify(SUMMARY_TAG, 1, b.build())
         } catch (e: SecurityException) {
@@ -320,33 +325,39 @@ object Shade {
         }
     }
 
-    /** The one quiet notification of what is good to know; none when nothing is new. */
-    private fun know(context: Context, know: ShadeKnow) {
-        val nm = manager(context)
-        if (know.count <= 0 || know.lines.isEmpty()) {
-            nm.cancel(KNOW_TAG, 1)
-            return
+    private fun newsThere(nm: NotificationManager): Set<String> = try {
+        nm.activeNotifications.mapNotNull { it.tag?.takeIf { t -> t.startsWith(NEWS_TAG) }?.removePrefix(NEWS_TAG) }.toSet()
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "Couldn't read the shade", e)
+        emptySet()
+    }
+
+    /** What the user wanted to hear, each by itself: what it says, and a tap opens what it is about. */
+    private fun news(context: Context, list: List<ShadeNews>) {
+        val nm = channels(context)
+        nm.cancel(OLD_KNOW_TAG, 1)
+        val steps = synchronized(lock) {
+            val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+            val shown = prefs(context).takeIf { it.getInt(KEY_NEWS_BOOT, -1) == boot }?.getString(KEY_NEWS, null)
+                ?.let { runCatching { ApiJson.decodeFromString(newsSerializer, it) }.getOrNull() }.orEmpty()
+            ShadePlan.news(list, newsThere(nm), shown, draw = !visible).also { st ->
+                prefs(context).edit { putInt(KEY_NEWS_BOOT, boot); putString(KEY_NEWS, ApiJson.encodeToString(newsSerializer, st.shown)) }
+            }
         }
-        val one = know.lines.singleOrNull()?.takeIf { know.count == 1 }
-        val head = context.getString(R.string.good_to_know)
-        val ids = know.ids.toTypedArray()
-        val b = builder(context, KNOW).setAutoCancel(true).setOnlyAlertOnce(true).setLocalOnly(true).setShowWhen(false)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(tap(context, KNOW_TAG, one?.open?.ifBlank { null } ?: know.open.ifBlank { "/" }) { it.putExtra(EXTRA_KNOW_OPENED, ids) })
-            .setDeleteIntent(ShadeReceiver.seenIntent(context, ids))
-        if (one != null) {
-            b.setSubText(head).setContentTitle(one.title)
-            if (one.text.isNotBlank()) b.setContentText(one.text).setStyle(NotificationCompat.BigTextStyle().bigText(one.text))
-        } else {
-            val style = NotificationCompat.InboxStyle()
-            know.lines.forEach { style.addLine(it.title) }
-            if (know.count > know.lines.size) style.setSummaryText(context.getString(R.string.good_to_know_more, know.count - know.lines.size))
-            b.setContentTitle(context.getString(R.string.good_to_know_many, know.count)).setContentText(know.lines.joinToString(" · ") { it.title }).setStyle(style)
-        }
-        try {
-            nm.notify(KNOW_TAG, 1, b.build())
-        } catch (e: SecurityException) {
-            Log.w(TAG, "No notification permission", e)
+        steps.cancel.forEach { nm.cancel(NEWS_TAG + it, 1) }
+        steps.post.forEach { n ->
+            val ids = arrayOf(n.id)
+            val b = builder(context, KNOW).setAutoCancel(true).setOnlyAlertOnce(true).setLocalOnly(true).setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS).setContentTitle(n.title)
+                .setContentIntent(tap(context, NEWS_TAG + n.id, n.open) { it.putExtra(EXTRA_KNOW_OPENED, ids) })
+                .setDeleteIntent(ShadeReceiver.seenIntent(context, ids))
+            ShadeState.millis(n.at).takeIf { it > 0 }?.let { b.setWhen(it).setShowWhen(true) }
+            if (n.text.isNotBlank()) b.setContentText(n.text.replace('\n', ' ')).setStyle(NotificationCompat.BigTextStyle().bigText(n.text))
+            try {
+                nm.notify(NEWS_TAG + n.id, 1, b.build())
+            } catch (e: SecurityException) {
+                Log.w(TAG, "No notification permission", e)
+            }
         }
     }
 
@@ -435,7 +446,8 @@ class ShadeReceiver : BroadcastReceiver() {
         }
 
         fun seenIntent(context: Context, ids: Array<String>): PendingIntent =
-            PendingIntent.getBroadcast(context, "good-to-know".hashCode(), Intent(context, ShadeReceiver::class.java).setData("dana-shade://seen".toUri())
+            PendingIntent.getBroadcast(context, ids.contentHashCode(), Intent(context, ShadeReceiver::class.java)
+                .setData("dana-shade://seen/${android.net.Uri.encode(ids.joinToString(","))}".toUri())
                 .putExtra(EXTRA_IDS, ids), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

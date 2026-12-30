@@ -443,7 +443,7 @@ async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key
     loop_id, d = row["id"], cards.loads(row["draft"], {})
     title = f"Answer {helpers.one_line(block['to'])}"
     text = _shown_text(f"{due}: {row['detail']}" if due else row["detail"], block)
-    data = {"title": title, "text": text, "tag": tag(loop_id), "channel": "messages", "open": "/loops"}
+    data = {"title": title, "text": text, "tag": tag(loop_id), "channel": "messages", "open": loops.path(loop_id)}
     # Also with something missing: the text is then what one says for now (style/compose.py), never one with a gap.
     data["answer"] = {"loop_id": loop_id, "to": block["to"], "made_at": block["made_at"], "options": block["options"]}
     asked = loops._parse(row["opened_at"]) or clock.now()
@@ -451,7 +451,7 @@ async def _say(user: User, row: Mapping[str, Any], block: Mapping[str, Any], key
     return await speak.say(user, speak.Say(
         READY, key=key, title=title, text=row["detail"],
         why=f"Asked on {block['app']} at {asked.astimezone(clock.get_timezone()).strftime('%H:%M')}, not answered since",
-        by=by, link="/loops", data={"id": loop_id, "made_at": block["made_at"]},
+        by=by, link=loops.path(loop_id), data={"id": loop_id, "made_at": block["made_at"]},
         card=f"loop:{loop_id}", message=notify.Message(text=f"{title}\n{text}", kind="notify", data=data, card=f"loop:{loop_id}")))
 
 

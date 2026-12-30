@@ -10,7 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-private data class LoopWire(
+internal data class LoopWire(
     val id: String = "",
     val direction: String = "",
     val state: String = "open",

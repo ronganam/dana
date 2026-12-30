@@ -52,6 +52,8 @@ class SaysTest {
         assertEquals(LiveActivities.Open.Screen("money"), LiveActivities.inApp("/money"))
         assertEquals(LiveActivities.Open.Screen("screens/matters/open"), LiveActivities.inApp("/screens/matters/open"))
         assertEquals(LiveActivities.Open.Screen("loops"), LiveActivities.inApp("/loops"))
+        assertEquals(LiveActivities.Open.Screen("loops/l1"), LiveActivities.inApp("/loops/l1"))
+        assertEquals(LiveActivities.Open.Screen("now/note:abc"), LiveActivities.inApp("/now/note:abc"))
         listOf("https://evil.example/x", "//evil.example/x", "/israel_rail", "", null).forEach { assertNull(it, LiveActivities.inApp(it)) }
     }
 }

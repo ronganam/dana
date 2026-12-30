@@ -25,7 +25,7 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * The "Dana" conversation notification: Dana's answers nobody was watching for (the follow-up
- * push `dana_reply`, server docs/live.md), the car brief ([io.github.ronganam.dana.car.CarBrief])
+ * push `dana_reply`, server docs/live.md)
  * and the user's replies, one notification per session with its recent lines
  * ([ConversationModel], kept by [ConversationStore]).
  *
@@ -57,13 +57,12 @@ object DanaConversation {
     }
 
     /**
-     * A line from Dana made on the phone ([alert]: the car brief alerts, a failed send doesn't);
-     * [keepAnswer] keeps an open approval's buttons (a stale button's "already answered" must not close a newer one);
-     * [carIntent]: what tapping it in the car opens, when that isn't this conversation.
+     * A line from Dana made on the phone (an answer in the car alerts, a failed send doesn't);
+     * [keepAnswer] keeps an open approval's buttons (a stale button's "already answered" must not close a newer one).
      */
-    fun showLocal(context: Context, sessionId: String, text: String, alert: Boolean, keepAnswer: Boolean = false, carIntent: PendingIntent? = null) {
+    fun showLocal(context: Context, sessionId: String, text: String, alert: Boolean, keepAnswer: Boolean = false) {
         val conv = ConversationStore.update(context, sessionId) { ConversationModel.onLocal(it, sessionId, text, System.currentTimeMillis(), keepAnswer) }
-        if (conv != null) post(context, conv, alert, carIntent)
+        if (conv != null) post(context, conv, alert)
     }
 
     /** Change the session's conversation and repost it silently (a reply, an answer). */
@@ -84,7 +83,7 @@ object DanaConversation {
         if (tag != null && tag.startsWith(NOTIFICATION_TAG)) clear(context, tag.removePrefix(NOTIFICATION_TAG))
     }
 
-    private fun post(context: Context, conv: Conversation, alert: Boolean, carIntent: PendingIntent? = null) {
+    private fun post(context: Context, conv: Conversation, alert: Boolean) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.channel_conversation), NotificationManager.IMPORTANCE_HIGH)
             .apply { description = context.getString(R.string.channel_conversation_description) })
@@ -112,7 +111,7 @@ object DanaConversation {
                 CarAppExtender.Builder()
                     .setContentTitle(context.getString(R.string.conversation_shortcut))
                     .setContentText(conv.messages.lastOrNull { !it.fromUser }?.text.orEmpty())
-                    .setContentIntent(carIntent ?: CarLinks.talkIntent(context, conv.sessionId))
+                    .setContentIntent(CarLinks.talkIntent(context, conv.sessionId))
                     .setImportance(if (alert) NotificationManagerCompat.IMPORTANCE_HIGH else NotificationManagerCompat.IMPORTANCE_LOW)
                     .build()
             )

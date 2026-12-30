@@ -108,8 +108,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val watchingController = WatchingController(ctx)
     /** Jobs (Library → Jobs, Now's "Dana is on it"; routes "jobs" / "jobs/<id>"): what Dana takes care of over days. */
     val jobsController = JobsController(ctx) { nowController.refresh() }
-    /** Open loops (Library → Open loops; route "loops"). */
-    val loopsController = LoopsController(ctx)
+    /** Waiting (route "loops"). */
+    val loopsController = LoopsController(ctx) { nowController.refresh() }
     /** What Dana did (Settings → What Dana did; route "actions"). */
     val actionLogController = ActionLogController(ctx)
     /** Add-ons' own screens (Library → an add-on; server docs/screens.md). */

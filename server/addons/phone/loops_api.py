@@ -61,5 +61,6 @@ async def act_loop_api(request: web.Request) -> web.Response:
 def setup(app: web.Application) -> None:
     """Register the loops routes."""
     app.router.add_get("/loops", pages_api.index_handler)
+    app.router.add_get("/loops/{id}", pages_api.index_handler)
     app.router.add_get("/api/loops", list_loops_api)
     app.router.add_post("/api/loops/{id}/act", act_loop_api)

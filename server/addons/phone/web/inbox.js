@@ -1,7 +1,7 @@
 /* Messages — phone notifications, managed from the web (docs/notifications.md, "Web Inbox"; ../../docs/design.md).
  *
  * The list is the default view: sections of joined rows — Waiting for you, Worth knowing, Everything else — then
- * folded rows to what Dana suggests clearing and to Open loops. A row: the app's icon (its letter tile until
+ * folded rows to what Dana suggests clearing and to Waiting. A row: the app's icon (its letter tile until
  * it loads), who it is from (dir="auto"), one supporting line, the time; one visible action (Done on what
  * needs you, Wake / Restore in those views) and every other action in its "⋯" menu.
  * Other views (To clear, Snoozed, Dismissed, Your choices) are filter chips, a select on a phone. The Board is
@@ -15,7 +15,7 @@
  *   GET  /api/notifications/summaries | /apps      (AI summaries, per-app rules)
  *   GET  /api/notifications/choices                (Your choices; changed through /rules, /rule-suggestions,
  *                                                   /alert-kinds, each with an Undo)
- *   GET  /api/loops?state=open&limit=1             (the Open loops row's counts)
+ *   GET  /api/loops?state=open&limit=1             (the Waiting row's counts)
  *   GET  /api/phone/app-icons/{package}.png        (each app's icon, uploaded by the phone)
  * The pure part is DanaInboxCore (inbox-core.js). Mounted when opened; the count of people waiting on the navigation
  * kept fresh in the background.
@@ -328,7 +328,7 @@
     loadChoices({ quiet: true });
   }
 
-  /** The folded rows after the sections: what Dana suggests clearing, Open loops. */
+  /** The folded rows after the sections: what Dana suggests clearing, Waiting. */
   function moreRows(clear) {
     const out = [];
     if (clear) out.push(`<button type="button" class="dn-item ibx-more" data-act="goto-clear">
@@ -340,7 +340,7 @@
       const sub = C().loopKicker(l);
       out.push(`<button type="button" class="dn-item ibx-more" data-act="goto-loops">
         <span class="dn-item-lead" aria-hidden="true"><i data-lucide="repeat"></i></span>
-        <span class="dn-item-text"><span class="dn-item-title">Open loops</span><span class="dn-item-sub">${esc(sub)}</span></span>
+        <span class="dn-item-text"><span class="dn-item-title">Waiting</span><span class="dn-item-sub">${esc(sub)}</span></span>
         <span class="dn-item-trail"><i data-lucide="chevron-right" aria-hidden="true"></i></span></button>`);
     }
     return out.length ? `<section class="dn-section ibx-more-sec"><div class="dn-group">${out.join("")}</div></section>` : "";
@@ -824,7 +824,7 @@
   function headerMenu(btn) {
     A.menu(btn, [
       { label: S.group ? "Don't group by app" : "Group by app", icon: "layers", hint: "g", onSelect: toggleGroup },
-      { label: "Open loops", icon: "repeat", onSelect: () => A.open("loops") },
+      { label: "Waiting", icon: "repeat", onSelect: () => A.open("loops") },
       null,
       { label: "Refresh", icon: "refresh-cw", hint: "r", onSelect: () => { load(); loadSummaries(true); } },
       { label: "Keyboard shortcuts", icon: "keyboard", hint: "?", onSelect: help },

@@ -160,7 +160,7 @@ def notification_cards(user: User, ctx: NowContext) -> List[Card]:
                                         "app": n.get("app_name"), "can_reply": can_reply, "on_phone": api["on_phone"],
                                         "actions": api["actions"], **offer}},
                 asks=[{**_writer(n, parts["who"] if chatty and not n.get("is_group") else "", posted),
-                       "key": f"loop:{draft['loop_id']}", "title": f"Answer {draft['to']}", "text": title, "open": "/loops",
+                       "key": f"loop:{draft['loop_id']}", "title": f"Answer {draft['to']}", "text": title, "open": loops.path(draft["loop_id"]),
                        "tag": drafts.tag(draft["loop_id"]), "about": drafts.READY, "elsewhere": False,
                        "answer": {k: draft[k] for k in ("loop_id", "to", "made_at", "options")},
                        "acts": [{"id": key, "action": "dismiss", "label": "Dismiss"}]}

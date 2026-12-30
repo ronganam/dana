@@ -63,7 +63,7 @@ check("the header: Today, the date of the line's day (it turns at 04:00), the se
       && N.header({ now: "2026-11-22T20:00:00+02:00", lede: null }).date === "Sunday, 22 November");
 check("the header leaves out a lede that only says what the Now block says", N.header({ lede: "Nothing needs you right now." }).lede === "");
 
-// --- What needs the user, what is good to know (server/docs/shade.md) ---------------------------------
+// --- What needs the user, what Dana told quietly (server/docs/shade.md) ---------------------------------
 const FIX = JSON.parse(fs.readFileSync(path.join(here, "fixtures/day_web.json"), "utf8"));
 check("what needs the user is the server's one list", eq(N.needsOf(FIX).map(n => n.title), ["Reply to Gal", "Send the signed form"]));
 check("without what was just answered here: a card with its asks, a live activity",
@@ -74,9 +74,9 @@ check("a card about several things says each under its line, one about one thing
   { key: "loop:1", card: "loops:open", title: "Reply to Maya" }, { key: "loop:2", card: "loops:open", title: "Call back Gal" }, { key: "task:1", card: "task:1", title: "Water the plants" }] } } }, "loops:open")
   === "Reply to Maya · Call back Gal" && N.holds({ line: { needs: { items: [{ key: "task:1", card: "task:1", title: "x" }] } } }, "task:1") === "" && N.holds({}, "a") === "");
 check("the heading counts them, in the phone's words", N.needLine(1) === "1 thing needs you" && N.needLine(3) === "3 things need you" && N.needLine(0) === "");
-check("good to know: one row, none when nothing is new",
+check("told quietly: one row, none when nothing is new",
       eq(N.knowRow({ line: { know: { count: 2, ids: ["k1", "k2"], open: "/screens/essentials/told", lines: [{ title: "Arrived at Work" }, { title: "Tests pass" }] } } }),
-         { title: "2 good to know", sub: "Arrived at Work · Tests pass", ids: ["k1", "k2"], open: "/screens/essentials/told" })
+         { title: "2 new from Dana", sub: "Arrived at Work · Tests pass", ids: ["k1", "k2"], open: "/screens/essentials/told" })
       && N.knowRow(FIX) === null && N.knowRow({}) === null);
 
 // --- The line (the server's fixture) -------------------------------------------------------------------

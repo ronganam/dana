@@ -434,7 +434,7 @@ async def test_due_is_said() -> None:
         await tick("09:05")
         check("due: said as it is due, opening the loops; one due in the night is only shown",
               state(first) == ("said", "now") and state(night)[0] == "quiet"
-              and [(s["user"], s["title"], s["open"]) for s in sent] == [(ANN.id, "Send Gal the plan", "/loops")], sent)
+              and [(s["user"], s["title"], s["open"]) for s in sent] == [(ANN.id, "Send Gal the plan", f"/loops/{first}")], sent)
         driving, answered = loop("Send Gal the photos", f"{date}T10:00"), loop("Send Gal the list", f"{date}T10:00")
         signal_history.remember(ANN, "car", "enter", day + datetime.timedelta(hours=9, minutes=50), source="test")
         await tick("10:01")

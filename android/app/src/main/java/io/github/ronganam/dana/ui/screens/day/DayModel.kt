@@ -14,6 +14,7 @@ import io.github.ronganam.dana.data.models.LineItem
 import io.github.ronganam.dana.data.models.LinePoint
 import io.github.ronganam.dana.data.models.LineQueue
 import io.github.ronganam.dana.data.models.LineSomeday
+import io.github.ronganam.dana.data.models.Loop
 import io.github.ronganam.dana.data.models.NowGlance
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
@@ -144,6 +145,7 @@ object DayModel {
         val list = line.needs ?: return cards.held.map { it.card.title } + (cards.approvals + cards.cards).map { it.title } + liveWaiting
         val calls = held?.mapTo(HashSet()) { HELD_ID + it.id }
         return list.filter { n ->
+            if (n.key in hidden) return@filter false
             val card = n.card ?: return@filter true
             card !in hidden && (calls == null || !card.startsWith(HELD_ID) || card in calls)
         }.map { it.title }
@@ -227,6 +229,19 @@ object DayModel {
     /** What the card [id] asks, one by one, when it is about several things. */
     fun holds(line: TodayLine?, id: String): List<String> =
         line?.needs.orEmpty().filter { it.card == id }.map { it.title }.takeIf { it.size > 1 }.orEmpty()
+
+    /** [item] without what was just answered here: gone itself, or (the card of who waits) with the others left. */
+    fun without(item: NowItem, hidden: Set<String>): NowItem? {
+        if (item.id in hidden) return null
+        if (item.loops.none { it.cardId in hidden }) return item
+        return item.loops.filter { it.cardId !in hidden }.takeIf { it.isNotEmpty() }?.let { item.copy(loops = it) }
+    }
+
+    /** Of the card of who waits, the loops that ask now (all of them, when the line names none). */
+    fun asking(line: TodayLine?, card: NowItem): List<Loop> {
+        val keys = line?.needs.orEmpty().filter { it.card == card.id }.map { it.key }.toSet()
+        return card.loops.filter { it.cardId in keys }.ifEmpty { card.loops }
+    }
 
     /** The heading over what needs the owner: "1 thing needs you", "3 things need you" (the same words as the shade and the watch). */
     fun needWords(n: Int): String = if (n == 1) "1 thing needs you" else "$n things need you"

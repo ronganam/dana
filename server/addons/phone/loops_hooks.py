@@ -125,7 +125,7 @@ def _ask(loop: Dict[str, Any], now: datetime.datetime, there: List[Dict[str, Any
     calls = f"{loop['count']} missed calls" if loop.get("count", 1) > 1 else "Missed call"
     called = " · ".join(x for x in (calls, loop["app"], helpers.when_phrase(opened, now) if opened else "") if x)
     out: Dict[str, Any] = {
-        "key": f"loop:{loop['id']}", "title": loop["title"], "open": "/loops", "tag": drafts.tag(loop["id"]),
+        "key": f"loop:{loop['id']}", "title": loop["title"], "open": loops.path(loop["id"]), "tag": drafts.tag(loop["id"]),
         "text": " · ".join(x for x in (due, called if loop["source"] == "missed_call" else loop["detail"]) if x),
         "acts": [{"id": f"loop:{loop['id']}", "action": "done", "label": "Done"}]}
     # Each by its own kind (addon.py ``says``), which the user may keep out of "Needs you".
@@ -171,14 +171,14 @@ def section_card(user: User, ctx: NowContext) -> Optional[Card]:
                        "options": [_option(l, now) for l in theirs]})
     there = _on_phone(user)
     asking = [_ask(l, now, there) for l in mine + theirs if asks(l, now)]
-    return Card(id=SECTION_ID, kind="loops", source="Open loops", title=title,
+    return Card(id=SECTION_ID, kind="loops", source="Waiting", title=title,
                 why=" · ".join(w for w in why if w) or None,
                 primary=cards.action("done", "Mark done"),
-                secondary=[cards.action("snooze", "Tomorrow"), cards.action("open", "All loops", client=True)],
+                secondary=[cards.action("snooze", "Tomorrow"), cards.action("open", "Everyone waiting", client=True)],
                 # It asks while one of them does (:func:`asks`); else it is one of those that can wait.
                 can_wait=not asking, asks=asking,
                 schedulable=False, ref={"type": "loops", "id": "open"}, blocks=blocks,
-                extra={"counts": c})
+                extra={"counts": c, "loops": mine + theirs})
 
 
 @addon.now_cards(order=25)

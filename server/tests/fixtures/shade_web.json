@@ -22,7 +22,7 @@
    "card": "loops",
    "title": "Answer Maya",
    "text": "Are you coming on Friday?",
-   "open": "/",
+   "open": "/loops/3",
    "tag": "answer-3"
   },
   {
@@ -58,23 +58,22 @@
    "elsewhere": true
   }
  ],
- "know": {
-  "count": 2,
-  "ids": [
-   "k1",
-   "k2"
-  ],
-  "open": "/screens/essentials/told",
-  "lines": [
-   {
-    "title": "Arrived at Work",
-    "text": ""
-   },
-   {
-    "title": "Coding session finished",
-    "text": "Tests pass",
-    "open": "/"
-   }
-  ]
- }
+ "news": [
+  {
+   "id": "k1",
+   "rev": 1,
+   "at": "2030-01-01T09:00:00+00:00",
+   "title": "Trains to Oak Street",
+   "text": "19:27 from platform 2, 17 min late",
+   "open": "/chat/watch-1"
+  },
+  {
+   "id": "k2",
+   "rev": 2,
+   "at": "2030-01-01T08:00:00+00:00",
+   "title": "Maya: voice message",
+   "text": "I'm leaving now",
+   "open": "/screens/essentials/told_one?id=k2"
+  }
+ ]
 }

@@ -377,6 +377,9 @@ async def _tell(t: Task) -> None:
     card = f"live:{addon.name}:task-{t.id}" if t.status in (NEEDS_APPROVAL, NEEDS_USER) else ""
     try:
         title, _, body = text.partition("\n")
+        # On the phone what came of it leads, not the task as it was worded.
+        if t.status in (DONE, FAILED):
+            title, body = ("Done in the browser" if t.status == DONE else "The browser task did not finish"), t.result or t.text
         await notify.send(user, notify.Message(text=text[:3500], kind="browser", data={
             "task_id": t.id, "status": t.status, "title": title[:120], "text": (body or title)[:300],
             "open": "/browser", "tag": f"browser-{t.id}"},

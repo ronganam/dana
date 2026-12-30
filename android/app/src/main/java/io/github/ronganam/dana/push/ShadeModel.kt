@@ -13,8 +13,8 @@ import java.time.OffsetDateTime
 /**
  * What the user's notifications should be (server docs/shade.md): the `shade` event and `GET /api/shade`. [needs] is the
  * one list of what needs the user, the same on the day, the watch and here; [count] its length; [more] the keys of those
- * that did not fit in it; [partial]: some of it could not be read, so what is missing is not settled; [know] what is good
- * to know and not seen yet.
+ * that did not fit in it; [partial]: some of it could not be read, so what is missing is not settled; [news] what the user
+ * wanted to hear and has not seen yet, each a quiet notification.
  */
 @Serializable
 data class ShadeState(
@@ -23,7 +23,7 @@ data class ShadeState(
     val needs: LenientList<ShadeNeed> = emptyList(),
     val more: TextList = emptyList(),
     val partial: Boolean = false,
-    val know: ShadeKnow = ShadeKnow(),
+    val news: LenientList<ShadeNews> = emptyList(),
 ) {
     val atMs: Long get() = millis(at)
 
@@ -43,6 +43,8 @@ data class ShadeState(
 @Serializable
 data class ShadeNeed(
     val key: String = "",
+    /** Its card on the Day. */
+    val card: String = "",
     val live: String = "",
     val title: String = "",
     val text: String = "",
@@ -57,6 +59,9 @@ data class ShadeNeed(
     /** The tag its notification has ([Shade.need]). */
     val slot: String get() = tag.ifBlank { key }
 
+    /** Where a tap goes: the place it names, else its card on the Day. */
+    val place: String get() = open.takeIf { it.isNotBlank() && it != "/" } ?: ("/now/" + card.ifBlank { key })
+
     /** What its notification shows, as one short mark: another one means it is drawn again. */
     val look: String get() = listOf(title, text, answer?.toString().orEmpty(), phone, acts.joinToString { it.label + it.id }).joinToString("\n").hashCode().toString(16)
 }
@@ -65,18 +70,15 @@ data class ShadeNeed(
 @Serializable
 data class ShadeAct(val id: String = "", val action: String = "", val label: String = "")
 
-/** What is good to know: [count] things with their [ids], the newest as [lines]; [open]: the page with all of them. */
+/** One quiet notification: what a watch found, how a browser task went. [rev] counts how often it was told, [open] is what it is about. */
 @Serializable
-data class ShadeKnow(val count: Int = 0, val ids: TextList = emptyList(), val open: String = "", val lines: LenientList<ShadeLine> = emptyList())
-
-@Serializable
-data class ShadeLine(val title: String = "", val text: String = "", val open: String = "")
+data class ShadeNews(val id: String = "", val rev: Int = 0, val at: String = "", val title: String = "", val text: String = "", val open: String = "")
 
 /** Where a push says it belongs. */
 enum class Lane {
     /** It asks for the user: a sound, and it stays until it is handled. */
     NEED,
-    /** Good to know: only in the one quiet notification. */
+    /** Nothing to do: the state draws it when it is worth a quiet notification ([ShadeNews]), the push never does. */
     KNOW,
     /** The server names none (an older one, or a code to type in): shown as it comes. */
     NONE;
@@ -148,6 +150,17 @@ object ShadePlan {
         (active - cancel.toSet()).filter { it.key !in listed }.forEach { a -> shown[a.key]?.let { remembered[a.key] = it } }
         shown.forEach { (key, was) -> if (key !in listed && !gone(key)) remembered[key] = was }
         return Steps(cancel, post, remembered)
+    }
+
+    /** The quiet ones to take away, to draw, and to remember ([shown]: id → the telling the user had). */
+    data class NewsSteps(val cancel: List<String>, val post: List<ShadeNews>, val shown: Map<String, Int>)
+
+    /** [there]: the ids in the shade now. One that was swiped away, or drawn before, comes back only when it is told again. */
+    fun news(list: List<ShadeNews>, there: Set<String>, shown: Map<String, Int>, draw: Boolean): NewsSteps {
+        val listed = list.filter { it.id.isNotEmpty() && it.title.isNotBlank() }
+        val ids = listed.map { it.id }.toSet()
+        val post = if (draw) listed.filter { shown[it.id] != it.rev } else emptyList()
+        return NewsSteps((there - ids).toList(), post, shown.filterKeys { it in ids } + post.associate { it.id to it.rev })
     }
 
     /** Which telling, and what it looks like: only a new telling brings back one that was swiped away. */

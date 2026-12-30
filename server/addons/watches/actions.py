@@ -387,7 +387,8 @@ async def follow(user: User, run: runs.Run, title: str, fire_id: str = "", index
     else:
         ok = status == DONE
         await _live(live.end, user, addon, key, live.Final(
-            "Done" if ok else "It did not work", text=final[:240], tone="good" if ok else "bad", open=opens))
+            title[:live.MAX_TITLE] if ok else f"Did not work: {title}"[:live.MAX_TITLE], text=final[:240], tone="good" if ok else "bad",
+            open=opens, news=final if ok else ""))
     return final
 
 

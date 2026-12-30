@@ -95,12 +95,12 @@ const loops = [
   { id: "1", direction: "waiting_on_them", title: "Send the quote", who: "Noa", app: "Phone", opened_at: "2026-12-06T12:00:00+02:00", count: 1 },
   { id: "2", direction: "waiting_on_me", title: "Reply to Dor", who: "Dor", app: "WhatsApp", opened_at: "2026-12-04T15:00:00+02:00", count: 1, proposal: "Dor wrote after this" },
 ];
-const ls = C.loopSections(loops, "open");
-check("loops: Waiting on you first", eq(ls.map((s) => s.title), ["Waiting on you", "Waiting on them"]));
-check("loops: a closed view is one section", eq(C.loopSections(loops, "done").map((s) => s.title), ["Done"]) && C.loopSections([], "done").length === 0);
-check("loops: line with who, app, age, done?", C.loopLine(loops[0], now) === "Noa · Phone · 3 h ago", C.loopLine(loops[0], now));
-check("loops: the proposal asks", C.loopLine(loops[1], now).endsWith("Dor wrote after this — done?") && !C.loopLine(loops[1], now).includes("Dor · "));
-check("loops: kicker", C.loopKicker({ waiting_on_me: 2, waiting_on_them: 1 }) === "2 waiting on you · 1 on others" && C.loopKicker({}) === "Nothing open");
+const waits = [...loops, { id: "3", direction: "waiting_on_me", title: "Call back Dor", who: "dor ", source: "missed_call", app: "Phone", phone: "+972500000011", detail: "", opened_at: "2026-12-06T12:00:00+02:00", count: 2 }];
+const [dor, ...nobody] = C.loopPeople(waits, "me", "3");
+check("waiting: one card for each person, the one a link named first", nobody.length === 0 && eq(dor.loops.map((l) => l.id), ["3", "2"]) && dor.phone === "+972500000011" && dor.chat === "");
+check("waiting: on others is the other view", eq(C.loopPeople(waits, "them").map((p) => p.name), ["Noa"]));
+check("waiting: where it came from", C.loopFrom(waits[2], now) === "2 missed calls · 3 h ago", C.loopFrom(waits[2], now));
+check("loops: line with who, app, age", C.loopLine(loops[0], now) === "Noa · Phone · 3 h ago", C.loopLine(loops[0], now));
 
 // The reply under a message
 check("earlier: what the notification says itself is not said twice", eq(C.earlier({ text: "Are you coming?\nTonight" }, [{ text: "Hi" }, { text: "Are you coming?" }, { text: "Tonight" }]), [{ text: "Hi" }])

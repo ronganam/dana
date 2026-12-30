@@ -74,8 +74,8 @@ class Message:
     without what it needs.
 
     ``about`` names the kind of thing it tells (``watch.<id>``, ``money.signin``) with ``label``, its words for the user,
-    and ``lane`` where it shows: ``need`` (it asks for them) or ``know`` (good to know, no sound), unless they chose
-    otherwise (core/shade.py, docs/shade.md). ``card``: the Now card that is about the same thing; ``hours``: how long
+    and ``lane`` where it shows: ``need`` (it asks for them) ``know`` (something they wanted to hear: a quiet
+    notification) or ``log`` (only kept in Dana), unless they chose otherwise (core/shade.py, docs/shade.md). ``card``: the Now card that is about the same thing; ``hours``: how long
     it counts; ``ref``: what it is about, for ``shade.settle``. What has no ``about`` is in no lane (a silent event)."""
     text: str = ""
     parse_mode: Optional[str] = None

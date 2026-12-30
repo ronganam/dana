@@ -489,8 +489,8 @@ class Card:
     # On the day line (docs/day.md): it never asks by itself, or only until then; after it, it is listed as "can wait".
     can_wait: bool = False
     asks_until: Optional[datetime.datetime] = None
-    # What it is about, as the user chooses where such things show (docs/shade.md): one of a kind they keep under
-    # "Good to know" waits. ``asks``: the things in it that ask, when it holds several or its title does not say what to
+    # What it is about, as the user chooses where such things show (docs/shade.md): one of a kind they keep out of
+    # "Needs you" waits. ``asks``: the things in it that ask, when it holds several or its title does not say what to
     # do: ``{key, title, text?, tag?, open?, answer?, phone?, elsewhere?, acts?}`` each.
     about: str = ""
     asks: List[Dict[str, Any]] = field(default_factory=list)
@@ -707,8 +707,8 @@ class SayKind:
     ``per_day``: the kind is counted by itself, not among the day's messages, up to this many a day until the user
     chooses another number, and each is a message of its own (never "3 things", nor a line of the briefing): for what
     is acted on from its notification. ``counted`` names that number for the user ("Prepared answers").
-    ``needs``: it asks the user to do something, so its message comes under "Needs you", with a sound; else it is
-    good to know: shown without one, with the others (docs/shade.md; the user can change it).
+    ``needs``: it asks the user to do something, so its message comes under "Needs you", with a sound; else it
+    is a quiet notification (docs/shade.md; the user can change it).
     ``own_place``: the thing has a place of its own on the day (Dana's ideas), so its message is in neither of the two."""
     name: str
     label: str

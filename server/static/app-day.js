@@ -254,13 +254,13 @@ function trackPageHtml(page) {
         + `<button type="button" class="btn-text" data-ask="${escapeHtml(b.title)}">Ask Dana about it</button></div>` };
 }
 
-/** Under a page nobody picked: what could go in the day's free time, and what is good to know. */
+/** Under a page nobody picked: what could go in the day's free time, and what Dana told. */
 function aroundHtml(page) {
     const track = nowState.data.line && nowState.data.line.track;
     const fits = track ? track.free.filter(f => `free:${f.from}` !== page).map(f => fitsHtml(f)).join("") : "";
     const know = nowState.data.line && nowState.data.line.know;
     return (fits ? `<h3 class="day-sec">Could go in your free time</h3>${fits}` : "")
-        + (know && know.lines && know.lines.length ? `<h3 class="day-sec">Good to know</h3>` + know.lines.map(k =>
+        + (know && know.lines && know.lines.length ? `<h3 class="day-sec">New from Dana</h3>` + know.lines.map(k =>
             `<div class="day-item-row"><button type="button" class="day-item" data-go="know"><span class="day-title" dir="auto">${escapeHtml(k.title)}</span></button></div>`).join("") : "");
 }
 
