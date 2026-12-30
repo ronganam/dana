@@ -17,6 +17,7 @@ testenv.isolate("looks_test")
 
 from core import cards, clock, db, llm, notify, speak, now as now_screen, screens, users  # noqa: E402
 from addons.people import store as people_store  # noqa: E402
+from core import speak_store  # noqa: E402
 from core.addons import Addon, Approval, News, store as addon_store  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
 from addons.looks import hooks, ideas, look, moments, store  # noqa: E402
@@ -28,6 +29,7 @@ results: List[bool] = []
 SENT: List[Any] = []
 PUSHED: List[notify.Message] = []
 SEEN: List[Dict[str, Any]] = []
+PUSH_FIXTURE = testenv.FIXTURES / "idea_full_push_web.json"
 FIXTURE = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "ideas_web.json"
 FRESH = ["Gal: Can we eat on Friday at 19:30? [chat 500@c.us]"]
 
@@ -75,14 +77,14 @@ def call(name: str, **args: Any) -> Dict[str, Any]:
 
 def idea(**more: Any) -> Dict[str, Any]:
     return {"key": "chat:500", "kind": "reply", "title": "Tell Gal Friday works", "why": "Gal asked about 19:30; you are free after 18:00.",
-            "from": [1], "steps": [1], "by": "", "until": "", "page": "", "sure": 0.9, **more}
+            "from": [1], "steps": [1], "by": "", "until": "", "page": "", "show": "normal", "sure": 0.9, **more}
 
 
 def finish(*found: Dict[str, Any], **more: Any) -> Dict[str, Any]:
     return call("finish", **{"ideas": list(found), "held": [], "over": [], "note": "I read one chat.", **more})
 
 
-def model(*script: List[Dict[str, Any]], worth: float = 0.9) -> Any:
+def model(*script: List[Dict[str, Any]], worth: float = 0.9, show: str = "full") -> Any:
     """The two models: the script's calls one step after another; the judge's one answer."""
     left = list(script)
 
@@ -92,7 +94,7 @@ def model(*script: List[Dict[str, Any]], worth: float = 0.9) -> Any:
 
     async def judge(prompt: str, schema: Any, **_: Any) -> Dict[str, Any]:
         SEEN.append({"judge": prompt})
-        return {"ideas": [{"n": n, "open": True, "right": True, "worth": worth, "why": "small"} for n in range(1, 6)]}
+        return {"ideas": [{"n": n, "open": True, "right": True, "worth": worth, "show": show, "why": "small"} for n in range(1, 6)]}
     return patch.multiple(llm, complete_tools=tools, complete_json=judge)
 
 
@@ -202,6 +204,7 @@ async def main() -> None:
         with patch.object(clock, "now", lambda: noon):
             check("a look is due at its time, once", hooks.due(ROBIN, noon) == "" and hooks.due(ROBIN, noon.replace(hour=6, minute=40)) == store.MORNING)
         await as_it_happens(noon)
+        await how_loud(noon)
         for name in ("looks", "when", "told"):
             check(f"the screen {name} draws", (await screens.render(ROBIN, "looks", name, {}))["sections"])
         check("a look's page says what was left out", "Left out" in str(await screens.render(ROBIN, "looks", "one", {"id": weak})))
@@ -279,6 +282,39 @@ async def as_it_happens(noon: datetime.datetime) -> None:
     before = run._known(old["key"])
     run.replaced = {old["id"]}
     check("a plan that moved is suggested again in place of the old idea", before == "it is suggested already" and not run._known(old["key"]), before)
+
+
+async def how_loud(noon: datetime.datetime) -> None:
+    """What the two models say of how loud an idea is, held to the user's number, and what then goes out."""
+    async def told(kind: str, *shows: str, judge: str = "full") -> List[str]:
+        PUSHED.clear()
+        for i in store.ideas(ROBIN, (store.OPEN,)):
+            store.move(ROBIN, i["id"], store.OVER)
+        names = ("Friday", "dinner", "Gal")
+        found = [idea(key=f"chat:{kind}{len(SEEN)}{n}", title=f"Tell Gal {names[n]} works", show=s) for n, s in enumerate(shows)]
+        with patch.object(look, "READ_LEAST", 0), model([call("lab_chat", chat_id="500@c.us")], [step()], [finish(*found)], show=judge):
+            made = await look.look(ROBIN, kind)
+        return [i["show"] for i in store.ideas(ROBIN, look_id=made)[::-1]]
+    check("full screen when both say so: the push and the watch's card light the screen", await told(store.MIDDAY, "normal", "full") == ["normal", "full"]
+          and PUSHED[0].data["wrist"]["full"] and PUSHED[0].data["wrist"]["talk"]["id"] == PUSHED[0].data["full"] == PUSHED[0].data["ideas"][1]["id"], PUSHED)
+    check("the quieter of the two words counts", await told(store.MIDDAY, "full", judge="normal") == ["normal"] and "full" not in PUSHED[0].data
+          and "full" not in PUSHED[0].data["wrist"], PUSHED)
+    check("a quiet one is only in the list", await told(store.MIDDAY, "quiet") == ["quiet"] and not PUSHED and store.ideas(ROBIN, (store.OPEN,)), PUSHED)
+    check("… and what a chat just said is told all the same", await told(store.CHAT, "quiet") == ["normal"] and len(PUSHED) == 1)
+    check("one full screen a look", await told(store.MIDDAY, "full", "full") == ["full", "normal"])
+    store.set_settings(ROBIN, {"full_most": store.full_since(ROBIN, noon - datetime.timedelta(hours=1))})
+    check("past the user's number a day it is a notification", await told(store.MIDDAY, "full") == ["normal"] and len(PUSHED) == 1)
+    store.set_settings(ROBIN, {"full_most": 50})
+    with patch.object(speak, "_driving", lambda user, now: True):
+        await told(store.MIDDAY, "full")
+    with db.connection() as conn:
+        kept = json.loads(conn.execute("SELECT data FROM says WHERE kind = 'looks.ideas' ORDER BY rowid DESC LIMIT 1").fetchone()[0])[speak_store.MESSAGE]["data"]
+    check("driving it waits, and lights no screen when it comes later", not PUSHED and "full" not in kept and "full" not in kept["wrist"], kept)
+    await told(store.MIDDAY, "normal", "full")
+    push = json.loads(json.dumps(PUSHED[0].data).replace(PUSHED[0].data["ideas"][0]["id"], "idea1").replace(PUSHED[0].data["full"], "idea2"))
+    if os.getenv("DANA_WRITE_FIXTURES"):
+        PUSH_FIXTURE.write_text(json.dumps(push, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    check("the phone's fixture is this push (DANA_WRITE_FIXTURES=1 writes it)", PUSH_FIXTURE.exists() and shape(json.loads(PUSH_FIXTURE.read_text(encoding="utf-8"))) == shape(push))
 
 
 def samples() -> List[Dict[str, Any]]:

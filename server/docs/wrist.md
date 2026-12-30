@@ -25,7 +25,7 @@ The phone passes the card to a watch in reach whose app knows cards (`android/do
 | Card | When | Buttons | Full |
 |---|---|---|---|
 | Somebody waits for an answer (`addons/phone/drafts.py`) | with the notification `phone.answer_ready` | the two prepared answers, whole | no |
-| An idea out of a chat, or a single one (`addons/looks/ideas.py`) | with the notification `looks.ideas` | its steps ("Add"), No | no |
+| An idea out of a chat, or a single one (`addons/looks/ideas.py`) | with the notification `looks.ideas` | its steps ("Add"), No | when both models say it can't wait (`looks.md`, "How loud") |
 | Something was left on at home (`addons/homeassistant/left_on.py`) | `homeassistant.left_on` | Turn off, Leave on | no |
 | Time to leave (`addons/travel/plan.py`) | `travel.leave`, about 15 minutes before | Navigate | no |
 | | the leaving time came and they are still there | Navigate | yes |

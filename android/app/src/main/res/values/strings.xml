@@ -14,6 +14,10 @@
     <string name="dana_suggests">Dana suggests</string>
     <string name="idea_one">Suggestion</string>
     <string name="channel_ideas_description">What Dana thinks is worth doing, a few times a day, the first step ready</string>
+    <string name="channel_ideas_full">Dana suggests, full screen</string>
+    <string name="channel_ideas_full_description">The few that can\'t wait, when no watch shows them</string>
+    <string name="idea_talk">Talk about it</string>
+    <string name="idea_open">Open it</string>
     <string name="idea_later">Later</string>
     <string name="idea_no">No</string>
     <string name="idea_unreachable">Can\'t reach Dana. Nothing was done.</string>

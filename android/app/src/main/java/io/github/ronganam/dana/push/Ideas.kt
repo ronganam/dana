@@ -45,7 +45,10 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /** What one look came up with (a `notify` event with `channel: "ideas"`; server docs/looks.md). */
-data class IdeasPush(val title: String, val text: String, val open: String, val ideas: List<One>) {
+data class IdeasPush(val title: String, val text: String, val open: String, val ideas: List<One>, val full: String = "") {
+    /** The idea that can't wait: it lights the watch, or stands on the phone's whole screen ([IdeaAlert]). */
+    val loud: One? get() = ideas.firstOrNull { it.id == full }
+
     /** [step]: its first step, when the server says all of it fits a notification. */
     data class One(val id: String, val title: String, val why: String, val step: Step? = null)
 
@@ -68,6 +71,8 @@ data class IdeasPush(val title: String, val text: String, val open: String, val 
 
     companion object {
         const val CHANNEL = "ideas"
+        /** The one Android opens a whole screen from ([IdeaAlert]). */
+        const val CHANNEL_FULL = "ideas_full"
         /** What an expanded notification shows whole above its buttons: lines of about this many characters. */
         private const val LINES = 9
         private const val LINE_CHARS = 40
@@ -90,7 +95,7 @@ data class IdeasPush(val title: String, val text: String, val open: String, val 
                 })
             }
             if (ideas.isEmpty()) return null
-            return IdeasPush(d.text("title").orEmpty(), d.text("text").orEmpty(), d.text("open").orEmpty(), ideas)
+            return IdeasPush(d.text("title").orEmpty(), d.text("text").orEmpty(), d.text("open").orEmpty(), ideas, d.text("full").orEmpty())
         }
     }
 }
@@ -107,17 +112,20 @@ object IdeasShade {
 
     private fun channel(context: Context) {
         val nm = Shade.manager(context)
-        if (nm.getNotificationChannel(IdeasPush.CHANNEL) == null) {
+        if (nm.getNotificationChannel(IdeasPush.CHANNEL_FULL) == null) {
             nm.createNotificationChannel(NotificationChannel(IdeasPush.CHANNEL, context.getString(R.string.dana_suggests), NotificationManager.IMPORTANCE_DEFAULT)
                 .apply { description = context.getString(R.string.channel_ideas_description) })
+            nm.createNotificationChannel(NotificationChannel(IdeasPush.CHANNEL_FULL, context.getString(R.string.channel_ideas_full), NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = context.getString(R.string.channel_ideas_full_description) })
         }
     }
 
-    /** [say]: the id of what Dana said, counted as opened when it is. [onWatch]: the watch has its own card of it, not a copy of this. */
-    fun show(context: Context, push: IdeasPush, say: String?, onWatch: Boolean = false) {
+    /** [say]: the id of what Dana said, counted as opened when it is. [onWatch]: the watch has its own card of it, not a copy of this. [screen]: opened over everything with it. */
+    fun show(context: Context, push: IdeasPush, say: String?, onWatch: Boolean = false, screen: PendingIntent? = null) {
         channel(context)
         val open = push.open.ifBlank { push.one?.let { "/ideas/${it.id}" } ?: "/ideas" }
-        val b = builder(context, push.ideas.map { it.id }, open, say).setLocalOnly(onWatch)
+        val b = builder(context, push.ideas.map { it.id }, open, say, if (screen != null) IdeasPush.CHANNEL_FULL else IdeasPush.CHANNEL).setLocalOnly(onWatch)
+        if (screen != null) b.setFullScreenIntent(screen, true)
         val one = push.one
         if (one != null) {
             b.setSubText(context.getString(R.string.idea_one)).setContentTitle(one.title.ifBlank { push.title })
@@ -143,11 +151,11 @@ object IdeasShade {
             .setStyle(NotificationCompat.BigTextStyle().bigText(why)))
     }
 
-    private fun builder(context: Context, ids: List<String>, open: String, say: String?): NotificationCompat.Builder {
+    private fun builder(context: Context, ids: List<String>, open: String, say: String?, channel: String = IdeasPush.CHANNEL): NotificationCompat.Builder {
         val tap = LiveActivities.openIntent(context, LiveActivities.inApp(open) ?: LiveActivities.Open.Screen("ideas"))
         if (tap.data == null) tap.data = Uri.Builder().scheme("dana-idea").authority("tap").appendPath(open).build()
         if (say != null) tap.putExtra(EXTRA_SAY_OPENED, say)
-        return Shade.builder(context, IdeasPush.CHANNEL).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        return Shade.builder(context, channel).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .addExtras(Bundle().apply { putStringArray(EXTRA_IDS, ids.toTypedArray()); putLong(EXTRA_AT, System.currentTimeMillis()) })
             .setContentIntent(PendingIntent.getActivity(context, TAG.hashCode(), tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
     }
@@ -161,6 +169,7 @@ object IdeasShade {
     fun cancel(context: Context) {
         Shade.manager(context).cancel(TAG, 1)
         WearMoments.over(context, TAG)
+        IdeaAlert.over()
     }
 
     /** [day] was asked for at [askedAt]: the notification goes when the day lists none of its ideas any more. */

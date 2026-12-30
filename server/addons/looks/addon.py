@@ -10,6 +10,7 @@ addon = Addon(
     features=("Reads what is new and what is open a few times a day, by itself",
               "Suggests at most a few things, each with a message, an event or a note ready for your OK",
               "Offers to put a plan in the calendar minutes after it was made in a chat",
+              "Chooses how to show each: only in the list, as a notification, or full screen on the watch or the phone when it can't wait",
               "Says nothing when nothing is worth it, and shows you what it looked at",
               "A longer look once a week"),
     examples=("What do you suggest I do?", "Go over my things now", "Don't suggest anything about the gym"),
@@ -17,7 +18,7 @@ addon = Addon(
     llm_jobs={store.LOOK: LlmJob("balanced", "Going over what is new", background=True, effort="high"),
               store.MOMENT: LlmJob("fast", "Whether something was agreed or asked in a chat", background=True),
               store.CHECK: LlmJob("balanced", "Checking an idea before you see it", background=True)},
-    says=(SayKind("ideas", "Dana suggests something", "now", per_day=6, counted="Suggestions", own_place=True),),
+    says=(SayKind("ideas", "Dana suggests something", "now", per_day=store.A_DAY_MAX, counted="Suggestions", own_place=True),),
     prompt_section=lambda user: """
 <looks>
 A few times a day Dana goes over everything new and keeps ideas for the user, each with its first step ready. "What do you

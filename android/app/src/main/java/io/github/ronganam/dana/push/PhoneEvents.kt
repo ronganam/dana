@@ -203,10 +203,13 @@ object PhoneEvents {
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
             // Several things at once are one notification each, with one sound.
-            "notify" -> IdeasPush.from(d)?.let { ideas(context, it, Say.from(d), onWatch = WearMoments.offer(context, d, need = null, buzz = true)) }
+            "notify" -> IdeasPush.from(d)?.let { push ->
+                val busy = SuggestionsReceiver.busy(context)
+                ideas(context, push, Say.from(d), busy, onWatch = WearMoments.offer(context, if (busy) WearMoments.calm(d) else d, need = null, buzz = true))
+            }
                 ?: ShadePlan.messages(d).forEachIndexed { i, m -> message(context, m, at, alert = i == 0) }
             // What it was about is settled (the question was answered somewhere).
-            "notify_clear" -> s("tag")?.let { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(it, 1); WearMoments.over(context, it) }
+            "notify_clear" -> s("tag")?.let { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(it, 1); WearMoments.over(context, it); if (it == IdeasPush.CHANNEL) IdeaAlert.over() }
             // A browser task ended (server docs/browser.md): a notification opening the Browser screen. One that asks
             // or needs the user is already alerting as its Live Update, so it only refreshes.
             "browser" -> if (shown && (s("status") == "done" || s("status") == "failed")) {
@@ -238,9 +241,13 @@ object PhoneEvents {
         }
     }
 
-    /** What Dana suggests: the day, the widgets and the watch have it with the notification ([onWatch]: the watch shows its card). */
-    private fun ideas(context: Context, push: IdeasPush, say: Say?, onWatch: Boolean) {
-        IdeasShade.show(context, push, say?.id, onWatch)
+    /**
+     * What Dana suggests: the day, the widgets and the watch have it with the notification ([onWatch]: the watch shows its card).
+     * One that can't wait and is on no watch stands on the whole screen, unless they are [busy] (a call, Do Not Disturb).
+     */
+    private fun ideas(context: Context, push: IdeasPush, say: Say?, busy: Boolean, onWatch: Boolean) {
+        val loud = push.loud?.takeIf { !onWatch && !busy }
+        if (loud != null) IdeaAlert.show(context, push, loud, say?.id) else IdeasShade.show(context, push, say?.id, onWatch)
         LiveRefresh.ping("ideas")
         io.github.ronganam.dana.DanaWidgets.refresh(context)
     }

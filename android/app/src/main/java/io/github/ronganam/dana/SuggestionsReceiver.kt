@@ -35,7 +35,7 @@ object SuggestionsReceiver {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = ids.size
-        val busy = inCall(context) || dnd(nm)
+        val busy = busy(context)
         // The screen opens by itself: the notification only keeps them from
         // being forgotten, so it arrives quietly (no heads-up over the screen).
         val popping = !busy && canPopUp(context)
@@ -92,6 +92,9 @@ object SuggestionsReceiver {
     fun canUseFullScreen(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= 34) (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).canUseFullScreenIntent()
         else true
+
+    /** On a call, or not to be disturbed: no screen opens by itself. */
+    internal fun busy(context: Context): Boolean = inCall(context) || dnd(Shade.manager(context))
 
     /** On a phone or VoIP call (audio mode needs no permission, unlike the call state). */
     private fun inCall(context: Context): Boolean {

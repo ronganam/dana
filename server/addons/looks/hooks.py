@@ -19,7 +19,7 @@ from addons.looks.addon import addon
 # How long after its time a look still runs (the server was down), how often a failed one is tried, a day.
 LATE, TRIES = datetime.timedelta(hours=2), 2
 # Looks at chats a day at most, whatever the user lets her tell: a safety on what they cost.
-CHAT_LOOKS = 25
+CHAT_LOOKS = 100
 # user id → what was heard in chats and waits for its look (one look at a time).
 _heard: Dict[str, List[moments.Moment]] = {}
 

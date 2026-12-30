@@ -363,7 +363,7 @@ def test_convert_9_0():
                   "matter_ignored",  # matters m0001: nothing followed yet
                   "travel_events", "travel_places", "travel_calls",  # travel m0001: nothing looked at yet
                   "pages",  # pages m0001: no page followed yet
-                  "ha_pinned", "ha_entity_use"):  # homeassistant m0002: nothing pinned, no use counted yet
+                  "ha_pinned", "ha_entity_use", "ha_left_on"):  # homeassistant m0002, m0003: nothing pinned, no use counted, nothing left on yet
         expected[table] = []
     # core m0012: the thread archive starts empty (its FTS tables keep only their config and empty-index rows).
     for table in [t for t in after if t.startswith(("thread_archive", "thread_conversations"))]:

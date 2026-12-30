@@ -18,9 +18,14 @@ LOOK, CHECK, MOMENT = "look", "look_check", "look_moment"
 MORNING, MIDDAY, AFTERNOON, EVENING, WEEK, ASKED, CHAT = "morning", "midday", "afternoon", "evening", "week", "asked", "chat"
 TIMED = (MORNING, MIDDAY, AFTERNOON, EVENING)
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-# What a user starts with; each is a choice on the "What Dana looks at" screen.
+# How loud an idea comes, weakest first (docs/looks.md, "How loud").
+QUIET, NORMAL, FULL = "quiet", "normal", "full"
+SHOWS = (QUIET, NORMAL, FULL)
+A_DAY_MAX = 50
+# What a user starts with; each is a choice on the "What Dana looks at" screen. The numbers start high: they are there to be
+# lowered by who finds it too much.
 DEFAULTS: Dict[str, Any] = {MORNING: "06:30", MIDDAY: "13:00", AFTERNOON: "", EVENING: "20:30", WEEK: "19:00", "week_day": "sat",
-                            "most": 3, "chats": True, "chats_most": 5, "on": True}
+                            "most": 5, "chats": True, "chats_most": A_DAY_MAX, "full_most": A_DAY_MAX, "on": True}
 OPEN, LATER, RUNNING, DONE, NO, OVER, EXPIRED = "open", "later", "running", "done", "no", "over", "expired"
 STATES = (OPEN, LATER, RUNNING, DONE, NO, OVER, EXPIRED)
 KEPT = datetime.timedelta(days=90)
@@ -75,12 +80,12 @@ def set_settings(user: User, changed: Mapping[str, Any]) -> Dict[str, Any]:
                 raise ValueError("That is not a day")
         elif key == "most":
             value = int(value)
-            if not 1 <= value <= 5:
-                raise ValueError("Between 1 and 5")
-        elif key == "chats_most":
+            if not 1 <= value <= 10:
+                raise ValueError("Between 1 and 10")
+        elif key in ("chats_most", "full_most"):
             value = int(value)
-            if not 0 <= value <= 20:
-                raise ValueError("Between 0 and 20")
+            if not 0 <= value <= A_DAY_MAX:
+                raise ValueError(f"Between 0 and {A_DAY_MAX}")
         elif key in ("chats", "on"):
             value = bool(value)
         else:
@@ -169,15 +174,21 @@ def told_from_chats(user: User, since: datetime.datetime) -> int:
                                 (user.id, CHAT, iso(since))).fetchone()[0])
 
 
+def full_since(user: User, since: datetime.datetime) -> int:
+    """How many ideas came full screen since then."""
+    with connection() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM ideas WHERE user_id = ? AND show = ? AND created_at >= ?", (user.id, FULL, iso(since))).fetchone()[0])
+
+
 # --- Ideas -------------------------------------------------------------------------------
 
 def add_idea(user: User, look_id: str, idea: Mapping[str, Any]) -> str:
     idea_id, now = uuid.uuid4().hex[:12], iso(clock.now())
     with connection() as conn:
-        conn.execute("INSERT INTO ideas (id, user_id, look_id, key, kind, title, why, sources, page, steps, by_at, until_at, state_at, created_at) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        conn.execute("INSERT INTO ideas (id, user_id, look_id, key, kind, title, why, sources, page, steps, by_at, until_at, state_at, created_at, show) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (idea_id, user.id, look_id, idea["key"], idea["kind"], idea["title"], idea["why"], _json(idea["sources"]), idea["page"],
-                      _json(idea["steps"]), iso(idea["by"]), iso(idea["until"]), now, now))
+                      _json(idea["steps"]), iso(idea["by"]), iso(idea["until"]), now, now, idea.get("show") or NORMAL))
         conn.commit()
     return idea_id
 

@@ -26,7 +26,7 @@ import logging
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core import briefing, clock, notify, routine, shade, signal_history, speak_store, users, wake, wake_window, webpush, zones
+from core import briefing, clock, notify, routine, shade, signal_history, speak_store, users, wake, wake_window, webpush, wrist, zones
 from core.addons import registry
 from core.addons.hooks import MOMENT, NEVER, NOW, QUIET as LEVEL_QUIET, SayKind, one_line
 from core.cards import clip
@@ -248,13 +248,20 @@ async def say(user: User, s: Say) -> Decision:
         say_id = speak_store.add(
             conn, user, kind=s.kind, key=s.key, title=s.title, text=s.text, why=s.why, link=s.link,
             data={**s.data, **({CARD: s.card} if s.card else {})},
-            message=asdict(s.message) if s.message is not None and d.state != DROPPED else None, state=d.state,
+            message=asdict(s.message if d.state == SAID and not driving else _calm(s.message)) if s.message is not None and d.state != DROPPED else None, state=d.state,
             reason=d.reason, moment=d.moment, by=s.by, until=s.until, now=now, replace=dropped)
         row = speak_store.get(conn, user, say_id)
     logger.info(f"{s.kind} for user {user.id}: {d.state} ({d.reason})")
     if d.state == SAID and row is not None and not await _deliver(user, [row], now):
         d = Decision(QUIET, UNREACHED)
     return replace(d, id=say_id)
+
+
+def _calm(m: notify.Message) -> notify.Message:
+    """``m`` without what lights a screen (``full``): it was for the minute it was made, and nothing opens in front of who drives."""
+    card = m.data.get(wrist.KEY)
+    data = {k: v for k, v in m.data.items() if k != "full"}
+    return replace(m, data={**data, **({wrist.KEY: {k: v for k, v in card.items() if k != "full"}} if isinstance(card, dict) else {})})
 
 
 def told(user: User, kind: str, about: str) -> bool:

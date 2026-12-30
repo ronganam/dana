@@ -1,0 +1,66 @@
+{
+ "title": "Dana suggests 2 things",
+ "text": "• Tell Gal Friday works\n• Tell Gal dinner works",
+ "tag": "ideas",
+ "channel": "ideas",
+ "open": "/ideas",
+ "ideas": [
+  {
+   "id": "idea1",
+   "title": "Tell Gal Friday works",
+   "why": "Gal asked about 19:30; you are free after 18:00.",
+   "step": {
+    "n": 0,
+    "button": "Send",
+    "title": "Send a message to 500@c.us",
+    "sends": true,
+    "body": "Friday works, 19:30!"
+   }
+  },
+  {
+   "id": "idea2",
+   "title": "Tell Gal dinner works",
+   "why": "Gal asked about 19:30; you are free after 18:00.",
+   "step": {
+    "n": 0,
+    "button": "Send",
+    "title": "Send a message to 500@c.us",
+    "sends": true,
+    "body": "Friday works, 19:30!"
+   }
+  }
+ ],
+ "full": "idea2",
+ "wrist": {
+  "id": "ideas",
+  "title": "Tell Gal dinner works",
+  "options": [
+   {
+    "label": "Send",
+    "text": "Send a message to 500@c.us\nFriday works, 19:30!",
+    "act": {
+     "id": "idea:idea2",
+     "action": "do",
+     "args": {
+      "step": 0,
+      "surface": "watch"
+     }
+    }
+   }
+  ],
+  "text": "Gal asked about 19:30; you are free after 18:00.",
+  "kicker": "Dana suggests",
+  "no": {
+   "label": "No",
+   "act": {
+    "id": "idea:idea2",
+    "action": "no"
+   }
+  },
+  "talk": {
+   "kind": "idea",
+   "id": "idea2"
+  },
+  "full": true
+ }
+}

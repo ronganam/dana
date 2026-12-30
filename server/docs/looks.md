@@ -22,7 +22,22 @@ Times, the number and each kind on or off are the user's, on the screen "What Da
 2. **Read on.** A model (purpose `look`, the balanced profile) first lists five to eight things worth opening (`shortlist`), opens them with the user's own tools that only read (`Tool.looks_up`), puts things together, and writes steps down with `prepare`. It ends with ideas, what it left out and why, and earlier ideas that are no longer so; one that opened too little, or says nothing of a thing on its list, is sent back once. It thinks hard (`effort="high"`) and stays on the balanced profile: on real data that found what the deep one found for two thirds of the cost, and with less thinking it opened little and missed most of it.
 3. **Check.** Code: an idea names what it rests on; its numbers, addresses and links were read; it has a prepared step or page; the same thing (`key`) is not shown already, not done lately, and was not refused (7 days after the first "no", then 30, then never again). It may correct itself once.
 4. **Judge.** A second call (`look_check`) that did not come up with them says of each whether it is still open, right by what was read, and worth it. Unchecked, nothing reaches the user.
-5. **Tell.** One message for the look (`looks.ideas`, `speak.md`: asleep and driving it waits, a number of its own a day). It is in neither lane of `shade.md`: ideas have a place of their own.
+5. **How loud.** The first model proposes it, the second says it too, the quieter word counts ("How loud", below).
+6. **Tell.** One message for the look, without the quiet ones (`looks.ideas`, `speak.md`: asleep and driving it waits, a number of its own a day). It is in neither lane of `shade.md`: ideas have a place of their own.
+
+## How loud
+
+There is one way Dana brings something up by herself, an idea, and three ways it can come (`ideas.show`):
+
+| | For | What the user gets |
+|---|---|---|
+| `quiet` | true and useful, any day will do | it is in the list and on the day, no notification |
+| `normal` | most | the notification; the watch buzzes softly and has the card |
+| `full` | clearly better seen this minute than an hour from now, and they can act on it now | the watch's card lights its screen; with no watch in reach the phone shows it full screen |
+
+It says what happens if it is seen later, not how urgent a message claims to be. One a look comes full screen, `full_most` a day (the screen "When she looks"; 0 is never); past that it is `normal`. An idea out of a chat, or of a look the user asked for, is never `quiet`; what they asked for and the morning's are never `full`. A full one that has to wait (they sleep, they drive) comes later as a normal one (`speak._calm`), and with Do Not Disturb on the phone lights nothing. The push names it: `full: "<id>"`, and `wrist` is its card. All of them count together in the day's number of suggestions.
+
+The numbers start high (suggestions, from chats, full screen: 50 a day; 5 a look) and are there to be lowered.
 
 ## As it happens
 
@@ -32,7 +47,7 @@ A plan told in half a sentence ("20:00 at Bruno with Gal") is worth something no
 2. **Paused**: nobody wrote for 45 seconds, or it goes on for 10 minutes. The fast model (`look_moment`) reads the new lines with the 12 before them and says one of: a plan made, moved or called off; something asked for a certain moment; a promise; a fact needed today; none (most). Each kind has its own "sure enough" (`SURE`, measured on real chats: a plan needs little, a request more). What waited over two hours is left to the next look.
 3. **Looked into**: a look at that chat alone (`FOCUS[CHAT]`) checks the calendar and the reminders and prepares the step: `add_event` with the place, `update_event`, `delete_event`, or a reminder at its moment or place. It passes the same second model, and is told, undone and refused like any idea.
 
-The user chooses whether, and how many a day (`chats`, `chats_most`: 5; 0 is off). A plan that moved replaces the idea about it.
+The user chooses whether, and how many a day (`chats`, `chats_most`: 50; 0 is off). A plan that moved replaces the idea about it.
 
 ## A prepared step
 
@@ -66,7 +81,7 @@ The day line's `ideas` (`GET /api/now`, `line.ideas`; absent when there is none)
 - `POST /api/chat/context {kind: "idea", id}` opens a chat about it, which can change what was prepared and do it.
 - It goes by itself at its `until`, or after three days.
 
-A push (`notify`, `channel: "ideas"`, `tag: "ideas"`, `open: "/ideas/<id>"` or `"/ideas"`) carries `ideas: [{id, title, why, step?: {n, button, title, body, sends}}]`; `step` only when all of it fits the notification, so that its button may be there. A single idea also has a card for the watch (`wrist`, `docs/wrist.md`): its small steps as buttons, no, and a chat about it by voice.
+A push (`notify`, `channel: "ideas"`, `tag: "ideas"`, `open: "/ideas/<id>"` or `"/ideas"`) carries `ideas: [{id, title, why, step?: {n, button, title, body, sends}}]`; `step` only when all of it fits the notification, so that its button may be there. A single idea, or the one that is full screen (`full`), also has a card for the watch (`wrist`, `docs/wrist.md`; fixture `idea_full_push_web.json`): its small steps as buttons, no, and a chat about it by voice.
 
 ## The API
 

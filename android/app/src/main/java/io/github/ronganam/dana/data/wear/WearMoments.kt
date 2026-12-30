@@ -71,6 +71,9 @@ object WearMoments {
         )
     }
 
+    /** [event] with a card that waits for the raised wrist. */
+    fun calm(event: JsonObject): JsonObject = cardOf(event)?.let { JsonObject(event + ("wrist" to JsonObject(it - "full"))) } ?: event
+
     private fun options(card: JsonObject): List<JsonObject> = (card["options"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
     /** What a button that only opens something opens on the phone (`MainActivity` reads it); null for one that does something. */

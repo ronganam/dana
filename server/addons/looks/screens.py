@@ -17,6 +17,7 @@ ICONS = {store.MORNING: "clock", store.MIDDAY: "clock", store.AFTERNOON: "clock"
 DAY_NAMES = {"sun": "Sunday", "mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday"}
 BECAME = {store.OPEN: ("Shown", "good"), store.LATER: ("Put off", "neutral"), store.RUNNING: ("Under way", "neutral"), store.DONE: ("Done", "good"),
           store.NO: ("Not wanted", "muted"), store.OVER: ("No longer so", "muted"), store.EXPIRED: ("Not answered", "muted")}
+HOW_LOUD = {store.QUIET: "Only in the list", store.FULL: "Full screen"}
 LOOKS_SHOWN = 40
 
 
@@ -73,7 +74,7 @@ def one(user: User, ctx: ScreenContext) -> Screen:
     rows = []
     for i in store.ideas(user, look_id=x["id"])[::-1]:
         word, tone = BECAME[i["state"]]
-        rows.append(Row(cards.clip(i["title"], 80), cards.clip(i["why"], 200), state=word, tone=tone,
+        rows.append(Row(cards.clip(i["title"], 80), " · ".join(t for t in (HOW_LOUD.get(i["show"]), cards.clip(i["why"], 180)) if t), state=word, tone=tone,
                         menu=[Action("Show it again", action="again", args={"id": i["id"]})]
                         if i["state"] in (store.NO, store.EXPIRED, store.OVER, store.LATER) else []))
     if rows:
@@ -100,7 +101,8 @@ def when(user: User, ctx: ScreenContext) -> Screen:
         Input(store.WEEK, "Weekly look, time", type="time", value=c[store.WEEK]),
         Input("most", "Suggestions a look, at most", type="number", value=c["most"]),
         Input("chats", "When a chat agrees or asks something", type="toggle", value=c["chats"]),
-        Input("chats_most", "From chats a day, at most", type="number", value=c["chats_most"])], submit=Action("Save", action="when"))])
+        Input("chats_most", "From chats a day, at most", type="number", value=c["chats_most"]),
+        Input("full_most", "Full screen a day, at most", type="number", value=c["full_most"])], submit=Action("Save", action="when"))])
 
 
 @addon.screen("told", title="What you told her", icon="bot", nav=False)

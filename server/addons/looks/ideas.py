@@ -86,7 +86,7 @@ def on_the_wrist(user: User, i: Mapping[str, Any], kicker: str) -> Dict[str, Any
         if steps.small(step) and wrist.fits(said) and len(options) < 2:
             options.append(wrist.act(cards.clip(step["button"], wrist.LABEL_MAX), item, "do", {"step": n, "surface": "watch"}, words=said))
     return wrist.card("ideas", i["title"], i["why"], kicker=kicker, options=options or [wrist.show("Open on phone", f"/ideas/{i['id']}")],
-                      no=wrist.act("No", item, "no"), talk=("idea", i["id"]))
+                      no=wrist.act("No", item, "no"), talk=("idea", i["id"]), full=i["show"] == store.FULL)
 
 
 def _words(step: Mapping[str, Any]) -> str:

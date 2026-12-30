@@ -128,6 +128,18 @@
             android:taskAffinity="io.github.ronganam.dana.alert"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <!-- What Dana suggests and can't wait, when no watch shows it -->
+        <activity
+            android:name=".push.IdeaAlertActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Dana"
+            android:showOnLockScreen="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="io.github.ronganam.dana.alert"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- New suggestions pop up for review (direct push) -->
         <activity
             android:name=".SuggestionsPopupActivity"

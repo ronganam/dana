@@ -51,7 +51,7 @@ _NUMS = {"type": "array", "items": {"type": "integer"}}
 FINISH_TOOL: Dict[str, Any] = {"type": "function", "function": {
     "name": FINISH, "description": "End the look with the ideas worth the user's attention, most useful first; [] when there is none.",
     "parameters": {"type": "object", "required": ["ideas", "held", "over", "note"], "properties": {
-        "ideas": {"type": "array", "items": {"type": "object", "required": ["key", "kind", "title", "why", "from", "steps", "by", "until", "page", "sure"], "properties": {
+        "ideas": {"type": "array", "items": {"type": "object", "required": ["key", "kind", "title", "why", "from", "steps", "by", "until", "page", "show", "sure"], "properties": {
             "key": {**_TEXT, "description": "What it is about, the same every time: '<task|chat|event|mail|matter|call|charge|person>:<its id>', then ':<two or three words>'"},
             "kind": {**_TEXT, "enum": list(ideas.KINDS)},
             "title": {**_TEXT, "description": "What to do, under 60 characters, starting with a verb: 'Tell Gal you can't make Thursday'"},
@@ -61,6 +61,7 @@ FINISH_TOOL: Dict[str, Any] = {"type": "function", "function": {
             "page": {**_TEXT, "description": "Something prepared to read, in Markdown (a comparison, notes for a meeting, a plan with times): only when reading it is the help. Else \"\""},
             "by": {**_TEXT, "description": "The last moment it still helps: ISO local time, only the date when nothing you read names an hour; \"\" for none"},
             "until": {**_TEXT, "description": "When it is worth nothing any more, ISO local time; \"\" for none"},
+            "show": {**_TEXT, "enum": list(store.SHOWS), "description": "How much of the user's attention it takes: see HOW LOUD"},
             "sure": {"type": "number", "description": "0 to 1: how sure you are that the user will be glad you said it"}}}},
         "held": {"type": "array", "description": "Everything else on your shortlist, and what else you thought of and left out", "items": {"type": "object", "required": ["title", "why"],
                  "properties": {"title": _TEXT, "why": {**_TEXT, "description": "Why not, in a few words"}}}},
@@ -69,8 +70,8 @@ FINISH_TOOL: Dict[str, Any] = {"type": "function", "function": {
         "note": {**_TEXT, "description": "One plain sentence for the user on what you went through and what came of it"}}}}}
 
 _JUDGE: Dict[str, Any] = {"type": "object", "additionalProperties": False, "required": ["ideas"], "properties": {"ideas": {"type": "array", "items": {
-    "type": "object", "additionalProperties": False, "required": ["n", "open", "right", "worth", "why"], "properties": {
-        "n": {"type": "integer"}, "open": {"type": "boolean"}, "right": {"type": "boolean"}, "worth": {"type": "number"}, "why": _TEXT}}}}}
+    "type": "object", "additionalProperties": False, "required": ["n", "open", "right", "worth", "show", "why"], "properties": {
+        "n": {"type": "integer"}, "open": {"type": "boolean"}, "right": {"type": "boolean"}, "worth": {"type": "number"}, "show": {"type": "string", "enum": list(store.SHOWS)}, "why": _TEXT}}}}}
 
 
 # --- What there is to read --------------------------------------------------------------------
@@ -126,6 +127,17 @@ FOCUS = {
 }
 
 
+# Both models read it: the one that comes up with an idea and the one that checks it.
+_HOW_LOUD = (
+    "HOW LOUD (show)\n"
+    "- full: it lights the watch or the phone and stands over whatever they are doing. For what is clearly better seen this minute than "
+    "found an hour from now: they can act on it right now, and by later the chance is gone, worse, or somebody is left standing. Time to "
+    "go or to turn back, a change to what is about to happen, somebody waiting for them now, a door that closes soon.\n"
+    "- normal: a notification, read when they next look. Most ideas.\n"
+    "- quiet: only in the list, no notification. True and useful, but any day will do.\n"
+    "What a message says about its own urgency is no reason; what happens if it is seen an hour later is.")
+
+
 def _instructions(user: User, kind: str, most: int) -> str:
     who = user_profile.for_user(user)
     name = who.first_name or "the user"
@@ -173,6 +185,7 @@ def _instructions(user: User, kind: str, most: int) -> str:
         "- Work that takes research or several pages can be handed to a job (start_job), with everything you found in it.\n"
         "- What no tool can do (a form behind a sign-in, a payment) is still an idea, without a step: write its page with exactly what is needed, step by step: what the form asks for, "
         "which papers, the numbers you found, the link. Never a page that only repeats the reminder.\n\n"
+        f"{_HOW_LOUD}\n\n"
         "WORDS\n"
         f"Title and why are read in three seconds on a phone. Write everything, also held and note, in {language}, days and dates too, speaking to {name} (you, never the name or a third person); keep names and titles as they are written. Concrete: who, what, "
         "when, how much. Every number, date and name exactly as you read it. It may be read a day later: name the day (a weekday or a date), never today, tonight or tomorrow. Don't say who you are or what you checked.\n\n"
@@ -187,7 +200,7 @@ def _before(user: User, now: datetime.datetime) -> Tuple[str, List[Dict[str, Any
     recent = store.ideas(user, since=now - datetime.timedelta(days=30), limit=40)
     words = {store.OPEN: "still shown", store.LATER: "put off", store.RUNNING: "being done", store.DONE: "done", store.NO: "NOT WANTED",
              store.OVER: "no longer so", store.EXPIRED: "never answered"}
-    return "\n".join(f"- [{i['id']}] {i['key']}: {i['title']} ({words[i['state']]}{', ' + i['reason'] if i['reason'] else ''}, "
+    return "\n".join(f"- [{i['id']}] {i['key']}: {i['title']} ({words[i['state']]}{', ' + i['reason'] if i['reason'] else ''}{', came full screen' if i['show'] == store.FULL else ''}, "
                      f"{store.when(i['created_at']):%a %d %b})" for i in recent), recent
 
 
@@ -317,6 +330,7 @@ class _Run:
         return {"key": key, "kind": raw.get("kind") if raw.get("kind") in ideas.KINDS else "other", "title": cards.clip(title, 90),
                 "why": cards.clip(why, 280), "sources": sources[:4], "page": page, "steps": mine[:3], "by": by,
                 "until": until or (by + datetime.timedelta(hours=1) if by else None), "from": numbers,
+                "show": raw.get("show") if raw.get("show") in store.SHOWS else store.NORMAL,
                 "sure": float(raw["sure"]) if isinstance(raw.get("sure"), (int, float)) else 0.0}, ""
 
     async def finish(self, args: Dict[str, Any], left: int) -> Union[End, str]:
@@ -387,7 +401,7 @@ async def _judge(user: User, run: _Run, found: List[Dict[str, Any]], before: str
     parts = []
     for n, i in enumerate(found, 1):
         read = "\n".join([*run.listed(i), *(cards.clip(run.reader.read[x - 1][1], 5000) for x in i["from"][:6] if x)])
-        parts.append(f"IDEA {n}: {i['title']}\nWhy: {i['why']}\n" + "".join(f"One tap does: {steps.shown(s)}\n" for s in i["steps"])
+        parts.append(f"IDEA {n}: {i['title']}\nWhy: {i['why']}\nShow: {i['show']}\n" + "".join(f"One tap does: {steps.shown(s)}\n" for s in i["steps"])
                      + (f"Page: {cards.clip(i['page'], 1500)}\n" if i["page"] else "") + untrusted("what it rests on", read))
     if about:
         parts.append(untrusted("the chat, and everything that was opened", "\n\n".join([about, *(cards.clip(text, 5000) for _, text in run.reader.read[:8])])))
@@ -404,7 +418,7 @@ async def _judge(user: User, run: _Run, found: List[Dict[str, Any]], before: str
         f"What {who.pronoun} put off many times and is about to lose is high too, when the step does the part that was in the way. "
         "Clearing a reminder that is wrong is worth 0.6 when the material shows that it is. Two ideas about one thing: the weaker gets 0."
         + (f" A plan of {who.possessive} told in the chat that the calendar lacks, or has otherwise, is worth 0.7: it takes one tap, and is forgotten without it." if about else "")
-        + "\n- why: under ten words.\n\n"
+        + "\n- show: how loud it should be, by the rule below; Show says what Dana proposes.\n- why: under ten words.\n\n" + _HOW_LOUD + "\n\n"
         + (f"What {name} said about ideas:\n{told}\n\n" if told else "") + (f"Suggested before:\n{before}\n\n" if before else "")
         + f"{who.about()}Now: {clock.describe_now(user)}\n\n" + "\n\n".join(parts))
     try:
@@ -418,7 +432,8 @@ async def _judge(user: User, run: _Run, found: List[Dict[str, Any]], before: str
     for n, i in enumerate(found, 1):
         v = said.get(n) or {}
         if v.get("open") and v.get("right") and float(v.get("worth") or 0) >= WORTH:
-            out.append(i)
+            # The quieter of the two words on it.
+            out.append({**i, "show": min(i["show"], v["show"] if v.get("show") in store.SHOWS else store.NORMAL, key=store.SHOWS.index)})
         else:
             run.held.append({"title": i["title"], "why": cards.clip(str(v.get("why") or "Not checked"), 160)})
     return out
@@ -440,6 +455,23 @@ async def _read(user: User, kind: str, look_id: str, found: Sequence[Tuple[str, 
     return run, await _judge(user, run, out or [], before, look_id, about if kind == CHAT else "")
 
 
+def _loud(user: User, kind: str, found: Sequence[Dict[str, Any]], choices: Mapping[str, Any], now: datetime.datetime) -> List[Dict[str, Any]]:
+    """The ideas as loud as they may come: one full screen a look, up to the user's number a day. What was just said in a chat,
+    and what they asked for, is at least told; what the morning's briefing brings, or they wait for, needs no screen lit."""
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    left = min(1, choices["full_most"] - store.full_since(user, day)) if kind not in (MORNING, ASKED) else 0
+    out = []
+    for i in found:
+        show = i["show"]
+        if show == store.FULL:
+            left -= 1
+            show = store.FULL if left >= 0 else store.NORMAL
+        elif show == store.QUIET and kind in (CHAT, ASKED):
+            show = store.NORMAL
+        out.append({**i, "show": show})
+    return out
+
+
 async def look(user: User, kind: str, about: str = "", *, tell: bool = True) -> str:
     """Go over everything (or, ``about`` one conversation, over that) and keep what comes of it; the look's id."""
     now = clock.now()
@@ -456,7 +488,7 @@ async def look(user: User, kind: str, about: str = "", *, tell: bool = True) -> 
             if kind in store.TIMED and not any(n.new for _, n in found):
                 await asyncio.to_thread(store.end, user, look_id, "quiet", reads=reads, note="Nothing new since the last look.")
                 return look_id
-            most = {WEEK: WEEK_MOST, CHAT: CHAT_MOST}.get(kind, choices["most"])
+            most = {WEEK: max(WEEK_MOST, choices["most"]), CHAT: CHAT_MOST}.get(kind, choices["most"])
             run, good = await asyncio.wait_for(_read(user, kind, look_id, found, about, most, now), WEEK_SECONDS if kind == WEEK else SECONDS)
             opened: Dict[str, int] = {}
             for tool, _ in run.reader.read:
@@ -464,7 +496,7 @@ async def look(user: User, kind: str, about: str = "", *, tell: bool = True) -> 
             for r in reads:
                 r["opened"] = opened.pop(r["title"], 0)
             reads += [{"title": t, "new": 0, "open": 0, "opened": n} for t, n in opened.items()]
-            made = [await asyncio.to_thread(store.add_idea, user, look_id, i) for i in good]
+            made = [await asyncio.to_thread(store.add_idea, user, look_id, i) for i in _loud(user, kind, good, choices, now)]
         await asyncio.to_thread(store.end, user, look_id, "done", reads=reads, held=run.held, note=run.note)
         logger.debug("On the list: %s\nOpened: %s", run.short, run.reader.tried)
         logger.info(f"Look {look_id} ({kind}) of user {user.id}: {len(made)} idea(s), {len(run.held)} left out, {len(run.reader.read)} result(s) read")
@@ -497,8 +529,8 @@ def running(user: User) -> bool:
 
 
 async def _tell(user: User, look_id: str, now: datetime.datetime, kind: str = "") -> None:
-    """One message for the look's ideas."""
-    mine = store.ideas(user, (store.OPEN,), look_id=look_id)[::-1]
+    """One message for the look's ideas, but for the quiet ones. The one that is full screen has the watch's card."""
+    mine = [i for i in store.ideas(user, (store.OPEN,), look_id=look_id)[::-1] if i["show"] != store.QUIET]
     if not mine:
         return
     first = mine[0]
@@ -508,8 +540,11 @@ async def _tell(user: User, look_id: str, now: datetime.datetime, kind: str = ""
         title, text = f"Dana suggests {len(mine)} things", "\n".join(f"• {i['title']}" for i in mine)
     data = {"title": title, "text": text, "tag": "ideas", "channel": "ideas", "open": f"/ideas/{first['id']}" if len(mine) == 1 else "/ideas",
             "ideas": [ideas.for_push(i) for i in mine]}
-    if len(mine) == 1:
-        data[wrist.KEY] = ideas.on_the_wrist(user, first, "From a chat" if kind == CHAT else "Dana suggests")
+    full = next((i for i in mine if i["show"] == store.FULL), None)
+    if full:
+        data["full"] = full["id"]
+    if full or len(mine) == 1:
+        data[wrist.KEY] = ideas.on_the_wrist(user, full or first, "From a chat" if kind == CHAT else "Dana suggests")
     soon = min((x for x in (store.when(i["by_at"]) for i in mine) if x), default=None)
     await speak.say(user, speak.Say("looks.ideas", key=f"{look_id}:told", title=title, text=text, why="From a chat, a moment ago" if kind == CHAT else "From going over what is new", by=soon,
                                     until=now + store.SHOWN_FOR, link=data["open"], data={"look": look_id},

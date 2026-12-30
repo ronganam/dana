@@ -8,6 +8,7 @@ import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.IdeasApi
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.wear.WatchLiveBridge
+import io.github.ronganam.dana.data.wear.WearMoments
 import io.github.ronganam.dana.push.IdeasPush
 import io.github.ronganam.dana.push.IdeasShade
 import io.github.ronganam.dana.push.LiveActivities
@@ -117,6 +118,20 @@ class IdeasTest {
         val several = push("""{"channel": "ideas", "title": "Dana suggests 2 things", "open": "/ideas", "ideas": [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}, {"title": "no id"}]}""")!!
         assertTrue(several.one == null && several.step == null && several.ideas.size == 2)
         assertNull(push("""{"title": "Something else", "text": "x"}"""))
+    }
+
+    @Test
+    fun `one that can't wait lights the screen, unless the user is busy`() {
+        val raw = javaClass.classLoader!!.getResource("idea_full_push_web.json")!!.readText()
+        val event = ApiJson.parseToJsonElement(raw).jsonObject
+        val push = push(raw)!!
+        assertEquals("the second of two", push.ideas[1], push.loud)
+        assertTrue("every word of its step is there", push.loud!!.step!!.body.isNotBlank())
+        val card = WearMoments.cardOf(event)!!
+        assertTrue(WearMoments.toWatch(card, 1, true).full)
+        val calm = WearMoments.toWatch(WearMoments.cardOf(WearMoments.calm(event))!!, 1, true)
+        assertEquals(WearMoments.toWatch(card, 1, true).copy(full = false), calm)
+        assertNull("most light nothing", IdeasPush("t", "", "", push.ideas).loud)
     }
 
     @Test
