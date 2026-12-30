@@ -295,6 +295,7 @@ def paused_chats(user: User, now: datetime.datetime, pause: datetime.timedelta, 
         conn.execute("BEGIN IMMEDIATE")
         # scoped: which begins with user_id = ?
         rows = [dict(r) for r in conn.execute(f"SELECT * FROM look_chats WHERE {which} ORDER BY last_at DESC", args)]
+        # scoped: which begins with user_id = ?
         conn.execute(f"DELETE FROM look_chats WHERE {which}", args)
         conn.commit()
     return rows
