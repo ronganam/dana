@@ -186,6 +186,59 @@ async def test_gemini_speech():
     env()
 
 
+async def test_speakers():
+    """A recording's voices told apart: who can, what is sent, what comes back, what it cost."""
+    env(GEMINI_API_KEY="test-key")
+    check("speakers: Gemini's speech model where Gemini transcribes the calls",
+          llm.speaker_model("call_transcript") == "gemini/gemini-transcribe-1")
+    env(GEMINI_API_KEY="test-key", TRANSCRIBE_MODEL="gemini/gemini-3.1-flash-lite")
+    check("speakers: a model set in env is kept", llm.speaker_model("call_transcript") == "")
+    env(OPENAI_API_KEY="test-key")
+    check("speakers: none without Gemini", llm.speaker_model("call_transcript") == "")
+    seen = []
+
+    async def interactions(request):
+        seen.append((request.headers.get("x-goog-api-key"), await request.json()))
+        if len(seen) > 1:
+            return web.json_response({"error": "bad audio"}, status=400)
+        words = [{"type": "word_info", "speaker": "spk:0", "text": "Hello?"},
+                 {"type": "word_info", "speaker": "spk:1", "text": " Hi Robin "}]
+        return web.json_response({"status": "completed", "steps": [{"type": "model_output", "content": [
+            {"type": "text", "text": "Hello? Hi Robin", "annotations": words}]}],
+            "usage": {"total_input_tokens": 1000, "total_output_tokens": 100}})
+
+    app = web.Application()
+    app.router.add_post("/v1beta/interactions", interactions)
+    server = TestServer(app)
+    await server.start_server()
+    env(GEMINI_API_KEY="test-key")
+    try:
+        with patch.object(llm, "GEMINI_INTERACTIONS", str(server.make_url("/v1beta/interactions"))), \
+                patch.dict(llm.litellm.model_cost, {"gemini/gemini-transcribe-1": {
+                    "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-05}}), \
+                patch.object(llm.usage, "record") as record, users.acting_as(ROBIN):
+            turns = await llm.transcribe_turns(b"\x00" * 100, "audio/ogg", purpose="call_transcript", words=("Maya",))
+            try:
+                await llm.transcribe_turns(b"\x00" * 100, "audio/ogg", purpose="call_transcript")
+                refused = None
+            except llm.SpeakerTranscriptionError as e:
+                refused = e
+    finally:
+        await server.close()
+        env()
+    key, body = seen[0]
+    config = body["generation_config"]["transcription_config"]
+    check("speakers: the turns in order", turns == [("spk:0", "Hello?"), ("spk:1", "Hi Robin")], turns)
+    check("speakers: asked for speakers, with the names, and to keep nothing",
+          key == "test-key" and body["store"] is False and config["mode"]["diarization_mode"] == "speaker"
+          and config["custom_vocabulary"] == ["Maya"], body)
+    spent = record.call_args_list[0].kwargs
+    check("speakers: the call is counted with its price",
+          spent["purpose"] == "call_transcript" and spent["input_tokens"] == 1000 and abs(spent["cost"] - 0.002) < 1e-9, spent)
+    check("speakers: a refusal says so and is not retried",
+          refused is not None and refused.status_code == 400 and not llm.retryable(refused), refused)
+
+
 async def test_unavailable():
     env()
     c = {x["key"]: x for x in checks.for_user(ROBIN)}
@@ -330,6 +383,7 @@ async def main():
     await test_read_file()
     await test_whisper()
     await test_gemini_speech()
+    await test_speakers()
     await test_unavailable()
     await test_voice_endpoints()
     await test_telegram()

@@ -46,11 +46,14 @@ OpenAI-compatible speech-to-text server such as speaches, the root compose.yaml'
 :class:`TranscriptionUnavailable` (``code`` ``no_transcription_model``): each
 feature that transcribes says it needs a transcription model.
 
+``transcribe_turns`` also tells the voices of a recording apart (who spoke each stretch, as
+numbers, not names). Only Gemini's speech-to-text model does (:func:`speaker_model`).
+
 ``read_file`` turns a file into text for the model: audio through ``transcribe``,
 a PDF or a photo through the purpose's chat model (inline, up to ``MAX_READ_BYTES``).
 
 The monthly budget (core/budget.py): :func:`complete`, :func:`complete_json`,
-:func:`search` and :func:`transcribe` refuse a background purpose with
+:func:`search`, :func:`transcribe` and :func:`transcribe_turns` refuse a background purpose with
 ``budget.Paused`` while the month's budget is spent.
 
 Claude thinks before it answers (always on for the 5.5 models; its thinking tokens
@@ -800,6 +803,86 @@ MAX_READ_BYTES = 14 * 1024 * 1024
 _READ_PROMPT = ("Write out the full text of this file in its original language: keep headings, lists and "
                 "tables (as Markdown tables), no commentary. For a photo, or a scan with little text, first "
                 "describe in one short paragraph what it shows, then write out any text in it.")
+
+
+GEMINI_INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions"
+
+
+class SpeakerTranscriptionError(RuntimeError):
+    """Gemini refused or failed :func:`transcribe_turns` (``status_code``: its HTTP status)."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(f"HTTP {status} {message}")
+        self.status_code = status
+
+
+def speaker_model(purpose: str) -> str:
+    """The model that tells voices apart in ``purpose``'s recordings, or "": Gemini's speech-to-text model,
+    where Gemini transcribes them anyway. A model set in env is kept, whether or not it hears speakers."""
+    t = transcriber(purpose)
+    if t is None:
+        return ""
+    if t.why in ("provider", "GEMINI_API_KEY") and t.model.startswith("gemini/"):
+        return llm_provider.PROVIDERS["gemini"].voice
+    return t.model if _is_gemini_speech(t.model) else ""
+
+
+def _heard_turns(answer: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """``(speaker, words)`` in order from an Interactions answer; the speaker "" for words without one."""
+    turns: List[Tuple[str, str]] = []
+    for step in answer.get("steps") or []:
+        for part in step.get("content") or []:
+            words = [a for a in part.get("annotations") or [] if a.get("type") == "word_info"]
+            heard = [(str(a.get("speaker") or ""), str(a.get("text") or "")) for a in words]
+            turns += heard or [("", str(part.get("text") or ""))]
+    return [(who, text.strip()) for who, text in turns if text.strip()]
+
+
+async def transcribe_turns(audio: bytes, mime_type: str, *, purpose: str, timeout: float = 60.0, ref: str = "",
+                           source: str = "", words: Tuple[str, ...] = ()) -> List[Tuple[str, str]]:
+    """A recording of at most 15 minutes → ``(speaker, words)`` turns in order ([] for silence), the speakers
+    being the model's own labels ("spk:0"…), good for this recording only. ``words``: the few names sure to
+    matter (all of the user's own words, as for speech, made recordings no better). Asked of Gemini directly: LiteLLM's route to it cannot ask for speakers.
+
+    Raises:
+        TranscriptionUnavailable: no model here tells voices apart (:func:`speaker_model`).
+        budget.Paused: as :func:`transcribe`.
+        SpeakerTranscriptionError, aiohttp.ClientError, TimeoutError: the call failed.
+    """
+    from core import spoken_words  # it reads the add-ons, which use this module
+
+    name = speaker_model(purpose)
+    if not name:
+        raise TranscriptionUnavailable("No model here tells voices apart")
+    budget.check(purpose)
+    vocabulary = spoken_words.mix([words])
+    config: Dict[str, Any] = {"language_codes": list(user_locale.languages(users.current())),
+                              "mode": {"type": "verbatim", "diarization_mode": "speaker"}}
+    if vocabulary:
+        config["custom_vocabulary"] = vocabulary
+    model_name = name.split("/", 1)[1]
+    body = {"model": model_name, "store": False,  # Google keeps no copy of the conversation
+            "input": [{"type": "audio", "data": base64.b64encode(audio).decode(), "mime_type": mime_type}],
+            "generation_config": {"transcription_config": config}}
+    key = next((_env(n) for n in PROVIDER_KEYS["gemini"] if _env(n)), "")
+    started = time.perf_counter()
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
+        async with session.post(GEMINI_INTERACTIONS, json=body, headers={"x-goog-api-key": key}) as response:
+            if response.status >= 400:
+                raise SpeakerTranscriptionError(response.status, (await response.text())[:300])
+            answer = await response.json()
+    ms = int((time.perf_counter() - started) * 1000)
+    spent = answer.get("usage") or {}
+    tokens_in, tokens_out = int(spent.get("total_input_tokens") or 0), int(spent.get("total_output_tokens") or 0)
+    usage.record(kind="transcribe", purpose=purpose, source=source, ref=ref, provider="gemini", model=model_name,
+                 input_tokens=tokens_in, output_tokens=tokens_out, ms=ms,
+                 cost=usage.audio_cost(name, tokens_in, tokens_out))
+    if answer.get("status") not in (None, "completed"):
+        raise SpeakerTranscriptionError(502, f"the transcription ended as {answer.get('status')}")
+    turns = _heard_turns(answer)
+    logger.info("Transcribed %d bytes of %s with %s in %.2fs: %d turns, %d voices", len(audio), mime_type, name,
+                ms / 1000, len(turns), len({who for who, _ in turns if who}))
+    return turns
 
 
 def _plain_mime(mime: str) -> str:

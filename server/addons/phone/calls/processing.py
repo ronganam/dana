@@ -6,7 +6,7 @@ Flow for an upload (``POST /api/calls/upload``, addons/phone/calls/upload.py):
    request's user with ``status='processing'`` and answers right away (202).
 2. :func:`schedule_processing` runs :func:`process_call` in the background,
    as the call's owner (``users.acting_as``: usage rows are theirs):
-   transcribe (``core.llm``, audio inline) → ``analysis.analyze_transcript``
+   transcribe (audio inline; who said what: addons/phone/calls/speakers.py) → ``analysis.analyze_transcript``
    (one structured model call, with the owner's own context) →
    :func:`apply_analysis` (stores it, turns the owner's action items into
    ``call_suggestions`` and the rest into open loops: addons/phone/loops.py)
@@ -38,7 +38,7 @@ from core.users import User
 from addons.people import briefs as people_briefs
 from addons.phone import event_types, loops
 from addons.phone import known as phone_known, popups as phone_popups
-from addons.phone.calls import store as calls_store
+from addons.phone.calls import speakers, store as calls_store
 from addons.phone.calls.analysis import analyze_transcript
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
 from addons.phone.calls.transcription import audio_duration_seconds, err_text, transcribe_call_audio
@@ -136,14 +136,17 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
             call["duration_seconds"] = dur
             calls_store.set_status(call_id, "processing", None, duration_seconds=dur)
 
-    transcript = row["transcript"] or ""
-    if not transcript_usable(transcript) and have_audio:
+    transcript = kept = row["transcript"] or ""
+    # Asked for again: a transcript from before Dana told the voices apart is made anew while the recording is there.
+    unnamed = (custom_instructions is not None and not speakers.is_named(transcript)
+               and bool(llm.speaker_model("call_transcript")))
+    if have_audio and (unnamed or not transcript_usable(transcript)):
         mime = row["mime_type"] or "audio/mp4"
         if mime in ("audio/*", "application/octet-stream", "audio/m4a", "audio/x-m4a"):
             mime = "audio/mp4"
         try:
             transcript = await transcribe_call_audio(path, mime, int(call.get("duration_seconds") or 0),
-                                                     ref=f"call:{call_id}")
+                                                     ref=f"call:{call_id}", call=call)
         except llm.TranscriptionUnavailable:
             logger.warning(f"Call {call_id} not transcribed: the server has no transcription model")
             calls_store.set_status(call_id, "failed", NO_TRANSCRIPTION_MODEL,
@@ -155,6 +158,8 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
         except Exception as e:
             logger.error(f"Transcription failed for call {call_id}: {err_text(e)}")
             transcript = f"{FAILED_TRANSCRIPT_PREFIX}: {err_text(e)}]"
+        if transcript_usable(kept) and not transcript_usable(transcript):
+            transcript = kept
         with connection() as conn:
             # scoped: calls_store.get_row(owner, call_id) checked above
             conn.execute("UPDATE phone_calls SET transcript = ? WHERE id = ?", (transcript, call_id))
@@ -201,7 +206,8 @@ def schedule_processing(call_id: str, custom_instructions: Optional[str] = None)
 
 def request_reanalysis(user: User, call_id: str, custom_instructions: str) -> None:
     """Re-run the analysis of ``user``'s call in the background (re-transcribing
-    first when the stored transcript is unusable and the audio still exists).
+    first when the stored transcript is unusable, or does not say who said
+    what, and the audio still exists).
 
     Raises:
         LookupError: not their call.

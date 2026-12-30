@@ -10,6 +10,7 @@ from core import budget, clock, llm, user_profile
 from core.text import untrusted
 from core.users import User
 from addons.phone.calls.context import feedback_prompt, gather_context, known_block, refs_of
+from addons.phone.calls import speakers
 from addons.phone.calls.labels import LABEL_IDS, catalog_for_prompt, clean_labels
 from addons.phone.calls.values import MAX_TRANSCRIPT_CHARS, text
 
@@ -93,6 +94,10 @@ def build_analysis_prompt(user: Optional[User], transcript: str, call: Dict[str,
     projects = "\n".join(f"- {p['id']}: {p['title']}" for p in ctx.get("projects") or []) or "- (none)"
     zones = ", ".join(ctx.get("zones") or []) or "(unavailable — do not set location triggers)"
     groups = ", ".join(ctx.get("groups") or [])
+    named = (f"- Who said what: the transcript names the speaker of each line, told apart by their voices; \"{me}\" is "
+             f"the user. Go by it for who asked, promised or will do something (owner). When two people talk at once a "
+             f"short line can carry the wrong name: only what is said around it overrules a name.\n"
+             if speakers.is_named(transcript) else "")
     extra = (f"\nExtra instructions from {me} (follow them):\n{custom_instructions.strip()}\n"
              if custom_instructions.strip() else "")
     about = f"About {me}:\n{who.context}\n" if who.context else ""
@@ -107,7 +112,7 @@ The call: with "{call.get('contact')}"{phone}, {_direction_text(user, call.get('
 Return JSON matching the schema. Rules:
 - Language: write title, summary, roles, key facts and action items in the transcript's main language (a Spanish call → Spanish). Keep names as spoken.
 - Speakers: one side is {me}, the other is normally "{call.get('contact')}". Do NOT invent names for the speakers; if a name isn't clearly said, use "{me}" / the contact name / "the other side". A business contact name means a representative of that business.
-- title: 3-7 words, specific (what was decided/asked), no quotes.
+{named}- title: 3-7 words, specific (what was decided/asked), no quotes.
 - summary: 2-6 short markdown bullet lines starting with "- ". Concrete: decisions, agreements, numbers, dates, addresses. No headings, no fluff.
 - labels: 1-3 ids from this list, most relevant first:
 {catalog_for_prompt(user)}

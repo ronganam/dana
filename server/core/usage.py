@@ -287,6 +287,15 @@ def _price(info: Dict[str, Any], key: str, fallback: str = "") -> float:
     return float(info.get(key) or (info.get(fallback) if fallback else 0) or 0)
 
 
+def audio_cost(model: str, input_tokens: int, output_tokens: int) -> Optional[float]:
+    """USD for one audio → text call made outside LiteLLM, from its price table. None when the model has no price."""
+    info = litellm.model_cost.get(model)
+    if not info:
+        return None
+    return (input_tokens * _price(info, "input_cost_per_audio_token", "input_cost_per_token")
+            + output_tokens * _price(info, "output_cost_per_token"))
+
+
 def realtime_cost(model: str, usage: Dict[str, Any]) -> Optional[float]:
     """USD for one realtime ``response.done`` usage object, from LiteLLM's price
     table (text / audio / image tokens, cached input at its own rate). None when

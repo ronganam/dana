@@ -1,5 +1,10 @@
-"""Transcribing a call recording (``core.llm.transcribe``, audio inline), as
-the current user (the call's owner: usage rows are theirs)."""
+"""Transcribing a call recording (audio inline), as the current user (the
+call's owner: usage rows are theirs).
+
+Where a model tells voices apart (``core.llm.speaker_model``) the call comes
+back as turns, and addons/phone/calls/speakers.py works out who each voice is:
+the transcript is then one "Name: words" line per turn. Anywhere else, or when
+that model fails, it is the plain words (``core.llm.transcribe``)."""
 from __future__ import annotations
 
 import asyncio
@@ -7,9 +12,10 @@ import logging
 import os
 import shutil
 import tempfile
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from core import budget, llm
+from core import budget, llm, users
+from addons.phone.calls import speakers
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +50,24 @@ def audio_duration_seconds(path: str) -> int:
     return 0
 
 
+async def _turns(data: bytes, mime: str, ref: str, names: Tuple[str, ...]) -> Optional[List[speakers.Turn]]:
+    """The recording as ``(voice, words)`` turns; None when no model here tells voices apart, or it failed."""
+    if not llm.speaker_model("call_transcript"):
+        return None
+    for attempt in range(2):
+        try:
+            return await llm.transcribe_turns(data, mime, timeout=TRANSCRIBE_TIMEOUT, purpose="call_transcript",
+                                              source="phone", ref=ref, words=names)
+        except budget.Paused:
+            raise
+        except Exception as e:
+            logger.warning(f"Telling the voices apart, attempt {attempt + 1}, failed: {err_text(e)}")
+            if not llm.retryable(e):
+                break
+            await asyncio.sleep(llm.RETRY_SECONDS)
+    return None
+
+
 async def _transcribe_once(data: bytes, mime: str, note: str = "", ref: str = "") -> str:
     last: Optional[BaseException] = None
     for attempt in range(3):
@@ -73,8 +97,17 @@ async def _split_audio(path: str, out_dir: str, chunk_seconds: int) -> List[str]
     return sorted(os.path.join(out_dir, f) for f in os.listdir(out_dir) if f.endswith(".ogg"))
 
 
-async def transcribe_call_audio(path: str, mime: str, duration: int = 0, ref: str = "") -> str:
+async def _part(data: bytes, mime: str, note: str, ref: str, names: Tuple[str, ...]) -> speakers.Part:
+    """One stretch of the call: its turns, else its plain words."""
+    turns = await _turns(data, mime, ref, names)
+    return turns if turns is not None else (await _transcribe_once(data, mime, note, ref)).strip()
+
+
+async def transcribe_call_audio(path: str, mime: str, duration: int = 0, ref: str = "",
+                                call: Optional[Dict[str, Any]] = None) -> str:
     """Transcribe a call recording of any length. Raises when nothing could be transcribed.
+
+    ``call`` (``calls.store.call_dict``): who it was with and who called, to name the voices.
 
     Raises ``llm.TranscriptionUnavailable`` / ``budget.Paused`` as they are.
 
@@ -83,10 +116,12 @@ async def transcribe_call_audio(path: str, mime: str, duration: int = 0, ref: st
     a chunk that keeps failing becomes a ``[mm:ss–mm:ss could not be
     transcribed]`` line, so one bad stretch doesn't lose the whole call.
     """
+    call = call or {}
+    names = speakers.names_said(users.current(), call)
     size = os.path.getsize(path)
     if size <= TRANSCRIBE_DIRECT_MAX_BYTES and duration <= TRANSCRIBE_DIRECT_MAX_SECONDS:
         data = await asyncio.to_thread(lambda: open(path, "rb").read())
-        return await _transcribe_once(data, mime, ref=ref)
+        return await speakers.name_voices(users.current(), [await _part(data, mime, "", ref, names)], call, ref=ref)
 
     out_dir = tempfile.mkdtemp(prefix="call-chunks-")
     try:
@@ -96,13 +131,13 @@ async def transcribe_call_audio(path: str, mime: str, duration: int = 0, ref: st
         n = len(parts)
         sem = asyncio.Semaphore(TRANSCRIBE_CONCURRENCY)
 
-        async def one(i: int, part: str) -> Tuple[str, Optional[str]]:
+        async def one(i: int, part: str) -> Tuple[speakers.Part, Optional[str]]:
             data = await asyncio.to_thread(lambda: open(part, "rb").read())
             note = (f"This is part {i + 1} of {n} of one long phone call; it may start or end mid-sentence. "
                     "Transcribe only this part.")
             async with sem:
                 try:
-                    return (await _transcribe_once(data, "audio/ogg", note, ref)).strip(), None
+                    return await _part(data, "audio/ogg", note, ref, names), None
                 except (llm.TranscriptionUnavailable, budget.Paused):
                     raise  # no part can be transcribed now: the call says why
                 except Exception as e:
@@ -116,6 +151,6 @@ async def transcribe_call_audio(path: str, mime: str, duration: int = 0, ref: st
         if len(failures) == n:
             raise RuntimeError(f"all {n} parts failed: {failures[0]}")
         logger.info(f"Transcribed {os.path.basename(path)} in {n} parts ({len(failures)} failed)")
-        return "\n\n".join(text for text, _ in results if text)
+        return await speakers.name_voices(users.current(), [part for part, _ in results], call, ref=ref)
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
