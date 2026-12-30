@@ -16,15 +16,24 @@ The web page `calls` (title "Calls"; `web/calls.js`, pure part `web/calls-core.j
   "Couldn't analyse: …" in the error colour when failed) and the time (24 h). A call with pending suggestions shows
   their count after a warm dot. Nothing yet: one sentence and Upload.
 - **Detail** (`GET /api/calls/{id}`; beside the list on a wide window, its own page on a phone, where its page header
-  replaces the place's): the page header (a 48 px back arrow on a phone, the person's name isolated, the "⋯" menu:
-  write the summary again, watch for follow-ups (with the watches addon), download the recording, delete), the call's
-  title with "Incoming · Today, 13:25 · 1 min" (`metaLine`), the player (a 48 px play button, the seek line, the
-  time; or a sentence when the recording was removed by retention), **Summary** (the summary and the key facts),
+  replaces the place's): the page header (a 48 px back arrow on a phone, the person's initials and name with
+  "Incoming · Today, 13:25 · 1 min" (`metaLine`), the "⋯" menu: write the summary again, watch for follow-ups (with
+  the watches addon), download the recording, delete), the call's title with its two actions, **Ask Dana** (`POST
+  /api/chat/context {kind: "call"}`: a chat that has the call's whole transcript in front of her) and **Copy for AI**
+  (`copy_text` on the clipboard), the player (a 48 px play button, the seek line, the time; or a sentence when the
+  recording was removed by retention), **Summary** (its first three lines; "Show all" opens the rest and the key facts),
   **Suggestions** (each a row with one action, "Add reminder" / "Add to calendar" / an addon's `action_label`, and a
   "⋯" with Edit the title, Ask Dana about it and Dismiss; accepting shows a snackbar with Undo (`POST
   /api/undo/{id}`) when the answer has an `undo_id`; dismissed and expired ones stay listed with Restore, accepted
-  ones read "Added"), **Reminders from this call** (the linked tasks) and **Transcript** (`transcriptTurns`: one
-  turn per line, "Name: words" naming the speaker, a one-line transcript split at " — "; each turn `dir="auto"`).
+  ones read "Added"), **Reminders from this call** (the linked tasks) and the **Conversation** as a chat (`chatOf`):
+  the user's words at the end, the other side's at the start, each `dir="auto"`; names show only when there is a third
+  voice (in a hue of its own). A call from before the voices were told apart shows its words as a plain **Transcript**
+  and, while its recording is kept, "Show who said what" (the same as writing the summary again).
+
+The detail's conversation fields (`calls/conversation.py`; the wire fixture `tests/fixtures/call_web.json`, read by the
+web's and the Android app's tests): `turns` `[{who, name, text}]` (`who`: `me` / `contact` / `other`, or "" for words
+nobody is named for), `copy_text` (the call as Markdown for another assistant: who, when, summary, key facts, every
+turn) and `can_name_speakers`.
 
 ## Per user
 

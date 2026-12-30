@@ -15,8 +15,9 @@ from core.text import untrusted
 from core.db import connection
 from core.users import User
 from addons.phone import loops, suggestions as phone_suggestions
-from addons.phone.calls import store as calls_store
+from addons.phone.calls import conversation, store as calls_store
 from addons.phone.calls.labels import label_text
+from addons.phone.calls.values import MAX_TRANSCRIPT_CHARS
 from addons.phone.notifications import store as notification_store
 from addons.tasks import service as tasks_service
 
@@ -60,7 +61,7 @@ def call_block(user: Optional[User], call_id: str, transcript_chars: int = 6000)
     if not row:
         return None, ""
     c = calls_store.call_to_api(user, row)
-    facts = "\n".join(f"  - {f['text']}" for f in c["key_facts"]) or "  - (none)"
+    facts = "\n".join(f"  - {f}" for f in conversation.fact_texts(c)) or "  - (none)"
     labels = ", ".join(label_text(user, l) for l in c["labels"]) or "(none)"
     transcript = (row["transcript"] or "")[:transcript_chars]
     block = (
@@ -214,7 +215,7 @@ def loop_prompt(user: Optional[User], ref: str) -> Optional[str]:
 
 
 def call_prompt(user: Optional[User], ref: str) -> Optional[str]:
-    c, block = call_block(user, ref, transcript_chars=20000)
+    c, block = call_block(user, ref, transcript_chars=MAX_TRANSCRIPT_CHARS)
     if not c:
         return None
     who = user_profile.for_user(user)

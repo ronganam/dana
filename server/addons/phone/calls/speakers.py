@@ -41,6 +41,18 @@ def is_named(transcript: Optional[str]) -> bool:
     return len(lines) > 1 and 2 * sum(bool(_NAMED.match(line)) for line in lines) > len(lines)
 
 
+def split_line(line: str) -> Tuple[str, str]:
+    """A transcript line as (name, words); the name "" when it has none."""
+    return tuple(line.split(": ", 1)) if _NAMED.match(line) else ("", line)  # type: ignore[return-value]
+
+
+def shown_names(user: Optional[User], call: Dict[str, Any]) -> Tuple[str, str]:
+    """What the user and the contact are called in this call's transcript."""
+    me = _clean_name(user_profile.for_user(user).first_name) or "Me"
+    contact = _clean_name(call.get("contact"))
+    return me, contact if contact and contact.casefold() not in ("unknown", me.casefold()) else "The other side"
+
+
 def _clean_name(name: Any) -> str:
     """``name`` as the start of a line; "" for one without a letter (a phone number)."""
     short = " ".join(re.sub(r"[:\[\]]", " ", str(name or "")).split())[:MAX_NAME].strip()
@@ -185,10 +197,7 @@ async def name_voices(user: Optional[User], parts: List[Part], call: Dict[str, A
     heard = [p for p in marked if isinstance(p, list) and p]
     known = await _who(user, heard, call, ref, isinstance(parts[0], list)) if numbers else {}
 
-    me = _clean_name(user_profile.for_user(user).first_name) or "Me"
-    contact = _clean_name(call.get("contact"))
-    if not contact or contact.casefold() in ("unknown", me.casefold()):
-        contact = "The other side"
+    me, contact = shown_names(user, call)
 
     def name(voice: str) -> str:
         who, said = known.get(voice, ("", ""))

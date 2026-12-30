@@ -1,13 +1,17 @@
 """Who said what in a call: voices → names, over parts, with the model's slips and without the model;
-the pipeline storing it, falling back to plain words, and naming an old call when asked again.
+the pipeline storing it, falling back to plain words, and naming an old call when asked again; the call as a
+conversation (its turns, the text to copy; the wire fixture tests/fixtures/call_web.json).
 
 The models are faked (``llm.complete_json``, ``llm.transcribe_turns``, ``llm.transcribe``).
 
-Run: bin/test test_call_speakers
+Run: bin/test test_call_speakers  (WRITE_WEB_FIXTURE=1 rewrites tests/fixtures/call_web.json)
 """
 import asyncio
+import json
 import os
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
@@ -23,8 +27,9 @@ addons_bootstrap.bootstrap()
 
 from core import llm, paths
 from core.db import connection
-from addons.phone.calls import analysis, processing, speakers, transcription
+from addons.phone.calls import analysis, api, chat, conversation, processing, speakers, transcription
 
+FIXTURE = Path(testenv.__file__).parent / "fixtures" / "call_web.json"
 OWNER = users.first_admin()
 ME = OWNER.name.split()[0]
 IN = {"contact": "Maya", "direction": "incoming"}
@@ -142,12 +147,49 @@ async def test_pipeline():
             check("when the voices can't be told apart: the plain words", text == "plain words", text)
 
 
+async def test_conversation():
+    said_lines = [f"{ME}: Hello?", "Maya: Hi, the quote is 4,200. Gal is here too.", "Gal: Hi: it's me!",
+                  "[A part of the call here could not be transcribed]", f"{ME}: תודה, נדבר"]
+    with connection() as conn:
+        conn.execute("INSERT INTO phone_calls (id, filename, caller, receiver, call_timestamp, created_at, transcript, summary,"
+                     " title, duration_seconds, direction, analysis, status, user_id) VALUES ('c2', 'c2.m4a', 'Maya', 'Me',"
+                     " '2030-01-07T14:20:00', '2030-01-07 12:30:00', ?, 'Maya got the quote.', 'The kitchen quote', 125, 'incoming',"
+                     " ?, 'ready', ?)",
+                     ("\n".join(said_lines), json.dumps({"key_facts": [{"kind": "money", "text": "The quote is 4,200"}]}), OWNER.id))
+        conn.commit()
+    with patch.object(api, "phone_user", lambda request: OWNER):
+        data = json.loads((await api.get_call_detail_api(SimpleNamespace(match_info={"id": "c2"}))).text)
+    check("each turn has its side", [(t["who"], t["name"]) for t in data["turns"]]
+          == [("me", ME), ("contact", "Maya"), ("other", "Gal"), ("", ""), ("me", ME)], data["turns"])
+    check("only the name is taken off the words", data["turns"][2]["text"] == "Hi: it's me!", data["turns"][2])
+    text = data["copy_text"]
+    check("the copied text says what the call is, then every word",
+          all(part in text for part in ("# Phone call: The kitchen quote", f"- Me: {ME}", "- With: Maya", "- Also heard: Gal",
+                                        "- Length: 2:05", f"- Direction: Maya called {ME}", "## Summary\n\nMaya got the quote.",
+                                        "- The quote is 4,200", "**Gal:** Hi: it's me!", f"**{ME}:** תודה, נדבר")), text)
+    check("a named call is not offered to be named", data["can_name_speakers"] is False)
+    plain = {"contact": "Maya", "transcript": "Hello?\nNote: bring keys and more", "audio_available": True, "key_facts": ["as text"]}
+    old = conversation.turns(OWNER, plain)
+    check("words nobody is named for stay whole", [(t["who"], t["text"]) for t in old]
+          == [("", "Hello?"), ("", "Note: bring keys and more")], old)
+    check("an old call with its recording can be named; without it, not",
+          conversation.can_name(plain) and not conversation.can_name({**plain, "audio_available": False}))
+    check("its text says the speakers are not marked; key facts may be plain strings",
+          "who said what is not marked" in conversation.as_text(OWNER, plain, old) and "- as text" in conversation.as_text(OWNER, plain, old))
+    check("Ask Dana reads every word of the call", all(line.split(": ", 1)[-1] in chat.call_prompt(OWNER, "c2") for line in said_lines))
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        FIXTURE.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+    check("fixture: tests/fixtures/call_web.json is what the API gives (WRITE_WEB_FIXTURE=1 rewrites it)",
+          json.loads(FIXTURE.read_text()) == data, data)
+
+
 async def main():
     await test_names()
     await test_parts()
     test_prompt()
     with users.acting_as(OWNER):
         await test_pipeline()
+        await test_conversation()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
     sys.exit(1 if failed else 0)

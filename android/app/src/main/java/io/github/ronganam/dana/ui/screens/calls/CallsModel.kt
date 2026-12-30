@@ -69,31 +69,6 @@ internal fun countCallsToday(calls: List<PhoneCall>, today: LocalDate = LocalDat
 internal fun monogram(name: String): String =
     name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 
-internal data class TranscriptTurn(val speaker: String?, val text: String)
-
-private val speakerLine =
-    Regex("""^(?:\[?\d{1,2}:\d{2}(?::\d{2})?]?\s*)?\[?([^\]:：\n]{1,28}?)]?\s*[:：]\s*(.*)$""")
-
-/** Splits "Speaker: text" lines into dialogue turns; unlabeled lines continue the previous turn. */
-internal fun parseTranscript(transcript: String): List<TranscriptTurn> {
-    val turns = ArrayList<TranscriptTurn>()
-    for (raw in transcript.lines()) {
-        val line = raw.trim()
-        if (line.isEmpty()) continue
-        val m = speakerLine.matchEntire(line)
-        val speaker = m?.groupValues?.get(1)?.trim()
-        if (m != null && speaker != null && speaker.any { it.isLetter() }) {
-            turns += TranscriptTurn(speaker, m.groupValues[2].trim())
-        } else if (turns.isNotEmpty()) {
-            val last = turns.removeAt(turns.lastIndex)
-            turns += last.copy(text = (last.text + "\n" + line).trim())
-        } else {
-            turns += TranscriptTurn(null, line)
-        }
-    }
-    return turns
-}
-
 private val bulletLine = Regex("""^\s*(?:[-*•▪‣–]|\d{1,2}[.)])\s+(.+)$""")
 
 /** Bullet / numbered lines from the AI summary — treated as follow-ups / key points. */

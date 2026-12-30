@@ -266,10 +266,20 @@ data class PhoneCall(
     val keyFacts: LenientList<CallFact> = emptyList(),
     val securityAlert: OptString = null,
     val pendingSuggestions: Int = 0,
-    val error: OptString = null
+    val error: OptString = null,
+    /** An open call only (`GET /api/calls/{id}`): what was said, turn by turn. */
+    val turns: LenientList<CallTurn> = emptyList(),
+    /** An open call only: the whole call as Markdown, to paste into another assistant. */
+    val copyText: OptString = null,
+    /** An open call only: its voices are not told apart yet, and analysing it again would. */
+    val canNameSpeakers: Boolean = false
 ) {
     val audioDeleted: Boolean get() = audioDeletedAt != null
 }
+
+/** One turn of a call: [who] is `me`, `contact`, `other` (a voice of its own [name]), or empty for words nobody is named for. */
+@Serializable
+data class CallTurn(val who: String = "", val name: String = "", val text: String = "")
 
 @Serializable
 data class CallLabel(val id: String = "", val emoji: String = "", val name: String = "")

@@ -42,6 +42,7 @@ const chatModelLabel = document.getElementById("chat-model-label");
 
 // The line under the title: which chat is open, in words (never a session id).
 let openChatTitle = "";
+let openChatContext = null;   // what this chat is about (a call, a task…: the session's `context`), or null
 function updateSessionBadge() {
     const shared = currentSessionId === THREAD_ID;
     if (chatSessionIdLabel) {
@@ -134,6 +135,7 @@ btnChatNewSession?.addEventListener("click", () => {
     currentSessionId = "web_" + Math.random().toString(36).substring(2, 10);
     localStorage.setItem("dana_session_id", currentSessionId);
     threadInfo = null;
+    openChatContext = null;
     forgetChatCost();
     updateSessionBadge();
     chatMessages = [];
@@ -336,10 +338,12 @@ function renderChatMessages() {
     const newFrom = startDrawing();
     if (chatMessages.length === 0) {
         // One plain line and three things to start with, from what this Dana can do (app-cards-core.js).
-        const starters = DanaCards.suggestions(panelHost.addonsOn || [], new Date().getHours());
+        const starters = DanaCards.suggestions(panelHost.addonsOn || [], new Date().getHours(), openChatContext);
+        const about = DanaCards.emptyLine(openChatContext);
         chatMessagesEl.innerHTML = `
                 <div class="chat-empty">
-                    <p class="chat-empty-line">What can I do for you?</p>
+                    ${about ? `<p class="chat-empty-line" dir="auto">${escapeHtml(about.about)}</p>
+                    <p class="chat-empty-about" dir="auto">${escapeHtml(about.sub)}</p>` : '<p class="chat-empty-line">What can I do for you?</p>'}
                     <div class="chat-starters">${starters.map((s, i) =>
                         `<button type="button" class="btn-tonal chat-starter" data-starter="${i}" dir="auto">${escapeHtml(s.label)}</button>`).join("")}</div>
                 </div>`;
@@ -1062,6 +1066,7 @@ async function loadSession(sid) {
     localStorage.setItem("dana_session_id", sid);
     threadInfo = null;
     openChatTitle = "";
+    openChatContext = null;
     forgetChatCost();
     updateSessionBadge();
     chatMessages = [];
@@ -1074,6 +1079,7 @@ async function loadSession(sid) {
             applyThreadInfo(sessionData, { page: true });
             takeChatCost(sessionData.cost, sid);
             if (sessionData.title && sessionData.title !== "New Chat") { openChatTitle = sessionData.title; updateSessionBadge(); }
+            openChatContext = sessionData.context || null;
             const msgs = sessionData.messages || sessionData.history;
             if (msgs && Array.isArray(msgs)) {
                 chatMessages = mapServerMessages(msgs);

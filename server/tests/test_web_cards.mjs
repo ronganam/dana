@@ -100,6 +100,11 @@ check("three narrow starters; the lights only with Home Assistant",
       && !labels(["tasks"], 10).includes("Turn off the lights") && labels(["tasks"], 10).length === 3);
 check("in the evening the day ahead is tomorrow", labels([], 21)[0] === "What's on tomorrow?");
 check("\"Remind me…\" fills the composer instead of sending", C.suggestions(["tasks"], 10).find(s => s.label === "Remind me…").fill === true);
+const about = { title: "Kitchen work", subtitle: "Call with Maya", status: null, quick_prompts: ["What did we agree on?", "b", "c", "d"] };
+check("a chat about a call starts with the call's questions, sent as they are",
+      eq(C.suggestions(["tasks"], 10, about).map(s => [s.text, s.fill]), [["What did we agree on?", false], ["b", false], ["c", false]])
+      && C.suggestions([], 10, { ...about, status: "dismissed" })[0].label === "What's next today?");
+check("and says what it is about", eq(C.emptyLine(about), { about: "Kitchen work", sub: "Call with Maya" }) && C.emptyLine(null) === null);
 
 console.log(`\n${failures.length ? `${failures.length} check(s) failed` : "All checks passed"} (${pass} passed)`);
 process.exit(failures.length ? 1 : 0);

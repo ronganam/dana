@@ -3,12 +3,14 @@
  * the Usage screen) it shows that call.
  *
  * The list: day sections ("Today", "Yesterday", "Thu 3 Dec") of joined rows (the person's initials on their
- * hue, the name, one line of gist, the time). The detail: a page header (the back arrow on a phone), the
- * player, Summary, Suggestions (each with its one action and a "⋯"), Tasks from the call, Transcript.
+ * hue, the name, one line of gist, the time). The detail: a page header with the person (the back arrow on a
+ * phone), the title, Ask Dana (a chat about this call) and Copy for AI (the call as Markdown), the player, the
+ * summary (its first lines; the rest and the key facts open), Suggestions, Tasks from the call, and the
+ * conversation as a chat: the user at the end, the other side at the start.
  *
  *   GET  /api/calls · GET /api/calls/{id} · GET /api/calls/{id}/audio · DELETE /api/calls/{id}
  *   POST /api/calls/upload (form: audio, caller, receiver, instructions)
- *   POST /api/calls/{id}/reanalyze {instructions}
+ *   POST /api/calls/{id}/reanalyze {instructions} · POST /api/chat/context {kind: "call", id}
  *   POST /api/suggestions/{id}/accept|dismiss|restore · PUT /api/suggestions/{id} · POST /api/undo/{id}
  *
  * The pure part is calls-core.js (DanaCallsCore; tests/test_web_calls.mjs).
@@ -18,9 +20,10 @@
   let A = null;
   let C = null;
   let root = null;
-  const S = { calls: [], selected: null, detail: null, playing: null, q: "" };
+  const S = { calls: [], selected: null, detail: null, playing: null, q: "", summaryOpen: null };
   const audio = new Audio();
   let toastTimer = null;
+  let pollTimer = null;
   const $ = (id) => root.querySelector(`#${id}`);
   const esc = (s) => A.esc(s);
   const wide = () => window.innerWidth > 900;
@@ -90,6 +93,12 @@
     if (S.selected !== id) return;
     S.detail = r.status === 200 ? r.body : { id, missing: true, error: (r.body && r.body.error) || "Couldn't load this call" };
     renderDetail();
+    clearTimeout(pollTimer);   // the summary and the names arrive by themselves
+    if (S.detail.status === "processing") pollTimer = setTimeout(async () => {
+      if (S.selected !== id || !A.visible()) return;
+      await loadDetail(id);
+      if (S.detail && S.detail.id === id && S.detail.status !== "processing") refreshListQuietly();
+    }, 3000);
   }
 
   // ---------- list ----------
@@ -161,15 +170,16 @@
     const facts = C.factTexts(call.key_facts, call.summary);
     const suggestions = call.suggestions || [];
     const tasks = call.tasks || [];
-    const turns = C.transcriptTurns(call.transcript);
+    const chat = C.chatOf(call.turns);
+    const open = S.summaryOpen === call.id || !chat.length;
     const g = C.gist(call);
     pane.innerHTML = `<div class="calls-detail">
       ${headHtml(call)}
-      <div class="calls-who">
-        ${avatar(contact, "lg")}
-        <div class="calls-who-text">
-          <div class="calls-who-title" dir="auto">${esc(call.title || "Phone call")}</div>
-          <div class="dn-item-sub">${esc(C.metaLine(call))}</div>
+      <div class="calls-top">
+        <div class="calls-who-title" dir="auto">${esc(call.title || "Phone call")}</div>
+        <div class="calls-acts">
+          <button class="btn-primary" data-ask-call><i data-lucide="message-circle"></i><span>Ask Dana</span></button>
+          ${chat.length || call.summary ? `<button class="btn-tonal" data-copy-call title="The details, summary and every word, ready to paste into an AI chat"><i data-lucide="copy"></i><span>Copy for AI</span></button>` : ""}
         </div>
       </div>
       ${playerHtml(call)}
@@ -177,8 +187,9 @@
       ${call.security_alert ? `<div class="calls-alert" dir="auto"><i data-lucide="shield-alert"></i><span>${esc(typeof call.security_alert === "string" ? call.security_alert : call.security_alert.reason || "This call looks like a scam.")}</span></div>` : ""}
       ${summaryHtml ? `<section class="dn-section">
         <div class="dn-section-head"><h3 class="dn-section-title">Summary</h3></div>
-        <div class="calls-panel"><div class="markdown-body calls-summary" dir="auto">${summaryHtml}</div>
-          ${facts.length ? `<ul class="calls-facts">${facts.map((f) => `<li dir="auto">${esc(f)}</li>`).join("")}</ul>` : ""}</div>
+        <div class="calls-panel"><div class="markdown-body calls-summary ${open ? "" : "is-short"}" id="calls-summary" dir="auto">${summaryHtml}</div>
+          ${open && facts.length ? `<ul class="calls-facts">${facts.map((f) => `<li dir="auto">${esc(f)}</li>`).join("")}</ul>` : ""}
+          ${chat.length ? `<button class="btn-text calls-more" data-summary-more aria-expanded="${open}" aria-controls="calls-summary">${open ? "Show less" : "Show all"}</button>` : ""}</div>
       </section>` : ""}
       ${suggestions.length ? `<section class="dn-section">
         <div class="dn-section-head"><h3 class="dn-section-title">Suggestions</h3>
@@ -190,14 +201,32 @@
         <div class="dn-group">${tasks.map((t) => `<div class="dn-item"><span class="dn-item-lead"><i data-lucide="${t.completed || t.status === "done" ? "check-circle-2" : "circle"}"></i></span>
           <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(t.title)}</span>${t.due_date ? `<span class="dn-item-sub">Due ${esc(t.due_date)}</span>` : ""}</span></div>`).join("")}</div>
       </section>` : ""}
-      ${turns.length ? `<section class="dn-section">
-        <div class="dn-section-head"><h3 class="dn-section-title">Transcript</h3></div>
-        <ol class="calls-turns calls-panel">${turns.map((t) => `<li class="calls-turn">
-          ${t.speaker ? `<span class="calls-speaker" dir="auto">${esc(t.speaker)}</span>` : ""}<p dir="auto">${esc(t.text)}</p></li>`).join("")}</ol>
-      </section>` : ""}
+      ${chat.length ? conversationHtml(call, chat) : ""}
     </div>`;
+    // "Show all" only when there is more than what shows.
+    const more = pane.querySelector("[data-summary-more]");
+    const box = $("calls-summary");
+    if (more && !open && box.scrollHeight <= box.clientHeight + 2) {
+      box.classList.remove("is-short");
+      if (!facts.length) more.remove();
+    }
     A.icons();
     syncPlayer();
+  }
+
+  function conversationHtml(call, chat) {
+    const names = C.isChat(call.turns);
+    const offer = call.can_name_speakers && call.status === "ready" ? `<div class="calls-offer">
+        <span>This call is from before Dana told the voices apart.</span>
+        <button class="btn-tonal" data-name-speakers>Show who said what</button></div>` : "";
+    return `<section class="dn-section">
+        <div class="dn-section-head"><h3 class="dn-section-title">${names ? "Conversation" : "Transcript"}</h3></div>
+        ${offer}
+        ${names ? `<ol class="calls-chat">${chat.map((m) => `<li class="calls-msg ${m.side}">
+          ${m.name ? `<span class="calls-speaker" ${m.hue ? `style="color:var(--${m.hue}-text)"` : ""} dir="auto">${esc(m.name)}</span>`
+            : m.speaker ? `<span class="nav-sr-only">${esc(m.speaker)}:</span>` : ""}<p dir="auto">${esc(m.text)}</p></li>`).join("")}</ol>`
+          : `<div class="calls-panel calls-words">${chat.map((m) => `<p dir="auto">${esc(m.text)}</p>`).join("")}</div>`}
+      </section>`;
   }
 
   const pendingCount = (list) => list.filter((s) => s.status === "pending").length;
@@ -205,7 +234,9 @@
   function headHtml(call) {
     return `<div class="calls-head">
       <button class="icon-btn dn-back calls-back" data-back-list title="Back to calls" aria-label="Back to calls"><i data-lucide="arrow-left"></i></button>
-      <h2 class="calls-head-title">${call ? A.bdi(C.contactOf(call)) : "Call"}</h2>
+      ${call ? avatar(C.contactOf(call)) : ""}
+      <div class="calls-head-text"><h2 class="calls-head-title">${call ? A.bdi(C.contactOf(call)) : "Call"}</h2>
+        ${call ? `<div class="dn-item-sub">${esc(C.metaLine(call))}</div>` : ""}</div>
       ${call ? `<button class="dn-overflow" data-call-menu title="More" aria-label="More for this call" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal"></i></button>` : ""}
     </div>`;
   }
@@ -291,6 +322,27 @@
     if (call.audio_available) items.push({ label: "Download the recording", icon: "download", onSelect: () => { window.open(`/api/calls/${encodeURIComponent(call.id)}/audio`, "_blank"); } });
     items.push(null, { label: "Delete the call", icon: "trash-2", danger: true, onSelect: deleteCall });
     A.menu(btn, items, { label: `More for the call with ${C.contactOf(call)}` });
+  }
+
+  /** A chat with Dana that has this call in front of her. */
+  async function askDana(btn) {
+    btn.disabled = true;
+    const r = await A.json("POST", "/api/chat/context", { kind: "call", id: S.detail.id });
+    btn.disabled = false;
+    if (r.status === 200 && r.body.session_id) A.openSession(r.body.session_id); else toast("Couldn't open a chat");
+  }
+
+  function copyCall() {
+    const failed = () => toast("Couldn't copy the call");
+    try { navigator.clipboard.writeText(S.detail.copy_text).then(() => toast("Copied: paste it into any AI chat"), failed); }
+    catch (_) { failed(); }   // no clipboard on plain http
+  }
+
+  async function nameSpeakers(btn) {
+    btn.disabled = true;
+    const r = await A.json("POST", `/api/calls/${encodeURIComponent(S.detail.id)}/reanalyze`, {});
+    if (r.status >= 200 && r.status < 300) { toast("Listening again: the names and a new summary come in a minute"); loadDetail(S.selected); }
+    else { btn.disabled = false; toast("Couldn't start"); }
   }
 
   async function deleteCall() {
@@ -379,6 +431,12 @@
       if (row) { loadDetail(row.dataset.id); renderDetail(); return; }
       if (t.closest("[data-back-list]")) { S.selected = null; S.detail = null; renderDetail(); renderList(); return; }
       if (t.closest("[data-reload]")) { load(); return; }
+      const ask = t.closest("[data-ask-call]");
+      if (ask) { askDana(ask); return; }
+      if (t.closest("[data-copy-call]")) { copyCall(); return; }
+      if (t.closest("[data-summary-more]")) { S.summaryOpen = S.summaryOpen === S.selected ? null : S.selected; renderDetail(); return; }
+      const ns = t.closest("[data-name-speakers]");
+      if (ns) { nameSpeakers(ns); return; }
       const cm = t.closest("[data-call-menu]");
       if (cm) { callMenu(cm); return; }
       const sm = t.closest("[data-sugg-menu]");

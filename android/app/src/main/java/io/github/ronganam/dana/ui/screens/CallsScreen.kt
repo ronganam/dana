@@ -263,7 +263,8 @@ private fun CallStage(viewModel: MainViewModel, ui: CallsUi, onBack: (() -> Unit
             onAskSuggestion = { viewModel.openContextChat("suggestion", it.id) },
             onEditLabels = { ui.labelEditId = call.id },
             onOpenDebrief = { io.github.ronganam.dana.CallDebriefActivity.open(context, call.id) },
-            onAsk = { viewModel.openContextChat("call", call.id) }
+            onAsk = { viewModel.openContextChat("call", call.id) },
+            onNameVoices = { viewModel.callsController.reanalyzeCall(call.id, null) }
         )
     }
 }

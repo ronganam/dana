@@ -21,6 +21,7 @@ from addons.knowledge import projects as knowledge_projects
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.access import phone_user
 from addons.phone.calls import (
+    conversation,
     labels as calls_labels,
     processing as calls_processing,
     store as calls_store,
@@ -103,12 +104,16 @@ async def get_call_labels_api(request: web.Request) -> web.Response:
 
 
 async def get_call_detail_api(request: web.Request) -> web.Response:
-    """GET /api/calls/{id} — the caller's call with its suggestions and linked tasks."""
+    """GET /api/calls/{id} — the caller's call with its suggestions and linked tasks, its transcript as ``turns``
+    (addons/phone/calls/conversation.py), ``copy_text`` (the call for another assistant) and ``can_name_speakers``."""
     user = phone_user(request)
     call_id = request.match_info.get("id")
     payload = calls_store.call_payload(user, call_id)
     if payload.get("status") == "missing":
         return web.json_response({"error": "Call not found"}, status=404)
+    payload["turns"] = conversation.turns(user, payload)
+    payload["copy_text"] = conversation.as_text(user, payload, payload["turns"])
+    payload["can_name_speakers"] = conversation.can_name(payload)
     payload["suggestions"] = phone_suggestions.list_suggestions(user, None, call_id=call_id)
     payload["tasks"] = [{k: v for k, v in t.items() if k not in authorship.OWNER_COLUMNS}
                         for t in tasks_service.tasks_for_call(user, call_id)]

@@ -58,7 +58,14 @@ class CallsController(private val ctx: ControllerContext) {
     enum class ListState { LOADING, LOADED, FAILED }
 
     /** An open call's transcript: null while it loads; [CallTranscript.text] null when there is none. */
-    data class CallTranscript(val callId: String, val text: String?, val failed: Boolean = false)
+    data class CallTranscript(
+        val callId: String,
+        val text: String?,
+        val failed: Boolean = false,
+        val turns: List<io.github.ronganam.dana.data.models.CallTurn> = emptyList(),
+        val copyText: String? = null,
+        val canNameSpeakers: Boolean = false
+    )
 
     private val _transcript = MutableStateFlow<CallTranscript?>(null)
     val transcript: StateFlow<CallTranscript?> = _transcript.asStateFlow()
@@ -69,7 +76,9 @@ class CallsController(private val ctx: ControllerContext) {
         transcriptJob?.cancel()
         transcriptJob = ctx.scope.launch {
             val detail = ctx.load("CallTranscript") { ctx.api.calls.detail(callId) }
-            if (detail != null) _transcript.value = CallTranscript(callId, detail.call.transcript?.takeIf { it.isNotBlank() })
+            if (detail != null) _transcript.value = detail.call.let { c ->
+                CallTranscript(callId, c.transcript?.takeIf { it.isNotBlank() }, turns = c.turns, copyText = c.copyText, canNameSpeakers = c.canNameSpeakers)
+            }
             else if (_transcript.value == null) _transcript.value = CallTranscript(callId, null, failed = true)
         }
     }

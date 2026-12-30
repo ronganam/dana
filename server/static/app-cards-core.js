@@ -297,9 +297,13 @@
 
   // ── Suggestions under an empty conversation (guideline P6) ─────────────
 
+  /** The line over the starters: what the chat is about (`context`: the session's attached call, task…), or an offer. */
+  const emptyLine = (context) => (context && context.title ? { about: context.title, sub: context.subtitle || "" } : null);
+
   /** Up to three narrow starters for an empty conversation, by what the user has: "What's next today?"
    *  always, "Turn off the lights" only with Home Assistant, "Remind me…" with reminders (the text is put in
-   *  the composer, not sent: `fill` true). `addons`: the ids the user has connected. */
+   *  the composer, not sent: `fill` true). `addons`: the ids the user has connected.
+   *  A chat about one thing (`context`) starts with that thing's own questions. */
   // The starters an add-on brings, by its id (an add-on the user has not connected brings none).
   const STARTERS_BY_ADDON = {
     homeassistant: { label: "Turn off the lights", text: "Turn off the lights", fill: false },
@@ -307,7 +311,9 @@
     shopping: { label: "Add to the shopping list…", text: "Add to the shopping list: ", fill: true },
   };
 
-  function suggestions(addons, hour) {
+  function suggestions(addons, hour, context) {
+    const own = context && !["accepted", "dismissed"].includes(context.status) ? context.quick_prompts || [] : [];
+    if (own.length) return own.slice(0, 3).map((q) => ({ label: q, text: q, fill: false }));   // a chat about one thing
     const have = new Set(addons || []);
     const h = Number.isFinite(hour) ? hour : 12;
     const day = h >= 18 || h < 4 ? "What's on tomorrow?" : "What's next today?";
@@ -319,6 +325,6 @@
 
   globalThis.DanaCards = {
     approvalKind, approvalWhy, approvalView, approvalHtml, approvalLong, factPairs, stepPhrases, stepLine, stepsSummary,
-    receiptLabel, suggestions, watchScreen, setWatchScreens, esc,
+    receiptLabel, suggestions, emptyLine, watchScreen, setWatchScreens, esc,
   };
 })();

@@ -74,7 +74,9 @@ fun RtlSupportingText(
         lineHeight = 20.sp,
         fontSize = 14.sp
     ),
-    maxLines: Int = Int.MAX_VALUE
+    maxLines: Int = Int.MAX_VALUE,
+    /** Whether [maxLines] cut it. */
+    onCut: (Boolean) -> Unit = {}
 ) {
     val isRtl = remember(text) { isHebrew(text.text) }
     val direction = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -88,6 +90,7 @@ fun RtlSupportingText(
             style = style,
             maxLines = maxLines,
             overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { onCut(it.hasVisualOverflow) },
             modifier = Modifier.fillMaxWidth()
         )
     }

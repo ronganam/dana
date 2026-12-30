@@ -179,7 +179,8 @@ What the Day and Chat draw the same way:
   `stepsSummary` folds a run of steps to one line.
 - **Receipts** (`receiptLabel`): an undo entry's label, sentence-cased, with Undo.
 - **Starters** (`suggestions`): three things to start an empty conversation with, from the add-ons the user has
-  ("Turn off the lights" only with Home Assistant, "Remind me…" fills the composer instead of sending).
+  ("Turn off the lights" only with Home Assistant, "Remind me…" fills the composer instead of sending). A chat about one thing (the session's `context`: a call, a
+  task…) shows its title (`emptyLine`) and its own questions (`quick_prompts`) instead.
 
 ## Day (`static/app-now.js`, `static/app-day.js`, `static/app-now-core.js`)
 
@@ -296,7 +297,7 @@ The shared conversation, as its own screen (`#chat`) and, from 1200 px, as the p
   event's `ui` and a loaded session's stored replies (below).
 - **Receipts**: the run's live undo entries (the closing state frame's or the session's `undos`) as rows under the
   last reply: what changed and Undo (`POST /api/undo/{id}` → "Undone" or "Too late to undo that"; the row stays).
-- **Empty**: one plain line, "What can I do for you?", and three starters as tonal buttons.
+- **Empty**: one plain line, "What can I do for you?" (or what the chat is about), and three starters as tonal buttons.
 - **Composer**: a 56 px pill: the photo button, the field, and one filled circle: the mic while it is empty, Send
   once something is typed or attached, Stop while Dana answers. Listening (a voice message or a call) shows Stop
   with a ring that breathes only then.

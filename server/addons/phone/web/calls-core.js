@@ -100,18 +100,23 @@
     return [dir, when, lengthWords(call.duration_seconds)].filter(Boolean).join(" · ");
   }
 
-  /** The transcript as turns [{speaker, text}]: one per line ("Name: words" names the speaker); a one-line
-   * transcript with " — " between turns is split there. Blank lines are left out. */
-  function transcriptTurns(text) {
-    const raw = String(text || "").trim();
-    if (!raw) return [];
-    let lines = raw.split(/\r?\n+/).map((l) => l.trim()).filter(Boolean);
-    if (lines.length === 1 && raw.includes(" — ")) lines = raw.split(/\s+—\s+/).map((l) => l.trim()).filter(Boolean);
-    return lines.map((line) => {
-      const m = /^([^:\n]{1,32}):\s+(.+)$/.exec(line);
-      return m && !/https?$/i.test(m[1]) ? { speaker: m[1].trim(), text: m[2] } : { speaker: "", text: line };
-    });
+  /** The call's turns (GET /api/calls/{id} `turns`) as a chat: [{side, name, hue, text}]. `side`: "me" at the end,
+   * "them" at the start, "note" for words nobody is named for. `hue`: a voice beside the two of the call. `name` is shown
+   * when the header does not already say who is on the other side: with a third voice, or none that is the contact. */
+  function chatOf(turns) {
+    const list = (turns || []).filter((t) => t && t.text);
+    const plain = list.some((t) => t.who === "contact") && !list.some((t) => t.who === "other");
+    return list.map((t) => ({
+      side: t.who === "me" ? "me" : t.who ? "them" : "note",
+      name: t.who && t.who !== "me" && !plain ? t.name : "",
+      speaker: t.who === "me" ? "You" : t.name || "",
+      hue: t.who === "other" ? avatarColor(t.name) : "",
+      text: t.text,
+    }));
   }
+
+  /** Whether the transcript is a conversation (a voice has a name) or only words. */
+  const isChat = (turns) => (turns || []).some((t) => t && t.who);
 
   /** The call's facts as sentences: `{kind, text}` (or plain text from older calls), without one that repeats the summary. */
   function factTexts(facts, summary) {
@@ -139,6 +144,6 @@
 
   globalThis.DanaCallsCore = {
     contactOf, avatarColor, initials, filterCalls, duration, lengthWords, isRtl,
-    dayLabel, timeOf, groupByDay, gist, metaLine, transcriptTurns, factTexts, suggestionRow,
+    dayLabel, timeOf, groupByDay, gist, metaLine, chatOf, isChat, factTexts, suggestionRow,
   };
 })();

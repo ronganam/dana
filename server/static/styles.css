@@ -1551,6 +1551,7 @@ body.chat-pane-on #panel-chat .chat-cost::before { content: none; }
   text-align: center;
 }
 .chat-empty-line { margin: 0; font-size: var(--fs-page); font-weight: 400; color: var(--ink); }
+.chat-empty-line + .chat-empty-about { margin: -4px 0 4px; font-size: var(--fs-support); color: var(--ink-soft); }
 .chat-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 520px; }
 .chat-starter { min-height: 44px; }
 

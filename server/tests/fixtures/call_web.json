@@ -1,0 +1,64 @@
+{
+ "id": "c2",
+ "filename": "c2.m4a",
+ "caller": "Maya",
+ "receiver": "Me",
+ "contact": "Maya",
+ "call_timestamp": "2030-01-07T14:20:00",
+ "created_at": "2030-01-07 12:30:00",
+ "title": "The kitchen quote",
+ "summary": "Maya got the quote.",
+ "duration_seconds": 125,
+ "status": "ready",
+ "error": null,
+ "labels": [],
+ "label_details": [],
+ "importance": "normal",
+ "direction": "incoming",
+ "phone_number": null,
+ "project_id": null,
+ "audio_available": false,
+ "audio_deleted_at": null,
+ "participants": [],
+ "key_facts": [
+  {
+   "kind": "money",
+   "text": "The quote is 4,200"
+  }
+ ],
+ "action_items": [],
+ "security_alert": null,
+ "pending_suggestions": 0,
+ "transcript": "Robin: Hello?\nMaya: Hi, the quote is 4,200. Gal is here too.\nGal: Hi: it's me!\n[A part of the call here could not be transcribed]\nRobin: תודה, נדבר",
+ "turns": [
+  {
+   "who": "me",
+   "name": "Robin",
+   "text": "Hello?"
+  },
+  {
+   "who": "contact",
+   "name": "Maya",
+   "text": "Hi, the quote is 4,200. Gal is here too."
+  },
+  {
+   "who": "other",
+   "name": "Gal",
+   "text": "Hi: it's me!"
+  },
+  {
+   "who": "",
+   "name": "",
+   "text": "[A part of the call here could not be transcribed]"
+  },
+  {
+   "who": "me",
+   "name": "Robin",
+   "text": "תודה, נדבר"
+  }
+ ],
+ "copy_text": "# Phone call: The kitchen quote\n\n- Me: Robin\n- With: Maya\n- Also heard: Gal\n- When: 2030-01-07 14:20 (UTC)\n- Length: 2:05\n- Direction: Maya called Robin\n\n## Summary\n\nMaya got the quote.\n\n## Key facts\n\n- The quote is 4,200\n\n## Transcript\n\nTranscribed by a machine: some words can be wrong, and so can who said a short line.\n\n**Robin:** Hello?\n\n**Maya:** Hi, the quote is 4,200. Gal is here too.\n\n**Gal:** Hi: it's me!\n\n[A part of the call here could not be transcribed]\n\n**Robin:** תודה, נדבר\n",
+ "can_name_speakers": false,
+ "suggestions": [],
+ "tasks": []
+}

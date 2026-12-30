@@ -21,7 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import io.github.ronganam.dana.R
+import io.github.ronganam.dana.ui.components.rememberCopyText
 import androidx.compose.ui.draw.clip
 import io.github.ronganam.dana.ui.viewmodels.CallsController
 import io.github.ronganam.dana.data.models.CallSuggestion
@@ -33,9 +37,10 @@ import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import androidx.compose.material.icons.outlined.Lock
 
 /**
- * The call page: its title and when, Ask Dana and Debrief (⋯ for labels,
- * regenerate, delete), the player, Suggestions (one primary action and ⋯
- * each), Summary, key facts and the transcript's turns. [showPlayer]/[showKeyPoints] are false when the actions pane carries them.
+ * The call page: its title and when, Ask Dana (a chat about this call) and Copy for AI (the call as Markdown; ⋯ for
+ * Debrief, labels, regenerate, delete), Suggestions (one primary action and ⋯ each), the player, the summary's first
+ * lines (the rest and the key facts open) and the conversation as a chat ([CallBubble]).
+ * [showPlayer]/[showKeyPoints] are false when the actions pane carries them.
  */
 @Composable
 internal fun CallDetailPane(
@@ -56,12 +61,17 @@ internal fun CallDetailPane(
     onAskSuggestion: (CallSuggestion) -> Unit = {},
     onEditLabels: () -> Unit = {},
     onOpenDebrief: () -> Unit = {},
-    onAsk: () -> Unit = {}
+    onAsk: () -> Unit = {},
+    onNameVoices: () -> Unit = {}
 ) {
-    val turns = remember(transcript?.text) { transcript?.text?.let(::parseTranscript).orEmpty() }
+    val chat = remember(transcript) { chatOf(transcript?.said().orEmpty()) }
+    val named = remember(chat) { chat.any { it.side != ChatSide.NOTE } }
+    var summaryOpen by rememberSaveable(call.id) { mutableStateOf(false) }
+    var summaryCut by remember(call.id, call.summary) { mutableStateOf(false) }
+    val copy = rememberCopyText()
+    val context = LocalContext.current
     val keyPoints = remember(call.summary) { call.summary?.let(::extractKeyPoints).orEmpty() }
     val summary = remember(call.summary) { call.summary?.let(::parseMarkdownToAnnotatedString) }
-    val speakers = remember(turns) { turns.mapNotNull { it.speaker }.distinct() }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -92,6 +102,7 @@ internal fun CallDetailPane(
                         )
                     }
                     OverflowMenu(listOf(
+                        MenuEntry("Debrief", onOpenDebrief),
                         MenuEntry("Edit labels", onEditLabels),
                         MenuEntry("Regenerate summary", onReanalyze),
                         MenuEntry("Delete call", onDelete)
@@ -104,7 +115,16 @@ internal fun CallDetailPane(
                         Spacer(Modifier.width(8.dp))
                         Text("Ask Dana")
                     }
-                    TextButton(onClick = onOpenDebrief) { Text("Debrief") }
+                    transcript?.copyText?.let { text ->
+                        OutlinedButton(onClick = {
+                            copy(text)
+                            Toast.makeText(context, R.string.toast_copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                        }) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Copy for AI")
+                        }
+                    }
                 }
             }
         }
@@ -160,19 +180,24 @@ internal fun CallDetailPane(
                 RtlSupportingText(
                     text = summary,
                     color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
+                    maxLines = if (summaryOpen) Int.MAX_VALUE else 3,
+                    onCut = { if (!summaryOpen) summaryCut = it }
                 )
+                if (summaryCut || (showKeyPoints && call.keyFacts.isNotEmpty())) TextButton(
+                    onClick = { summaryOpen = !summaryOpen }, modifier = Modifier.offset(x = (-12).dp)
+                ) { Text(if (summaryOpen) "Show less" else "Show all") }
             } else {
                 PendingNote("Analysis pending — the summary appears once processing finishes.")
             }
         }
 
-        if (showKeyPoints && call.keyFacts.isNotEmpty()) {
+        if (summaryOpen && showKeyPoints && call.keyFacts.isNotEmpty()) {
             item(key = "facts") {
                 CallSection("Key facts")
                 JoinedRows(call.keyFacts.map { it.text }) { LineRow(it) }
             }
-        } else if (showKeyPoints && keyPoints.isNotEmpty()) {
+        } else if (showKeyPoints && call.keyFacts.isEmpty() && keyPoints.isNotEmpty()) {
             item(key = "points") {
                 CallSection("Follow-ups")
                 FollowUpList(keyPoints)
@@ -180,7 +205,7 @@ internal fun CallDetailPane(
         }
 
         item(key = "transcript_head") {
-            CallSection("Transcript", if (turns.isEmpty()) null else "${turns.size} ${if (turns.size == 1) "turn" else "turns"}")
+            CallSection(if (named) "Conversation" else "Transcript")
             when {
                 transcript == null -> PendingNote("Loading the transcript…")
                 transcript.failed -> {
@@ -188,11 +213,11 @@ internal fun CallDetailPane(
                     TextButton(onClick = onRetryTranscript) { Text("Try again") }
                 }
                 transcript.text == null -> PendingNote("No transcript yet.")
+                transcript.canNameSpeakers && call.status == "ready" -> NameVoicesOffer(onNameVoices)
             }
         }
-        items(turns.size, key = { "turn_$it" }) { i ->
-            val t = turns[i]
-            TurnRow(t, speakerIndex = t.speaker?.let { speakers.indexOf(it) } ?: 0)
+        items(chat.size, key = { "turn_$it" }) { i ->
+            if (named) CallBubble(chat[i], turnTaken = i > 0 && chat[i - 1].side != chat[i].side) else CallWords(chat[i].text)
         }
     }
 }
@@ -247,28 +272,6 @@ private fun PendingNote(text: String) {
 @Composable
 internal fun FollowUpList(points: List<String>) {
     JoinedRows(points) { LineRow(it) }
-}
-
-/** One dialogue turn: the speaker's name, then their words in their own direction; a spine in the accent for the first speaker. */
-@Composable
-private fun TurnRow(turn: TranscriptTurn, speakerIndex: Int) {
-    val spine = if (speakerIndex == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 8.dp)) {
-        Box(Modifier.width(2.dp).fillMaxHeight().background(spine))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            if (turn.speaker != null) {
-                Text(turn.speaker, style = MaterialTheme.typography.titleSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
-                    color = if (speakerIndex == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(3.dp))
-            }
-            RtlSupportingText(
-                text = turn.text,
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp)
-            )
-        }
-    }
 }
 
 @Composable
