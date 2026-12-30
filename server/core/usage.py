@@ -57,7 +57,7 @@ from typing import Any, Deque, Dict, Iterator, List, Optional
 import litellm
 from litellm.integrations.custom_logger import CustomLogger
 
-from core import clock, purposes, runs, users
+from core import clock, model_history, purposes, runs, users
 from core.db import connection
 
 logger = logging.getLogger(__name__)
@@ -164,16 +164,19 @@ def record(*, kind: str, purpose: str, model: str, cost: Optional[float], ok: bo
            source: str = "", ref: str = "", provider: str = "", input_tokens: int = 0,
            output_tokens: int = 0, cached_tokens: int = 0, reasoning_tokens: int = 0,
            units: Optional[float] = None, ms: int = 0, error: str = "",
-           user_id: Optional[str] = None, session: Optional[str] = None) -> None:
+           user_id: Optional[str] = None, session: Optional[str] = None,
+           request: Optional[Dict[str, Any]] = None, answer: Any = None) -> None:
     """Queue one billable call. Never raises, never blocks (the buffer is
     written by :func:`run_loop`). ``cost`` is USD, ``None`` when the price is
     unknown. ``units`` is audio seconds for transcription. ``user_id``: whose
     call it was (None: the current user; ``""``: nobody's). ``session``: the
-    conversation it counts for (None: :func:`attribution`'s; ``""``: none)."""
+    conversation it counts for (None: :func:`attribution`'s; ``""``: none).
+    ``request`` / ``answer``: what was asked and answered, for the history alone
+    (core/model_history.py; dropped while it is off)."""
     try:
         attr = attribution(purpose, ref, source, session)
         ts = time.time()
-        _buffer.append({
+        row = {
             "ts": ts, "day": clock.from_timestamp(ts).strftime("%Y-%m-%d"),
             "user_id": (users.current_id() or "") if user_id is None else user_id, "kind": kind,
             "purpose": attr["purpose"], "source": attr["source"], "ref": attr["ref"],
@@ -182,7 +185,10 @@ def record(*, kind: str, purpose: str, model: str, cost: Optional[float], ok: bo
             "cached_tokens": int(cached_tokens or 0), "reasoning_tokens": int(reasoning_tokens or 0),
             "units": units, "cost": None if cost is None else float(cost), "ms": int(ms or 0),
             "ok": 1 if ok else 0, "error": (error or "")[:200],
-        })
+        }
+        _buffer.append(row)
+        if request is not None:
+            model_history.add_call(row, request, answer)
     except Exception:
         logger.warning("Could not queue a usage record", exc_info=True)
 
@@ -229,9 +235,27 @@ def _from_litellm(kwargs: Dict[str, Any], response: Any, started: Any, ended: An
             cached_tokens=_int(usage, "prompt_tokens_details", "cached_tokens"),
             reasoning_tokens=_int(usage, "completion_tokens_details", "reasoning_tokens"),
             units=units, cost=cost, ok=ok, error=error, user_id=md.get("user_id"), session=md.get("session"),
-            ms=int((ended - started).total_seconds() * 1000) if started and ended else 0)
+            ms=int((ended - started).total_seconds() * 1000) if started and ended else 0,
+            request=_asked(kwargs) if model_history.enabled() else None, answer=_answered(response))
     except Exception:
         logger.warning("Could not read a LiteLLM call for usage tracking", exc_info=True)
+
+
+def _asked(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """What a LiteLLM call sent, for the history: the messages, the tools and the settings that shape the answer."""
+    params = kwargs.get("optional_params") or {}
+    return {"messages": kwargs.get("messages") if isinstance(kwargs.get("messages"), list) else None,
+            "tools": params.get("tools"),
+            "settings": {k: v for k, v in params.items() if k != "tools" and "key" not in k and "header" not in k} or None}
+
+
+def _answered(response: Any) -> Any:
+    """What came back: the message (or a transcription's text) and why it ended."""
+    choices = getattr(response, "choices", None)
+    if choices:
+        return {"message": getattr(choices[0], "message", None), "finish_reason": getattr(choices[0], "finish_reason", None)}
+    text = getattr(response, "text", None)
+    return {"text": text} if isinstance(text, str) else None
 
 
 class _LiteLLMHook(CustomLogger):
@@ -382,6 +406,14 @@ async def flush() -> int:
     return await asyncio.to_thread(flush_sync)
 
 
+async def _history_flush() -> None:
+    """The history's own queue; its trouble never holds up usage."""
+    try:
+        await asyncio.to_thread(model_history.flush_sync)
+    except Exception as e:
+        logger.warning(f"History flush failed: {e}")
+
+
 def rollup_sync(raw_days: int = RAW_DAYS) -> int:
     """Fold raw rows from days before the last ``raw_days`` into ``usage_daily``
     and delete them (one transaction; late rows for an already folded day add
@@ -418,11 +450,13 @@ async def run_loop() -> None:
         while True:
             await asyncio.sleep(FLUSH_SECONDS)
             try:
+                await _history_flush()
                 if _buffer:
                     await flush()
                 if last_rollup is None or time.monotonic() - last_rollup > ROLLUP_EVERY_SECONDS:
                     last_rollup = time.monotonic()
                     folded = await asyncio.to_thread(rollup_sync)
+                    await asyncio.to_thread(model_history.tidy_sync)
                     if folded:
                         logger.info(f"Usage: folded {folded} raw rows older than {RAW_DAYS} days into daily totals")
             except asyncio.CancelledError:
@@ -430,6 +464,8 @@ async def run_loop() -> None:
             except Exception as e:
                 logger.warning(f"Usage write failed (will retry, {len(_buffer)} queued): {e}")
     finally:
+        with contextlib.suppress(Exception):
+            model_history.flush_sync()
         try:
             flush_sync()
         except Exception as e:

@@ -26,7 +26,7 @@ Each record has `purpose` (what: a purpose declared by core, `core/purposes.py`,
 - **Whose call**: every record has `user_id`, the current user when the call is made (`users.current_id()`, docs/access.md "The current user": the run's user, the request's, or the user a background loop runs as). Model calls carry it in `litellm_metadata` (`usage.meta`) so the callback sees it on LiteLLM's worker; `usage.record(user_id=…)` may name it (`''` = no user). Calls with no user context are stored with `user_id = ''`.
 - **A new call site**: pass `purpose=` (and `ref=` when there is an item); a new purpose is declared in the addon's manifest (`llm_jobs={"<purpose>": "fast"}` or `LlmJob("fast", "Label")`), core's own in `purposes.CORE`. An untagged usage row shows as "Other (untagged)".
 
-No prompts or replies are stored, only metadata.
+No prompts or replies are stored here, only metadata. Keeping those too is a setting, off by default: `history.md`.
 
 ## Per conversation
 

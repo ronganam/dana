@@ -147,6 +147,7 @@ The Google OAuth client stays in env (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET
 | `TYPESAFE_MODEL` | TypeSafe model (default `jev-latest`) |
 | `TYPESAFE_COST_PER_MTOK` | USD per million TypeSafe input tokens for the Usage screen (`core/usage.py`); default 0.042 (Jev's published price) |
 | `USAGE_RAW_DAYS` / `USAGE_FLUSH_SECONDS` | Usage tracking: days of per-call rows kept before they are folded into daily totals (60); seconds between buffered writes (3) |
+| `HISTORY_DAYS` / `HISTORY_MAX_MB` | the history of model calls, prompts and answers included (`docs/history.md`): days to keep it (0: off, the default); the size above which the oldest months are deleted (5000) |
 | `NOTIFICATION_RETENTION_DAYS` | days notifications are kept (default 30; ones a task came from are kept) |
 | `NOTIFICATION_TRIAGE_BATCH` / `NOTIFICATION_TRIAGE_CONCURRENCY` | notification triage: notifications per model call (10; TypeSafe always takes one per request), triage calls running at once across users (4) |
 | `NOTIFICATION_DIGEST_TIMES` | comma-separated `HH:MM` digest times (default `08:30,20:30`; empty = off) |

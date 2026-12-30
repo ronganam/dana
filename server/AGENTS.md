@@ -139,6 +139,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/now.md` | Now screen (`/api/now`, `/api/now/act`), notifications overview / rule suggestions, self-checks and their fixes, Reconnect (`store.needs_reconnect` / `reconnected` / `reconnects`), Needs attention (web `static/attention.js`), search |
 | `docs/about.md` | About you facts, prompt section, learner, `/api/about`, old `/api/memories` |
 | `docs/backups.md` | Backups: the archive (database copy, key file, data folders, manifest), schedule / destination / keep, the API, the backups self-check, `bin/dana backups create / list / restore` |
+| `docs/history.md` | The history of model calls (off by default): what was asked and answered, monthly files, `bin/dana history`, forgetting |
 | `docs/usage.md` | Usage and cost tracking: what is captured, attribution, storage and roll-up, `/api/usage`, the Usage screen, the monthly budget |
 | `docs/configuration.md` | Environment variables: the minimal first run (nothing; the wizard asks for an LLM key), the providers chosen in the app, security values (`API_TOKEN` for headless installs, `CREDENTIALS_KEY` and its key file, `WAHA_WEBHOOK_SECRET`, `APP_PUBLISH_TOKEN`), models, services, tuning |
 | `docs/operations.md` | Releasing and deploying (`bin/deploy <version>`, the pre-push hook), workers, k8s, logs, DB debugging, database schema and migrations, API endpoint list, backups, putting the connector on the internet (a tunnel or own TLS, the checklist) |

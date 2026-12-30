@@ -14,6 +14,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Optional
 
+from core import model_history
 from core.db import connection
 from core.users import User
 from addons.phone.notifications import triage
@@ -137,6 +138,8 @@ def delete_package(user: User, package: str) -> int:
             (user.id, package)).fetchall()]
         delete_ids(conn, ids)
         conn.commit()
+    model_history.forget_later(user.id, refs=[f"notification:{i}" for i in ids], items=("notification", (
+        r["id"] for r in model_history.items("notification", user_id=user.id) if r.get("package") == package)))
     return len(ids)
 
 

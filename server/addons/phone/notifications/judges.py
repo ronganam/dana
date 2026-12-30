@@ -232,8 +232,9 @@ async def ask(state: Dict[str, Any], *, me: str, pronoun: str = "they", api_key:
     started = time.perf_counter()
     tokens = usage.estimate_tokens({"state": state, "questions": triage.questions(me, pronoun)})
 
-    def track(ok: bool, error: str = "") -> None:
-        usage.record(kind="decision", purpose=PURPOSE, source="phone", ref=ref, provider="typesafe",
+    def track(ok: bool, error: str = "", answers: Optional[Dict[str, Any]] = None) -> None:
+        usage.record(request={"state": state, "questions": triage.questions(me, pronoun)}, answer=answers,
+                     kind="decision", purpose=PURPOSE, source="phone", ref=ref, provider="typesafe",
                      model=TYPESAFE_MODEL, input_tokens=tokens, cost=usage.decision_cost(tokens) if ok else None,
                      ok=ok, error=error, ms=int((time.perf_counter() - started) * 1000))
 
@@ -242,7 +243,7 @@ async def ask(state: Dict[str, Any], *, me: str, pronoun: str = "they", api_key:
     except Exception as e:
         track(False, str(e))
         raise
-    track(True)
+    track(True, answers=answers)
     return answers
 
 

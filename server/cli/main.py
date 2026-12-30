@@ -5,6 +5,7 @@ docs/writing-an-addon.md).
     bin/dana addons …     the server's addons and a user's connections (cli/addons.py)
     bin/dana backups …    make, list and restore backups (cli/backups.py)
     bin/dana connector …  connected apps: other apps' access over MCP (cli/connector.py)
+    bin/dana history …    the kept model calls and deleted items (cli/history.py)
     bin/dana eval …       the agent evals on made-up scenarios (cli/evals.py)
 
 Commands that touch the database refuse one that is not migrated (start the
@@ -24,6 +25,7 @@ from cli import addons as addons_cli
 from cli import backups as backups_cli
 from cli import connector as connector_cli
 from cli import evals as evals_cli
+from cli import history as history_cli
 from cli import users as users_cli
 from cli.users import CliError
 
@@ -42,6 +44,9 @@ def build_parser() -> argparse.ArgumentParser:
         dest="command", required=True, metavar="command"))
     connector_cli.register(sub.add_parser("connector", help="connected apps (other apps using Dana over MCP): list, "
                                           "add, pause, resume, remove").add_subparsers(
+        dest="command", required=True, metavar="command"))
+    history_cli.register(sub.add_parser("history", help="kept model calls and deleted items: stats, calls, items, "
+                                        "forget").add_subparsers(
         dest="command", required=True, metavar="command"))
     evals_cli.register(sub.add_parser("eval", help="the agent evals: made-up scenarios through the real model "
                                       "(pass rate, steps, tokens, cost)"))

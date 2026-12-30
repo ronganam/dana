@@ -267,11 +267,12 @@ async def _typesafe_pair(key: str, who: user_profile.Profile, new: Dict[str, Any
     except Exception as e:
         usage.record(kind="decision", purpose=PURPOSE, source="phone", ref=f"suggestion_match:{item['id']}",
                      provider="typesafe", model=judges.TYPESAFE_MODEL, input_tokens=tokens, cost=None, ok=False,
-                     error=str(e)[:200], ms=int((time.perf_counter() - started) * 1000))
+                     error=str(e)[:200], request={"state": state, "questions": qs}, ms=int((time.perf_counter() - started) * 1000))
         raise
     usage.record(kind="decision", purpose=PURPOSE, source="phone", ref=f"suggestion_match:{item['id']}",
                  provider="typesafe", model=judges.TYPESAFE_MODEL, input_tokens=tokens,
-                 cost=usage.decision_cost(tokens), ms=int((time.perf_counter() - started) * 1000))
+                 cost=usage.decision_cost(tokens), ms=int((time.perf_counter() - started) * 1000),
+                 request={"state": state, "questions": qs}, answer=answers)
     return {"same": same, "matter": matter, "by": "typesafe"}
 
 

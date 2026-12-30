@@ -2,7 +2,7 @@ import json
 import logging
 import datetime
 from typing import List, Any, Mapping, Optional, Dict, Sequence
-from core import answer_ui, thread, tool_failure
+from core import answer_ui, model_history, thread, tool_failure
 from core.db import connection
 from core.history import DISPLAY_KEYS, for_model, prune_history
 from core.addons import registry
@@ -334,6 +334,7 @@ def delete_session_from_db(user_id: str, session_id: str):
     with connection() as conn:
         conn.execute("DELETE FROM sessions WHERE user_id = ? AND session_id = ?", (user_id, session_id))
         conn.commit()
+    model_history.forget_later(user_id, session=session_id)
 
 
 def delete_session_row(user_id: str, session_id: str) -> bool:

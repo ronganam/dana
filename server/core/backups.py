@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import clock, db, db_snapshot, paths, server_settings
+from core import clock, db, db_snapshot, model_history, paths, server_settings
 from core.addons import crypto
 from core.pages_api import server_version
 
@@ -285,7 +285,8 @@ def _excluded_names() -> set:
     db_name = paths.DATABASE_PATH.name
     return {db_name, f"{db_name}-wal", f"{db_name}-shm", f"{db_name}-journal",
             paths.SNAPSHOTS_DIR.name, paths.APP_UPDATES_DIR.name, paths.BACKUPS_DIR.name,
-            paths.BACKUP_WORK_DIR.name, paths.CREDENTIALS_KEY_FILE.name, paths.BROWSER_DIR.name}
+            paths.BACKUP_WORK_DIR.name, paths.CREDENTIALS_KEY_FILE.name, paths.BROWSER_DIR.name,
+            model_history.folder().name}  # large, and it can change while it is copied (docs/history.md)
 
 
 def _kept(name: str) -> bool:

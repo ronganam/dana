@@ -18,10 +18,10 @@ from typing import Optional
 from core.paths import DATABASE_PATH, SNAPSHOTS_DIR
 
 
-def snapshot(source: Path = DATABASE_PATH, name: Optional[str] = None) -> Path:
-    """Copy ``source`` into the ``snapshots/`` folder next to it, as ``name``
+def snapshot(source: Path = DATABASE_PATH, name: Optional[str] = None, folder: Optional[Path] = None) -> Path:
+    """Copy ``source`` into ``folder`` (default: ``snapshots/`` next to it), as ``name``
     (default: the source's own file name). Returns the written path."""
-    snapshots_dir = source.parent / SNAPSHOTS_DIR.name
+    snapshots_dir = folder or source.parent / SNAPSHOTS_DIR.name
     snapshots_dir.mkdir(parents=True, exist_ok=True)
     target = snapshots_dir / (name or source.name)
     tmp = target.with_name(target.name + ".tmp")
@@ -41,3 +41,8 @@ def snapshot(source: Path = DATABASE_PATH, name: Optional[str] = None) -> Path:
 if __name__ == "__main__":
     path = snapshot()
     print(f"Snapshot written to {path} ({path.stat().st_size:,} bytes)")
+    # The history's newest month is still written to (past months do not change: docs/history.md).
+    months = sorted((DATABASE_PATH.parent / "history").glob("[0-9]*.sqlite3"))
+    if months:
+        path = snapshot(months[-1], "history-current.sqlite3", SNAPSHOTS_DIR)
+        print(f"Snapshot written to {path} ({path.stat().st_size:,} bytes)")

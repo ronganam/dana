@@ -13,7 +13,7 @@ import os
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import clock, paths, users
+from core import clock, model_history, paths, users
 from core.db import connection
 from core.users import User
 from addons.phone.calls.labels import label_details
@@ -153,6 +153,7 @@ def delete_call(user: User, call_id: str) -> bool:
         conn.execute("DELETE FROM call_suggestions WHERE call_id = ? AND source_type = 'call'", (call_id,))
         task_links.forget_ref("call", call_id, conn=conn)
         conn.commit()
+    model_history.forget_later(user.id, refs=[f"call:{call_id}"])
     file_path = os.path.join(str(RECORDINGS_DIR), filename)
     if os.path.exists(file_path):
         try:
