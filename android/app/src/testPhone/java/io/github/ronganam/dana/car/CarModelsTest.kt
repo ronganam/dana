@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.car
 
+import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.connector.HeldCall
 import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.HomeControls
@@ -14,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -106,7 +108,7 @@ class CarModelsTest {
             loop("4", "Robin", direction = "waiting_on_them"),
             loop("5", "Tal", state = "snoozed"),
             loop("6", "Dor", proposal = "Dor wrote after this"),
-        ), nowMs, utc)
+        ), nowMs, utc, CarFiles.ENGLISH)
         assertEquals(listOf("Noa", "Gal", "Maya"), rows.map { it.name })
         assertEquals("WhatsApp · yesterday · answer ready", rows[0].detail)
         assertEquals("Called 2 times · just now", rows[1].detail)
@@ -122,11 +124,11 @@ class CarModelsTest {
 
     @Test
     fun aPersonIsSaidWithTheirWordsAndTheWholeAnswer() {
-        val one = CarPeople.words(loop("1", "Noa", draft = draft("Yes, at eight.")), nowMs, utc)
-        assertEquals("Noa on WhatsApp, 20 min ago:\nAre you coming?\nYour answer would be:\nYes, at eight.", one.said)
-        val two = CarPeople.words(loop("1", "Noa", draft = draft("Yes.", "No.")), nowMs, utc)
+        val one = CarPeople.words(loop("1", "Noa", draft = draft("Yes, at eight.")), nowMs, utc, CarFiles.ENGLISH)
+        assertEquals("Noa, 20 min ago:\nAre you coming?\nYour answer would be:\nYes, at eight.", one.said)
+        val two = CarPeople.words(loop("1", "Noa", draft = draft("Yes.", "No.")), nowMs, utc, CarFiles.ENGLISH)
         assertTrue(two.said.endsWith("Answer 1:\nYes.\nAnswer 2:\nNo."))
-        assertEquals("Gal called, 20 min ago.", CarPeople.words(loop("2", "Gal", source = "missed_call"), nowMs, utc).said)
+        assertEquals("Gal called, 20 min ago.", CarPeople.words(loop("2", "Gal", source = "missed_call"), nowMs, utc, CarFiles.ENGLISH).said)
     }
 
     // --- Approvals ---
@@ -167,19 +169,24 @@ class CarModelsTest {
         assertTrue(CarHome.tiles(null).isEmpty())
     }
 
-    // --- The brief ---
+    // --- The words in both languages ---
 
     @Test
-    fun theBriefSaysWhatTheDriveCanUseAndIsQuietOtherwise() {
-        assertTrue(CarBriefRules.due(0, nowMs))
-        assertFalse(CarBriefRules.due(nowMs - 30 * 60_000, nowMs))
-        assertTrue(CarBriefRules.facts(payload(), emptyList(), three, nowMs, utc).isEmpty)
-        assertTrue(CarBriefRules.facts(null, listOf(loop("1", "Noa", opened = "2026-12-20T10:00:00+00:00")), three, nowMs, utc).isEmpty)
-        val f = CarBriefRules.facts(
-            payload(items = """{"id":"approval:s1","kind":"approval","title":"Send?","source":"","why":""}""",
-                ahead = """{"key":"t:1","time":"16:45","items":[{"title":"Dentist","kind":"event"}]},{"key":"t:2","time":"19:00","items":[{"title":"Dinner","kind":"event"}]}"""),
-            listOf(loop("1", "Noa")), three, nowMs, utc)
-        assertEquals(BriefFacts(1, "Dentist" to "16:45", listOf("Noa")), f)
+    fun theCarSpeaksOneLanguage() {
+        val said = CarPeople.words(loop("1", "Noa", draft = draft("Yes.")), nowMs, utc, CarFiles.HEBREW).said
+        assertEquals("הודעה מNoa, לפני 20 דקות:\nAre you coming?\nהתשובה שהכנתי:\nYes.", said)
+        val send = ApprovalWords(title = "Send a WhatsApp message to Gal", body = "On my way", yes = "Send", no = "Don't send")
+        assertEquals("לשלוח הודעת וואטסאפ אל Gal?\nOn my way", CarApprovals.from("send_whatsapp_message", "{}", send, text = CarFiles.HEBREW).spoken)
+        assertEquals("Delete Milk?", CarApprovals.from("delete_task", "{}", send.copy(title = "Delete Milk", body = ""), text = CarFiles.HEBREW).title)
+    }
+
+    @Test
+    fun aTranslationHasThePlacesOfItsOriginal() {
+        val places = Regex("%\\d\\$[sd]")
+        CarFiles.HEBREW.words.forEach { (name, text) ->
+            val original = CarFiles.ENGLISH.words.getValue(name)
+            assertEquals(name, places.findAll(original).map { it.value }.toSortedSet(), places.findAll(text).map { it.value }.toSortedSet())
+        }
     }
 
     // --- Listening ---
@@ -279,5 +286,19 @@ class CarModelsTest {
     fun longLinesAreCutAtAWord() {
         assertEquals("one two…", short("one two three", 9))
         assertEquals("one two", short("one\n  two"))
+    }
+}
+
+/** `car.xml` as the car reads it, without a phone. */
+class CarFiles private constructor(folder: String) : CarText {
+    val words: Map<String, String> = Regex("<string name=\"(\\w+)\">(.*?)</string>").findAll(File("src/phone/res/$folder/car.xml").readText())
+        .associate { it.groupValues[1] to it.groupValues[2].replace("\\'", "'") }
+    private val names = R.string::class.java.fields.associate { it.getInt(null) to it.name }
+
+    override fun get(res: Int, args: Array<out Any>): String = words.getValue(names.getValue(res)).format(*args)
+
+    companion object {
+        val ENGLISH = CarFiles("values")
+        val HEBREW = CarFiles("values-iw")
     }
 }

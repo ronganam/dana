@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
-from core import action_log, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage
+from core import action_log, aloud, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage, user_locale
 from core import authorship, trust, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
@@ -170,25 +170,35 @@ def _untrusted_context(user: User, session_id: str, screen: Optional[Dict[str, s
 
 # This turn's context when the message came from the car (surface ``car``: Android Auto).
 DRIVING = (
-    "## THE USER IS DRIVING\n"
-    "They hear your answer and can't read it: one or two short sentences the way people talk, no lists, links, "
-    "emoji or markup, times and numbers as they are said. Never tell them to look at a screen. "
-    "Ask at most one question, as the last sentence: the car listens for the answer right after it. "
-    "Asked what's new or to catch them up: call whats_up, say in one sentence what matters most now (someone "
-    "waiting for an answer comes first, with what they asked), then ask about that one thing; go to the next "
-    "only after they answered. To send a message, call the tool at once with the exact words: they are read "
-    "aloud and wait for the user's yes, so don't ask first yourself, and never leave a draft to look at. "
-    "'Take me to …' / 'navigate to …': start_navigation. 'Call …': find the number, then start_call.")
+    "## THE USER IS DRIVING: THIS ANSWER IS HEARD, NOT READ\n"
+    "These rules come before every other rule on language, form and length.\n"
+    "- Language: {language}, all of the answer, also when the message is in another one: the car's buttons write in "
+    "English by themselves. Only a user who asks for another language gets it. A name or a title in another language: "
+    "as people say it in {language}, in its letters, or what it is; never a code, an id or a channel's name.\n"
+    "- Form: one or two short sentences the way people talk, in one paragraph. No lists, bold, links, emoji or markup. Times "
+    "and numbers in words, as they are said. Never tell them to look at a screen.\n"
+    "- At most one question, as the last sentence: the car listens for the answer right after it.\n"
+    "- Asked what's new, what's up or to catch them up: call whats_up. Its `say` is already worded to be heard: your answer "
+    "is that text, word for word, and after it one short question offering one thing you can do about it (answer someone, "
+    "call them, navigate). Nothing else, nothing twice. Without a `say`: tell the most important of `about` in one "
+    "sentence, or that nothing waits for them.\n"
+    "- To send a message, call the tool at once with the exact words: they are read "
+    "aloud and wait for the user's yes, so don't ask first yourself, and never leave a draft to look at.\n"
+    "- 'Take me to …' / 'navigate to …': start_navigation. 'Call …': find the number, then start_call.")
+
+
+def driving(user: User) -> str:
+    return DRIVING.replace("{language}", user_locale.language_name(aloud.language(user), native=False))
 
 
 def _extra_context(user: User, session_id: str, screen: Optional[Dict[str, str]],
                    device_screen: Optional[Dict[str, Any]] = None, surface: str = "") -> Optional[str]:
     """This turn's extra system context: the chat's own context, the item on
     screen in Dana's app (``screen``), the phone screen the user shared
-    (``device_screen``, untrusted) and :data:`DRIVING` for a message from the car.
+    (``device_screen``, untrusted) and :func:`driving` for a message from the car.
     The last three are never stored."""
     parts = [context_chats.session_context_prompt(user, session_id), screen_context_prompt(user, screen),
-             device_screen_mod.prompt_block(user, device_screen), DRIVING if surface == "car" else None]
+             device_screen_mod.prompt_block(user, device_screen), driving(user) if surface == "car" else None]
     joined = "\n\n".join(p for p in parts if p)
     return joined or None
 

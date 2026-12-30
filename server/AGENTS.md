@@ -120,7 +120,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/signals.md` | Signals and their ranked sources (Dana's phone app, Open-Meteo), `POST` / `GET /api/signals`, the per-user wake window, battery and privacy rules |
 | `docs/agent-actions.md` | Approval policy, undo events, the shared thread, screen context, learned phrases |
 | `docs/live.md` | Live activities: `core/live.py` (`live.start` / `update` / `end`, validation, no-op updates dropped, batched `live` pushes through the phone's push channel, expiry, the refresh loop), the hooks `@addon.live_refresh` / `@addon.live_action`, `/api/live`, the wire JSON (`tests/fixtures/live_web.json`) |
-| `docs/speak.md` | What Dana says unasked: `speak.say`, the kinds an add-on declares, the rules, the moments, the answers, the user's choices, `/api/says/{id}`, What Dana noticed |
+| `docs/speak.md` | What Dana says unasked: `speak.say`, the kinds an add-on declares, the rules, the moments, the answers, the user's choices, `/api/says/{id}`, What Dana noticed; what is said aloud (`core/aloud.py`, the start of a drive) |
 | `docs/shade.md` | What reaches the user's notifications: "Needs you" / quiet notifications / only in Dana, `Message(about=, lane=)`, the one list and count (`core/shade.py`), the `shade` event, moving a kind |
 | `docs/looks.md` | Looks: when Dana goes over everything, what she reads (`@addon.news`), ideas and their prepared steps, the payload every client draws |
 | `docs/find-out.md` | Finding out what an answer needs: the search over every tool that only reads (`Tool.looks_up`, `lookup=`), what may be told and what only the user sees, what the code holds |

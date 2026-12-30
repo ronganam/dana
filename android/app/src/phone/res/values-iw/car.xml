@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Dana says in the car, in Hebrew (car/CarLanguage.kt). She speaks as a woman, and to the user without a gender. Only what is said, or shown while she talks. -->
+<resources>
+    <string name="conversation_gone">כבר ענו על זה.</string>
+    <string name="conversation_held_gone">כבר ענו על זה, או שזה פג.</string>
+
+    <string name="car_catch_me_up">מה חדש?</string>
+    <string name="car_offline">אין חיבור. אפשר לנסות שוב עוד רגע.</string>
+    <string name="car_not_paired">קודם צריך להגדיר את דנה בטלפון.</string>
+
+    <string name="car_listening">אני מקשיבה…</string>
+    <string name="car_done_speaking">סיימתי</string>
+    <string name="car_thinking">רגע, חושבת…</string>
+    <string name="car_still_on_it">אני עוד על זה.</string>
+    <string name="car_undo">ביטול הפעולה</string>
+    <string name="car_undone">ביטלתי.</string>
+    <string name="car_undo_late">מאוחר מדי לבטל את זה.</string>
+    <string name="car_cancel">ביטול</string>
+    <string name="car_try_again">לנסות שוב</string>
+    <string name="car_run_anyway">לשאול בכל זאת</string>
+    <string name="car_nothing_heard">לא שמעתי.</string>
+    <string name="car_not_meant">זה לא נשמע כאילו דיברו אליי.</string>
+    <string name="car_busy">אני עוד עובדת על הבקשה הקודמת. אפשר לנסות שוב עוד רגע.</string>
+    <string name="car_failed">זה לא הצליח: %1$s</string>
+    <string name="car_done">בוצע</string>
+    <string name="car_answer_later">החיבור נפל. אם שמעתי, התשובה תגיע כהתראה.</string>
+    <string name="car_interrupted">עצרתי.</string>
+    <string name="car_goes_on">אני עוד על זה. כשייגמר תגיע התראה.</string>
+    <string name="car_on_a_call">משהו אחר משתמש עכשיו בקול, אז לא עשיתי כלום. אפשר לנסות שוב אחריו.</string>
+    <string name="car_no_mic">אין לי גישה למיקרופון של הרכב, ובטלפון אין זיהוי דיבור.</string>
+    <string name="car_mic_permission">אני צריכה הרשאה למיקרופון. אפשר לאשר בטלפון אחרי החניה.</string>
+    <string name="car_allow">הרשאה</string>
+    <string name="car_too_long">זה לוקח יותר מדי זמן. אפשר להמשיך אחר כך בטלפון.</string>
+    <string name="car_pick_on_phone">את זה צריך לבחור בטלפון, אחרי החניה.</string>
+    <string name="car_couldnt_open">לא הצלחתי לפתוח את זה כאן.</string>
+
+    <!-- The last words before the car listens by itself: heard back as an echo they must not be a yes (server core/spoken_answer.py). -->
+    <string name="car_should_i">מה התשובה?</string>
+    <string name="car_say_yes_or_no">אפשר לענות כן או לא, או ללחוץ.</string>
+    <string name="car_approval_too_long">זה ארוך מדי לבדוק בנהיגה. זה מחכה בטלפון.</string>
+    <string name="car_held_note">כאן אפשר רק לסרב. לאשר אפשר בטלפון, אחרי החניה.</string>
+    <string name="car_said_no">בסדר, לא אעשה את זה.</string>
+    <string name="car_ask_whatsapp">לשלוח הודעת וואטסאפ אל %1$s?</string>
+    <string name="car_ask_telegram">לשלוח הודעת טלגרם אל %1$s?</string>
+    <string name="car_ask_email">לשלוח מייל אל %1$s?</string>
+
+    <string name="car_send">לשלוח</string>
+    <string name="car_send_nth">לשלוח תשובה %1$d</string>
+    <string name="car_answer_them">לענות</string>
+    <string name="car_message_them">לשלוח הודעה</string>
+    <string name="car_say_else">לומר משהו אחר</string>
+    <string name="car_call">להתקשר</string>
+    <string name="car_no_answer_needed">לא צריך לענות</string>
+    <string name="car_handled">בסדר, הורדתי מהרשימה.</string>
+    <string name="car_sending_to">שולחת אל %1$s.</string>
+    <string name="car_sent_to">נשלח אל %1$s.</string>
+    <string name="car_not_sent">זה לא נשלח.</string>
+    <string name="car_maybe_sent">לא ברור לי אם זה נשלח. כדאי לבדוק בצ\'אט אחרי החניה.</string>
+
+    <string name="car_wrote">הודעה מ%1$s, %2$s:</string>
+    <string name="car_wrote_no_time">הודעה מ%1$s:</string>
+    <string name="car_called">שיחה שלא נענתה מ%1$s, %2$s.</string>
+    <string name="car_called_no_time">שיחה שלא נענתה מ%1$s.</string>
+    <string name="car_your_answer">התשובה שהכנתי:</string>
+    <string name="car_answer_nth">תשובה %1$d:</string>
+    <string name="car_just_now">ממש עכשיו</string>
+    <string name="car_minutes_ago">לפני %1$d דקות</string>
+    <string name="car_hour_ago">לפני שעה</string>
+    <string name="car_two_hours_ago">לפני שעתיים</string>
+    <string name="car_hours_ago">לפני %1$d שעות</string>
+    <string name="car_yesterday">אתמול</string>
+    <string name="car_two_days_ago">לפני יומיים</string>
+    <string name="car_days_ago">לפני %1$d ימים</string>
+
+    <string name="car_reminder">תזכורת</string>
+    <string name="car_when_parked">אחרי החניה</string>
+    <string name="car_take_me_there">לנווט לשם</string>
+    <string name="car_parked_set">אזכיר ביציאה מהרכב.</string>
+    <string name="car_queued">אין חיבור. אעשה את זה ברגע שיהיה.</string>
+    <string name="car_reminder_refused">זה לא הצליח. התזכורת עדיין שם.</string>
+</resources>

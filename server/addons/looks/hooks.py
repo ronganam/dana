@@ -1,23 +1,27 @@
 """When Dana looks, and what the rest of Dana gets from it (docs/looks.md):
 
-- ``due`` (each minute): the looks at their times, conversations that went quiet, and what time does to ideas;
+- ``due`` (each minute): the looks at their times and what time does to ideas; ``chats``: what was just said in a chat (moments.py);
 - the ``idea:<id>`` actions, the day line's ``ideas`` (provider ``day_ideas``), the chat about an idea;
 - ``looks.ideas`` still true: while one of the look's ideas is still shown."""
 
 import asyncio
 import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from core import budget, clock
 from core.addons import ContextRequest, DemoContext, minutes, registry
+from core.aloud import Fact
 from core.text import untrusted
 from core.users import User
-from addons.looks import ideas, look, steps, store
+from addons.looks import ideas, look, moments, steps, store
 from addons.looks.addon import addon
 
 # How long after its time a look still runs (the server was down), how often a failed one is tried, a day.
 LATE, TRIES = datetime.timedelta(hours=2), 2
-QUIET, LEAST, MINE, CHATS_A_DAY = datetime.timedelta(minutes=25), 10, 3, 3
+# Looks at chats a day at most, whatever the user lets her tell: a safety on what they cost.
+CHAT_LOOKS = 25
+# user id → what was heard in chats and waits for its look (one look at a time).
+_heard: Dict[str, List[moments.Moment]] = {}
 
 
 def due(user: User, now: datetime.datetime) -> str:
@@ -49,20 +53,52 @@ async def tick(user: User) -> None:
     kind = await asyncio.to_thread(due, user, now)
     if kind:
         look.begin(user, kind)
+
+
+def _chats_on(user: User) -> bool:
+    choices = store.settings(user)
+    return bool(choices["on"] and choices["chats"] and choices["chats_most"])
+
+
+@addon.job(every=minutes(1), delay=20, timeout=55.0)
+async def chats(user: User) -> None:
+    """What was just agreed or asked in a chat gets its look, one after another."""
+    now = clock.now()
+    waiting = _heard.setdefault(user.id, [])
+    if not _chats_on(user) or budget.holds(store.MOMENT):
+        waiting.clear()
         return
-    chats = await asyncio.to_thread(store.quiet_chats, user, now, QUIET, LEAST, MINE)
-    if chats and store.settings(user)["chats"] and len(store.tries(user, store.CHAT, now - datetime.timedelta(hours=24))) < CHATS_A_DAY:
-        c = chats[0]
-        look.begin(user, store.CHAT, f"{c['name'] or 'A chat'} on {c['source']} [{c['chat_id']}]\n{c['count']} messages from "
-                                     f"{store.when(c['first_at']):%H:%M} to {store.when(c['last_at']):%H:%M}. Read that chat.")
+    waiting += [m for m in await moments.read_paused(user, now) if m.chat_id not in {w.chat_id for w in waiting}]
+    if not waiting or look.running(user):
+        return
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if store.told_from_chats(user, day) >= store.settings(user)["chats_most"] or len(store.tries(user, store.CHAT, day)) >= CHAT_LOOKS:
+        waiting.clear()  # the next look over everything still sees them
+        return
+    look.begin(user, store.CHAT, waiting.pop(0).about())
 
 
 @addon.on("whatsapp.message.received")
 async def chat_came(user: User, data: Dict[str, Any]) -> None:
     if data["chat_kind"] in ("person", "group") and not data["business"]:
-        await asyncio.to_thread(store.chat_message, user, "WhatsApp", data["chat_id"], data["chat"], bool(data["from_me"]), clock.now(), QUIET)
+        await asyncio.to_thread(moments.heard, user, "whatsapp", data["chat_id"], data["chat"], bool(data["from_me"]))
     if data["from_me"]:  # sent by an idea's own step too: that one is running or done, so it stays
         await ideas.settled(user, data["chat_id"], "you wrote there yourself", sends=True)
+
+
+@addon.on("phone.notification.sorted")
+async def person_wrote(user: User, data: Dict[str, Any]) -> None:
+    """A person's message only the phone told of (Telegram): the add-on with the user's account finds its chat."""
+    if not _chats_on(user):
+        return
+    for n in data["items"]:
+        if n["is_group"] or n["from_person"] < 0.7 or not n["sender"] or not n["text"]:
+            continue
+        for hook in registry.providers("chat_of_message", user):
+            found = await hook.func(user, n["sender"], n["text"], n["posted_at"])
+            if found and found.get("chat_id"):
+                await asyncio.to_thread(moments.heard, user, registry.source_of(hook), str(found["chat_id"]), n["sender"], False)
+                break
 
 
 @addon.on("tasks.task.completed")
@@ -115,3 +151,11 @@ def idea_context(user: User, ref_id: str, req: ContextRequest) -> Optional[str]:
 def demo(user: User, ctx: DemoContext) -> int:
     from addons.looks import demo as samples
     return samples.fill(user, ctx)
+
+
+@addon.provide("drive_facts")
+def from_a_chat(user: User, now: datetime.datetime) -> List[Fact]:
+    """What was just agreed or asked in a chat and still waits for the user's OK."""
+    lately = {l["id"] for l in store.tries(user, store.CHAT, now - datetime.timedelta(hours=4))}
+    mine = [i for i in store.ideas(user, (store.OPEN,)) if i["look_id"] in lately]
+    return [Fact(f"idea:{i['id']}", f"Dana prepared this after a chat, and it waits for their OK: {i['title']}", 25) for i in mine[:1]]

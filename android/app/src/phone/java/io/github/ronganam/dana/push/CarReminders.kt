@@ -4,10 +4,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import androidx.car.app.notification.CarAppExtender
 import androidx.core.app.NotificationCompat
@@ -18,6 +14,7 @@ import io.github.ronganam.dana.R
 import io.github.ronganam.dana.ReminderReceiver
 import io.github.ronganam.dana.RingingReminder
 import io.github.ronganam.dana.car.CarData
+import io.github.ronganam.dana.car.CarLanguage
 import io.github.ronganam.dana.car.CarLinks
 import io.github.ronganam.dana.car.CarPresence
 import io.github.ronganam.dana.car.CarSpeaker
@@ -56,17 +53,19 @@ object CarReminders {
     /** Done, or again when the user parks; how it went, in one line. What the server refused stays where it was. */
     suspend fun act(context: Context, taskId: String, action: String): String {
         val app = context.applicationContext
+        val words = CarLanguage.text(app)
         val result = if (action == DONE) TaskActionQueue.complete(app, taskId) else TaskActionQueue.snooze(app, taskId, TaskSnooze("car", action = "leave"))
-        if (result == SubmitResult.REJECTED) return app.getString(R.string.car_reminder_refused)
+        if (result == SubmitResult.REJECTED) return words(R.string.car_reminder_refused)
         ReminderReceiver.clear(app, taskId)
         WearReminderBridge.dismissOnWatch(app, taskId)
         CarData.gone(taskId)
-        return app.getString(if (result == SubmitResult.QUEUED) R.string.car_queued else if (action == DONE) R.string.car_done else R.string.car_parked_set)
+        return words(if (result == SubmitResult.QUEUED) R.string.car_queued else if (action == DONE) R.string.car_done else R.string.car_parked_set)
     }
 
     private fun build(context: Context, r: RingingReminder, ref: NeedRef): android.app.Notification {
         val title = r.taskTitle
-        val text = r.text?.trim()?.takeIf { it.isNotEmpty() } ?: context.getString(R.string.car_reminder)
+        val words = CarLanguage.text(context)
+        val text = r.text?.trim()?.takeIf { it.isNotEmpty() } ?: words(R.string.car_reminder)
         // On the silent channel: Dana says it, and the car's card alerts by its own importance.
         return Shade.mark(Shade.builder(context, Shade.KNOW), ref, alert = true)
             .setContentTitle(title)
@@ -75,15 +74,15 @@ object CarReminders {
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, r.taskId.hashCode(),
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(0, context.getString(R.string.car_done), intent(context, DONE, r.taskId))
-            .addAction(0, context.getString(R.string.car_when_parked), intent(context, PARK, r.taskId))
+            .addAction(0, words(R.string.car_done), intent(context, DONE, r.taskId))
+            .addAction(0, words(R.string.car_when_parked), intent(context, PARK, r.taskId))
             .extend(CarAppExtender.Builder()
                 .setContentTitle(title)
                 .setContentText(text)
                 .setImportance(NotificationManagerCompat.IMPORTANCE_HIGH)
                 .setContentIntent(CarLinks.driveIntent(context))
-                .addAction(R.drawable.ic_car_check, context.getString(R.string.car_done), intent(context, DONE, r.taskId))
-                .addAction(R.drawable.ic_car_park, context.getString(R.string.car_when_parked), intent(context, PARK, r.taskId))
+                .addAction(R.drawable.ic_car_check, words(R.string.car_done), intent(context, DONE, r.taskId))
+                .addAction(R.drawable.ic_car_park, words(R.string.car_when_parked), intent(context, PARK, r.taskId))
                 .build())
             .build()
     }
@@ -95,20 +94,7 @@ object CarReminders {
 
     /** Say them once over lowered music; not over a talk with Dana or a phone call (the card is there). */
     private suspend fun say(context: Context, reminders: List<RingingReminder>) {
-        if (CarPresence.talking) return
-        val audio = context.getSystemService(AudioManager::class.java)
-        val speaker = CarSpeaker(context)
-        // The user starts talking to Dana, or a call comes in: the card is enough.
-        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(CarSpeaker.ATTRIBUTES)
-            .setOnAudioFocusChangeListener({ change -> if (change < 0) speaker.stop() }, Handler(Looper.getMainLooper())).build()
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { speaker.shutdown(); return }
-        try {
-            speaker.say(context.getString(R.string.car_reminder) + ":\n" + reminders.take(3).joinToString("\n") { it.taskTitle.trimEnd('.') + "." })
-            speaker.drain()
-        } finally {
-            speaker.shutdown()
-            audio.abandonAudioFocusRequest(focus)
-        }
+        CarSpeaker.once(context, CarLanguage.text(context)(R.string.car_reminder) + ":\n" + reminders.take(3).joinToString("\n") { it.taskTitle.trimEnd('.') + "." })
     }
 
     internal fun handle(context: Context, intent: Intent, done: () -> Unit) {

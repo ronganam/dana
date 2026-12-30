@@ -17,9 +17,11 @@ from typing import Any, Dict, List, Optional, Set
 
 from core import briefing as briefings, cards, clock, now as now_screen, undo
 from core.addons import BriefingContext, Card, NowContext, Section, Soon, helpers, isolate, minutes
+from core.aloud import Fact, spell
 from core.db import connection
 from core.text import norm_name
 from core.users import User
+from addons.people import store as people_store
 from addons.phone import drafts, loops
 from addons.phone.addon import addon
 
@@ -279,3 +281,29 @@ def briefing_loops(user: User, ctx: BriefingContext) -> Section:
            for l in loops.list_loops(user, "open", "waiting_on_me", now=ctx.now) if ctx.today <= (l["deadline"] or "")[:10] <= until]
     return Section({"top": top}, points=[f"Today: {l['title']}" for l in top if l["deadline"][:10] == ctx.today],
                    soon=[Soon(str(l["id"]), l["title"], l["deadline"][:10]) for l in top if l["deadline"][:10] > ctx.today])
+
+
+# --- The start of a drive (docs/speak.md, "Said aloud") ------------------------------------------------
+
+DRIVE_FRESH = datetime.timedelta(hours=12)
+
+
+@addon.provide("drive_facts")
+def waiting_for_the_drive(user: User, now: datetime.datetime) -> List[Fact]:
+    """The last people who wrote and wait for an answer, or called: a drive is the time to call back. One fact a person."""
+    out: Dict[str, Fact] = {}
+    for q in sorted(loops.list_loops(user, "open", "waiting_on_me", now=now), key=lambda q: q["opened_at"] or "", reverse=True):
+        at = cards.parse_local(q["opened_at"])
+        if q["proposal"] or at is None or now - at > DRIVE_FRESH or q["source"] == "call" or norm_name(q["who"]) in out:
+            continue
+        with connection() as conn:
+            person = people_store.row(conn, user, q["person_id"]) if q["person_id"] else None
+        who = q["who"] if person is None else person["name"] + (f" ({person['relation']})" if person["relation"] else "")
+        said = ""
+        if q["source"] == "missed_call":
+            said = f"{who} called {spell(now - at)} ago and was not answered"
+        elif q["detail"]:
+            said = f"{who} waits for an answer. They wrote: {cards.clip(q['detail'], 300)}"
+        if said:
+            out[norm_name(q["who"])] = Fact(f"loop:{q['id']}", said, 20)
+    return list(out.values())[:2]

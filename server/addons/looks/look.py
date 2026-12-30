@@ -114,8 +114,15 @@ FOCUS = {
           "what holds it up and do that part), what is coming in the next two weeks and needs preparing, money that is wasted, what was "
           "promised and forgotten. Up to {most} ideas; where a reminder is no longer worth keeping, one idea may clear several at once.",
     ASKED: "{name} just asked you to go over everything, so suggest what is most worth doing now.",
-    CHAT: "A conversation just went quiet. Look only at it and at what it needs: something agreed that is not in the calendar, something "
-          "{name} promised, something to buy or look up. Most conversations need nothing.",
+    CHAT: "Something was just said in a chat, a minute ago. Look only at that, and be quick: one idea, or none.\n"
+          "- A plan with a day or an hour: look at the calendar around it. Not there: add_event, titled the way {name} would name it (what, and with "
+          "whom), with the place in location and nothing in it that nobody wrote. An hour without a day is the next time that hour comes. How long it takes is "
+          "seldom said: leave the end out. There at another hour or place: update_event. Called off: delete_event. It is in the calendar as told, also "
+          "under another name: no idea. When something else is at that time, say so in why, with its hour; the step stays.\n"
+          "- Something asked or promised for a certain moment (on getting home, at the office, tomorrow): a reminder at that moment or place, with what "
+          "is needed in it, unless one is there already. Something to buy goes on the shopping list when there is one.\n"
+          "- A fact needed today (an address, a code, an order to collect): put it where it will be looked for: the event, the reminder.\n"
+          "Never an answer to write: those are prepared elsewhere. shortlist is not needed. In why, say who said it.",
 }
 
 
@@ -211,6 +218,7 @@ class _Run:
         self.held: List[Dict[str, str]] = []
         self.note = ""
         self.over: List[str] = []  # the looks of earlier ideas it took away
+        self.replaced: set = set()  # the ideas it says are no longer so: a plan that moved is suggested again
 
     async def _prepare(self, args: Dict[str, Any]) -> str:
         try:
@@ -263,8 +271,8 @@ class _Run:
                 if any(r in line for r in refs) or sum(w in line.casefold() for w in words) >= 2][:12]
 
     def _known(self, key: str) -> str:
-        """Why something about ``key`` is not suggested now; "" when it may be."""
-        mine = [i for i in self.recent if i["key"].casefold() == key.casefold()]
+        """Why something about ``key`` is not suggested now; "" when it may be (also in place of one this look takes away)."""
+        mine = [i for i in self.recent if i["key"].casefold() == key.casefold() and i["id"] not in self.replaced]
         if any(i["state"] in (store.OPEN, store.LATER, store.RUNNING) for i in mine):
             return "it is suggested already"
         no = store.refused(self.user, key)
@@ -321,6 +329,7 @@ class _Run:
             return (f"Your shortlist had {len(self.short)} things and you answer for {said}: {'; '.join(self.short)}. For each of the rest: is there a step "
                     f"that moves it on? Prepare it, or say in held why not. Then call {FINISH} again with everything.")
         raw = args.get("ideas")
+        self.replaced = {str(o.get("id")) for o in args.get("over") or [] if isinstance(o, dict)} if isinstance(args.get("over"), list) else set()
         checked = [self._idea(i) for i in (raw if isinstance(raw, list) else [])[:self.most + 2]]
         wrong = [why for i, why in checked if i is None]
         if wrong and not self.corrected and left:
@@ -454,7 +463,7 @@ async def look(user: User, kind: str, about: str = "", *, tell: bool = True) -> 
         logger.debug("On the list: %s\nOpened: %s", run.short, run.reader.tried)
         logger.info(f"Look {look_id} ({kind}) of user {user.id}: {len(made)} idea(s), {len(run.held)} left out, {len(run.reader.read)} result(s) read")
         if made and tell and kind != MORNING:
-            await _tell(user, look_id, now)
+            await _tell(user, look_id, now, kind)
         elif run.over:
             await ideas.gone(user, run.over)
         return look_id
@@ -481,7 +490,7 @@ def running(user: User) -> bool:
     return task is not None and not task.done()
 
 
-async def _tell(user: User, look_id: str, now: datetime.datetime) -> None:
+async def _tell(user: User, look_id: str, now: datetime.datetime, kind: str = "") -> None:
     """One message for the look's ideas."""
     mine = store.ideas(user, (store.OPEN,), look_id=look_id)[::-1]
     if not mine:
@@ -494,6 +503,6 @@ async def _tell(user: User, look_id: str, now: datetime.datetime) -> None:
     data = {"title": title, "text": text, "tag": "ideas", "channel": "ideas", "open": f"/ideas/{first['id']}" if len(mine) == 1 else "/ideas",
             "ideas": [ideas.for_push(i) for i in mine]}
     soon = min((x for x in (store.when(i["by_at"]) for i in mine) if x), default=None)
-    await speak.say(user, speak.Say("looks.ideas", key=f"{look_id}:told", title=title, text=text, why="From going over what is new", by=soon,
+    await speak.say(user, speak.Say("looks.ideas", key=f"{look_id}:told", title=title, text=text, why="From a chat, a moment ago" if kind == CHAT else "From going over what is new", by=soon,
                                     until=now + store.SHOWN_FOR, link=data["open"], data={"look": look_id},
                                     message=notify.Message(text=f"{title}\n{text}", kind="notify", data=data)))

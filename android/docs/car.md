@@ -49,7 +49,11 @@ A reminder that rings while Android Auto is on (`PhoneEvents`, `reminder`) is sa
 
 ## The start of a drive (`CarBrief`)
 
-When Android Auto connects (`CarConnection`, `PhoneSignals.watch`), one card on the car's screen: the next event within two hours, how many approvals wait, who has waited since today. A tap opens Drive. It is a notification of its own (`car-brief`), silent on the phone, gone after three minutes or with the drive, and never a line of the conversation with Dana. Quiet when there is nothing, when Dana is already open there, and at most once an hour (`CarBriefRules`); it tries again after 20 seconds and after a minute, because a car park has no reception.
+When Android Auto connects (`CarConnection`, `PhoneSignals.watch`), the phone asks the server for the few words this drive can use (`POST /api/car/start`, server `docs/speak.md`, "Said aloud": at most three things, in the user's language, written to be heard) and says them once over lowered music, six seconds after connecting (before that the sound is still the phone's), not over a call or a talk with Dana (`CarSpeaker.once`). The same words are one card on the car's screen, unless Dana is open there; a tap opens Drive. It is a notification of its own (`car-brief`), silent on the phone, gone after three minutes or with the drive, and never a line of the conversation with Dana. The server says nothing when there is nothing new since the last drive; the user can have it only shown, or not at all ("How Dana tells you"). It tries again after 20 seconds and after a minute, because a car park has no reception.
+
+## The language
+
+What the car says, and shows while Dana talks, is in the language she speaks to the user in (the first of `/api/me`'s `languages`), whatever the phone's is: `CarLanguage.text(context)`, `values/car.xml` and its translations (`values-iw/car.xml`; another language is another file). The tabs, which are only seen, stay in the phone's. An approval is the server's card, in English, except the question of a WhatsApp, Telegram or mail message (`CarApprovals.ASKS`); its content is always said word for word. The words said last before the car listens must not be a yes in any translation (server `core/spoken_answer.py`).
 
 Tests: `CarModelsTest` (rows, words, the endpointer, sentences), `CarContractTest` (the wire).
 

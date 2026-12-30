@@ -2,6 +2,10 @@ package io.github.ronganam.dana.car
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -117,5 +121,23 @@ class CarSpeaker(context: Context) {
             .setUsage(AudioAttributes.USAGE_ASSISTANT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
+
+        /** Say [text] once over lowered music; not over a talk with Dana or a phone call. True when all of it was heard. */
+        suspend fun once(context: Context, text: String): Boolean {
+            if (CarPresence.talking) return false
+            val audio = context.getSystemService(AudioManager::class.java)
+            val speaker = CarSpeaker(context)
+            // The user starts talking to Dana, or a call comes in: the card is enough.
+            val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(ATTRIBUTES)
+                .setOnAudioFocusChangeListener({ change -> if (change < 0) speaker.stop() }, Handler(Looper.getMainLooper())).build()
+            if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { speaker.shutdown(); return false }
+            return try {
+                speaker.say(text)
+                speaker.drain()
+            } finally {
+                speaker.shutdown()
+                audio.abandonAudioFocusRequest(focus)
+            }
+        }
     }
 }

@@ -32,6 +32,18 @@ import java.util.concurrent.TimeUnit
 class CarContractTest {
 
     @Test
+    fun theStartOfADriveIsWhatTheServerSends() = runBlocking {
+        val text = javaClass.classLoader!!.getResource("car_start_web.json")!!.readText()
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(text))
+            server.start()
+            val got = ApiService(server.url("").toString().trimEnd('/'), "t").car.start()
+            assertTrue(got.aloud && got.say.isNotBlank())
+            assertEquals("POST /api/car/start HTTP/1.1", server.takeRequest().requestLine)
+        }
+    }
+
+    @Test
     fun replyPushFixtureDecodesAnswerAndApproval() {
         val text = javaClass.classLoader!!.getResource("reply_push_web.json")!!.readText()
         val root = ApiJson.parseToJsonElement(text).jsonObject

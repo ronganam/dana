@@ -100,7 +100,7 @@ class CarRootScreen(carContext: CarContext, private val talk: CarTalk) : Screen(
     }
 
     private fun open(tap: DriveTap) = when (tap) {
-        DriveTap.CatchUp -> talk { catchUp(carContext.getString(R.string.car_catch_me_up)) }
+        DriveTap.CatchUp -> talk { catchUp(said(R.string.car_catch_me_up)) }
         is DriveTap.Approve -> talk { pending(tap.sessionId) }
         is DriveTap.Held -> talk { held(tap.call) }
         is DriveTap.Say -> talk { readOut(tap.text) }
@@ -112,7 +112,7 @@ class CarRootScreen(carContext: CarContext, private val talk: CarTalk) : Screen(
 
     private fun people(s: CarSnapshot): List<Row> {
         val max = CarUi.limit(carContext, ConstraintManager.CONTENT_LIMIT_TYPE_LIST, MAX_ROWS)
-        return CarPeople.rows(s.loops, System.currentTimeMillis(), ZoneId.systemDefault(), max).map { p ->
+        return CarPeople.rows(s.loops, System.currentTimeMillis(), ZoneId.systemDefault(), CarLanguage.seen(carContext), max).map { p ->
             CarUi.row(carContext, p.name, p.detail, if (p.loop.source == "missed_call") R.drawable.ic_car_phone else R.drawable.ic_car_message) { talk { person(p.loop) } }
         }
     }

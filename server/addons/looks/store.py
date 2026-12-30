@@ -14,13 +14,13 @@ from core.db import connection
 from core.users import User
 
 ADDON = "looks"
-LOOK, CHECK = "look", "look_check"
+LOOK, CHECK, MOMENT = "look", "look_check", "look_moment"
 MORNING, MIDDAY, AFTERNOON, EVENING, WEEK, ASKED, CHAT = "morning", "midday", "afternoon", "evening", "week", "asked", "chat"
 TIMED = (MORNING, MIDDAY, AFTERNOON, EVENING)
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 # What a user starts with; each is a choice on the "What Dana looks at" screen.
 DEFAULTS: Dict[str, Any] = {MORNING: "06:30", MIDDAY: "13:00", AFTERNOON: "", EVENING: "20:30", WEEK: "19:00", "week_day": "sat",
-                            "most": 3, "chats": True, "on": True}
+                            "most": 3, "chats": True, "chats_most": 5, "on": True}
 OPEN, LATER, RUNNING, DONE, NO, OVER, EXPIRED = "open", "later", "running", "done", "no", "over", "expired"
 STATES = (OPEN, LATER, RUNNING, DONE, NO, OVER, EXPIRED)
 KEPT = datetime.timedelta(days=90)
@@ -77,6 +77,10 @@ def set_settings(user: User, changed: Mapping[str, Any]) -> Dict[str, Any]:
             value = int(value)
             if not 1 <= value <= 5:
                 raise ValueError("Between 1 and 5")
+        elif key == "chats_most":
+            value = int(value)
+            if not 0 <= value <= 20:
+                raise ValueError("Between 0 and 20")
         elif key in ("chats", "on"):
             value = bool(value)
         else:
@@ -156,6 +160,13 @@ def tries(user: User, kind: str, since: datetime.datetime) -> List[Dict[str, Any
     """The looks of ``kind`` begun since then."""
     with connection() as conn:
         return [_row(r) for r in conn.execute("SELECT * FROM looks WHERE user_id = ? AND kind = ? AND started_at >= ?", (user.id, kind, iso(since)))]
+
+
+def told_from_chats(user: User, since: datetime.datetime) -> int:
+    """How many ideas came out of chats since then."""
+    with connection() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM ideas i JOIN looks l ON l.id = i.look_id WHERE i.user_id = ? AND l.kind = ? AND i.created_at >= ?",
+                                (user.id, CHAT, iso(since))).fetchone()[0])
 
 
 # --- Ideas -------------------------------------------------------------------------------
@@ -265,16 +276,17 @@ def chat_message(user: User, source: str, chat_id: str, name: str, mine: bool, n
         conn.commit()
 
 
-def quiet_chats(user: User, now: datetime.datetime, quiet: datetime.timedelta, least: int, mine: int) -> List[Dict[str, Any]]:
-    """The conversations that went quiet with at least ``least`` messages, ``mine`` of them the user's: each given once,
-    longest first. Shorter ones go."""
-    before = iso(now - quiet)
+def paused_chats(user: User, now: datetime.datetime, pause: datetime.timedelta, long: datetime.timedelta) -> List[Dict[str, Any]]:
+    """The conversations nobody wrote in for ``pause``, and those going on for ``long``: each given once, the newest first.
+    What is written after that is a conversation of its own."""
+    which, args = "user_id = ? AND (last_at < ? OR first_at < ?)", (user.id, iso(now - pause), iso(now - long))
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        rows = [dict(r) for r in conn.execute("SELECT * FROM look_chats WHERE user_id = ? AND last_at < ? ORDER BY count DESC", (user.id, before))]
-        conn.execute("DELETE FROM look_chats WHERE user_id = ? AND last_at < ?", (user.id, before))
+        # scoped: which begins with user_id = ?
+        rows = [dict(r) for r in conn.execute(f"SELECT * FROM look_chats WHERE {which} ORDER BY last_at DESC", args)]
+        conn.execute(f"DELETE FROM look_chats WHERE {which}", args)
         conn.commit()
-    return [r for r in rows if r["count"] >= least and r["mine"] >= mine]
+    return rows
 
 
 def set_steps(user: User, idea_id: str, steps: Sequence[Mapping[str, Any]]) -> None:

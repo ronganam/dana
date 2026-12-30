@@ -19,7 +19,7 @@ from core import cards, clock, db, llm, notify, speak, now as now_screen, screen
 from addons.people import store as people_store  # noqa: E402
 from core.addons import Addon, Approval, News, store as addon_store  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
-from addons.looks import hooks, ideas, look, store  # noqa: E402
+from addons.looks import hooks, ideas, look, moments, store  # noqa: E402
 
 db.migrate()
 users.bootstrap()
@@ -198,12 +198,7 @@ async def main() -> None:
         store.start(ROBIN, store.EVENING, noon)
         with patch.object(clock, "now", lambda: noon):
             check("a look is due at its time, once", hooks.due(ROBIN, noon) == "" and hooks.due(ROBIN, noon.replace(hour=6, minute=40)) == store.MORNING)
-        for n in range(12):
-            store.chat_message(ROBIN, "WhatsApp", "500@c.us", "Gal", n % 3 == 0, noon, hooks.QUIET)
-        store.chat_message(ROBIN, "WhatsApp", "501@c.us", "Noa", False, noon, hooks.QUIET)
-        late = noon + datetime.timedelta(minutes=30)
-        check("a long conversation that went quiet is given once", [c["chat_id"] for c in store.quiet_chats(ROBIN, late, hooks.QUIET, 10, 3)] == ["500@c.us"]
-              and not store.quiet_chats(ROBIN, late, hooks.QUIET, 10, 3))
+        await as_it_happens(noon)
         for name in ("looks", "when", "told"):
             check(f"the screen {name} draws", (await screens.render(ROBIN, "looks", name, {}))["sections"])
         check("a look's page says what was left out", "Left out" in str(await screens.render(ROBIN, "looks", "one", {"id": weak})))
@@ -214,6 +209,68 @@ async def main() -> None:
         if os.getenv("DANA_WRITE_FIXTURES"):
             FIXTURE.write_text(json.dumps(wire, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         check("the clients' fixture is what the server sends (DANA_WRITE_FIXTURES=1 writes it)", shape(json.loads(FIXTURE.read_text(encoding="utf-8"))) == shape(wire))
+
+
+THREAD: List[Dict[str, Any]] = []
+
+
+@lab.provide("chat_thread")
+async def lab_thread(user: Any, to: str, limit: int) -> Dict[str, Any]:
+    return {"to_key": to, "name": "Noa", "messages": THREAD}
+
+
+async def as_it_happens(noon: datetime.datetime) -> None:
+    """A chat that paused is read once; a plan in it begins a look at that chat, talk does not."""
+    minute = datetime.timedelta(minutes=1)
+    THREAD[:] = [{"at": (noon - 40 * minute).isoformat(), "from_me": True, "sender": "", "text": "Where shall we eat?"},
+                 {"at": noon.isoformat(), "from_me": False, "sender": "Noa", "text": "20:00 at Bruno with Gal"}]
+    asked: List[str] = []
+    answer = {"kind": "plan", "what": "Noa set 20:00 at Bruno with Gal", "sure": 0.4}
+
+    async def gate(prompt: str, schema: Any, **_: Any) -> Dict[str, Any]:
+        asked.append(prompt)
+        return dict(answer)
+    begun: List[str] = []
+
+    async def tick(at: datetime.datetime) -> List[str]:
+        begun.clear()
+        with patch.object(clock, "now", lambda: at), patch.object(llm, "complete_json", gate), \
+                patch.object(look, "begin", lambda u, kind, about="": begun.append(about) or True):
+            await hooks.chats(ROBIN)
+        return list(begun)
+
+    def wrote(at: datetime.datetime) -> None:
+        with patch.object(clock, "now", lambda: at):
+            moments.heard(ROBIN, "lab", "501@c.us", "Noa", False)
+    wrote(noon)
+    check("still writing: the chat is left alone", not await tick(noon + minute / 2) and not asked)
+    got = await tick(noon + minute)
+    check("it paused: a plan told in half a sentence begins a look at that chat", len(got) == 1 and "[501@c.us]" in got[0] and "20:00 at Bruno" in got[0], got)
+    check("the new lines are marked, the others give the context", "> [" in asked[0] and "Where shall we eat?" in asked[0] and asked[0].count("\n> [") == 1, asked[0])
+    check("each pause is read once", not await tick(noon + 2 * minute) and len(asked) == 1)
+    answer["kind"] = "ask"
+    wrote(noon)
+    check("a small request is mostly talk: more sure is needed", not await tick(noon + minute) and len(asked) == 2)
+    answer["kind"] = "plan"
+    for n in range(12):
+        wrote(noon + n * minute)
+    check("a chat that never pauses is read as well", await tick(noon + 11 * minute))
+    wrote(noon)
+    check("what waited for hours is left to the next look", not await tick(noon + datetime.timedelta(hours=3)) and len(asked) == 3)
+    store.set_settings(ROBIN, {"chats_most": 1})
+    store.add_idea(ROBIN, store.start(ROBIN, store.CHAT, noon), {**samples()[2], "key": "chat:501"})
+    wrote(noon)
+    check("no more a day than the user wants", not await tick(noon + minute))
+    store.set_settings(ROBIN, {"chats_most": 5, "chats": False})
+    wrote(noon)
+    asked.clear()
+    check("off: no chat is read", not await tick(noon + minute) and not asked)
+    store.set_settings(ROBIN, {"chats": True})
+    old = store.ideas(ROBIN, (store.OPEN,))[0]
+    run = look._Run(ROBIN, store.CHAT, 1, "", store.ideas(ROBIN), noon)
+    before = run._known(old["key"])
+    run.replaced = {old["id"]}
+    check("a plan that moved is suggested again in place of the old idea", before == "it is suggested already" and not run._known(old["key"]), before)
 
 
 def samples() -> List[Dict[str, Any]]:

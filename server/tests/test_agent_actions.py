@@ -817,10 +817,10 @@ async def test_car_tools(client):
 async def test_car(client):
     fake.load(answer("It closes at eight."))
     await send(client, "s_car", "when does the pharmacy close", input="spoken", surface="car", confirmed=True)
-    check("car: a message from the car gets the driving context", session_runner.DRIVING in system_text(fake.calls[-1]))
+    check("car: a message from the car gets the driving context, in their language", session_runner.driving(OWNER) in system_text(fake.calls[-1]))
     fake.load(answer("Eight."))
     await send(client, "s_car", "and tomorrow", surface="app")
-    check("car: other surfaces don't", session_runner.DRIVING not in system_text(fake.calls[-1]))
+    check("car: other surfaces don't", "THE USER IS DRIVING" not in system_text(fake.calls[-1]))
 
     garage = {"domain": "cover", "service": "open_cover", "entity_id": "cover.garage"}
     for i in range(3):

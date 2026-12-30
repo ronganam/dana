@@ -51,7 +51,7 @@ class CarTalkScreen(carContext: CarContext, private val talk: CarTalk) : Screen(
         is TalkState.Pick -> listOf(row(short(s.request.prompt, ANSWER_MAX))) + s.request.options.mapIndexed { i, o -> row(short(o.label)) { talk.pick(i) } }
         is TalkState.Person -> person(s)
         is TalkState.Sending -> listOf(
-            row(carContext.getString(R.string.car_sending_to, talk.to(s.loop)), short(s.text, ANSWER_MAX), R.drawable.ic_car_message),
+            row(talk.said(R.string.car_sending_to, talk.to(s.loop)), short(s.text, ANSWER_MAX), R.drawable.ic_car_message),
             row(text(R.string.car_cancel), icon = R.drawable.ic_car_close) { talk.cancelSending() },
         )
         is TalkState.Note -> listOfNotNull(
@@ -72,7 +72,7 @@ class CarTalkScreen(carContext: CarContext, private val talk: CarTalk) : Screen(
         val several = s.words.options.size > 1
         return listOf(row(l.who, short(l.detail.ifBlank { l.title }, ANSWER_MAX))) +
             s.words.options.mapIndexed { i, o ->
-                row(if (several) carContext.getString(R.string.car_send_nth, i + 1) else text(R.string.car_send), short(o.text), R.drawable.ic_car_check) { talk.send(i) }
+                row(if (several) talk.said(R.string.car_send_nth, i + 1) else text(R.string.car_send), short(o.text), R.drawable.ic_car_check) { talk.send(i) }
             } + run {
                 val called = l.source == "missed_call"
                 val say = row(text(if (called) R.string.car_message_them else if (s.words.options.isEmpty()) R.string.car_answer_them else R.string.car_say_else), icon = R.drawable.ic_car_mic) { talk.listen(l) }
@@ -83,7 +83,7 @@ class CarTalkScreen(carContext: CarContext, private val talk: CarTalk) : Screen(
             )
     }
 
-    private fun text(res: Int) = carContext.getString(res)
+    private fun text(res: Int) = talk.said(res)
     private fun row(title: String, detail: String = "", @DrawableRes icon: Int? = null, onClick: (() -> Unit)? = null) = CarUi.row(carContext, title, detail, icon, onClick)
 
     private companion object {

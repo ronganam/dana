@@ -117,6 +117,8 @@ data class Ask(val auto: Boolean = false, val answering: String = "", val loop: 
  * the car session; everything here runs on the main thread ([scope]).
  */
 class CarTalk(private val carContext: CarContext) {
+    /** In the language Dana speaks to the user in. */
+    val said: CarText = CarText { res, args -> CarLanguage.text(carContext).get(res, args) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow<TalkState>(TalkState.Thinking())
     val state: StateFlow<TalkState> = _state
@@ -195,7 +197,7 @@ class CarTalk(private val carContext: CarContext) {
     private suspend fun openHeld(call: HeldCall) {
         val words = CarApprovals.from("", "", call.card)
         show(TalkState.Approval(words, "", MAIN, call))
-        speak(words.spoken + "\n" + carContext.getString(R.string.car_held_note), exact = true)
+        speak(words.spoken + "\n" + said(R.string.car_held_note), exact = true)
     }
 
     /** A "Dana" notification was tapped: what it said, whole, and then the answer to it. */
@@ -215,7 +217,7 @@ class CarTalk(private val carContext: CarContext) {
             if (waiting == Waiting.ASKED) return@fresh
             val text = lines.joinToString("\n") { it.text }.trim()
             // Whether it still asks something isn't known: say it, and leave the notification with its buttons.
-            if (waiting == Waiting.UNREAD) { note(text.ifEmpty { carContext.getString(R.string.car_offline) }, Retry.Pending(sessionId)); return@fresh }
+            if (waiting == Waiting.UNREAD) { note(text.ifEmpty { said(R.string.car_offline) }, Retry.Pending(sessionId)); return@fresh }
             if (text.isEmpty()) { note(R.string.conversation_gone); return@fresh }
             show(TalkState.Answer(CarWords.spoken(text)))
             DanaConversation.clear(carContext, sessionId)
@@ -268,7 +270,7 @@ class CarTalk(private val carContext: CarContext) {
         val heard = heardPerson
         begin { api ->
             show(TalkState.Sending(p.loop, text))
-            val to = carContext.getString(R.string.car_sending_to, to(p.loop))
+            val to = said(R.string.car_sending_to, to(p.loop))
             speak(if (heard) to else to + "\n" + text, exact = true)
             delay(GRACE_MS)
             show(TalkState.Thinking())
@@ -281,7 +283,7 @@ class CarTalk(private val carContext: CarContext) {
                 outlast.launch {
                     val end = out.await()
                     // Still the page of this message: how it ended belongs on it.
-                    if ((_state.value as? TalkState.Note)?.text == carContext.getString(R.string.car_goes_on)) _state.value = end
+                    if ((_state.value as? TalkState.Note)?.text == said(R.string.car_goes_on)) _state.value = end
                     tell(end.text)
                 }
                 throw e
@@ -371,8 +373,8 @@ class CarTalk(private val carContext: CarContext) {
             try {
                 if (!focus.take()) {
                     // Nothing was done: what was asked is still there to answer after the call.
-                    if (from.waits) CarUi.toast(carContext, carContext.getString(R.string.car_on_a_call))
-                    else _state.value = TalkState.Note(carContext.getString(R.string.car_on_a_call), retry ?: Retry.Listen)
+                    if (from.waits) CarUi.toast(carContext, said(R.string.car_on_a_call))
+                    else _state.value = TalkState.Note(said(R.string.car_on_a_call), retry ?: Retry.Listen)
                     return@launch
                 }
                 block(cfg.api())
@@ -398,14 +400,14 @@ class CarTalk(private val carContext: CarContext) {
         val question = asked
         stop()
         when (was) {
-            is TalkState.Sending -> _state.value = TalkState.Note(carContext.getString(R.string.car_not_sent), Retry.Person(was.loop))
+            is TalkState.Sending -> _state.value = TalkState.Note(said(R.string.car_not_sent), Retry.Person(was.loop))
             is TalkState.Listening -> _state.value = question ?: stopped()
-            is TalkState.Thinking -> _state.value = if (underway) TalkState.Note(carContext.getString(R.string.car_goes_on)) else stopped()
+            is TalkState.Thinking -> _state.value = if (underway) TalkState.Note(said(R.string.car_goes_on)) else stopped()
             else -> Unit
         }
     }
 
-    private fun stopped() = TalkState.Note(carContext.getString(R.string.car_interrupted), Retry.Listen)
+    private fun stopped() = TalkState.Note(said(R.string.car_interrupted), Retry.Listen)
 
     /** Something on the page still waits for the user's answer. */
     private val TalkState.waits: Boolean get() = this is TalkState.Approval || this is TalkState.Pick || this is TalkState.Person
@@ -420,7 +422,7 @@ class CarTalk(private val carContext: CarContext) {
 
     /** A message still in its last moment to be stopped is stopped, and the user told. */
     private fun dropSending() {
-        if (_state.value is TalkState.Sending) tell(carContext.getString(R.string.car_not_sent))
+        if (_state.value is TalkState.Sending) tell(said(R.string.car_not_sent))
     }
 
     private fun quiet() {
@@ -445,16 +447,16 @@ class CarTalk(private val carContext: CarContext) {
     private suspend fun show(s: TalkState) { currentCoroutineContext().ensureActive(); _state.value = s }
 
     private suspend fun note(text: String, retry: Retry? = null) { show(TalkState.Note(text, retry)); speak(text) }
-    private suspend fun note(res: Int, retry: Retry? = null) = note(carContext.getString(res), retry)
+    private suspend fun note(res: Int, retry: Retry? = null) = note(said(res), retry)
 
     private suspend fun failed(e: Exception, retry: Retry?) {
         Log.w(TAG, "Turn failed", e)
         val text = when (e) {
-            is SessionBusyException -> carContext.getString(R.string.car_busy)
-            is AnswerRefusedException -> e.sentence.ifBlank { carContext.getString(R.string.conversation_gone) }
-            is ApiException -> if (e.code == 409) carContext.getString(R.string.conversation_gone) else carContext.getString(R.string.car_failed, e.message.orEmpty())
-            is IOException -> carContext.getString(R.string.car_offline)
-            else -> carContext.getString(R.string.car_failed, e.message.orEmpty())
+            is SessionBusyException -> said(R.string.car_busy)
+            is AnswerRefusedException -> e.sentence.ifBlank { said(R.string.conversation_gone) }
+            is ApiException -> if (e.code == 409) said(R.string.conversation_gone) else said(R.string.car_failed, e.message.orEmpty())
+            is IOException -> said(R.string.car_offline)
+            else -> said(R.string.car_failed, e.message.orEmpty())
         }
         note(text, retry.takeIf { e is IOException })
     }
@@ -499,7 +501,7 @@ class CarTalk(private val carContext: CarContext) {
     private suspend fun backTo(before: TalkState, ask: Ask, why: Int, retry: Retry) {
         val stays = before is TalkState.Approval || before is TalkState.Pick || before is TalkState.Person || (ask.auto && before is TalkState.Answer)
         if (stays) show(before)
-        if (!stays) note(why, retry) else if (!ask.auto) speak(carContext.getString(why))
+        if (!stays) note(why, retry) else if (!ask.auto) speak(said(why))
     }
 
     private class CarMicException(cause: Exception?) : Exception(cause)
@@ -564,7 +566,7 @@ class CarTalk(private val carContext: CarContext) {
         }
         phoneSpeech = null
         // The recognizer had the sound for itself.
-        if (!focus.take()) { show(before.takeIf { it.waits } ?: TalkState.Note(carContext.getString(R.string.car_on_a_call), Retry.Listen)); return }
+        if (!focus.take()) { show(before.takeIf { it.waits } ?: TalkState.Note(said(R.string.car_on_a_call), Retry.Listen)); return }
         if (words.isEmpty()) { nothingHeard(ask, before); return }
         show(TalkState.Thinking(words))
         underway = true
@@ -730,7 +732,7 @@ class CarTalk(private val carContext: CarContext) {
             if (got == null) {
                 // Nothing for a while: say once that she is still on it; much later, the line is dead.
                 quietFor++
-                if (quietFor == 1 && out.text.isEmpty()) queue(carContext.getString(R.string.car_still_on_it))
+                if (quietFor == 1 && out.text.isEmpty()) queue(said(R.string.car_still_on_it))
                 if (quietFor >= DEAD_AFTER) { out.lost = true; return out }
                 continue
             }
@@ -819,7 +821,7 @@ class CarTalk(private val carContext: CarContext) {
             out.noSpeech -> nothingHeard(ask, before)
             out.leftOpen && before is TalkState.Approval -> {
                 show(before)
-                speak(carContext.getString(if (before.words.checkable) R.string.car_say_yes_or_no else if (before.words.byApp) R.string.car_held_note else R.string.car_approval_too_long))
+                speak(said(if (before.words.checkable) R.string.car_say_yes_or_no else if (before.words.byApp) R.string.car_held_note else R.string.car_approval_too_long))
             }
             out.answered -> {
                 note(R.string.conversation_gone)
@@ -836,7 +838,7 @@ class CarTalk(private val carContext: CarContext) {
                 if (out.opens.isEmpty() && CarWords.asksBack(out.text)) hearNext(api, Ask(auto = true, loop = ask.loop))
             }
             out.cancelled -> note(R.string.car_interrupted)
-            out.error.isNotBlank() -> note(carContext.getString(R.string.car_failed, out.error))
+            out.error.isNotBlank() -> note(said(R.string.car_failed, out.error))
             else -> note(R.string.car_done)
         }
     }
@@ -844,11 +846,11 @@ class CarTalk(private val carContext: CarContext) {
     // --- Yes and no ------------------------------------------------------------------------------------
 
     private suspend fun askApproval(api: ApiService, p: PendingApprovalState) {
-        val words = CarApprovals.from(p.toolName.orEmpty(), p.toolArgs.orEmpty(), p.card, p.reason)
+        val words = CarApprovals.from(p.toolName.orEmpty(), p.toolArgs.orEmpty(), p.card, p.reason, said)
         show(TalkState.Approval(words, p.toolCallId, session))
         if (words.checkable) {
-            if (speak(words.spoken + "\n" + carContext.getString(R.string.car_should_i), exact = true)) hearNext(api, Ask(auto = true, answering = p.toolCallId))
-        } else speak(words.title + "\n" + carContext.getString(if (words.byApp) R.string.car_held_note else R.string.car_approval_too_long))
+            if (speak(words.spoken + "\n" + said(R.string.car_should_i), exact = true)) hearNext(api, Ask(auto = true, answering = p.toolCallId))
+        } else speak(words.title + "\n" + said(if (words.byApp) R.string.car_held_note else R.string.car_approval_too_long))
     }
 
     private enum class Waiting { ASKED, NOTHING, UNREAD }
@@ -879,7 +881,7 @@ class CarTalk(private val carContext: CarContext) {
 
     // --- Someone who waits -------------------------------------------------------------------------------
 
-    private fun words(loop: Loop) = CarPeople.words(loop, System.currentTimeMillis(), ZoneId.systemDefault())
+    private fun words(loop: Loop) = CarPeople.words(loop, System.currentTimeMillis(), ZoneId.systemDefault(), said)
 
     private suspend fun openPerson(loop: Loop) {
         val words = words(loop)
@@ -893,7 +895,7 @@ class CarTalk(private val carContext: CarContext) {
 
     /** Send it, and how that ended. Touches nothing of the turn: it may be another one by then. */
     private suspend fun sendNow(api: ApiService, loop: Loop, text: String): TalkState.Note {
-        val notSent = TalkState.Note(carContext.getString(R.string.car_not_sent), Retry.Person(loop))
+        val notSent = TalkState.Note(said(R.string.car_not_sent), Retry.Person(loop))
         val draft = loop.draft ?: return notSent
         val result = try {
             api.now.sendDraft(loop.cardId, loop.id, text, draft.madeAt)
@@ -903,10 +905,10 @@ class CarTalk(private val carContext: CarContext) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Sending a prepared answer", e)
-            return if (neverLeft(e)) notSent else TalkState.Note(carContext.getString(R.string.car_maybe_sent))
+            return if (neverLeft(e)) notSent else TalkState.Note(said(R.string.car_maybe_sent))
         }
         return when (result) {
-            is DraftAnswer.Sent -> { CarData.answered(loop.id); TalkState.Note(carContext.getString(R.string.car_sent_to, to(loop))) }
+            is DraftAnswer.Sent -> { CarData.answered(loop.id); TalkState.Note(said(R.string.car_sent_to, to(loop))) }
             is DraftAnswer.Answered -> { CarData.answered(loop.id); TalkState.Note(result.sentence) }
             is DraftAnswer.MovedOn -> {
                 CarData.refresh(carContext)
@@ -982,7 +984,7 @@ internal object CarOpen {
             carContext.startCarApp(Intent(action, uri.toUri()))
         } catch (e: Exception) {
             Log.w("CarOpen", "Couldn't open $action", e)
-            CarUi.toast(carContext, carContext.getString(R.string.car_couldnt_open))
+            CarUi.toast(carContext, CarLanguage.text(carContext)(R.string.car_couldnt_open))
         }
     }
 }

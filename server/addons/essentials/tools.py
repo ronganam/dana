@@ -16,7 +16,9 @@ from typing import Any, Dict, List, Optional
 from core import answer_ui, briefing, clock, day, now, sandbox, signal_history, trust, undo, users
 from core.text import carries_untrusted, untrusted
 from core.users import User
+from core.runs import in_car
 from core.addons import Approval, Connection, Connector, isolate, quoted, registry, sharing, store
+from addons.essentials import drive_brief
 from addons.essentials.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,8 @@ def get_current_time(conn: Connection) -> str:
 @addon.tool(lookup=False, untrusted_result=True)
 async def whats_up(conn: Connection) -> str:
     """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of the day (events, reminders, what waits for a moment like getting home, what you will do by yourself) and tomorrow, today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
+    if in_car():  # heard, not read: the same few words as when the drive starts
+        return json.dumps(await drive_brief.when_asked(conn.user), ensure_ascii=False)
     screen = await now.build(conn.user)
     rows = day.rows(screen["line"])  # what show() can draw as a list (core/answer_ui.py)
     if rows:

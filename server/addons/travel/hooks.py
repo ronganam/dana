@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from core import clock
 from core.addons import BriefingContext, Check, DayItem, NowContext, Section, helpers, minutes
+from core.aloud import Fact
 from core.cards import clip
 from core.users import User
 from addons.travel import google, plan, store
@@ -49,6 +50,17 @@ def leaving(user: User, ctx: NowContext) -> List[DayItem]:
     return [DayItem(f"Leave for {clip(t.event.title, 80)}", "leave", at=local(t.leave),
                     fields={"event_id": t.event.id, "by": "dana", "note": f"{t.minutes} min from {clip(t.origin.name, 60)}"})
             for t in plan.trips(user, ctx.events, ctx.now) if t.leave is not None and t.origin is not None and t.leave > ctx.now]
+
+
+@addon.provide("drive_facts")
+async def way_for_the_drive(user: User, now: datetime.datetime) -> List[Fact]:
+    """How long the way to the next event takes, said with the event itself (the calendar's fact, by the same key)."""
+    t = next((t for t in plan.trips(user, await plan.near(user), now) if not t.event.free), None)
+    if t is None or t.why or t.leave is None or t.event.start - now > datetime.timedelta(hours=3):
+        return []
+    late = int((now - t.leave).total_seconds() // 60)
+    return [Fact(f"event:{t.event.id}", f"The way to “{clip(t.event.title, 120)}” takes about {t.minutes} minutes"
+                 + (f"; leaving now they arrive about {late} minutes late" if late >= 5 else ""), 11)]
 
 
 @addon.briefing("travel", rank=21)

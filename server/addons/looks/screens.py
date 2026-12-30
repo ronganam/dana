@@ -11,7 +11,7 @@ from addons.looks import look, store
 from addons.looks.addon import addon
 
 NAMES = {store.MORNING: "Early morning", store.MIDDAY: "Midday", store.AFTERNOON: "Afternoon", store.EVENING: "Evening",
-         store.WEEK: "Weekly look", store.ASKED: "You asked", store.CHAT: "After a conversation"}
+         store.WEEK: "Weekly look", store.ASKED: "You asked", store.CHAT: "Said in a chat"}
 ICONS = {store.MORNING: "clock", store.MIDDAY: "clock", store.AFTERNOON: "clock", store.EVENING: "clock", store.WEEK: "sparkles",
          store.ASKED: "sparkles", store.CHAT: "bell"}
 DAY_NAMES = {"sun": "Sunday", "mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday"}
@@ -99,7 +99,8 @@ def when(user: User, ctx: ScreenContext) -> Screen:
         Input("week_day", "Weekly look, day", type="choice", value=c["week_day"], options=[Option(k, v) for k, v in DAY_NAMES.items()]),
         Input(store.WEEK, "Weekly look, time", type="time", value=c[store.WEEK]),
         Input("most", "Suggestions a look, at most", type="number", value=c["most"]),
-        Input("chats", "After a long conversation", type="toggle", value=c["chats"])], submit=Action("Save", action="when"))])
+        Input("chats", "When a chat agrees or asks something", type="toggle", value=c["chats"]),
+        Input("chats_most", "From chats a day, at most", type="number", value=c["chats_most"])], submit=Action("Save", action="when"))])
 
 
 @addon.screen("told", title="What you told her", icon="bot", nav=False)

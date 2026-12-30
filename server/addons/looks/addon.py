@@ -9,11 +9,13 @@ addon = Addon(
     description="Goes over what is new a few times a day and suggests what to do, with the first step ready",
     features=("Reads what is new and what is open a few times a day, by itself",
               "Suggests at most a few things, each with a message, an event or a note ready for your OK",
+              "Offers to put a plan in the calendar minutes after it was made in a chat",
               "Says nothing when nothing is worth it, and shows you what it looked at",
               "A longer look once a week"),
     examples=("What do you suggest I do?", "Go over my things now", "Don't suggest anything about the gym"),
     touches=Touches(reads=("gmail", "whatsapp", "phone", "calendar", "money", "people", "tasks", "telegram_account"), acts_outside=True),
     llm_jobs={store.LOOK: LlmJob("balanced", "Going over what is new", background=True, effort="high"),
+              store.MOMENT: LlmJob("fast", "Whether something was agreed or asked in a chat", background=True),
               store.CHECK: LlmJob("balanced", "Checking an idea before you see it", background=True)},
     says=(SayKind("ideas", "Dana suggests something", "now", per_day=6, counted="Suggestions", own_place=True),),
     prompt_section=lambda user: """

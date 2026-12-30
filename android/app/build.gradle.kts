@@ -165,6 +165,8 @@ android {
     // errors fail the build.
     lint {
         baseline = file("lint-baseline.xml")
+        // Only what the car says is translated (values-iw/car.xml, docs/car.md); everything else falls back to English.
+        disable += "MissingTranslation"
         // Dev builds (bin/deploy-app.sh --dev) skip the release lint pass; releases keep it.
         if (project.hasProperty("danaBuild")) checkReleaseBuilds = false
     }

@@ -5,6 +5,7 @@
 - providers: ``events_today`` and ``events_near`` (Now's cache: today; yesterday to the day after tomorrow) and ``events_between`` (meeting cards),
   ``calendar_range``, ``calendar_add``, ``calendar_move`` and ``calendar_remove`` (changes.py: what the user taps on
   a matter, docs/matters.md);
+- ``drive_facts``: the next event, for what Dana says as a drive starts (docs/speak.md);
 - the dashboard's Calendar widget (``calendar``: today and tomorrow, and two weeks for its grid; drawn by
   ``web/widget.js``);
 - jobs: ``starting`` (``calendar.event.starting`` before each event: event_types.py) and its daily prune.
@@ -17,6 +18,8 @@ from typing import Any, Dict, List, Optional
 
 from core import clock
 from core.addons import BriefingContext, Check, Field, Section, Unread, WidgetContext, helpers, store
+from core.aloud import Fact, when
+from core.cards import clip
 from core.db import connection
 from core.users import User
 from addons.calendar import changes, config, event_types, events as calendar_events, today as calendar_today
@@ -104,6 +107,20 @@ async def provide_events_near(user: User, wait: float = 1.5) -> Optional[List[Di
 @addon.provide("events_today")
 async def provide_events_today(user: User, wait: float = 1.5) -> Optional[List[Dict[str, Any]]]:
     return await calendar_today.events_today(user, wait)
+
+
+# What starts within this is worth hearing about as the car starts.
+DRIVE_AHEAD = datetime.timedelta(hours=3)
+
+
+@addon.provide("drive_facts")
+async def next_for_the_drive(user: User, now: datetime.datetime) -> List[Fact]:
+    """The next event (two when they start together); with nothing soon, none."""
+    ahead = [(_at(e["start"]).astimezone(now.tzinfo), e) for e in await calendar_today.events_near(user, 2.5) or [] if not e["all_day"] and not e.get("free")]
+    ahead = sorted(((at, e) for at, e in ahead if now < at <= now + DRIVE_AHEAD), key=lambda x: x[0])
+    return [Fact(f"event:{e['id']}", f"Next in the calendar, {when(at, now)}: “{clip(e['title'], 120)}”"
+                 + (", online" if e.get("online") else f", at {clip(e['location'], 80)}" if e.get("location") else ""), 10)
+            for at, e in ahead[:2] if at == ahead[0][0]]
 
 
 @addon.provide("events_between")

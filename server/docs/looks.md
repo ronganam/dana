@@ -14,7 +14,7 @@ It takes the place of three things there were before: the weekly review (a list 
 | Evening | 20:30 | tomorrow first, then what was left hanging |
 | Weekly | Saturday 19:00 | weeks back and two weeks ahead, up to 5 ideas |
 | You asked | "Look now", the `look_now` tool | everything |
-| After a conversation | a WhatsApp chat of 10 messages or more (3 of them the user's) went quiet for 25 minutes; 3 a day | that chat, at most one idea |
+| Said in a chat | something was just agreed or asked in a chat ("As it happens", below) | that chat, at most one idea |
 
 Times, the number and each kind on or off are the user's, on the screen "What Dana looks at". A look (`look.py`):
 
@@ -23,6 +23,16 @@ Times, the number and each kind on or off are the user's, on the screen "What Da
 3. **Check.** Code: an idea names what it rests on; its numbers, addresses and links were read; it has a prepared step or page; the same thing (`key`) is not shown already, not done lately, and was not refused (7 days after the first "no", then 30, then never again). It may correct itself once.
 4. **Judge.** A second call (`look_check`) that did not come up with them says of each whether it is still open, right by what was read, and worth it. Unchecked, nothing reaches the user.
 5. **Tell.** One message for the look (`looks.ideas`, `speak.md`: asleep and driving it waits, a number of its own a day). It is in neither lane of `shade.md`: ideas have a place of their own.
+
+## As it happens
+
+A plan told in half a sentence ("20:00 at Bruno with Gal") is worth something now, not at the next look (`moments.py`, the job `chats`):
+
+1. **Heard**: every message of a person or a group on WhatsApp (`whatsapp.message.received`), and a person's message only the phone told of whose chat an add-on finds (`chat_of_message`: Telegram), keeps that the chat goes on (`look_chats`). Businesses are not read here (docs/matters.md).
+2. **Paused**: nobody wrote for 45 seconds, or it goes on for 10 minutes. The fast model (`look_moment`) reads the new lines with the 12 before them and says one of: a plan made, moved or called off; something asked for a certain moment; a promise; a fact needed today; none (most). Each kind has its own "sure enough" (`SURE`, measured on real chats: a plan needs little, a request more). What waited over two hours is left to the next look.
+3. **Looked into**: a look at that chat alone (`FOCUS[CHAT]`) checks the calendar and the reminders and prepares the step: `add_event` with the place, `update_event`, `delete_event`, or a reminder at its moment or place. It passes the same second model, and is told, undone and refused like any idea.
+
+The user chooses whether, and how many a day (`chats`, `chats_most`: 5; 0 is off). A plan that moved replaces the idea about it.
 
 ## A prepared step
 

@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.car
 
+import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.chat.approvalView
 import io.github.ronganam.dana.data.connector.HeldCall
 import io.github.ronganam.dana.data.connector.HeldCalls
@@ -76,8 +77,17 @@ object CarApprovals {
     /** Longer than this is not for the ears. In step with the server's `SPOKEN_MAX_CHARS` (`core/approval_text.py`). */
     const val SPOKEN_MAX = 600
 
-    fun from(toolName: String, toolArgs: String, card: ApprovalWords?, reason: String = ""): CarApproval {
-        val view = approvalView(toolName, toolArgs, card, reason)
+    /** The server's sentences for what is sent most, said in the user's language with the very same target; any other stays as it came. */
+    private val ASKS = listOf("Send a WhatsApp message to " to R.string.car_ask_whatsapp, "Send a Telegram message to " to R.string.car_ask_telegram,
+        "Send an email to " to R.string.car_ask_email)
+
+    private fun asked(title: String, text: CarText?): String {
+        val (start, res) = ASKS.firstOrNull { title.startsWith(it.first) } ?: return title
+        return text?.invoke(res, title.removePrefix(start).removeSuffix("?")) ?: title
+    }
+
+    fun from(toolName: String, toolArgs: String, card: ApprovalWords?, reason: String = "", text: CarText? = null): CarApproval {
+        val view = approvalView(toolName, toolArgs, card, reason).let { it.copy(title = asked(it.title, text)) }
         val facts = view.details.joinToString("\n") { (k, v) -> if (k.isBlank()) v.trim() else "${k.trim()}: ${v.trim()}" }
         val message = listOfNotNull(view.body?.trim()?.takeIf { it.isNotEmpty() }, facts.takeIf { it.isNotBlank() })
             .joinToString("\n").ifEmpty { view.title }
@@ -228,11 +238,11 @@ object CarPeople {
         .sortedWith(compareByDescending<Loop> { ready(it).isNotEmpty() }.thenByDescending { it.openedAt.orEmpty() })
         .distinctBy { it.personId ?: it.who }
 
-    fun rows(loops: List<Loop>, nowMs: Long, zone: ZoneId, max: Int = MAX_ROWS): List<PersonRow> = waiting(loops).take(max).map { l ->
+    fun rows(loops: List<Loop>, nowMs: Long, zone: ZoneId, text: CarText, max: Int = MAX_ROWS): List<PersonRow> = waiting(loops).take(max).map { l ->
         val ready = ready(l).isNotEmpty()
         val how = if (l.source == "missed_call") (if (l.count > 1) "Called ${l.count} times" else "Missed call") else l.app
         PersonRow(l, short(l.who, 40), listOfNotNull(
-            how.takeIf { it.isNotBlank() }, age(parseMs(l.openedAt, zone), nowMs), "answer ready".takeIf { ready },
+            how.takeIf { it.isNotBlank() }, age(parseMs(l.openedAt, zone), nowMs, text), "answer ready".takeIf { ready },
         ).joinToString(" · "), ready)
     }
 
@@ -240,29 +250,32 @@ object CarPeople {
     fun ready(l: Loop): List<NowBlock.Draft.Option> =
         l.draft?.takeIf { it.missing.isEmpty() }?.options?.filter { it.text.isNotBlank() && it.text.length <= CarApprovals.SPOKEN_MAX }?.take(2).orEmpty()
 
-    fun words(l: Loop, nowMs: Long, zone: ZoneId): PersonWords {
-        val when_ = age(parseMs(l.openedAt, zone), nowMs)
-        val head = if (l.source == "missed_call") "${l.who} called${when_?.let { ", $it" }.orEmpty()}."
-            else "${l.who}${l.app.takeIf { it.isNotBlank() }?.let { " on $it" }.orEmpty()}${when_?.let { ", $it" }.orEmpty()}:"
+    fun words(l: Loop, nowMs: Long, zone: ZoneId, text: CarText): PersonWords {
+        val when_ = age(parseMs(l.openedAt, zone), nowMs, text)
+        val head = if (l.source == "missed_call") { if (when_ == null) text(R.string.car_called_no_time, l.who) else text(R.string.car_called, l.who, when_) }
+            else if (when_ == null) text(R.string.car_wrote_no_time, l.who) else text(R.string.car_wrote, l.who, when_)
         val body = l.detail.trim().ifEmpty { l.title.trim() }.takeIf { it.isNotEmpty() && l.source != "missed_call" }?.let { short(it, SAID_MAX) }
         val options = ready(l)
         val answers = when (options.size) {
             0 -> null
-            1 -> "Your answer would be:\n${options[0].text.trim()}"
-            else -> options.mapIndexed { i, o -> "Answer ${i + 1}:\n${o.text.trim()}" }.joinToString("\n")
+            1 -> "${text(R.string.car_your_answer)}\n${options[0].text.trim()}"
+            else -> options.mapIndexed { i, o -> "${text(R.string.car_answer_nth, i + 1)}\n${o.text.trim()}" }.joinToString("\n")
         }
         return PersonWords(listOfNotNull(head, body, answers).joinToString("\n"), options)
     }
 
     /** "just now", "20 min ago", "3 hours ago", "yesterday", "4 days ago"; null without a time. */
-    fun age(at: Long?, nowMs: Long): String? {
+    fun age(at: Long?, nowMs: Long, text: CarText): String? {
         val ms = (nowMs - (at ?: return null)).coerceAtLeast(0)
         return when {
-            ms < 2 * MINUTE -> "just now"
-            ms < HOUR -> "${ms / MINUTE} min ago"
-            ms < 24 * HOUR -> (ms / HOUR).let { if (it == 1L) "an hour ago" else "$it hours ago" }
-            ms < 48 * HOUR -> "yesterday"
-            else -> "${ms / (24 * HOUR)} days ago"
+            ms < 2 * MINUTE -> text(R.string.car_just_now)
+            ms < HOUR -> text(R.string.car_minutes_ago, (ms / MINUTE).toInt())
+            ms < 2 * HOUR -> text(R.string.car_hour_ago)
+            ms < 3 * HOUR -> text(R.string.car_two_hours_ago)
+            ms < 24 * HOUR -> text(R.string.car_hours_ago, (ms / HOUR).toInt())
+            ms < 48 * HOUR -> text(R.string.car_yesterday)
+            ms < 72 * HOUR -> text(R.string.car_two_days_ago)
+            else -> text(R.string.car_days_ago, (ms / (24 * HOUR)).toInt())
         }
     }
 
@@ -286,38 +299,6 @@ object CarHome {
 
     /** A way in or a cover moves for a while: a second tap in that time would turn it back. */
     const val SETTLE_MS = 5_000L
-}
-
-// --- The car brief ---------------------------------------------------------------------------
-
-/**
- * What the car says once when a drive starts (empty: it stays quiet): approvals waiting, the next event
- * within two hours, people with an answer ready or a question open since today. Not the reminders for
- * the car: those ring by themselves (push/CarReminders).
- */
-data class BriefFacts(val approvals: Int, val event: Pair<String, String>?, val people: List<String>) {
-    val isEmpty: Boolean get() = approvals == 0 && event == null && people.isEmpty()
-}
-
-object CarBriefRules {
-    /** At most one brief an hour. */
-    const val INTERVAL_MS = HOUR
-
-    fun due(lastAt: Long, now: Long): Boolean = lastAt <= 0 || now - lastAt >= INTERVAL_MS
-
-    fun facts(p: NowPayload?, loops: List<Loop>, now: LocalTime, nowMs: Long, zone: ZoneId): BriefFacts {
-        val minute = now.hour * 60 + now.minute
-        val event = p?.let { DayModel.line(it, now) }?.ahead.orEmpty()
-            .firstNotNullOfOrNull { pt ->
-                val at = DayModel.minutesOf(pt.time) ?: return@firstNotNullOfOrNull null
-                pt.items.firstOrNull { it.kind == "event" && at - minute in 0..120 }?.let { short(it.title, 60) to pt.time.orEmpty() }
-            }
-        return BriefFacts(
-            approvals = (p?.items?.count { it.kind == "approval" } ?: 0) + HeldCalls.waiting(p?.held.orEmpty(), nowMs).size,
-            event = event,
-            people = CarPeople.waiting(loops).filter { l -> parseMs(l.openedAt, zone)?.let { nowMs - it < 12 * HOUR } == true }.map { short(it.who, 30) }.take(3),
-        )
-    }
 }
 
 // --- Listening ---------------------------------------------------------------------------------

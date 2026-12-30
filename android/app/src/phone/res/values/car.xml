@@ -66,6 +66,11 @@
     <string name="car_held_note">You can say no here. Approve it on your phone when you\'ve parked.</string>
     <string name="car_said_no">OK, I won\'t.</string>
 
+    <!-- The server's own question for these (its cards are in English), with the same target. -->
+    <string name="car_ask_whatsapp">Send a WhatsApp message to %1$s?</string>
+    <string name="car_ask_telegram">Send a Telegram message to %1$s?</string>
+    <string name="car_ask_email">Send an email to %1$s?</string>
+
     <string name="car_send">Send</string>
     <string name="car_send_nth">Send answer %1$d</string>
     <string name="car_answer_them">Answer</string>
@@ -86,14 +91,21 @@
     <string name="car_queued">No connection. I\'ll do it as soon as there is one.</string>
     <string name="car_reminder_refused">That didn\'t work. The reminder is still there.</string>
 
-    <plurals name="car_brief_approvals">
-        <item quantity="one">%d thing waits for your yes.</item>
-        <item quantity="other">%d things wait for your yes.</item>
-    </plurals>
-    <!-- %1$s: the event, %2$s: its time ("17:00"). -->
-    <string name="car_brief_event">%1$s at %2$s.</string>
-    <!-- %1$s: one name or several, separated by commas. -->
-    <string name="car_brief_people">Waiting for an answer: %1$s.</string>
+    <!-- Someone's words before they are said. %1$s: who, %2$s: when ("20 min ago"). -->
+    <string name="car_wrote">%1$s, %2$s:</string>
+    <string name="car_wrote_no_time">%1$s:</string>
+    <string name="car_called">%1$s called, %2$s.</string>
+    <string name="car_called_no_time">%1$s called.</string>
+    <string name="car_your_answer">Your answer would be:</string>
+    <string name="car_answer_nth">Answer %1$d:</string>
+    <string name="car_just_now">just now</string>
+    <string name="car_minutes_ago">%1$d min ago</string>
+    <string name="car_hour_ago">an hour ago</string>
+    <string name="car_two_hours_ago">2 hours ago</string>
+    <string name="car_hours_ago">%1$d hours ago</string>
+    <string name="car_yesterday">yesterday</string>
+    <string name="car_two_days_ago">2 days ago</string>
+    <string name="car_days_ago">%1$d days ago</string>
 
     <!-- The host takes only these from the app's theme (minCarApiLevel 8, docs/car.md): Dana's violet on the microphone button and on what is on. -->
     <style name="CarTheme">

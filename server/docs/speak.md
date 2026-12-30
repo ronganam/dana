@@ -57,6 +57,19 @@ The first that matches wins (`speak.decide`):
 - **The day's numbers** are the user's to choose on **How Dana tells you**, each 0 to 50: the messages (3 until they do), the extra ones for what cannot wait (3), and one for each kind counted by itself (`phone.answer_ready`: 10), which has no extra ones. The day turns at 04:00. Things told together count once; what a briefing says does not count. What cannot wait uses the number first, then the extra ones, whether it is said at once or at a moment that comes after the number is used up; so a day has at most both together (and what the user asked to hear again).
 - One transaction reads the day so far, decides and writes the row; the message goes out after it. So two events at once never say a thing twice or pass the number, and a crash in between loses a message rather than repeating it. A message no channel delivered is shown quietly instead ("Dana could not reach you, so it is only shown").
 
+## Said aloud
+
+What is heard is not what is written: a voice that reads "Team daily 11:00" beside a Hebrew line is hard to follow while driving. `core/aloud.py` turns facts into a few words to be heard: `aloud.say(user, facts, where)` has a model (`said_aloud`) tell them in the user's first language, two or three short sentences, names and titles as people say them in it, hours in words. The code checks what comes back (at most 45 words, no digits, marks or links, no Latin letters in a language with a script of its own), has it written again once, and otherwise gives "": silence rather than a mix.
+
+**The start of a drive** (`addons/essentials/drive_brief.py`, `POST /api/car/start` → `{say, aloud}`, the wire form `tests/fixtures/car_start_web.json`) and "catch me up" in the car (`whats_up` there answers only `{say}`, said word for word) tell at most three things. An add-on gives what it knows with
+
+```python
+@addon.provide("drive_facts")
+def for_the_drive(user, now) -> list[Fact]:      # core.aloud.Fact(key, text, rank); sync or async, 4 seconds
+```
+
+`key` is what it is about (two add-ons may add to one: the event and the way to it), a lower `rank` is told first. Today: the next event within three hours (10) and the way to it (11), the last two people who wait for an answer or called, within 12 hours (20), an idea out of a chat (25), reminders within two hours (30). Nothing about the home, work alerts or Dana herself. What was told at the start of a drive is not told at the next one for four hours; asked for, it always is. The user chooses on "How Dana tells you" ("A few words when you start driving"): said, only shown (`quiet`), or never.
+
 ## The moments
 
 | Moment | When |

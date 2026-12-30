@@ -49,6 +49,7 @@ from core import briefing as briefings, cards, clock, notify, now as now_screen,
 from core import authorship, user_locale
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, Soon, WidgetContext
 from core.addons import helpers, scheduler
+from core.aloud import Fact, when
 from core.db import connection
 from core.users import User
 from addons.tasks import evidence, groups, links, service, someday, triggers
@@ -694,3 +695,16 @@ async def accept_task_update(user: User, payload: Dict[str, Any]) -> Dict[str, A
     after = service.get_task(user, task["id"]) or {}
     undo_id = service.record_change_undo(user, f"Updated “{task['title']}”", task["id"], before, after, "task_update")
     return {"message": f"Added to “{task['title']}”", "result_ref": f"task:{task['id']}", "undo_id": undo_id}
+
+
+# --- The start of a drive (docs/speak.md, "Said aloud") ---------------------------------------------------
+
+DRIVE_AHEAD = datetime.timedelta(hours=2)
+
+
+@addon.provide("drive_facts")
+def reminders_for_the_drive(user: User, now: datetime.datetime) -> List[Fact]:
+    """The reminders of the next two hours. Those for getting into the car ring by themselves."""
+    soon = [(i.at, i) for i in reminder_day_items(user, NowContext(now=now, hidden={}, events=None)) if i.at and now < i.at <= now + DRIVE_AHEAD]
+    return [Fact(f"task:{i.fields['task_id']}", f"A reminder of theirs, {when(at, now)}: “{cards.clip(i.title, 160)}”", 30)
+            for at, i in sorted(soon, key=lambda x: x[0])[:2]]
