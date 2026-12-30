@@ -18,6 +18,7 @@ object PhoneSignals {
     fun setScreenTime(context: Context, on: Boolean) {}
     fun setCar(context: Context, on: Boolean) {}
     fun setDriving(context: Context, on: Boolean) {}
+    fun setGateButton(context: Context, on: Boolean) {}
     fun setSleep(context: Context, on: Boolean) {}
     fun pairedDevices(context: Context): List<BluetoothChoice> = emptyList()
     fun setCarDevice(context: Context, device: BluetoothChoice?) {}

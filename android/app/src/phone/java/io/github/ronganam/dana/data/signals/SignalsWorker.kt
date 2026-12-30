@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import io.github.ronganam.dana.data.gate.GateSettings
 import io.github.ronganam.dana.data.network.ServerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,7 +26,10 @@ class SignalsWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
         when (mode) {
             MODE_SCREEN -> ScreenTime.read(context, now = true)
             MODE_SLEEP -> HealthSleep.read(context)
-            MODE_PLACES -> Places.refresh(context, full = false)
+            MODE_PLACES -> {
+                GateSettings.refreshHome(context)
+                Places.refresh(context, full = false)
+            }
             MODE_PLACES_FULL -> Places.refresh(context, full = true)
             MODE_PLACES_OFF -> {
                 Places.removeAll(context)
@@ -36,6 +40,7 @@ class SignalsWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
                 HealthSleep.read(context)
                 CarSignals.reconcileCarMode(context)
                 refreshWakeWindow(context)
+                GateSettings.refreshHome(context)
                 Places.refresh(context, full = false)
             }
         }

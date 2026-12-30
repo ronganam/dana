@@ -35,6 +35,7 @@ Built and measured on a OnePlus Watch 2 (OPWE242, Wear OS 4, 32-bit arm); an emu
   - `/wear/dana_card {kind, title, subtitle, lines[], ref}` posts one notification per kind (`caller`, `meeting`, `briefing`).
   - `/wear/dana_card_clear {kind}` removes it.
   - `/wear/dana_approval` a request made here waits for the owner's OK (see "Live and waiting").
+  - `/wear/dana_gate` and `/wear/dana_gate_done`: the gate button shows or changes, is over (see "The gate button").
   - `/wear/dana_alert` and `/wear/dana_alert_done`: an alert that must not be missed starts, is over (see "Act now").
   - `/wear/dana_snapshot` stores the phone's trimmed widget snapshot (`DanaSnapshot.forWatch()`, kept by `SnapshotStore` in `cards/DanaCards.kt`). It comes twice: the message is there at once on a watch in reach, the data item `/dana_snapshot` waits for one that isn't (not urgent, so nobody is woken twice). `sentAt` tells them apart (`DanaSnapshot.replaces`).
   - `/wear/dana_reminder_taken` the server has a Done, an Undo or a snooze made on the watch (see "The Day and the reminders").
@@ -83,6 +84,19 @@ A live activity's alert that must not be missed (`insist`: "Board now", "Get off
 - **Got it** on either side stops both (`/live_alert_done` to the phone). Without a word from the phone it ends at `until`.
 - **Trying it** (debug builds): `B=$(printf '{"id":"x:t","title":"Get off next · Harbour","text":"Arrives 08:40","moment_at":%s,"until":%s}' $(( ($(date +%s)+90)*1000 )) $(( ($(date +%s)+90)*1000 )) | base64 -w0)`, then the `DebugSampleReceiver` broadcast (below) with `--es alert_b64 $B`; the same `id` without `until` ends it.
 - **Tests**: `WearAlertTest` (`:protocol`), `AlertRuleTest` (`:wear`).
+
+## The gate button (`wear/.../gate/`, phone `data/gate/` + `src/phone/.../data/signals/GateWatch.kt`)
+
+One big button that opens the gate, over the watch face, when the owner drives home or gets in the car there (Settings → Signals → Car → "Gate button on the watch"; `phone.md` → Signals). The payload is `WatchGate` (`protocol/.../WearGate.kt`).
+
+- **From the phone**: `/wear/dana_gate` shows it and says what became of it (`ask`, `opening`, `open`, `failed`), `/wear/dana_gate_done` takes it away. `at` orders the words, so a late one changes nothing.
+- **On the watch** (`WatchGates`): two short pulses, then `GateActivity`: the whole round screen is the button, it turns the screen on and keeps it lit for 2 minutes. A press goes to the phone (`/gate_open`); 15 s without a word from it, or no phone, says "Try again". It can be pressed again while the gate is open, and turns back into "Open gate" when Home Assistant says the gate closed. Swiping it away puts it away for this ride's moment. When Android doesn't let the screen open, a notification has the same button.
+- **Trying it** (debug builds): `B=$(printf '{"id":"gate:1","name":"Parking gate","at":%s,"until":%s}' $(($(date +%s)*1000)) $((($(date +%s)+120)*1000)) | base64 -w0)`, then the `DebugSampleReceiver` broadcast (below) with `--es gate_b64 $B`.
+- **Tests**: `WearGateTest` (`:protocol`), `GateRuleTest` (`:wear`), `GateRideTest` (`:app`).
+
+## Opening over the watch face
+
+Android blocks an activity started from the background ("Background activity launch blocked", result code 102; tried on the watch above), and Wear OS doesn't open a notification's full-screen intent. What lets it through is "Display over other apps" (`SYSTEM_ALERT_WINDOW`): the gate button, "Act now" and a waiting approval need it. Watches rarely have a settings page for it, so it is given over adb, once (an update keeps it): `adb -s <watch> shell appops set io.github.ronganam.dana SYSTEM_ALERT_WINDOW allow`. `bin/deploy-app.sh --watch-ip` does it. Without it the notification is what shows.
 
 ## Shopping (`wear/.../shopping/`)
 

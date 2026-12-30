@@ -70,6 +70,13 @@
     <string name="channel_alert">Act now</string>
     <string name="channel_alert_description">Board now, get off now: buzzes until you answer</string>
     <string name="alert_got_it">Got it</string>
+    <string name="channel_gate">Gate button</string>
+    <string name="channel_gate_description">The button that opens the gate when you drive home or leave</string>
+    <string name="gate_open">Open gate</string>
+    <string name="gate_opening">Opening…</string>
+    <string name="gate_is_open">Gate open</string>
+    <string name="gate_failed">Try again</string>
+    <string name="gate_no_phone">No answer from your phone</string>
     <string name="channel_live">Live</string>
     <string name="channel_live_description">What is live right now: trains, sessions that ask</string>
     <string name="channel_reminders">Task Reminders</string>

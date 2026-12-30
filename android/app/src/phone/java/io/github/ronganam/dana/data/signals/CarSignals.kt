@@ -71,6 +71,7 @@ object CarSignals {
     fun report(context: Context, inCar: Boolean, via: CarVia, at: Long = System.currentTimeMillis()) {
         val app = context.applicationContext
         if (!SignalSettings.car(app)) return
+        GateWatch.onCar(app, inCar, via)
         // The car's own connection now speaks: a ride driving detection started ends with it.
         if (via == CarVia.BLUETOOTH) SignalSettings.clearCarState(app, CarVia.ACTIVITY)
         if (SignalSettings.carState(app, via) == inCar) return

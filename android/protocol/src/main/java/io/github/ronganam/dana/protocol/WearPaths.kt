@@ -93,7 +93,15 @@ object WearPaths {
     /** That alert was answered on the phone, or is over ([WatchAlert], only its id). */
     const val ALERT_DONE = "/wear/dana_alert_done"
 
+    /** The way in is close: show the big button that opens it, or what became of it ([WatchGate]). */
+    const val GATE = "/wear/dana_gate"
+    /** The button's moment is over ([WatchGate], only its id). */
+    const val GATE_DONE = "/wear/dana_gate_done"
+
     // --- Watch → phone notices ---
+
+    /** The gate button was pressed ([WatchGate], only its id): the phone opens it and says so on [GATE]. */
+    const val GATE_OPEN = "/gate_open"
 
     /** The reminder was handled on the watch: stop ringing ([ReminderHandled]). */
     const val REMINDER_HANDLED_ON_WATCH = "/reminder_dismiss"

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The gate button on the watch (data/signals/GateWatch.kt) -->
+<resources>
+    <string name="channel_gate">Gate button</string>
+    <string name="channel_gate_description">Shown quietly while you drive, so the gate button comes to the watch in time</string>
+    <string name="gate_ride_title">Driving</string>
+    <string name="gate_ride_text">The gate button comes to your watch near home</string>
+</resources>

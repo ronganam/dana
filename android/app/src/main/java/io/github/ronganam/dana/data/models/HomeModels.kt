@@ -46,5 +46,7 @@ data class HaEntity(
     val currentTemperature: Double? = null,
     /** A cover's position 0–100. */
     val position: Int? = null,
-    val mediaTitle: String? = null
+    val mediaTitle: String? = null,
+    /** What kind of cover or sensor it is ("gate", "garage"), when Home Assistant says. */
+    val deviceClass: String? = null
 )

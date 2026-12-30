@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.ronganam.dana.data.gate.GateSettings
 import io.github.ronganam.dana.data.signals.BluetoothChoice
 import io.github.ronganam.dana.data.signals.HealthConnectState
 import io.github.ronganam.dana.data.signals.LocationAccess
@@ -53,6 +54,7 @@ import io.github.ronganam.dana.ui.components.circuit.GroupRow
 import io.github.ronganam.dana.ui.components.circuit.GroupedSectionScope
 import io.github.ronganam.dana.ui.screens.settings.HelpText
 import io.github.ronganam.dana.ui.screens.settings.QuietAction
+import io.github.ronganam.dana.ui.screens.settings.RadioRow
 import io.github.ronganam.dana.ui.screens.settings.SettingsGroup
 import io.github.ronganam.dana.ui.screens.settings.SettingsPageFrame
 import io.github.ronganam.dana.ui.screens.settings.SwitchRow
@@ -76,6 +78,7 @@ fun SignalsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
     val overview by controller.overview.collectAsState()
     val failed by controller.failed.collectAsState()
     val phone by controller.phone.collectAsState()
+    val addons by viewModel.addons.collectAsState()
     LaunchedEffect(Unit) { controller.refresh() }
     // Back from a system settings page (usage access, location, Bluetooth, Health Connect): read the access again.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -110,7 +113,7 @@ fun SignalsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                 SettingsGroup(signalLabel(signal.signal)) {
                     if (o != null && signal.sources.isEmpty() && !controls) item { ValueRow("No source yet", "Nothing can tell Dana this yet.") }
                     signal.sources.forEach { s -> item(key = "src_" + s.label) { SourceRow(s) } }
-                    if (controls) signalControls(signal.signal, p, o?.wakeWindow, controller)
+                    if (controls) signalControls(signal.signal, p, o?.wakeWindow, controller, home = "homeassistant" in addons)
                 }
                 signalHelp(signal.signal)?.let { HelpText(it, Modifier.padding(top = 8.dp)) }
             }
@@ -129,13 +132,13 @@ internal fun signalHelp(signal: String): String? = when (signal) {
 }
 
 /** The phone's rows under a signal (and the wake window under wake). */
-private fun GroupedSectionScope.signalControls(signal: String, p: PhoneSignalStatus?, window: WakeWindow?, controller: SignalsController) {
+private fun GroupedSectionScope.signalControls(signal: String, p: PhoneSignalStatus?, window: WakeWindow?, controller: SignalsController, home: Boolean) {
     when (signal) {
         "wake" -> {
             if (p != null) screenTimeRows(p, controller)
             item(key = "window") { WakeWindowRows(window, controller) }
         }
-        "car" -> if (p != null) item(key = "car") { CarRows(p, controller) }
+        "car" -> if (p != null) item(key = "car") { CarRows(p, controller, home) }
         "location" -> if (p != null) item(key = "places") { PlacesRows(p, controller) }
         "sleep" -> if (p != null) item(key = "sleep") { SleepRows(p, controller) }
     }
@@ -240,14 +243,70 @@ private fun WakeWindowRows(window: WakeWindow?, controller: SignalsController) {
 
 /** The car: on/off, which paired Bluetooth device is the car, driving detection. */
 @Composable
-private fun CarRows(p: PhoneSignalStatus, controller: SignalsController) {
+private fun CarRows(p: PhoneSignalStatus, controller: SignalsController, home: Boolean) {
     Column {
         SwitchRow("Know when I'm in the car", p.car, { controller.setCar(it) }, supporting = "Connecting counts as getting in; disconnecting as getting out.")
         if (p.car) {
             CarDeviceRow(p, controller)
             DrivingRows(p, controller)
+            if (home) GateRows(p, controller)
         }
     }
+}
+
+/** "Gate button on the watch" (`data/gate/`): which gate, and from how far from home it shows. */
+@Composable
+private fun GateRows(p: PhoneSignalStatus, controller: SignalsController) {
+    val askLocation = rememberLocationAsk(controller) { controller.setGateButton(true) }
+    SwitchRow(
+        "Gate button on the watch", p.gateButton,
+        { on ->
+            controller.setGateButton(on)
+            if (on) askLocation(p.location)
+        },
+        supporting = "One big button when you drive home or get in the car there."
+    )
+    if (p.gateButton) GateChoices(p, controller, askLocation)
+}
+
+@Composable
+private fun GateChoices(p: PhoneSignalStatus, controller: SignalsController, askLocation: (LocationAccess) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    var distance by remember { mutableStateOf(false) }
+    ValueRow("The gate", p.gate ?: "None chosen yet", supportingColor = if (p.gate == null) circuitColors.warm else androidx.compose.ui.graphics.Color.Unspecified, action = {
+        TextButton(onClick = { controller.loadGates(); picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (p.gate == null) "Choose" else "Change") }
+    })
+    ValueRow("Show it from", "${p.gateDistanceM} m from home", action = {
+        TextButton(onClick = { distance = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Change") }
+    })
+    if (p.location != LocationAccess.ALWAYS) MissingRow("Location all the time", "Needed to see that you're nearly home.", "Allow") { askLocation(p.location) }
+    if (picking) {
+        val gates by controller.gates.collectAsState()
+        ChoiceDialog(
+            "Which gate?", gates.orEmpty().map { it.name }, gates.orEmpty().indexOfFirst { it.name == p.gate },
+            empty = if (gates == null) "Reading Home Assistant…" else "Home Assistant has no gate, door or other cover.",
+            onPick = { i -> picking = false; gates?.getOrNull(i)?.let(controller::setGate) }, onDismiss = { picking = false }
+        )
+    }
+    if (distance) ChoiceDialog(
+        "Show the button from", GateSettings.DISTANCES.map { "$it m" }, GateSettings.DISTANCES.indexOf(p.gateDistanceM), empty = "",
+        onPick = { distance = false; controller.setGateDistance(GateSettings.DISTANCES[it]) }, onDismiss = { distance = false }
+    )
+}
+
+@Composable
+private fun ChoiceDialog(title: String, choices: List<String>, selected: Int, empty: String, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (choices.isEmpty()) Text(empty)
+                choices.forEachIndexed { i, name -> RadioRow(name, i == selected, { onPick(i) }) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 /** "Detect driving": Activity Recognition for a car without Bluetooth (Physical activity asked on Android 10+). */
@@ -319,24 +378,47 @@ private fun CarPicker(devices: List<BluetoothChoice>, current: String?, onPick: 
     )
 }
 
-/** Places: geofences for the zones, which need location all the time (asked in two steps). */
+/** Asks for location all the time, in Android's two steps; [onAsked] after the last one, allowed or not. */
 @Composable
-private fun PlacesRows(p: PhoneSignalStatus, controller: SignalsController) {
+private fun rememberLocationAsk(controller: SignalsController, onAsked: () -> Unit): (LocationAccess) -> Unit {
     var explainBackground by remember { mutableStateOf(false) }
-    val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        controller.setPlaces(true)
-    }
+    val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAsked() }
     val foreground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         controller.refreshPhone()
         if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
-            if (Build.VERSION.SDK_INT >= 29) explainBackground = true else controller.setPlaces(true)
+            if (Build.VERSION.SDK_INT >= 29) explainBackground = true else onAsked()
         }
     }
-    fun ask(access: LocationAccess) = when (access) {
-        LocationAccess.NONE -> foreground.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        LocationAccess.WHILE_IN_USE -> explainBackground = true
-        LocationAccess.ALWAYS -> Unit
+    if (explainBackground) AlertDialog(
+        onDismissRequest = { explainBackground = false },
+        title = { Text("Allow location all the time") },
+        text = {
+            Text(
+                if (Build.VERSION.SDK_INT >= 30) "On the next screen choose “Allow all the time”. The phone then notices where you arrive even while Dana is closed."
+                else "Choose “Allow all the time” so the phone notices where you arrive even while Dana is closed."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                explainBackground = false
+                if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }) { Text("Continue") }
+        },
+        dismissButton = { TextButton(onClick = { explainBackground = false }) { Text("Not now") } }
+    )
+    return { access ->
+        when (access) {
+            LocationAccess.NONE -> foreground.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            LocationAccess.WHILE_IN_USE -> explainBackground = true
+            LocationAccess.ALWAYS -> Unit
+        }
     }
+}
+
+/** Places: geofences for the zones, which need location all the time (asked in two steps). */
+@Composable
+private fun PlacesRows(p: PhoneSignalStatus, controller: SignalsController) {
+    val ask = rememberLocationAsk(controller) { controller.setPlaces(true) }
     Column {
         SwitchRow(
             "Place reminders", p.places,
@@ -356,23 +438,6 @@ private fun PlacesRows(p: PhoneSignalStatus, controller: SignalsController) {
             LocationAccess.ALWAYS -> Unit
         }
     }
-    if (explainBackground) AlertDialog(
-        onDismissRequest = { explainBackground = false },
-        title = { Text("Allow location all the time") },
-        text = {
-            Text(
-                if (Build.VERSION.SDK_INT >= 30) "On the next screen choose “Allow all the time”. Arrivals and departures are noticed by the phone even while Dana is closed."
-                else "Choose “Allow all the time” so arrivals and departures are noticed even while Dana is closed."
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                explainBackground = false
-                if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-            }) { Text("Continue") }
-        },
-        dismissButton = { TextButton(onClick = { explainBackground = false }) { Text("Not now") } }
-    )
 }
 
 /** "Wake from sleep data": Health Connect's sleep sessions, with what Health Connect still needs. */

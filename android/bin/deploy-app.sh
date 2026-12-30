@@ -164,6 +164,9 @@ if [[ -n "$WATCH_IP" ]]; then
     echo "  adb -s $WATCH_IP uninstall io.github.ronganam.dana" >&2
     exit 1
   }
+  # "Display over other apps": without it Android keeps the gate button and "Get off next" from opening
+  # over the watch face (docs/wear.md, "Opening over the watch face").
+  adb -s "$WATCH_IP" shell appops set io.github.ronganam.dana SYSTEM_ALERT_WINDOW allow || true
   # Compile the baseline profile now: a sideloaded app otherwise runs
   # interpreted/JIT until the watch's idle dexopt reaches it (see AGENTS.md
   # "Watch assistant performance").

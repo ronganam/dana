@@ -12,9 +12,11 @@ import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.WearPaths
 import io.github.ronganam.dana.protocol.WatchAlert
 import io.github.ronganam.dana.protocol.WatchApproval
+import io.github.ronganam.dana.protocol.WatchGate
 import io.github.ronganam.dana.protocol.WearTaskItem
 import io.github.ronganam.dana.wear.alert.WatchAlerts
 import io.github.ronganam.dana.wear.cards.SnapshotStore
+import io.github.ronganam.dana.wear.gate.WatchGates
 import io.github.ronganam.dana.wear.live.ApprovalAlert
 import io.github.ronganam.dana.wear.live.WatchWaiting
 
@@ -28,6 +30,7 @@ import io.github.ronganam.dana.wear.live.WatchWaiting
  *
  * `asked_b64` (a `WatchApproval`) is a request that waits for an OK, as the phone tells it;
  * `alert_b64` (a `WatchAlert`) an alert that must not be missed (without `until`: it is over).
+ * `gate_b64` (a `WatchGate`) the gate button (without `until`: it is over).
  * `snapshot_b64` (a `DanaSnapshot`) is everything the phone keeps on the watch.
  * `tasks_b64` stands in for the phone's [WearPaths.GET_TASKS] answer (Done
  * and Snooze then act on that list); `reply_b64` is handed to the assistant
@@ -70,6 +73,7 @@ class DebugSampleReceiver : BroadcastReceiver() {
         intent.getStringExtra("tasks_b64")?.let { DebugSamples.setTasks(app, if (it == "off") null else text(it)) }
         intent.getStringExtra("asked_b64")?.let { WatchApproval.decode(text(it))?.let { a -> ApprovalAlert.asked(app, a) } }
         intent.getStringExtra("alert_b64")?.let { WatchAlert.decode(text(it))?.let { a -> if (a.until == 0L) WatchAlerts.over(app, a.id) else WatchAlerts.ring(app, a) } }
+        intent.getStringExtra("gate_b64")?.let { WatchGate.decode(text(it))?.let { g -> if (g.until == 0L) WatchGates.over(app, g.id) else WatchGates.said(app, g) } }
         intent.getStringExtra("snapshot_b64")?.let { DanaSnapshot.decode(text(it))?.let { s -> SnapshotStore.save(app, s); WatchWaiting.onSnapshot(app, s) } }
         intent.getStringExtra("reply_b64")?.let { DebugSamples.sendReply(text(it)) }
         Log.i("DebugSamples", "tasks=${DebugSamples.tasks(app)?.size ?: "off"}")

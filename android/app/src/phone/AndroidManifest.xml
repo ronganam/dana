@@ -27,6 +27,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- The gate button on the watch: the car's place during a ride (data/signals/GateWatch.kt) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Signals → "Detect driving": Activity Recognition transitions (data/signals/Driving.kt);
          Play services' own permission before Android 10. -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
@@ -171,6 +173,10 @@
             android:name=".data.signals.DrivingReceiver"
             android:exported="false" />
 
+        <service
+            android:name=".data.signals.GateRideService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
         <!-- Why Dana reads sleep: Health Connect shows it from its permission screen and won't ask
              without it (Android 13 and older: the action; 14+: the alias below). -->
         <activity

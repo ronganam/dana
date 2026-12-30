@@ -1,6 +1,9 @@
 package io.github.ronganam.dana.ui.viewmodels
 
 import android.content.Context
+import io.github.ronganam.dana.data.gate.GateChoice
+import io.github.ronganam.dana.data.gate.GateSettings
+import io.github.ronganam.dana.data.models.HaEntity
 import io.github.ronganam.dana.data.signals.BluetoothChoice
 import io.github.ronganam.dana.data.signals.PhoneSignalStatus
 import io.github.ronganam.dana.data.signals.PhoneSignals
@@ -66,6 +69,30 @@ class SignalsController(private val ctx: ControllerContext, private val appConte
     fun setCar(on: Boolean) { PhoneSignals.setCar(appContext, on); refreshPhone() }
 
     fun setDriving(on: Boolean) { PhoneSignals.setDriving(appContext, on); refreshPhone() }
+
+    private val _gates = MutableStateFlow<List<HaEntity>?>(null)
+    /** The covers in Home Assistant, gates and garage doors first; null before they were read. */
+    val gates: StateFlow<List<HaEntity>?> = _gates.asStateFlow()
+
+    /** "Gate button on the watch": the only gate or garage door there is chosen by itself. */
+    fun setGateButton(on: Boolean) {
+        PhoneSignals.setGateButton(appContext, on)
+        refreshPhone()
+        if (on && GateSettings.gate(appContext) == null) loadGates { covers -> covers.singleOrNull { it.isWayIn }?.let(::setGate) }
+    }
+
+    fun loadGates(then: (List<HaEntity>) -> Unit = {}) = ctx.action("Couldn't read Home Assistant") {
+        val covers = ctx.api.home.states(listOf("cover")).sortedByDescending { it.isWayIn }
+        _gates.value = covers
+        then(covers)
+        true
+    }
+
+    fun setGate(cover: HaEntity) { GateSettings.setGate(appContext, GateChoice(cover.entityId, cover.name)); refreshPhone() }
+
+    fun setGateDistance(m: Int) { GateSettings.setDistanceM(appContext, m); refreshPhone() }
+
+    private val HaEntity.isWayIn: Boolean get() = deviceClass in listOf("gate", "garage", "garage_door")
 
     fun setSleep(on: Boolean) { PhoneSignals.setSleep(appContext, on); refreshPhone() }
 

@@ -17,6 +17,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import io.github.ronganam.dana.data.gate.GateSettings
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * (`data/wake/UnlockWatcher`), screen time ([ScreenTime]), the car
  * ([CarSignals], driving detection: [Driving]), places ([Places]) and sleep
  * from Health Connect ([HealthSleep]). No foreground service and no
- * continuous location: system broadcasts the app is woken for, geofences and
+ * continuous location (but for a ride with the gate button on: [GateWatch]): system broadcasts the app is woken for, geofences and
  * activity transitions Google Play services watches, and one periodic
  * [SignalsWorker] run (every 15 min with screen time on, else hourly).
  */
@@ -69,7 +70,7 @@ object PhoneSignals {
 
     /** The user's zones changed (the `zones_changed` phone event): register the geofences again. */
     fun zonesChanged(context: Context) {
-        if (SignalSettings.places(context)) runPlaces(context, full = false, policy = ExistingWorkPolicy.REPLACE)
+        if (SignalSettings.places(context) || GateSettings.on(context)) runPlaces(context, full = false, policy = ExistingWorkPolicy.REPLACE)
     }
 
     /** The app came to the foreground: Health Connect answers a read then even without the background permission. */
@@ -98,6 +99,9 @@ object PhoneSignals {
             fences = SignalSettings.fences(context).size,
             driving = SignalSettings.driving(context),
             activityAllowed = Driving.allowed(context),
+            gateButton = GateSettings.on(context),
+            gate = GateSettings.gate(context)?.name,
+            gateDistanceM = GateSettings.distanceM(context),
             sleep = SignalSettings.sleep(context),
             healthConnect = health,
             sleepAllowed = access.sleep,
@@ -124,6 +128,13 @@ object PhoneSignals {
         SignalSettings.setDriving(context, on)
         if (!on) SignalSettings.clearCarState(context, CarVia.ACTIVITY)
         Driving.sync(context)
+    }
+
+    /** "Gate button on the watch" (needs the car switch and location all the time): from the next ride. */
+    fun setGateButton(context: Context, on: Boolean) {
+        GateSettings.setOn(context, on)
+        if (on) runPlaces(context, full = false, policy = ExistingWorkPolicy.REPLACE) // reads where home is
+        else GateWatch.turnedOff(context)
     }
 
     /** "Wake from sleep data": the sessions written from now on are read. */

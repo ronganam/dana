@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.data.wear
 
+import io.github.ronganam.dana.data.gate.GateButton
 import io.github.ronganam.dana.data.network.TaskSnooze
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.protocol.ReminderHandled
@@ -12,6 +13,7 @@ import io.github.ronganam.dana.protocol.TaskActionReply
 import io.github.ronganam.dana.protocol.TaskStatusRequest
 import io.github.ronganam.dana.protocol.WatchAlert
 import io.github.ronganam.dana.protocol.WatchAnswer
+import io.github.ronganam.dana.protocol.WatchGate
 import io.github.ronganam.dana.protocol.WearApprovalPrompt
 import io.github.ronganam.dana.protocol.WearConversationList
 import io.github.ronganam.dana.protocol.WearConversationRef
@@ -482,6 +484,10 @@ class WearMessageListenerService : WearableListenerService() {
             }
             WearPaths.VOICE_STOP -> {
                 stopVoiceWebSocket()
+                return
+            }
+            WearPaths.GATE_OPEN -> {
+                WatchGate.decode(String(data))?.let { GateButton.pressed(applicationContext, it.id) }
                 return
             }
             WearPaths.ALERT_HANDLED_ON_WATCH -> {

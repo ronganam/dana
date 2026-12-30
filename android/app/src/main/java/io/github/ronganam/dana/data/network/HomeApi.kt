@@ -62,7 +62,8 @@ private data class EntityWire(
             entityId = id, name = name ?: id, domain = domain ?: id.substringBefore('.'), state = state ?: "unavailable",
             brightness = num("brightness")?.toInt(), unit = attributes.text("unit_of_measurement"),
             temperature = num("temperature"), currentTemperature = num("current_temperature"),
-            position = num("current_position")?.toInt(), mediaTitle = attributes.text("media_title")
+            position = num("current_position")?.toInt(), mediaTitle = attributes.text("media_title"),
+            deviceClass = attributes.text("device_class")
         )
     }
 }

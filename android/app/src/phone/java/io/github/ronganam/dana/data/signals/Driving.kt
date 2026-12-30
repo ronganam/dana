@@ -75,6 +75,7 @@ object Driving {
             return
         }
         SignalSettings.setCarState(app, CarVia.ACTIVITY, enter)
+        GateWatch.onCar(app, enter, CarVia.ACTIVITY)
         Log.i(TAG, "Car ${if (enter) "enter" else "leave"} via activity")
         SignalSync.add(app, listOf(SignalEvent.Car(enter, at, CarVia.ACTIVITY)), now = true)
     }

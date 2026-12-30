@@ -112,7 +112,7 @@ CI (`../.github/workflows/ci.yml`, the `android` job, on changes under `android/
 
 | Doc | Read before touching |
 |---|---|
-| `docs/phone.md` | Pairing (first run, the `dana://pair` link, Settings → Unpair / Pair again), main screen (shell, the Day, thread, Reminders list / board / editor, day view), chat stream / voice, offline queues, reminders + alarm screen, call recordings + Debrief, foldable sizes, Signals (unlocks, screen time, car, driving, geofences, sleep, the Signals page) |
+| `docs/phone.md` | Pairing (first run, the `dana://pair` link, Settings → Unpair / Pair again), main screen (shell, the Day, thread, Reminders list / board / editor, day view), chat stream / voice, offline queues, reminders + alarm screen, call recordings + Debrief, foldable sizes, Signals (unlocks, screen time, car, driving, the gate button, geofences, sleep, the Signals page) |
 | `../server/docs/day.md` | The day (`/api/now`'s `line`): what each surface shows of it. Read by `ui/screens/day/` (phone, the assistant sheet's `AssistantNow`), `car/CarModels`, `data/wear/WatchLiveBridge` → the watch's idle screen and Today tile, `tv/TvDay`; contract test `DayContractTest` (reads `day_web.json`) |
 | `../server/docs/speak.md` | What Dana says unasked (`data.say` on a `notify` push): `push/Says.kt` makes its answers the notification's buttons and posts them to `POST /api/says/{id}` (kept and sent later when the server is away); test `SaysTest` (reads `say_push_web.json`) |
 | `../server/docs/screens.md` | Add-on screens (among the Library's rows): the server-described screens the phone draws (`ui/screens/addons/`, `AddonScreensController`, `data/screens/`), their contract test (`AddonScreensTest`, reads `screens_web.json`) |
@@ -124,7 +124,7 @@ CI (`../.github/workflows/ci.yml`, the `android` job, on changes under `android/
 | `docs/notifications.md` | Messages, direct push (UnifiedPush / FCM, Settings → Push), urgent alerts, suggestion pop-up, buttons, snooze |
 | `docs/people.md` | Caller card, People, briefing / meeting pushes; what Dana suggests (`IdeasController`, `push/Ideas.kt`) |
 | `docs/widgets.md` | Home-screen widgets: Now, Your day, Needs you, Coming up, Keep an answer, Ask, People, Shopping; how they stay right about the time, sending from the home screen, the debug preview |
-| `docs/wear.md` | Watch app: the Day, reminders done on the wrist (outbox), pairing (its own device, through the phone or a typed code), performance rules, hands-free turns, phone bridge, alarm, tiles / complications, live activities, approvals, spoken replies, phone hand-off, the Shopping screen (and its debug fake phone) |
+| `docs/wear.md` | Watch app: the Day, reminders done on the wrist (outbox), pairing (its own device, through the phone or a typed code), performance rules, hands-free turns, phone bridge, alarm, the gate button, opening over the watch face, tiles / complications, live activities, approvals, spoken replies, phone hand-off, the Shopping screen (and its debug fake phone) |
 | `docs/watch-face.md` | The Dana watch face: what each part shows and opens, the `agenda` in the snapshot, timelines, the slots, trying it on an emulator |
 | `docs/car.md` | Android Auto app (`DanaCarService`: Drive, People, Home, talking by voice), reminders while driving (`CarReminders`), the start of a drive (`CarBrief`), the "Dana" conversation notification (`DanaConversation`), Unknown sources & DHU testing |
 | `docs/kiosk.md` | Wall-tablet kiosk, wake word, voice turn tuning |

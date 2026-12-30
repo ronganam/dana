@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- "Display over other apps": what lets the gate button and "Get off next" open over the watch face from the
+         background (docs/wear.md, "Opening over the watch face"). Dana draws no overlay. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <uses-feature android:name="android.hardware.type.watch" />
 
     <!-- The Shopping screen's Add asks the watch's speech input; ReplySpeaker binds the system TTS engine. -->
@@ -290,6 +294,20 @@
             android:turnScreenOn="true" />
         <receiver
             android:name=".alert.WatchAlertReceiver"
+            android:exported="false" />
+
+        <!-- The gate button: the whole screen, and the same button on its notification -->
+        <activity
+            android:name=".gate.GateActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity="io.github.ronganam.dana.gate"
+            android:theme="@android:style/Theme.DeviceDefault"
+            android:turnScreenOn="true" />
+        <receiver
+            android:name=".gate.GatePressReceiver"
             android:exported="false" />
 
         <!-- The yes and no on the notification of a request that waits for an OK -->

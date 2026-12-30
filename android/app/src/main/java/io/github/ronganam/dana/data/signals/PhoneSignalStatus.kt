@@ -27,6 +27,10 @@ data class PhoneSignalStatus(
     val driving: Boolean,
     /** Activity Recognition is allowed (Physical activity on Android 10+). */
     val activityAllowed: Boolean,
+    /** "Gate button on the watch" is on, the gate it opens (its name, null when none is chosen) and from how far it shows. */
+    val gateButton: Boolean,
+    val gate: String?,
+    val gateDistanceM: Int,
     /** "Place reminders" is on. */
     val places: Boolean,
     val location: LocationAccess,
