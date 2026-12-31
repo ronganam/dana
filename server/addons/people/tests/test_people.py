@@ -67,7 +67,7 @@ from core.auth import setup_auth
 from core import briefing, briefing_api, clock, context_chats, wake, wake_window
 from addons.essentials import weather as open_meteo
 from addons.phone import api as phone_api, push as phone_push, signals as phone_signals
-from addons.people import api as people_api, briefs as people_briefs, cadence, detail, linking, merge
+from addons.people import activity, api as people_api, briefs as people_briefs, cadence, detail, linking, merge
 from addons.people import store as people_store, values as people_values
 from core.db import get_db_connection
 from core.addons import helpers, registry
@@ -358,6 +358,27 @@ async def main():
           and people_store.resolve(OWNER, "+972501112222") == gal and people_store.resolve(OWNER, "Gall") == gal)
     check("mentions: whole-word names in event titles", people_store.mentioned_in(OWNER, "Dinner with Gal at 8") == [gal]
           and people_store.mentioned_in(OWNER, "Galbert's party") == [])
+    # What they wrote: once each, though the shade repeats it and WhatsApp's account tells it too.
+    kim = people_store.create_person(OWNER, "Kim Example")["id"]
+    rows = [("k1", "phone", 50, "hi", ["hi"]), ("k2", "phone", 40, "hi\nfree?", ["free?"]), ("k3", "phone", 39, "hi\nfree?", []),
+            ("k4", "whatsapp", 39.5, "free?", ["free?"])]
+    for nid, source, hours, text, new in rows:
+        add_note(nid, "Kim Example", text, hours=hours)
+        with get_db_connection() as conn:
+            conn.execute("UPDATE notifications SET source = ?, messages = ? WHERE id = ?",
+                         (source, json.dumps([{"ts": 0, "sender": "Kim Example", "text": x} for x in new]), nid))
+            conn.commit()
+    linking.link_pending(OWNER)
+    with get_db_connection() as conn:
+        # k2 and k4 are half an hour apart: two messages. Then a minute apart: the same one.
+        apart = activity.message_stats(conn, OWNER, kim, "")["n"]
+        conn.execute("UPDATE notifications SET posted_at = (SELECT posted_at FROM notifications WHERE id = 'k2') WHERE id = 'k4'")
+        conn.commit()
+        check("messages: each counted and quoted once", (apart, activity.message_stats(conn, OWNER, kim, "")["n"]) == (3, 2)
+              and [m["text"] for m in activity.recent_messages(conn, OWNER, kim)] == ["free?", "hi"], activity.recent_messages(conn, OWNER, kim))
+        conn.execute("DELETE FROM notifications WHERE id IN ('k1', 'k2', 'k3', 'k4')")
+        conn.commit()
+    people_store.delete_person(OWNER, kim)
     dup = people_store.create_person(OWNER, "Gal Levi", phones=["054-999-8888"])
     add_note("n-dup", "Gal Levi", "on my way")
     linking.link_pending(OWNER)

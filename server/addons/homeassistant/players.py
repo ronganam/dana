@@ -77,6 +77,7 @@ class Player:
     platform: str = ""
     device_id: str = ""
     apps: List[App] = field(default_factory=list)
+    since: str = ""  # when Home Assistant last saw ``state`` change
 
     def can(self, feature: int) -> bool:
         return bool(self.features & feature)
@@ -130,7 +131,7 @@ def _player(s: Dict[str, Any]) -> Player:
         source=str(a.get("source") or ""), app=str(a.get("app_name") or ""), app_id=str(a.get("app_id") or ""),
         volume=float(vol) if isinstance(vol, (int, float)) else None,
         muted=a.get("is_volume_muted") if isinstance(a.get("is_volume_muted"), bool) else None,
-        title=str(a.get("media_title") or ""), device_class=str(a.get("device_class") or ""))
+        title=str(a.get("media_title") or ""), device_class=str(a.get("device_class") or ""), since=str(s.get("last_changed") or ""))
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +260,19 @@ def siblings(players: Sequence[Player], chosen: Player) -> List[Player]:
                        and p.device_id == chosen.device_id]
 
 
+def adb_of(players: Sequence[Player], chosen: Player) -> Optional[Player]:
+    """The same TV over ADB, which Home Assistant has as another device: ``media_player.x_adb`` beside ``media_player.x``."""
+    if chosen.adb:
+        return chosen
+    return next((p for p in players if p.adb and p.available and (p.device_id and p.device_id == chosen.device_id
+                                                                 or p.entity_id == f"{chosen.entity_id}_adb")), None)
+
+
+def shows(p: Player, app_id: str) -> bool:
+    """``app_id`` is in front on the player."""
+    return not p.off and p.app_id == app_id
+
+
 def pick(players: Sequence[Player], target: Optional[str], default: Optional[str]) -> Union[Player, str]:
     """The player ``target`` names (an entity id or its name), else the ``default`` setting,
     else the one TV; an error to return when none fits."""
@@ -290,6 +304,7 @@ class Plan:
     service: str
     data: Dict[str, Any]
     did: str
+    package: str = ""  # the Android app it opens: what the TV shows once it did
     search: str = ""  # a title to find first (media_player.search_media), then play what it returns
 
 
@@ -335,15 +350,16 @@ def plan_open(players: Sequence[Player], what: str, app: Optional[str] = None) -
         if listed:
             p, a = listed
             return Plan(p, "media_player", "play_media",
-                        {"media_content_id": a.content_id, "media_content_type": a.content_type}, f"opened {a.title}")
+                        {"media_content_id": a.content_id, "media_content_type": a.content_type}, f"opened {a.title}",
+                        package=a.content_id if PACKAGE_RE.match(a.content_id) else "")
         if PACKAGE_RE.match(what):
             media = next((p for p in players if p.can(PLAY_MEDIA) and not p.adb), None)
             if media:
                 return Plan(media, "media_player", "play_media",
-                            {"media_content_id": what, "media_content_type": "app"}, f"opened {what}")
+                            {"media_content_id": what, "media_content_type": "app"}, f"opened {what}", package=what)
             adb = next((p for p in players if p.adb), None)
             if adb:
-                return Plan(adb, "media_player", "select_source", {"source": what}, f"opened {what}")
+                return Plan(adb, "media_player", "select_source", {"source": what}, f"opened {what}", package=what)
     searcher = next((p for p in players if p.can(SEARCH_MEDIA)), None)
     if searcher:
         return Plan(searcher, "media_player", "search_media", {"search_query": what},

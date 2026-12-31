@@ -245,7 +245,31 @@ def row_by_key(key):
                                  (key,)).fetchone())
 
 
+def test_chat_messages():
+    """A chat's notification repeats its unread messages: each row keeps only what it brought."""
+    now = int(clock.now().timestamp() * 1000)
+
+    def shade(key, *said, timed=True):
+        kw = {"messages": [{"at": now + i, "sender": "Noa", "text": t, "mine": False} for i, t in said]} if timed else {}
+        out = ingest.ingest(OWNER, [{**note(key, "\n".join(t for _, t in said), title="Noa", sender="Noa", package="com.example.chat"),
+                                     "posted_at": now + said[-1][0], **kw}])
+        return [[m["text"] for m in json.loads(row(i)["messages"])] for i in out["ids"]]
+
+    for timed in (True, False):
+        k = f"chat-{timed}"
+        got = [shade(k, (1, f"hi {timed}"), timed=timed), shade(k, (1, f"hi {timed}"), (2, "ok"), timed=timed),
+               shade(k, (1, f"hi {timed}"), (2, "ok"), (3, "there?"), timed=timed)]
+        check(f"chat: each row brings its new message only (times sent: {timed})", got == [[[f"hi {timed}"]], [["ok"]], [["there?"]]], got)
+    check("chat: the same word written again later is a new message", [shade("chat-again", (10, "ok then")), shade("chat-again", (20, "ok then"))]
+          == [[["ok then"]], [["ok then"]]])
+    check("chat: the same notification posted again is none", shade("chat-again", (20, "ok then")) == [])
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM notifications WHERE package = 'com.example.chat'")
+        conn.commit()
+
+
 async def main():
+    test_chat_messages()
     # --- truth table (no network) ---
     d = triage.decide(answers_for("SALE"))
     check("decide: promotion → dismiss", d["bucket"] == "dismiss", d)

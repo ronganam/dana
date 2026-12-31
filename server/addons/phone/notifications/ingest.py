@@ -5,7 +5,8 @@ The Android ``NotificationListenerService`` batches what the phone shows
 (minus denied apps, OTPs redacted) to ``POST /api/notifications/batch``
 together with removals from the shade (``{key, reason}``); everything is
 stored for the user whose token sent it. The same content on two people's
-phones is two rows, one each. Each new row is emitted as
+phones is two rows, one each. A chat's row keeps which messages it brought
+(:mod:`.messages`), and the same words written again are a new row. Each new row is emitted as
 ``phone.notification.received`` (``phone.email.received`` from an email app;
 addons/phone/event_types.py); a WhatsApp voice note's transcript that came
 first is put on its row (:mod:`.voice`). A notification the user opened or
@@ -27,7 +28,7 @@ from core.db import connection
 from core.text import redact_otp as redact
 from core.users import User
 from addons.phone import event_types
-from addons.phone.notifications import voice
+from addons.phone.notifications import messages, voice
 from addons.phone.notifications.whatsapp import PACKAGES as WHATSAPP_PACKAGES
 from addons.phone.notifications.values import ESCALATION_PREFIX, MAX_BATCH, posted_iso, s
 
@@ -72,6 +73,8 @@ def normalize_item(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "channel": s(raw.get("channel"), 200) or None,
         "posted_at": posted_iso(raw.get("posted_at")),
         "actions": _actions(raw.get("actions")),
+        "chat_key": s(raw.get("chat_key"), 200),
+        "told": messages.clean(raw.get("messages")),
     }
     n["content_hash"] = content_hash(n)
     return n
@@ -86,6 +89,25 @@ def _actions(raw) -> Optional[str]:
         if isinstance(a, dict) and s(a.get("title"), 60):
             out.append({"title": s(a.get("title"), 60), "reply": bool(a.get("reply"))})
     return json.dumps(out, ensure_ascii=False) if out else None
+
+
+def _earlier(conn: sqlite3.Connection, user: User, n: Dict[str, Any]) -> List[sqlite3.Row]:
+    """The last rows of the shade entry ``n`` is a new version of, newest first."""
+    if not n["device_key"]:
+        return []
+    return conn.execute("SELECT text, messages, status, removed_at FROM notifications WHERE user_id = ? AND device_key = ? AND package = ? "
+                        "AND source = 'phone' ORDER BY posted_at DESC, rowid DESC LIMIT 20",
+                        (user.id, n["device_key"], n["package"])).fetchall()
+
+
+def _written_again(n: Dict[str, Any], earlier: List[sqlite3.Row]) -> bool:
+    """A chat's notification with words a stored row has already is a new message all the same: the phone says it was
+    written later, or (an app that does not say) the chat was cleared before this was posted."""
+    if any(m["ts"] for m in n["told"]) and any(m.get("ts") for r in earlier for m in messages.loads(r["messages"]) or []):
+        return bool(messages.brought(n, n["told"], earlier))
+    if not n["sender"] or not earlier or earlier[0]["status"] == "active" or not earlier[0]["removed_at"]:
+        return False
+    return datetime.datetime.fromisoformat(n["posted_at"]) > datetime.datetime.fromisoformat(posted_iso(earlier[0]["removed_at"]))
 
 
 def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[str, Any]] = ()) -> Dict[str, Any]:
@@ -106,6 +128,10 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
                 named.add(n["package"])
                 conn.execute("UPDATE notifications SET app_name = ? WHERE package = ? AND app_name = package "
                              "AND user_id = ?", (n["app_name"], n["package"], user.id))
+            earlier = _earlier(conn, user, n) if n["sender"] else []
+            again = _written_again(n, earlier)
+            if again:
+                n["content_hash"] = hashlib.sha256(f"{n['content_hash']}\x1f{n['posted_at']}".encode()).hexdigest()
             existing = conn.execute("SELECT id, device_key FROM notifications WHERE content_hash = ? AND user_id = ?",
                                     (n["content_hash"], user.id)).fetchone()
             if existing:
@@ -119,6 +145,10 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
                     conn.execute("UPDATE notifications SET actions = ? WHERE id = ?", (n["actions"], existing["id"]))
                 continue
             nid = str(uuid.uuid4())
+            found = messages.brought(n, n["told"], earlier) if n["sender"] else None
+            if again and not found:  # the very same words, by an app that does not say when
+                found = [{"ts": 0, "sender": n["sender"], "text": n["text"]}]
+            n["messages"] = None if found is None else json.dumps(found, ensure_ascii=False)
             if n["device_key"]:
                 # Same shade entry with new content (a chat getting another
                 # message): the older version leaves the Inbox but is kept.
@@ -128,17 +158,18 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
                     "AND user_id = ?", (n["posted_at"], n["device_key"], n["package"], user.id))
             conn.execute(
                 """INSERT INTO notifications (id, user_id, device_key, package, app_name, title, text, sub_text, sender,
-                       conversation, is_group, android_category, channel, posted_at, content_hash, actions)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       conversation, is_group, android_category, channel, posted_at, content_hash, actions, messages, chat_key)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (nid, user.id, n["device_key"], n["package"], n["app_name"], n["title"], n["text"], n["sub_text"],
                  n["sender"], n["conversation"], n["is_group"], n["android_category"], n["channel"],
-                 n["posted_at"], n["content_hash"], n["actions"]),
+                 n["posted_at"], n["content_hash"], n["actions"], n["messages"], n["chat_key"]),
             )
             new_ids.append(nid)
             new_rows.append({**n, "id": nid})
         cleared = _apply_removals(conn, user, removed or [])
         conn.commit()
-    event_types.announce_notifications(user, new_rows)
+    # A chat's notification posted again with nothing new in it (a reply from the shade, an edit) is no news.
+    event_types.announce_notifications(user, [r for r in new_rows if r["messages"] != "[]"])
     voice.attach_pending(user, [r["id"] for r in new_rows if r["package"] in WHATSAPP_PACKAGES and not r["is_group"]])
     return {"accepted": len(new_ids), "duplicates": duplicates, "dropped": dropped,
             "removed": cleared, "ids": new_ids}

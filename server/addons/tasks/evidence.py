@@ -40,10 +40,11 @@ import datetime
 import json
 import logging
 import uuid
-from typing import Any, Dict, List, Mapping, Optional, Sequence, TypedDict
+from collections import deque
+from typing import Any, Deque, Dict, List, Mapping, Optional, Sequence, TypedDict
 
 from core import cards, clock, notify, speak, undoable, users
-from core.addons import helpers
+from core.addons import helpers, registry
 from core.db import connection
 from core.users import User
 from addons.tasks import links, matching, service
@@ -76,6 +77,9 @@ SUMMARY_CHARS = 300
 # user id → the events waiting for the next batched check, and the task that will run it.
 _pending: Dict[str, List[Dict[str, Any]]] = {}
 _timers: Dict[str, "asyncio.Task[None]"] = {}
+# user id → what they wrote lately, for the promises of a call that is not understood yet.
+_own: Dict[str, Deque[Dict[str, Any]]] = {}
+OWN_KEPT = 30
 
 
 class Outcome(TypedDict):
@@ -245,8 +249,31 @@ def _clean(items: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def promises(user: User) -> List[Dict[str, Any]]:
+    """What ``user`` said on calls they would do (the phone add-on's; none without it)."""
+    return [p for h in registry.providers("open_promises", user) for p in h.func(user)]
+
+
+def _promise(user: User, item: Mapping[str, Any], m: matching.Match, promise: Mapping[str, Any]) -> None:
+    """Act on one item the model says is about a promise: it closes, or asks "done?"."""
+    happened, said = cards.parse_local(item["at"]), helpers.parse_time(promise["created_at"])
+    state = decide(m.about, m.done, before_task=bool(happened and said and happened < said), by=item["by"])
+    if state in (COMPLETED, PROPOSED):
+        for hook in registry.providers("promise_kept", user):
+            hook.func(user, promise["id"], state == COMPLETED, m.why)
+        logger.info(f"Promise {promise['id']} of user {user.id}: {state} (about {m.about:.2f}, done {m.done:.2f})")
+
+
+async def recheck_promises(user: User, since: datetime.datetime) -> None:
+    """What ``user`` wrote since ``since`` against the promises alone: a call is understood minutes after it ended."""
+    since = since if since.tzinfo else since.replace(tzinfo=clock.get_timezone())
+    items = [i for i in _own.get(user.id, ()) if (cards.parse_local(i["at"]) or since) >= since]
+    if items:
+        await check(user, items, tasks_too=False)
+
+
 async def check(user: User, items: Sequence[Mapping[str, Any]], *,
-                only_task: Optional[str] = None) -> Dict[str, Outcome]:
+                only_task: Optional[str] = None, tasks_too: bool = True) -> Dict[str, Outcome]:
     """Check things that happened to ``user`` (``{key, text, source, at, ref_type, ref_id}``)
     against their open tasks (``only_task``: against that task alone) and act on each (the table
     in the module's docstring). Returns key → :class:`Outcome` for the items that got a row."""
@@ -255,9 +282,13 @@ async def check(user: User, items: Sequence[Mapping[str, Any]], *,
     with users.acting_as(user):
         if not asked or not service.has_tasks(user):
             return out
-        matches = await matching.match(user, list(asked.values()), only_task=only_task)
+        said = {} if only_task else {p["id"]: p for p in promises(user)}
+        matches = await matching.match(user, list(asked.values()), only_task=only_task, promises=list(said.values()), tasks_too=tasks_too)
         for key, m in matches.items():
             try:
+                if m.task_id in said:
+                    _promise(user, asked[key], m, said[m.task_id])
+                    continue
                 outcome = await _apply(user, asked[key], m)
             except Exception as e:
                 logger.warning(f"Evidence {key} about task {m.task_id} of user {user.id} failed: {e}", exc_info=True)
@@ -360,7 +391,11 @@ def still_marked(user: User, task_id: str) -> bool:
 def offer(user: User, item: Mapping[str, Any]) -> bool:
     """Queue one thing that happened to ``user`` for their next batched :func:`check` (in
     :data:`BATCH_SECONDS`). False, and nothing queued, when they have no open task or no text."""
-    if not str(item.get("text") or "").strip() or not service.has_tasks(user) or not matching.has_open_tasks(user):
+    if not str(item.get("text") or "").strip() or not service.has_tasks(user):
+        return False
+    if item.get("by") == YOU:
+        _own.setdefault(user.id, deque(maxlen=OWN_KEPT)).append(dict(item))
+    if not matching.has_open_tasks(user) and not promises(user):
         return False
     _pending.setdefault(user.id, []).append(dict(item))
     timer = _timers.get(user.id)

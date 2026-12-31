@@ -970,7 +970,11 @@ with its id and type; an Android package → `play_media` (`app`), else
 (`return_response`) then `play_media` of the first playable result where a
 player searches, or with `app` an ADB `SEARCH` intent to that app's package
 (the query one quoted shell word); with `app` and nothing that searches it
-opens the app and says so. Nothing fits → an error with the group's sources
+opens the app and says so. Home Assistant answers "fine" also when its
+connection to the TV is dead (it drops the entity, connects again, and the
+command is lost), so that is watched for and sent once more; an app that is
+still not in front is opened over the same TV's ADB player (same device, or
+`media_player.x_adb` beside `media_player.x`). Nothing fits → an error with the group's sources
 and apps and the hint to pass the title's link. It then reads the group back
 until something changed (8 s at most) and says what the TV shows. The only
 integration-specific service is `androidtv.adb_command`, offered where the

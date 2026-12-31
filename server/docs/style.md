@@ -115,9 +115,9 @@ sentence when no chat or several match. Mail also gives `address`, where an answ
 with a mail's id (a message's `id`) as `to`, it is that id, the conversation is the one it is in, and `name` is whom an
 answer goes to, with its address.
 
-`chat_of_message` (`source=`: `telegram`): `async def f(user, name, text, at) -> {chat_id, message_id} | {from_dana: True} | None`: where
+`chat_of_message` (`source=`: `telegram`): `async def f(user, name, text, at, chat_id="") -> {chat_id, message_id} | {from_dana: True} | None`: where
 a message that only a phone's notification showed was written. By those very words, written within 5 minutes of it by somebody of
-that name; never by the name alone, and None when two chats fit. `from_dana`: it is Dana's own bot.
+that name; never by the name alone, and None when two chats fit. With the chat known already (`chat_id`): the last thing they wrote there then. `from_dana`: it is Dana's own bot.
 
 **Sending.** `send_text` (`source=` the channel: `whatsapp`, `telegram`, `gmail`): `async def f(user, to_key, text, *,
 reply_to="") -> str`, the sent message's id ("" when the app names none); `ValueError` in plain words when it was not

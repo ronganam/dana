@@ -21,8 +21,8 @@ def message_key(message_id: Any) -> str:
 
 def chat_of(n: Mapping[str, Any]) -> Dict[str, str]:
     """Where an answer to the notification ``n`` goes: ``{channel, chat_id, message_id}``, all "" for a group and for the
-    phone's own notification (it names no chat, and none is guessed from a name), unless the message was found in the
-    user's own account of that app (``chat_channel``: addons/phone/found_chat.py)."""
+    phone's own notification (none is guessed from a name), unless the user's own account of that app has the chat
+    (``chat_channel``: addons/phone/found_chat.py)."""
     channel, chat_id = str(n.get("chat_channel") or n.get("source") or ""), str(n.get("chat_id") or "").strip()
     if n.get("is_group") or channel not in CHANNELS or not chat_id or is_group(channel, chat_id):
         return {"channel": "", "chat_id": "", "message_id": ""}

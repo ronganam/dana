@@ -438,6 +438,21 @@ async def test_sources_and_users() -> None:
           registry.provider("task_evidence", ROBIN) is not None and registry.provider("task_evidence", ROBIN).addon == "tasks")
 
 
+async def test_promises() -> None:
+    """"I'll write to Avi" said on a call with Gal is kept by a message to Avi, also one written before the call was understood."""
+    clear(ROBIN)
+    from addons.phone import loops
+    call = {"id": "call-p", "contact": "Gal Example", "phone_number": "0500000301", "when": clock.now() - datetime.timedelta(minutes=30)}
+    loops.from_call(ROBIN, call, {"action_items": [{"text": "Write to Tamar about the desk", "owner": "me", "kind": "reply", "confidence": 0.9}]}, 0.6)
+    promise = evidence.promises(ROBIN)[0]
+    MODEL.say("The desk is yours", "Write to Tamar", about=0.95, done=0.95, why="wrote to Tamar")
+    wrote = {**thing("whatsapp:1", "You wrote to +972 50-000-0777: The desk is yours", "your WhatsApp message"), "by": evidence.YOU}
+    check("promise: what the user writes is compared, with no task open", evidence.offer(ROBIN, wrote))
+    evidence._pending.pop(ROBIN.id, None)
+    await evidence.recheck_promises(ROBIN, call["when"])
+    check("promise: kept by a message to somebody else than the call's", evidence.promises(ROBIN) == [], evidence.promises(ROBIN))
+
+
 async def main() -> None:
     test_decide()
     with patch.object(matching.llm, "complete_json", MODEL.complete_json), patch.object(core_notify, "send", fake_send):
@@ -445,6 +460,7 @@ async def main() -> None:
         await test_evidence()
         await test_tracked()
         await test_sources_and_users()
+        await test_promises()
         await events.drain()
 
 

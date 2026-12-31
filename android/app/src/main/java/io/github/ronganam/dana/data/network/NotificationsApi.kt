@@ -43,8 +43,16 @@ data class CapturedNotification(
     val channel: String = "",
     /** Epoch ms. */
     val postedAt: Long = 0,
-    val actions: List<NotificationButton> = emptyList()
+    val actions: List<NotificationButton> = emptyList(),
+    /** The chat's own id as its app gave it to Android (its shortcut); "" when it gave none. */
+    val chatKey: String = "",
+    /** A chat's messages still in the notification, oldest first. [text] is only how the last few of them read. */
+    val messages: List<CapturedMessage> = emptyList()
 )
+
+/** One message of a chat's notification: when it was written (epoch ms), by whom, and whether the user wrote it (a reply from the shade). */
+@Serializable
+data class CapturedMessage(val at: Long, val text: String, val sender: String = "", val mine: Boolean = false)
 
 /** One of a notification's buttons: its title and whether it takes typed text. */
 @Serializable

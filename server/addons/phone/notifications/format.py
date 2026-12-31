@@ -8,6 +8,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import cards, clock
+from addons.phone.notifications import messages
 from addons.phone.notifications.triage import NO, YES
 
 # "3 new messages", "(2) הודעות חדשות": a count, not content and not a sender.
@@ -159,12 +160,12 @@ def chat_block(conn, n: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     else:
         cond, val = "sender = ?", n["sender"]
     rows = conn.execute(
-        f"SELECT text FROM notifications WHERE user_id = ? AND package = ? AND {cond} AND posted_at >= ? "
+        f"SELECT text, messages, is_group FROM notifications WHERE user_id = ? AND package = ? AND {cond} AND posted_at >= ? "
         f"AND posted_at <= ? ORDER BY posted_at DESC LIMIT 6",
         (n["user_id"], n["package"], val, since.isoformat(timespec="seconds"), n.get("posted_at") or "")).fetchall()
     msgs: List[Dict[str, Any]] = []
     for r in reversed(rows):
-        for m in _chat_lines(r["text"] or ""):
+        for m in _chat_lines(messages.new_text(dict(r))):
             if not msgs or msgs[-1]["text"] != m["text"]:
                 msgs.append(m)
     if not msgs:

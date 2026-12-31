@@ -114,7 +114,8 @@ class DanaNotificationListener : NotificationListenerService() {
         } ?: return false
         AppIcons.remember(this, sbn)
         sbn.notification?.contentIntent?.let { pi -> synchronized(contentIntents) { contentIntents[sbn.key] = pi } }
-        val fingerprint = "${sbn.key}\u0000${item.title}\u0000${item.text}"
+        // With when its last message was written: the same word sent again is another message.
+        val fingerprint = "${sbn.key}\u0000${item.title}\u0000${item.text}\u0000${item.messages.lastOrNull()?.at ?: 0}"
         synchronized(recent) {
             if (recent.containsKey(fingerprint)) return false
             recent[fingerprint] = System.currentTimeMillis()

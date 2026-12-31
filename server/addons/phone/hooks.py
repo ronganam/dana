@@ -211,6 +211,26 @@ async def whatsapp_reaction(user: User, data: Dict[str, Any]) -> None:
     loops.on_own_reaction(user, str(data["message_id"]))
 
 
+@addon.provide("open_promises")
+def open_promises(user: User) -> List[Dict[str, Any]]:
+    """What ``user`` said on calls they would do (loops.promises)."""
+    return loops.promises(user)
+
+
+@addon.provide("promise_kept")
+def promise_kept(user: User, loop_id: str, sure: bool, why: str) -> bool:
+    return loops.promise_kept(user, loop_id, sure, why)
+
+
+@addon.provide("last_said", source="whatsapp")
+def last_said(user: User, chat_id: str) -> str:
+    """What the other side of a WhatsApp chat wrote last, as Dana heard it ("" when it did not)."""
+    with connection() as conn:
+        row = conn.execute("SELECT messages FROM notifications WHERE user_id = ? AND source = 'whatsapp' AND chat_id = ? AND is_group = 0 "
+                           "ORDER BY posted_at DESC LIMIT 1", (user.id, chat_id)).fetchone()
+    return "\n".join(m["text"] for m in cards.loads(row["messages"], []) or []) if row else ""
+
+
 def has_phone(user: User) -> bool:
     """Whether ``user`` has a phone registered for push (the push channel can reach them)."""
     return bool(push.devices(user))

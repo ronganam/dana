@@ -37,6 +37,8 @@ What closes them (the counter-events):
   user's own) closes their ``waiting_on_me`` loops (``closed_by='reply'``);
 - a call with that person closes ``waiting_on_me`` (``'call'``)
   (:func:`on_call`);
+- something the user did that shows a promise made on a call was kept, whoever it was about ("I'll write to Avi", then a
+  message to Avi): the add-on that notices reminders done compares it (:func:`promises`, :func:`promise_kept`);
 - for ``waiting_on_them``, a later call or message from that person only
   proposes "done?" (``proposal``), never closes it silently.
 
@@ -544,6 +546,28 @@ def close_one(user: User, loop_id: str, closed_by: str, now: Optional[datetime.d
     if done and row and row["shown_at"]:
         _emit(user, "phone.loop.closed", row)
     return bool(done)
+
+
+def promises(user: User) -> List[Dict[str, Any]]:
+    """What ``user`` said on a call they would do and is still open, as the add-on that notices things done
+    (``task_evidence``) compares it with what happens: who it is about is in its words, often not the one on the call."""
+    with connection() as conn:
+        rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND source = 'call' AND direction = 'waiting_on_me' "
+                            "AND state IN ('open', 'snoozed') ORDER BY opened_at DESC LIMIT 30", (user.id,)).fetchall()
+    return [{"id": r["id"], "title": r["title"], "due_date": r["deadline"], "created_at": r["opened_at"],
+             "description": f"Said on a call with {r['who']}" + (f": {r['detail']}" if r["detail"] else "")} for r in rows]
+
+
+def promise_kept(user: User, loop_id: str, sure: bool, why: str, now: Optional[datetime.datetime] = None) -> bool:
+    """Something ``user`` did shows a promise of :func:`promises` kept: it closes, or (not ``sure``) asks "done?"."""
+    now = _now(now)
+    if sure:
+        return close_one(user, loop_id, "reply", now)
+    with connection() as conn:
+        n = conn.execute("UPDATE phone_loops SET proposal = ?, updated_at = ? WHERE id = ? AND user_id = ? AND proposal = '' "
+                         "AND state IN ('open', 'snoozed')", (_clip(why, 120), _utc(now), loop_id, user.id)).rowcount
+        conn.commit()
+    return bool(n)
 
 
 def answered(user: User, n: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> None:

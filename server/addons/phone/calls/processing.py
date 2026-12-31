@@ -33,6 +33,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 from core import budget, clock, llm, users
+from core.addons import registry
 from core.db import connection
 from core.users import User
 from addons.people import briefs as people_briefs
@@ -187,6 +188,9 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
         event_types.announce_call(owner, call_id)
         if recent_call(call, CALL_SUGGESTIONS_MAX_AGE_DAYS * 24):
             loops.on_call(owner, call)
+            # "I'll write to them now": it may be written before the call was understood.
+            for hook in registry.providers("recheck_promises", owner):
+                await hook.func(owner, call["when"])
     people_briefs.after_call(owner, call_id)
     ended = recent_call(call, phone_popups.SUGGESTION_POPUP_MAX_AGE_HOURS)
     if count and ended:

@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import io.github.ronganam.dana.data.network.ApiJson
+import io.github.ronganam.dana.data.network.CapturedMessage
 import io.github.ronganam.dana.data.network.CapturedNotification
 import io.github.ronganam.dana.data.network.LenientListSerializer
 import io.github.ronganam.dana.data.network.NotificationButton
@@ -176,8 +177,18 @@ object NotificationExtractor {
             category = n.category ?: "",
             channel = n.channelId ?: "",
             postedAt = sbn.postTime,
-            actions = buttons(n)
+            actions = buttons(n),
+            chatKey = n.shortcutId.orEmpty().take(200),
+            messages = style?.let { messages(it) }.orEmpty()
         )
+    }
+
+    /** Every message a chat's notification holds, with its time: what tells a new one from those it repeats. */
+    fun messages(style: NotificationCompat.MessagingStyle): List<CapturedMessage> = style.messages.mapNotNull { m ->
+        val text = m.text?.toString()?.trim().orEmpty()
+        // No person: the user's own, as MessagingStyle marks it.
+        if (text.isEmpty()) null
+        else CapturedMessage(m.timestamp, Redactor.redact(text).take(1000), m.person?.name?.toString().orEmpty().take(200), m.person == null)
     }
 
     /** The notification's buttons (title + whether it takes typed text), pressable from Dana. */

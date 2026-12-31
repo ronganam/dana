@@ -164,6 +164,7 @@ def _labels(conn: sqlite3.Connection, user: User, package: str) -> List[str]:
 _COUNT = re.compile(r"^\d+\s+(?:missed\b.*\bcalls?|unanswered\b.*|שיחות\b.*)$", re.I)
 _FROM = re.compile(r"^(?:\d+\s+)?(?:missed\s+(?:\w+\s+){0,2}calls?\s+from\s+|שיח(?:ה|ות)\s.*?שלא\s+נענ(?:תה|ו)\s+(?:מאת\s+|מ[-־]?\s*))(.+)$", re.I)
 _LABEL = re.compile(r"^(?:missed\s+(?:\w+\s+){0,2}calls?|שיחה\s.*?שלא\s+נענתה)$", re.I)
+_OTHERS = re.compile(r"^(?:\d+\s+others?|ועוד\s+\d+.*|עוד\s+\d+.*|\d+\s+(?:אחרים|נוספים))$", re.I)
 _MARKS = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 _AND = re.compile(r"\s*,\s*|\s+and\s+|\s+&\s+")
 MAX_CALLERS = 5
@@ -180,7 +181,7 @@ def missed_callers(user: User, n: Mapping[str, Any]) -> List[Party]:
     out: List[Party] = []
     names = [f for k, f in fields.items() if k != "sender" and f and not _COUNT.match(f) and not _LABEL.match(f)]
     if counted and not fields["sender"] and names:
-        for name in [x for x in _AND.split(names[0]) if x][:MAX_CALLERS]:
+        for name in [x for x in _AND.split(names[0]) if x and not _OTHERS.match(x)][:MAX_CALLERS]:
             p = party(user, _FROM.sub(r"\1", name))
             if p and not any(same({"person_id": o.person_id, "phone": o.phone, "who_key": o.who_key}, p) for o in out):
                 out.append(p)

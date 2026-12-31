@@ -23,6 +23,7 @@ from core.addons.hooks import PastEvent
 from core.db import connection
 from core.users import User
 from addons.phone import loops, parties
+from addons.phone.notifications import messages
 
 # Email apps by package: their notifications are emails (phone.email.received), not notifications.
 EMAIL_APPS = {"com.google.android.gm": "Gmail", "com.microsoft.office.outlook": "Outlook"}
@@ -64,7 +65,7 @@ def chat_kind(n: Mapping[str, Any]) -> str:
 def notification_data(n: Mapping[str, Any]) -> Dict[str, Any]:
     """``phone.notification.received``'s data of a notification row (or the
     values ingest inserts): category and priority only once triaged."""
-    text = n.get("text") or ""
+    text = messages.new_text(n)  # a chat posts its unread messages again with each one: only the new ones are news
     return {"notification_id": n.get("id") or "", "app": n.get("app_name") or n.get("package") or "",
             "sender": n.get("sender") or "", "conversation": n.get("conversation") or "",
             "is_group": bool(n.get("is_group")), "chat_kind": chat_kind(n), "title": n.get("title") or "", "text": text,
@@ -125,8 +126,9 @@ def _notification_rows(user: User, since: datetime.datetime, email: bool) -> Lis
     where = f"package IN ({marks})" if email else f"package NOT IN ({marks})"
     with connection() as conn:
         return conn.execute(
-            f"SELECT id, package, app_name, title, text, sender, conversation, is_group, category, priority, posted_at "
-            f"FROM notifications WHERE user_id = ? AND posted_at >= ? AND {where} ORDER BY posted_at",
+            f"SELECT id, package, app_name, title, text, sender, conversation, is_group, category, priority, posted_at, messages "
+            f"FROM notifications WHERE user_id = ? AND posted_at >= ? AND {where} "
+            "AND COALESCE(messages, '') != '[]' ORDER BY posted_at",
             (user.id, _from(since), *EMAIL_APPS)).fetchall()
 
 
@@ -145,7 +147,7 @@ def _notification_row(user: User, notification_id: str, email: bool) -> Optional
     where = f"package IN ({marks})" if email else f"package NOT IN ({marks})"
     with connection() as conn:
         return conn.execute(
-            f"SELECT id, package, app_name, title, text, sender, conversation, is_group, category, priority, posted_at "
+            f"SELECT id, package, app_name, title, text, sender, conversation, is_group, category, priority, posted_at, messages "
             f"FROM notifications WHERE user_id = ? AND id = ? AND {where}",
             (user.id, notification_id, *EMAIL_APPS)).fetchone()
 

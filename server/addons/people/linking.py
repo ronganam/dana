@@ -5,15 +5,17 @@ person); a call from someone new creates a person (``source=auto``;
 number-only callers are created hidden). A caller the call does not name is
 called what the user's Google contacts call that number, when the user has
 ``contacts`` (``addons.contacts.store.caller_name``). Notifications
-only match existing people by sender (or a 1:1 conversation); no people are
+only match existing people: by their chat's number or the user's own name for
+it when the chat is known, else by sender (or a 1:1 conversation); no people are
 made from notifications. Only ``user``'s activity (``activity.calls_sql`` /
 ``notifications_sql``) is read, and only ``user``'s people are matched.
 """
 from __future__ import annotations
 
 import logging
-from typing import Dict
+from typing import Dict, Mapping, Optional, Tuple
 
+from core.addons import registry
 from core.db import connection
 from core.users import User
 from addons.contacts import store as contacts
@@ -21,6 +23,18 @@ from addons.people import activity, store
 from addons.people.values import UNKNOWN_NAMES, looks_like_number, norm_name, norm_phone
 
 logger = logging.getLogger(__name__)
+
+
+def _of_chat(user: User, channel: str, chat_id: str, phones: Mapping[str, str], names: Mapping[str, Optional[str]]) -> Optional[str]:
+    """The person of a chat, by what they did not choose: its number, else the user's own name for it."""
+    hook = next((h for h in registry.providers("chat_contact", user) if registry.source_of(h) == channel), None)
+    if hook is None:
+        return None
+    told = hook.func(user, chat_id)
+    num = norm_phone(told["number"])
+    if num and phones.get(num):
+        return phones[num]
+    return names.get(norm_name(told["own"] or (contacts.caller_name(user, num) if num else "") or "")) or None
 
 
 def link_pending(user: User) -> Dict[str, int]:
@@ -62,9 +76,15 @@ def link_pending(user: User) -> Dict[str, int]:
                     names[key] = pid
             activity.set_call_person(conn, c["id"], pid or "")
             linked += 1 if pid else 0
+        chats: Dict[Tuple[str, str], Optional[str]] = {}
         for n in notes:
             pid = None
-            for cand in (n["sender"], None if n["is_group"] else n["conversation"]):
+            if n["chat_id"] and not n["is_group"]:
+                chat = (n["chat_channel"] or n["source"], n["chat_id"])
+                if chat not in chats:
+                    chats[chat] = _of_chat(user, *chat, phones, names)
+                pid = chats[chat]
+            for cand in () if pid else (n["sender"], None if n["is_group"] else n["conversation"]):
                 k = norm_name(cand)
                 if k and names.get(k):
                     pid = names[k]

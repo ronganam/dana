@@ -1,6 +1,8 @@
 package io.github.ronganam.dana.sync
 
 import io.github.ronganam.dana.data.network.ApiJson
+import io.github.ronganam.dana.data.network.CapturedMessage
+import io.github.ronganam.dana.data.network.CapturedNotification
 import io.github.ronganam.dana.data.network.NotificationsApi
 import io.github.ronganam.dana.data.network.PhoneNotificationWire
 import io.github.ronganam.dana.data.notifications.NotificationExtractor
@@ -17,6 +19,16 @@ class NotificationInboxTest {
         assertEquals("Your verification code is [code]", Redactor.redact("Your verification code is 482913"))
         assertEquals("קוד האימות שלך: [code]", Redactor.redact("קוד האימות שלך: 123456"))
         assertEquals("Code [code] expires soon", Redactor.redact("Code 12-34-56 expires soon"))
+    }
+
+    /** The names the server reads (server/addons/phone/notifications/messages.py). */
+    @Test
+    fun chatMessagesGoWithTheirTimes() {
+        val sent = ApiJson.encodeToString(CapturedNotification.serializer(), CapturedNotification(
+            key = "k", packageName = "com.example.chat", appName = "Chat", title = "Noa", text = "ok", chatKey = "ndid_42",
+            messages = listOf(CapturedMessage(at = 1794300000000L, text = "ok", sender = "Noa"))))
+        assertTrue(sent, sent.contains(""""chat_key":"ndid_42""""))
+        assertTrue(sent, Regex(""""messages":\[\{"at":1794300000000,"text":"ok","sender":"Noa"""").containsMatchIn(sent))
     }
 
     @Test

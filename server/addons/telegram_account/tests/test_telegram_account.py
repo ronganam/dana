@@ -476,6 +476,14 @@ async def test_chat_of_message() -> None:
         noa.entity.msgs[:] = [msg(9, "see you", "Noa"), msg(10, "take food", "Noa"), msg(11, "when do we  pick them up?", "Noa")]
         check("found by its words, also folded with the ones before", await find("Noa \U0001f680", "take food\nwhen do we pick them up?", at(11)) == {"chat_id": "42", "message_id": "11"})
         check("two people of one name: the one who wrote it", await find("Noa", "Coming tonight?", at(9)) == {"chat_id": "43", "message_id": "9"})
+        known = lambda *a: style.notified_chat(robin, *a)  # noqa: E731
+        check("the chat a notification is of: by its shortcut in any app, by its number in the shade in Telegram's own",
+              [await known("com.example.fork", "0|com.example.fork|7|null|1", "ndid_42"), await known("org.telegram.messenger", "0|org.telegram.messenger|42|null|1", "")]
+              == ["42", "42"])
+        check("none: another app's number, a chat this account does not have",
+              [await known("com.example.fork", "0|com.example.fork|42|null|1", ""), await known("org.telegram.messenger", "0|org.telegram.messenger|999|null|1", "")] == ["", ""])
+        check("with the chat known, its message is found under any name and words",
+              await style.chat_of_message(robin, "Nono", "\U0001f5bc Photo", at(11), "42") == {"chat_id": "42", "message_id": "11"})
         check("other words, another time, another name, a group: none", [await find("Noa", "call me", at(11)), await find("Noa", "see you", at(9, 60)),
               await find("Gal", "see you", at(9)), await find("Family Group", "dinner at 8?", at(4))] == [None] * 4)
         twin.entity.msgs[:] = [msg(9, "see you", "Noa")]

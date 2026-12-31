@@ -42,6 +42,36 @@ def notifications_sql(user: Optional[User], alias: str = "") -> Tuple[str, List[
     return f"{alias + '.' if alias else ''}user_id = ?", [user.id]
 
 
+# How many messages a notification brought (a chat's says; a group's: of the one it is linked to).
+_MESSAGES = ("(CASE WHEN messages IS NULL THEN 1 ELSE (SELECT COUNT(*) FROM json_each(messages) m WHERE is_group = 0 "
+             "OR COALESCE(json_extract(m.value, '$.sender'), '') IN ('', sender)) END)")
+
+
+# WhatsApp reaches Dana twice where it is connected (the account, and the phone's own notification of the same message).
+# The phone's is left out only next to the account's copy of the same person's: which of the two knows who wrote
+# differs (a contact's name on the phone, a number in the account), and what only one of them has is not lost.
+# (``+``: SQLite is to look the copy up by its person, not among all the user's notifications.)
+_TWICE = ("(source = 'phone' AND package LIKE 'com.whatsapp%' AND EXISTS (SELECT 1 FROM notifications w "
+          "WHERE w.person_id = notifications.person_id AND +w.user_id = notifications.user_id AND w.source = 'whatsapp' "
+          "AND w.is_group = notifications.is_group "
+          "AND ABS(julianday(w.posted_at) - julianday(notifications.posted_at)) <= 5.0 / 1440))")
+
+
+def messages_sql(user: Optional[User]) -> Tuple[str, List[Any]]:
+    """:func:`notifications_sql` for what people wrote: a chat's notification repeats its unread messages with every new
+    one, so only rows that brought something, each message once (:data:`_TWICE`)."""
+    where, args = notifications_sql(user)
+    return f"{where} AND COALESCE(messages, '') != '[]' AND NOT {_TWICE}", args
+
+
+def _said(r: sqlite3.Row) -> List[str]:
+    """The texts of the messages the row ``r`` brought, newest first (:data:`_MESSAGES`)."""
+    if not r["messages"]:
+        return [r["text"]] if r["text"] else []
+    return [m["text"] for m in reversed(loads(r["messages"], []))
+            if m.get("text") and (not r["is_group"] or m.get("sender") in (None, "", r["sender"]))]
+
+
 # --- Linking ---------------------------------------------------------------------------
 
 def unchecked_calls(conn: sqlite3.Connection, user: User) -> List[sqlite3.Row]:
@@ -56,7 +86,7 @@ def unchecked_notifications(conn: sqlite3.Connection, user: User) -> List[sqlite
     """``user``'s notifications not matched to anyone yet."""
     where, args = notifications_sql(user)
     return conn.execute(
-        f"SELECT id, sender, conversation, is_group FROM notifications WHERE person_id IS NULL AND {where}",
+        f"SELECT id, sender, conversation, is_group, source, chat_channel, chat_id FROM notifications WHERE person_id IS NULL AND {where}",
         args).fetchall()
 
 
@@ -133,7 +163,7 @@ def contact_days(conn: sqlite3.Connection, user: User, person_id: Optional[str] 
     for r in conn.execute(f"SELECT person_id, substr(call_timestamp, 1, 10) AS d FROM phone_calls "
                           f"WHERE {who} AND {cw} AND substr(call_timestamp, 1, 10) >= ?", (*args, *ca, since)):
         out.setdefault(r["person_id"], set()).add(r["d"])
-    nw, na = notifications_sql(user)
+    nw, na = messages_sql(user)
     for r in conn.execute(f"SELECT person_id, substr(posted_at, 1, 10) AS d FROM notifications "
                           f"WHERE {who} AND {nw} AND substr(posted_at, 1, 10) >= ?", (*args, *na, since)):
         out.setdefault(r["person_id"], set()).add(r["d"])
@@ -157,8 +187,8 @@ def last_activity(conn: sqlite3.Connection, user: User, person_id: Optional[str]
     for r in conn.execute(f"SELECT person_id, MAX(call_timestamp) AS t, COUNT(*) AS n FROM phone_calls "
                           f"WHERE {who} AND {cw} GROUP BY person_id", (*args, *ca)):
         out.setdefault(r["person_id"], {})["call"] = (parse_time(r["t"]), r["n"])
-    nw, na = notifications_sql(user)
-    for r in conn.execute(f"SELECT person_id, MAX(posted_at) AS t, COUNT(*) AS n FROM notifications "
+    nw, na = messages_sql(user)
+    for r in conn.execute(f"SELECT person_id, MAX(posted_at) AS t, SUM({_MESSAGES}) AS n FROM notifications "
                           f"WHERE {who} AND {nw} GROUP BY person_id", (*args, *na)):
         out.setdefault(r["person_id"], {})["message"] = (parse_time(r["t"]), r["n"])
     return out
@@ -201,26 +231,29 @@ def recent_call_states(conn: sqlite3.Connection, user: User, person_id: str, lim
 
 def message_stats(conn: sqlite3.Connection, user: User, person_id: str, since: str) -> sqlite3.Row:
     """{n, t}: how many messages from them since ``since`` and the newest one's time."""
-    where, args = notifications_sql(user)
-    return conn.execute(f"SELECT COUNT(*) AS n, MAX(posted_at) AS t FROM notifications "
+    where, args = messages_sql(user)
+    return conn.execute(f"SELECT COALESCE(SUM({_MESSAGES}), 0) AS n, MAX(posted_at) AS t FROM notifications "
                         f"WHERE person_id = ? AND posted_at >= ? AND {where}", (person_id, since, *args)).fetchone()
 
 
-def recent_messages(conn: sqlite3.Connection, user: User, person_id: str, limit: int = 40) -> List[sqlite3.Row]:
-    where, args = notifications_sql(user)
-    return conn.execute(
-        f"SELECT posted_at, conversation, is_group, text FROM notifications WHERE person_id = ? AND {where} "
+def recent_messages(conn: sqlite3.Connection, user: User, person_id: str, limit: int = 40) -> List[Dict[str, Any]]:
+    """What they wrote, newest first: ``{posted_at, conversation, is_group, text}`` a message."""
+    where, args = messages_sql(user)
+    rows = conn.execute(
+        f"SELECT posted_at, conversation, is_group, sender, text, messages FROM notifications WHERE person_id = ? AND {where} "
         "ORDER BY posted_at DESC LIMIT ?", (person_id, *args, limit)).fetchall()
+    return [{"posted_at": r["posted_at"], "conversation": r["conversation"], "is_group": r["is_group"], "text": text}
+            for r in rows for text in _said(r)][:limit]
 
 
 def message_groups(conn: sqlite3.Connection, user: User, person_id: str, days: int = 30,
                    limit: int = 40) -> List[Dict[str, Any]]:
     """Messages grouped per day and chat: how many, and the latest text."""
     since = (clock.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
-    where, args = notifications_sql(user)
+    where, args = messages_sql(user)
     groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for r in conn.execute(
-            "SELECT id, app_name, conversation, is_group, title, text, posted_at FROM notifications "
+            "SELECT id, app_name, conversation, is_group, sender, text, messages, posted_at FROM notifications "
             f"WHERE person_id = ? AND posted_at >= ? AND {where} ORDER BY posted_at DESC", (person_id, since, *args)):
         day = str(r["posted_at"])[:10]
         chat = r["conversation"] if r["is_group"] else ""
@@ -228,9 +261,9 @@ def message_groups(conn: sqlite3.Connection, user: User, person_id: str, days: i
         if not g:
             g = groups[(day, chat)] = {"type": "messages", "id": r["id"], "at": r["posted_at"], "app": r["app_name"],
                                        "chat": chat, "count": 0, "texts": []}
-        g["count"] += 1
-        if len(g["texts"]) < 3 and r["text"]:
-            g["texts"].append(re.sub(r"\s+", " ", r["text"])[:200])
+        said = _said(r)
+        g["count"] += len(said) or 1
+        g["texts"] += [re.sub(r"\s+", " ", x)[:200] for x in said[:3 - len(g["texts"])]]
     return sorted(groups.values(), key=lambda g: g["at"], reverse=True)[:limit]
 
 
@@ -257,6 +290,6 @@ def analysed_calls(conn: sqlite3.Connection, user: User, person_id: str, limit: 
 
 def messages_since(conn: sqlite3.Connection, user: User, person_id: str, since: Optional[str]) -> int:
     """How many messages from them arrived after ``since`` (all of them when None)."""
-    where, args = notifications_sql(user)
-    return conn.execute(f"SELECT COUNT(*) FROM notifications WHERE person_id = ? AND posted_at > ? AND {where}",
+    where, args = messages_sql(user)
+    return conn.execute(f"SELECT COALESCE(SUM({_MESSAGES}), 0) FROM notifications WHERE person_id = ? AND posted_at > ? AND {where}",
                         (person_id, since or "", *args)).fetchone()[0]

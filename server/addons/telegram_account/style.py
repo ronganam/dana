@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
+import re
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -30,6 +31,10 @@ AT_ONCE = 2
 TELEGRAM_ITSELF = 777000        # service messages
 SAME_NAME, NOTIFIED = 5, 15     # chats of one name, and messages of each, looked through for one a notification showed
 NOTIFIED_WITHIN = datetime.timedelta(minutes=5)
+# Apps whose notifications are numbered by the chat; any other Telegram app is known by its shortcut.
+APPS = ("org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.plus", "org.thunderdog.challegram",
+        "tw.nekomimi.nekogram", "nekox.messenger", "xyz.nextalone.nagram", "uz.unnarsx.cherrygram")
+_SHORTCUT = re.compile(r"ndid_(\d+)")
 
 
 def _conn(user: User) -> Connection:
@@ -128,10 +133,37 @@ def _words(text: str) -> str:
     return " ".join(text.split())
 
 
-async def chat_of_message(user: User, name: str, text: str, at: str) -> Optional[Dict[str, Any]]:
+async def notified_chat(user: User, package: str, device_key: str, chat_key: str) -> str:
+    """The private chat a notification is of, by the id the app gave it: its shortcut (``ndid_<id>``, every Telegram
+    app), else its number in the shade (``<user>|<package>|<id>|…``) for the apps known to be Telegram's. Only a chat this
+    account has counts, and Dana's own bot is none."""
+    said = _SHORTCUT.fullmatch(chat_key)
+    parts = device_key.split("|")
+    chat_id = said.group(1) if said else parts[2] if package in APPS and len(parts) > 2 else ""
+    if not chat_id.isdigit() or int(chat_id) in (0, TELEGRAM_ITSELF, tg.dana_bot_id()):
+        return ""
+    found = next((c for c in await tg.dialogs(_conn(user)) if str(c.id) == chat_id), None)
+    return chat_id if found is not None and found.type == "private" else ""
+
+
+async def _newest(conn: Connection, chat: tg.Chat, when: datetime.datetime) -> Optional[Dict[str, Any]]:
+    """The last thing they wrote in ``chat`` around ``when``."""
+    for m in reversed(await tg.messages(conn, chat, limit=NOTIFIED)):
+        wrote = helpers.parse_time(m.at)
+        if not m.mine and wrote and abs(wrote - when) <= NOTIFIED_WITHIN:
+            return {"chat_id": str(chat.id), "message_id": str(m.id)}
+    return None
+
+
+async def chat_of_message(user: User, name: str, text: str, at: str, chat_id: str = "") -> Optional[Dict[str, Any]]:
     """Where a message a phone's notification showed was written (``{chat_id, message_id}``, ``{from_dana: True}``, or
-    None): never by the name alone, which two people can have; the chat has to hold those very words, written then."""
+    None): never by the name alone, which two people can have; the chat has to hold those very words, written then. With
+    the chat known (``chat_id``), its words need not match: a photo shows otherwise in the shade."""
     said, when, key = _words(text), helpers.parse_time(at), norm_name(name)
+    if chat_id and when is not None:
+        conn = _conn(user)
+        chat = next((c for c in await tg.dialogs(conn) if str(c.id) == chat_id), None)
+        return await _newest(conn, chat, when) if chat is not None else None
     if not said or when is None or not key:
         return None
     conn = _conn(user)

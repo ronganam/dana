@@ -30,7 +30,9 @@ Inbox (triaged, with their buttons) but open no question
 from __future__ import annotations
 
 import asyncio
+import datetime
 import hashlib
+import json
 import logging
 import os
 import time
@@ -215,6 +217,13 @@ def compose(user: User, burst: List[Mapping[str, Any]], history: List[Mapping[st
     return f"{new}\n\n--- Earlier in this chat (context only, oldest first) ---\n{context}"
 
 
+def _ms(at: Any) -> int:
+    try:
+        return int(datetime.datetime.fromisoformat(str(at)).timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
 async def flush(user: User, chat_id: str, burst: List[Mapping[str, Any]]) -> Optional[str]:
     """Store ``user``'s burst of messages in ``chat_id`` as a WhatsApp notification row and
     queue it for triage. Returns the row's id (None when nothing was stored)."""
@@ -239,12 +248,14 @@ async def flush(user: User, chat_id: str, burst: List[Mapping[str, Any]]) -> Opt
         conn.execute(
             """INSERT INTO notifications (id, user_id, device_key, package, app_name, title, text, sub_text, sender,
                    conversation, is_group, posted_at, content_hash, status, removed_reason, removed_at, source,
-                   chat_id, message_id)
-               VALUES (?, ?, NULL, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'archived', 'whatsapp', ?, ?, ?, ?)""",
+                   chat_id, message_id, messages)
+               VALUES (?, ?, NULL, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 'archived', 'whatsapp', ?, ?, ?, ?, ?)""",
             (nid, user.id, PACKAGE, APP_NAME, chat or sender, text, sender,
              # When it was written, not when the chat went quiet: an answer in between is one.
              chat if group else "", 1 if group else 0, str(last.get("at") or "") or now, digest, now, SOURCE,
-             chat_id, str(last.get("message_id") or "")))
+             chat_id, str(last.get("message_id") or ""),
+             json.dumps([{"ts": _ms(m.get("at")), "sender": str(m.get("sender") or "").strip(), "text": _line(m, False)}
+                         for m in burst], ensure_ascii=False)))
         conn.commit()
     logger.info(f"WhatsApp: {len(burst)} message(s) in one chat stored as notification {nid} for user {user.id}")
     processing.queue(user, [nid])

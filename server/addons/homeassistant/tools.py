@@ -538,6 +538,8 @@ async def get_media_players(conn: Connection, player: Optional[str] = None) -> s
 WAKE_SECONDS = 20.0
 READBACK_SECONDS = 8.0
 POLL_SECONDS = 1.0
+LOST_SECONDS = 1.5  # a dead connection shows at once
+APP_SECONDS = 5.0
 
 
 async def _players_for(conn: Connection, target: Optional[str]) -> "Tuple[List[ha_players.Player], str]":
@@ -585,6 +587,50 @@ async def _read_back(conn: Connection, group: List[ha_players.Player], acted: ha
         now = next(p for p in fresh if p.entity_id == acted.entity_id)
         return f"Nothing changed on the TV yet (it shows: {ha_players.describe_now(now)})."
     return f"Now: {shown.name} — {ha_players.describe_now(shown)}."
+
+
+async def _connection_lost(conn: Connection, acted: ha_players.Player) -> bool:
+    """Whether the player's connection turned out dead when it was used: Home Assistant (its Android TV Remote) then says
+    the call was fine, drops the entity for a moment and connects again, and what was sent is gone."""
+    before = (await ha_players.reload(conn, [acted]))[0] if not acted.since else acted
+    deadline = asyncio.get_running_loop().time() + LOST_SECONDS
+    lost = False
+    while asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(POLL_SECONDS / 2)
+        now = (await ha_players.reload(conn, [acted]))[0]
+        lost = lost or not now.available or (now.since != before.since and now.state == before.state)
+        if lost and now.available:
+            return True
+        if now.now() != before.now() and now.available:
+            return False
+    return lost
+
+
+async def _wait_for_app(conn: Connection, player: ha_players.Player, package: str) -> bool:
+    deadline = asyncio.get_running_loop().time() + APP_SECONDS
+    while True:
+        if ha_players.shows((await ha_players.reload(conn, [player]))[0], package):
+            return True
+        if asyncio.get_running_loop().time() >= deadline:
+            return False
+        await asyncio.sleep(POLL_SECONDS)
+
+
+async def _send(conn: Connection, plan: ha_players.Plan) -> str:
+    """Do ``plan``, and see it arrive: again when the connection was dead, an app then over the TV's ADB."""
+    res = await call_ha_service(conn, plan.domain, plan.service, plan.player.entity_id, plan.data)
+    if not res.startswith("Error") and not plan.player.adb and await _connection_lost(conn, plan.player):
+        logger.info(f"[HA] {plan.player.entity_id} was disconnected: sending again")
+        res = await call_ha_service(conn, plan.domain, plan.service, plan.player.entity_id, plan.data)
+    if not plan.package or plan.player.adb:
+        return res
+    if not res.startswith("Error") and await _wait_for_app(conn, plan.player, plan.package):
+        return res
+    adb = ha_players.adb_of(await ha_players.load(conn, with_apps=False), plan.player)
+    if adb is None:
+        return res
+    logger.info(f"[HA] {plan.package} did not open through {plan.player.entity_id}: opening it over ADB")
+    return await call_ha_service(conn, "media_player", "select_source", adb.entity_id, {"source": plan.package})
 
 
 async def _search_and_play(conn: Connection, plan: ha_players.Plan) -> str:
@@ -718,9 +764,12 @@ async def tv_open(conn: Connection, what: str, target_player: Optional[str] = No
     if plan.search:
         res = await _search_and_play(conn, plan)
     else:
-        res = await call_ha_service(conn, plan.domain, plan.service, plan.player.entity_id, plan.data)
+        res = await _send(conn, plan)
     if res.startswith("Error"):
         return res
+    if plan.package and await _wait_for_app(conn, plan.player, plan.package):
+        now = (await ha_players.reload(conn, [plan.player]))[0]
+        return f"Done on {plan.player.entity_id}: {plan.did}. Now: {now.name} — {ha_players.describe_now(now)}." + note
     return f"Done on {plan.player.entity_id}: {plan.did}. " + await _read_back(conn, group, plan.player) + note
 
 

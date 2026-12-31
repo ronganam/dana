@@ -425,6 +425,48 @@ async def test_tv() -> None:
     out = await tool(BOB, "control_android_tv", action="launch_app", command="x")
     check("tv: apps and links are tv_open's, not an ADB action", out.startswith("Error: Unknown action")
           and "tv_open" in out, out)
+    await test_tv_open()
+
+
+async def test_tv_open() -> None:
+    """An app on the TV: sent again when the connection was dead, over ADB when it still did not open; no question asked."""
+    from addons.homeassistant import players, tools
+    tv, adb, app = "media_player.den_tv", "media_player.den_tv_adb", "com.example.videos"
+    HA_B.states[tv] = {"entity_id": tv, "state": "on", "last_changed": "2026-01-01T10:00:00+00:00",
+                       "attributes": {"friendly_name": "Den TV", "supported_features": 512 | 128 | 256, "app_id": "com.example.home"}}
+    store.update(BOB, "homeassistant", settings={"tv_entity": tv})
+    HA_B.registry[adb] = {"platform": "androidtv", "device_id": "dev-adb"}  # another device there
+    players.forget(store.require(BOB, "homeassistant"))
+    calls = lambda: [(name, d["entity_id"]) for name, d in HA_B.service_calls]  # noqa: E731
+
+    def show(_body: Any) -> None:
+        HA_B.states[tv]["attributes"]["app_id"] = app
+
+    def dead_then_fine(body: Any) -> None:
+        if len(HA_B.service_calls) == 1:  # Home Assistant answers "fine", drops the TV and connects again
+            HA_B.states[tv]["last_changed"] = "2026-01-01T10:05:00+00:00"
+        else:
+            show(body)
+
+    with patch.multiple(tools, POLL_SECONDS=0.02, LOST_SECONDS=0.2, APP_SECONDS=0.2, READBACK_SECONDS=0.2):
+        clear()
+        HA_B.on_service["media_player.play_media"] = dead_then_fine
+        out = await tool(BOB, "tv_open", what=app)
+        check("tv_open: a dead connection → sent again, and it is seen to open",
+              calls() == [("media_player.play_media", tv)] * 2 and out.startswith("Done"), (out, calls()))
+        clear()
+        HA_B.on_service["media_player.play_media"] = show
+        HA_B.states[tv]["attributes"]["app_id"] = "com.example.home"
+        out = await tool(BOB, "tv_open", what=app)
+        check("tv_open: a connection that works is used once", calls() == [("media_player.play_media", tv)], (out, calls()))
+        clear()
+        HA_B.states[tv]["attributes"]["app_id"] = "com.example.home"
+        HA_B.on_service.update({"media_player.play_media": lambda body: None, "media_player.select_source": show})
+        out = await tool(BOB, "tv_open", what=app)
+        check("tv_open: still not open → the same TV over ADB",
+              calls() == [("media_player.play_media", tv), ("media_player.select_source", adb)] and out.startswith("Done"), (out, calls()))
+    HA_B.on_service.clear()
+    del HA_B.states[tv], HA_B.registry[adb]
 
 
 async def main() -> None:

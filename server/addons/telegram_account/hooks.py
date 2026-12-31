@@ -23,10 +23,16 @@ async def chat_thread(user: User, to: str, limit: int) -> Dict[str, Any]:
 
 
 @addon.provide("chat_of_message", source="telegram")
-async def chat_of_message(user: User, name: str, text: str, at: str) -> Optional[Dict[str, Any]]:
+async def chat_of_message(user: User, name: str, text: str, at: str, chat_id: str = "") -> Optional[Dict[str, Any]]:
     """The private chat in which somebody called ``name`` wrote ``text`` around ``at``: ``{chat_id, message_id}``,
-    ``{from_dana: True}`` for Dana's own bot, None when it is not in exactly one."""
-    return await style.chat_of_message(user, name, text, at)
+    ``{from_dana: True}`` for Dana's own bot, None when it is not in exactly one. ``chat_id``: it is that chat."""
+    return await style.chat_of_message(user, name, text, at, chat_id)
+
+
+@addon.provide("notified_chat", source="telegram")
+async def notified_chat(user: User, package: str, device_key: str, chat_key: str) -> str:
+    """The private chat of ``user``'s account that a Telegram app's notification is of ("": none)."""
+    return await style.notified_chat(user, package, device_key, chat_key)
 
 
 @addon.provide("chat_contact", source="telegram")

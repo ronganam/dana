@@ -24,6 +24,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 from core import clock, db, events, notify as core_notify, now as now_mod, now_hidden, signal_history, speak, speak_store, undo, users, wake  # noqa: E402
 from core.addons import BriefingContext, NowContext, registry, store  # noqa: E402
+from core.addons.hooks import Hook  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.people import store as people_store  # noqa: E402
@@ -234,6 +235,30 @@ async def test_call_loops() -> None:
     later_call = loops.on_call(ANN, {"id": "call-2", "contact": "Noa Example", "when": clock.now()})
     check("a later call with Noa closes the reply loop, proposes nothing twice",
           later_call == {"closed": 1, "proposed": 0}, later_call)
+
+
+async def test_known_chat() -> None:
+    """The app calls a person something else than the user does: the chat's id says who it is, and a call with them closes it."""
+    dor = people_store.create_person(ANN, "Dor Example", phones=["+972500000011"])
+
+    async def which(user, package, device_key, chat_key):
+        return "77" if chat_key == "ndid_77" else ""
+
+    real = registry.providers
+
+    def providers(key, user=None):
+        found = {"notified_chat": which, "chat_contact": lambda user, chat_id: {"own": "Dor Example", "number": ""}}.get(key)
+        return [Hook("telegram_account", "provide", found, key, (("source", "telegram"),))] if found else real(key, user)
+
+    with patch.object(registry, "providers", providers):
+        item = {"key": "0|com.example.chat|77|null|1", "package": "com.example.chat", "app_name": "Chat", "title": "Dordor", "sender": "Dordor",
+                "text": "Did you water the plants?", "posted_at": ms(clock.now() - datetime.timedelta(hours=3)), "chat_key": "ndid_77"}
+        processing.schedule(ANN, ingest.ingest(ANN, [item])["ids"])
+        await settle()
+        loop = next(l for l in loops.list_loops(ANN) if "water the plants" in (l["detail"] or ""))
+        check("known chat: the loop is of the person, not of the name the app shows", loop["person_id"] == dor["id"], loop)
+        loops.on_call(ANN, {"id": "call-dor", "contact": "Dor Example", "phone_number": "0500000011", "when": clock.now()})
+        check("known chat: a call with them closes it", loops.get_loop(ANN, loop["id"])["closed_by"] == "call", loops.get_loop(ANN, loop["id"]))
 
 
 async def test_actions_api(client: TestClient) -> None:
@@ -566,6 +591,7 @@ async def main() -> None:
             await test_reply_after_shown()
             await test_missed_calls()
             await test_call_loops()
+            await test_known_chat()
             async with TestClient(TestServer(app)) as client:
                 await test_actions_api(client)
             await test_now_briefing()

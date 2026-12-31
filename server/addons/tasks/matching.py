@@ -177,14 +177,16 @@ def read_answer(data: Any, tasks: Sequence[Mapping[str, Any]],
 
 
 async def match(user: User, items: Sequence[Mapping[str, Any]], *,
-                only_task: Optional[str] = None) -> Dict[str, Match]:
+                only_task: Optional[str] = None, promises: Sequence[Mapping[str, Any]] = (),
+                tasks_too: bool = True) -> Dict[str, Match]:
     """For each of ``items`` (``{key, kind: "todo" | "event", text, source, at}``) the open task of
     ``user``'s it is about (``only_task``: compared with that task alone); keys about none are
-    absent. ``{}`` without a model call when nothing can be compared, and when the model fails."""
+    absent. ``promises``: what they said on calls they would do, compared like the tasks (alone without
+    ``tasks_too``). ``{}`` without a model call when nothing can be compared, and when the model fails."""
     asked = clean_items(items)
     if not asked or budget.holds(PURPOSE):
         return {}
-    tasks = open_tasks(user, only_task)
+    tasks = [*(open_tasks(user, only_task) if tasks_too else []), *promises]
     if not tasks:
         return {}
     try:

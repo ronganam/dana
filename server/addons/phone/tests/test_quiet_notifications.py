@@ -318,6 +318,12 @@ async def test_voice(client: TestClient) -> None:
     check("voice: the row not there yet → the transcript waits", got is None)
     nid2 = phone_note("v2", "Noa")
     check("voice: the row's arrival picks it up", row(nid2)["transcript"] == "Call me back", row(nid2))
+    other = phone_note("v3", "Dor")
+    with patch.object(push, "notify", fake_notify):
+        got = await voice.on_message(ANN, {"message_id": "m4", "chat": "Tamar T", "transcript": "The keys are with me"})
+    check("voice: the only new voice note is another person's → never put on it", got is None and row(other)["transcript"] is None, row(other))
+    text = phone_note("v4", "Tamar T", "See you there")
+    check("voice: nor on their own written message", row(text)["transcript"] is None, row(text))
     with patch.object(push, "notify", fake_notify):
         before = len(sent)
         await voice.on_message(ANN, {"message_id": "m3", "chat": "Gal", "transcript": "mine", "from_me": True})

@@ -48,7 +48,7 @@ from typing import Any, Dict, List, Optional
 from core import briefing as briefings, cards, clock, notify, now as now_screen, shade, undo, undoable
 from core import authorship, user_locale
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, Soon, WidgetContext
-from core.addons import helpers, scheduler
+from core.addons import helpers, registry, scheduler
 from core.aloud import Fact, when
 from core.db import connection
 from core.users import User
@@ -387,6 +387,12 @@ async def task_evidence(user: User, items: List[Dict[str, Any]],
     return await evidence.check(user, items, only_task=only_task)
 
 
+@addon.provide("recheck_promises")
+async def recheck_promises(user: User, since: datetime.datetime) -> None:
+    """A call was understood: what ``user`` wrote since it may have kept its promises already."""
+    await evidence.recheck_promises(user, since)
+
+
 @addon.on("whatsapp.message.received")
 async def own_whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     """What the user wrote to one person may show a task is done ("picked it up, thanks")."""
@@ -394,6 +400,9 @@ async def own_whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     if not data.get("from_me") or data.get("chat_kind") != "person" or not text:
         return
     chat = str(data.get("chat") or "").strip() or "someone"
+    # A short answer says little without what it answers, nor who an unknown number is.
+    said = next((x for h in registry.providers("last_said", user) if (x := h.func(user, str(data.get("chat_id") or "")))), "")
+    text = f"{cards.clip(text, 300)}" + (f' (they had written: "{cards.clip(said, 250)}")' if said else "")
     evidence.offer(user, {"key": f"whatsapp:{message_id or uuid.uuid4().hex}", "text": f"You wrote to {chat}: {text}",
                           "source": f"your WhatsApp message to {chat}", "at": clock.now().isoformat(timespec="seconds"),
                           "ref_type": "whatsapp", "ref_id": message_id, "by": evidence.YOU})

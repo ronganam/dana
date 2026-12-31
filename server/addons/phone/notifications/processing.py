@@ -161,6 +161,7 @@ async def _process(user: User, ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
             n["_low"] = rules.is_low_engagement(rules.engagement(conn, user, n["package"]))
             todo.append(n)
 
+    await found_chat.identify(user, todo)
     decided: Dict[str, Dict[str, Any]] = {}
     for n in [n for n in todo if n["_rule"] == "mute"]:
         decided[n["id"]] = _store(user, n, triage.decide_rule_only("mute"), "skipped", "")
