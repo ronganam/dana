@@ -67,6 +67,7 @@ from core.auth import setup_auth
 from core import briefing, briefing_api, clock, context_chats, wake, wake_window
 from addons.essentials import weather as open_meteo
 from addons.phone import api as phone_api, push as phone_push, signals as phone_signals
+from core.addons.hooks import Hook
 from addons.people import activity, api as people_api, briefs as people_briefs, cadence, detail, linking, merge
 from addons.people import store as people_store, values as people_values
 from core.db import get_db_connection
@@ -368,7 +369,24 @@ async def main():
             conn.execute("UPDATE notifications SET source = ?, messages = ? WHERE id = ?",
                          (source, json.dumps([{"ts": 0, "sender": "Kim Example", "text": x} for x in new]), nid))
             conn.commit()
-    linking.link_pending(OWNER)
+    # k4's name is one they chose: its chat's number says who it is. The account reads it over its own connection.
+    people_store.update_person(OWNER, kim, {"phones": ["0507770001"]})
+    with get_db_connection() as conn:
+        conn.execute("UPDATE notifications SET sender = 'kimmy', conversation = 'kimmy', chat_id = '972507770001@c.us' WHERE id = 'k4'")
+        conn.commit()
+
+    def chat_contact(user, chat_id):
+        with get_db_connection() as own:
+            own.execute("BEGIN IMMEDIATE")
+            own.rollback()
+        return {"own": "", "number": chat_id.split("@")[0]}
+
+    real = linking.registry.providers
+    linking.registry.providers = lambda key, user=None: [Hook("whatsapp", "provide", chat_contact, key)] if key == "chat_contact" else real(key, user)
+    try:
+        linking.link_pending(OWNER)
+    finally:
+        linking.registry.providers = real
     with get_db_connection() as conn:
         # k2 and k4 are half an hour apart: two messages. Then a minute apart: the same one.
         apart = activity.message_stats(conn, OWNER, kim, "")["n"]

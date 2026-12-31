@@ -13,7 +13,7 @@ made from notifications. Only ``user``'s activity (``activity.calls_sql`` /
 from __future__ import annotations
 
 import logging
-from typing import Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from core.addons import registry
 from core.db import connection
@@ -25,16 +25,20 @@ from addons.people.values import UNKNOWN_NAMES, looks_like_number, norm_name, no
 logger = logging.getLogger(__name__)
 
 
-def _of_chat(user: User, channel: str, chat_id: str, phones: Mapping[str, str], names: Mapping[str, Optional[str]]) -> Optional[str]:
-    """The person of a chat, by what they did not choose: its number, else the user's own name for it."""
+def _of_chat(user: User, channel: str, chat_id: str) -> Tuple[str, str]:
+    """What says who a chat is with and they did not choose: (its number, the user's own name for it), as keys; "" = not
+    known. The account's add-on reads it over a connection of its own: ask before anything is written on another."""
     hook = next((h for h in registry.providers("chat_contact", user) if registry.source_of(h) == channel), None)
     if hook is None:
-        return None
+        return "", ""
     told = hook.func(user, chat_id)
     num = norm_phone(told["number"])
-    if num and phones.get(num):
-        return phones[num]
-    return names.get(norm_name(told["own"] or (contacts.caller_name(user, num) if num else "") or "")) or None
+    return num, norm_name(told["own"] or (contacts.caller_name(user, num) if num else "") or "")
+
+
+def _chat(n: Mapping[str, Any]) -> Optional[Tuple[str, str]]:
+    """(channel, chat id) of a notification of a known 1:1 chat."""
+    return (n["chat_channel"] or n["source"], n["chat_id"]) if n["chat_id"] and not n["is_group"] else None
 
 
 def link_pending(user: User) -> Dict[str, int]:
@@ -48,6 +52,7 @@ def link_pending(user: User) -> Dict[str, int]:
         notes = activity.unchecked_notifications(conn, user)
         if not calls and not notes:
             return {"created": 0, "linked": 0}
+        chats = {chat: _of_chat(user, *chat) for chat in {_chat(n) for n in notes} if chat}
         phones, names = store.phone_map(conn, user), store.alias_map(conn, user)
         for c in calls:
             caller = (c["caller"] or "").strip()
@@ -76,14 +81,9 @@ def link_pending(user: User) -> Dict[str, int]:
                     names[key] = pid
             activity.set_call_person(conn, c["id"], pid or "")
             linked += 1 if pid else 0
-        chats: Dict[Tuple[str, str], Optional[str]] = {}
         for n in notes:
-            pid = None
-            if n["chat_id"] and not n["is_group"]:
-                chat = (n["chat_channel"] or n["source"], n["chat_id"])
-                if chat not in chats:
-                    chats[chat] = _of_chat(user, *chat, phones, names)
-                pid = chats[chat]
+            num, own = chats.get(_chat(n), ("", ""))
+            pid = (phones.get(num) if num else None) or (names.get(own) if own else None)
             for cand in () if pid else (n["sender"], None if n["is_group"] else n["conversation"]):
                 k = norm_name(cand)
                 if k and names.get(k):
