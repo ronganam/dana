@@ -314,6 +314,10 @@ def events_of(user_id: str) -> List[Dict[str, Any]]:
 # --- 2. Devices and push --------------------------------------------------------------------------
 
 async def test_push(client: TestClient) -> None:
+    with get_db_connection() as conn:  # the fixture's phone fetched lately: a send drops those silent for 60 days
+        conn.execute("UPDATE phone_push SET last_fetch_at = ? WHERE device_id = ?",
+                     (datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), FIXTURE_DEVICE[0]))
+        conn.commit()
     r = await client.post("/api/phone/register", headers=auth(ADMIN), json={"transport": "fcm", "token": "tok-a", "app_version": "9.0"})
     reg_a = await r.json()
     r = await client.post("/api/phone/register", headers=auth(BOB), json={"transport": "fcm", "token": "tok-b"})
