@@ -21,7 +21,7 @@ os.environ["WAHA_WEBHOOK_SECRET"] = "test-secret"
 os.environ["WHATSAPP_SUGGEST_QUIET_SECONDS"] = "0.3"
 
 from core import db, events, users  # noqa: E402
-from core.addons import store  # noqa: E402
+from core.addons import state, store  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.phone.notifications import ingest, judges, processing, store as notif_store  # noqa: E402
 from addons.phone.notifications import whatsapp as notif_wa  # noqa: E402
@@ -231,6 +231,16 @@ async def test_restart() -> None:
         check("restart: a watch is not told again", "whatsapp.message.received" not in seen, seen)
         check("restart again: nothing twice", await phone_hooks.read_missed_whatsapp(ANN) == 0
               and len(rows(ANN, "whatsapp")) == before + 1 and len(calls) == 1)
+    WA_A.history.append(said("R5", "written while the add-on was off", 1))
+    WA_A.last_at = now + 600
+    got = [m["text"] for m in await notif_wa.missed(ANN)]
+    state.set_disabled("phone", True)
+    state.set_disabled("phone", False)
+    check("enabled again: what came while the add-on was off is not read as new",
+          got[-1:] == ["written while the add-on was off"] and await notif_wa.missed(ANN) == [], got)
+    WA_A.history.append(said("R6", "written after", -60))
+    got = [m["text"] for m in await notif_wa.missed(ANN)]
+    check("…what came since is", got == ["written after"], got)
     check("restart: Bob, without WhatsApp, has nothing to read", await notif_wa.missed(BOB) == [])
     # Two people in one group: an id there also names who wrote it.
     WA_A.history = [said(f"G1_{NOA}", "who is coming?", 9, group), said(f"G2_{NOA}", "and when?", 8, group)]
