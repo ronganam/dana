@@ -55,6 +55,8 @@ data class WearToolApproval(
     val cut: Boolean = false,
     /** The connected app it was asked for: approved only on its card on the phone (its no and Open on phone here). */
     val asker: String = "",
+    /** The call this card shows, named by its answer. */
+    val toolCallId: String = "",
 ) {
     /** No yes on the watch: the words were cut, or a connected app asks. */
     val phoneOnly: Boolean get() = cut || asker.isNotBlank()
@@ -83,14 +85,21 @@ data class WearSelectionRequest(
     val options: List<WearSelectionOption>,
     val multiple: Boolean = false,
     /** The connected app it was asked for: picked only on its card on the phone (Cancel and Open on phone here). */
-    val asker: String = ""
+    val asker: String = "",
+    val toolCallId: String = ""
 ) {
     val phoneOnly: Boolean get() = asker.isNotBlank()
 }
 
 /** A run that hit its step limit and is waiting on the user's decision. */
 data class WearPendingExtension(
-    val summary: String
+    val summary: String,
+    val toolCallId: String = ""
+)
+
+/** An answer to what the conversation [session] waits for, naming the prompt the watch showed ([callId], empty from an older phone). */
+internal fun answerTo(callId: String?, session: String, action: String, selection: List<Int>? = null) = WearRunAction(
+    session, action, toolCallId = callId?.ifEmpty { null }, selection = selection, conversation = WatchConversationRules.wire(session)
 )
 
 class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnMessageReceivedListener {
@@ -660,13 +669,14 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     fun approveAction(approved: Boolean) {
         // A connected app's request (or cut words) is approved only on its card on the phone: never send that yes.
         if (approved && _pendingApproval.value?.phoneOnly == true) return
+        val callId = _pendingApproval.value?.toolCallId
         ApprovalAlert.answeredInChat(appContext, sessionId)
         _statusText.value = if (approved) str(R.string.status_executing) else str(R.string.status_denying)
         _pendingApproval.value = null
         awaitingReply = true
         markActivity()
 
-        sendAction(WearRunAction(sessionId, if (approved) "approve" else "deny", conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(answerTo(callId, sessionId, if (approved) "approve" else "deny"))
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) =
@@ -829,21 +839,22 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
 
         // The phone bridge forwards prompts the run is blocked on; tool cards carry no approval.
         _pendingApproval.value = reply.pendingApproval?.let {
-            WearToolApproval(it.toolName ?: str(R.string.action), it.title, it.bodyLabel, it.body, it.yes, it.no, it.cut, it.asker)
+            WearToolApproval(it.toolName ?: str(R.string.action), it.title, it.bodyLabel, it.body, it.yes, it.no, it.cut, it.asker, it.toolCallId)
         }
         reply.selection?.let { sel ->
             _pendingSelection.value = WearSelectionRequest(
                 prompt = sel.prompt ?: str(R.string.choose_an_option),
                 options = sel.options.map { WearSelectionOption(label = it.label, value = it.value) },
                 multiple = sel.multiple,
-                asker = sel.asker
+                asker = sel.asker,
+                toolCallId = sel.toolCallId
             )
         } ?: run {
             if (reply.status != null) _pendingSelection.value = null
         }
 
         reply.extension?.let { ext ->
-            _pendingExtension.value = WearPendingExtension(summary = ext.summary)
+            _pendingExtension.value = WearPendingExtension(ext.summary, ext.toolCallId)
         } ?: run {
             if (reply.status != null) _pendingExtension.value = null
         }
@@ -867,22 +878,24 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
      * the phone bridge like every other assistant action.
      */
     fun extendIterations() {
+        val callId = _pendingExtension.value?.toolCallId
         _pendingExtension.value = null
         awaitingReply = true
         markActivity()
         _statusText.value = str(R.string.status_continuing)
 
-        sendAction(WearRunAction(sessionId, "extend_iterations", conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(answerTo(callId, sessionId, "extend_iterations"))
     }
 
     /** Stop an over-budget run and settle the session. */
     fun declineIterations() {
+        val callId = _pendingExtension.value?.toolCallId
         _pendingExtension.value = null
         awaitingReply = true
         markActivity()
         _statusText.value = str(R.string.status_wrapping_up)
 
-        sendAction(WearRunAction(sessionId, "decline_iterations", conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(answerTo(callId, sessionId, "decline_iterations"))
     }
 
     /** A pick ([indices]); an empty one cancels, which works for any pick. A connected app's is picked only on the phone. */
@@ -894,7 +907,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         awaitingReply = true
         markActivity()
 
-        sendAction(WearRunAction(sessionId, "select", selection = indices, conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(answerTo(request.toolCallId, sessionId, "select", indices))
     }
 
     /** Grows (or starts) the reply bubble while the answer streams in. */

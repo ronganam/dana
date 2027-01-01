@@ -535,7 +535,7 @@ fun FloatingAssistantOverlay(
                                             )
                                             is ThreadItem.Approval -> ApprovalCard(
                                                 item.entry,
-                                                onApprove = { read -> chat.approveAction(read) }, onDeny = { chat.denyAction() },
+                                                onApprove = { read -> chat.approveAction(read, item.entry.toolCallId) }, onDeny = { chat.denyAction(item.entry.toolCallId) },
                                                 modifier = anim
                                             )
                                         }

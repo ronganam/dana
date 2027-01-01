@@ -261,7 +261,7 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                     )
                     is ThreadItem.Approval -> ApprovalCard(
                         item.entry,
-                        onApprove = { read -> chat.approveAction(read) }, onDeny = { chat.denyAction() },
+                        onApprove = { read -> chat.approveAction(read, item.entry.toolCallId) }, onDeny = { chat.denyAction(item.entry.toolCallId) },
                         modifier = anim.riseIn(item.key in fresh)
                     )
                 }
@@ -282,7 +282,7 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                             approvalReason = p.reason,
                             approvalCard = p.card
                         ),
-                        onApprove = { read -> chat.approveAction(read) }, onDeny = { chat.denyAction() },
+                        onApprove = { read -> chat.approveAction(read, p.toolCallId) }, onDeny = { chat.denyAction(p.toolCallId) },
                         modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
                     )
                 }

@@ -110,6 +110,9 @@ class WearPayloadsTest {
         val noPrompt = WearReply.decode("""{"status": "waiting_selection", "selection_request": {"options": [{"label": "A"}]}}""")!!
         assertNull(noPrompt.selection!!.prompt)
         assertEquals("Dana's own pick (or an older phone's) names no app", "", noPrompt.selection!!.asker)
+        assertEquals("nor which call asks, from an older phone", "", noPrompt.selection!!.toolCallId)
+        val named = WearReply(selection = WearSelection(toolCallId = "p1"), extension = WearExtension("Half done", "steps_1"))
+        assertEquals(named, WearReply.decode(named.encode()))
         val appPick = WearReply(selection = WearSelection(prompt = "Which list?", options = listOf(WearOption("Groceries")), asker = "Claude"))
         assertEquals("a connected app's pick names it: the watch offers Cancel and Open on phone", "Claude", WearReply.decode(appPick.encode())!!.selection!!.asker)
         assertEquals("", noPrompt.selection!!.options.single().value)

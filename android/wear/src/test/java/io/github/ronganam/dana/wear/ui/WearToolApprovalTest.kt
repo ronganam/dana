@@ -1,6 +1,8 @@
 package io.github.ronganam.dana.wear.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,5 +17,15 @@ class WearToolApprovalTest {
         assertTrue(own.copy(asker = "Helper").phoneOnly)
         // Words too long for the watch: as before.
         assertTrue(own.copy(cut = true).phoneOnly)
+    }
+
+    @Test fun anAnswerNamesThePromptTheWatchShowed() {
+        assertEquals("c1", answerTo("c1", "main", "approve").toolCallId)
+        val pick = answerTo("p1", "web_k3", "select", listOf(1))
+        assertEquals("p1", pick.toolCallId)
+        assertEquals(listOf(1), pick.selection)
+        assertEquals("web_k3", pick.conversation)
+        // An older phone sends no id: none goes back.
+        assertNull(answerTo("", "main", "extend_iterations").toolCallId)
     }
 }

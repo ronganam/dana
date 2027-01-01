@@ -92,7 +92,7 @@ internal class ChatPrompts(private val transcript: ChatTranscript) {
         }
 
         if (status == "iterations_exceeded") {
-            _extension.value = PendingExtension(state.extendSummary)
+            _extension.value = PendingExtension(state.extendSummary, pending?.toolCallId.orEmpty())
         } else if (streaming) {
             _extension.value = null
         }
@@ -124,8 +124,8 @@ internal class ChatPrompts(private val transcript: ChatTranscript) {
         _selection.value = selection
     }
 
-    fun extensionNeeded(summary: String) {
-        _extension.value = PendingExtension(summary)
+    fun extensionNeeded(summary: String, id: String) {
+        _extension.value = PendingExtension(summary, id)
     }
 
     /**
@@ -148,8 +148,6 @@ internal class ChatPrompts(private val transcript: ChatTranscript) {
     fun takeSelection(): SelectionRequest? = _selection.value?.also { _selection.value = null }
 
     fun hasSelection(): Boolean = _selection.value != null
-
-    fun hasExtension(): Boolean = _extension.value != null
 
     /** Something waits for the user's answer (an approval, a choice, the step limit): an answer's buttons wait too. */
     val waiting: Boolean get() = _approval.value != null || _selection.value != null || _extension.value != null
