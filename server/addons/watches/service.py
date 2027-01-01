@@ -147,7 +147,7 @@ def fire_json(f: Mapping[str, Any]) -> Dict[str, Any]:
             "event": f["event"], "actions": [{"type": a.get("type"), "status": a.get("status"),
                                               "detail": a.get("detail", ""), "run_id": a.get("run_id"),
                                               "session_id": a.get("session_id")}
-                                             for a in f["actions"]]}
+                                             for a in f["actions"] if a.get("status") not in (store.WAITING, store.STARTED)]}
 
 
 def trace_json(t: Mapping[str, Any]) -> Dict[str, Any]:

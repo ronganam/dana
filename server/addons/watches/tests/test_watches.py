@@ -586,6 +586,39 @@ async def test_due_together() -> None:
           and sorted((a["type"], a["status"]) for a in got) == [("notify", "done"), ("tool", "failed")]
           and "restarted" in " ".join(a["detail"] for a in got), got)
     check("… an old one is left", store.get_fire(BOB, old)["actions"] == [])
+
+    # Stopped in the middle of the second of three messages, as the stored row then says.
+    clear(BOB)
+    SENT.clear()
+    spec = watch_spec([{"id": "t", "kind": "time", "at": at(1)}], title="Halfway", on_match=[notify_action(t) for t in ("one", "two", "three")])
+    w = await make(BOB, spec)
+    begun = asyncio.Event()
+
+    async def stops(user: Any, message: notify.Message) -> Dict[str, bool]:
+        if "two" in message.text:
+            begun.set()
+            await asyncio.sleep(60)
+        return await fake_send(user, message)
+
+    with patch.object(notify, "send", stops):
+        await engine.tick(BOB, soon)
+        await asyncio.wait_for(begun.wait(), 5)
+        shown = [a["type"] for a in service.fire_json(fires(BOB, w["id"])[0])["actions"]]
+        for task in list(getattr(engine, "_running")):
+            task.cancel()
+        await engine.drain()
+    engine.forget_caches()
+    await tick(BOB, now())
+    await tick(BOB, now())
+    got = [(a["type"], a["status"]) for a in fires(BOB, w["id"])[0]["actions"]]
+    check("a fire cut off in its second action: the first is not sent again, the one begun is marked, the third goes out",
+          [m.text.split("\n")[1] for _, m in SENT] == ["one", "three"]
+          and got == [("notify", "done"), ("notify", "failed"), ("notify", "done")], (got, [m.text for _, m in SENT]))
+    check("… and while it ran the payload had only what has an outcome", shown == ["notify"], shown)
+    store.update(BOB, w["id"], spec={**w["spec"], "on_match": [*w["spec"]["on_match"], notify_action("added later")]})
+    engine.forget_caches()
+    await tick(BOB, now())
+    check("… an action added to the watch since is not run for an old fire", len(SENT) == 2, [m.text for _, m in SENT])
     clear(BOB)
 
 

@@ -178,7 +178,8 @@ the news that woke it is in its session), runs due `check_at`s and `due` wakes (
 drains queues of free jobs, and enforces the invariant: an active job with no `check_at`, no open wait, no
 open prompt, no active run and nothing queued gets `check_at` tomorrow 09:00 and a `note` "Dana didn't say
 when to look again". It also reconciles waits (a wait whose watch was deleted, paused in Watching, or closed
-without waking the job becomes `cancelled`, with a note, and the invariant takes over) and sends the **one nudge**: a job that has
+without waking the job becomes `cancelled`, with a note, and the invariant takes over; not while a fire of that
+watch which a restart cut off is still to be finished) and sends the **one nudge**: a job that has
 needed the user for 48 hours gets one push "<title> is waiting for you: <ask or the approval's question>"
 (`nudged_at`; a new need resets it).
 

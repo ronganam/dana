@@ -17,7 +17,7 @@ Time: :func:`tick` (a 30 s job per user) fires due time triggers (``at``,
 event fire, and closes watches whose window ended (``expired`` / ``done``).
 What fires runs in the background, each fire on its own (:func:`drain` waits
 for them), so a slow action holds up no other; a fire the server's stop cut off
-before it did anything is picked up by the next pass (:func:`_cut_off`).
+is finished by the next pass (:func:`_cut_off`).
 
 A watch with ``repeat: once`` is done after its first event fire; a reminder
 fires each trigger once and closes when its task is completed
@@ -67,7 +67,7 @@ _passed: Set[Tuple[str, str, str]] = set()
 _ours: Set[str] = set()
 # The fires of the time pass being run.
 _running: Set["asyncio.Task[None]"] = set()
-# What a cut-off fire runs again; a tool call, a task or an agent's run may have been made already.
+# What a cut-off fire still runs; a tool call, a task or an agent's run is not made that late.
 RUN_AGAIN = ("notify", "job")
 
 
@@ -407,8 +407,8 @@ def _add_fire(user: User, watch_id: str, **fields: Any) -> str:
 
 
 async def _run_fire(user: User, watch: Dict[str, Any], todo: List[Dict[str, Any]], e: Optional[S.Event],
-                    trigger_id: str, fire_id: str) -> None:
-    results = await actions.run_all(user, watch, todo, e, trigger_id, fire_id)
+                    trigger_id: str, fire_id: str, stored: Optional[List[Dict[str, Any]]] = None) -> None:
+    results = await actions.run_all(user, watch, todo, e, trigger_id, fire_id, stored)
     for r in results:
         pipeline.record(user.id, "action", event_type=e.type if e else None, event_id=e.id if e else None,
                         summary=f"{r['type']}: {r['detail']}"[:120], watch_id=watch["id"], watch_title=watch["title"],
@@ -461,23 +461,28 @@ async def drain() -> None:
 
 
 async def _cut_off(user: User, fire: Dict[str, Any]) -> None:
-    """Finish a fire the server's stop cut off before any of its actions had an outcome: what it tells
-    (:data:`RUN_AGAIN`) runs now, the rest may have been done already and is only marked so."""
+    """Finish a fire the server's stop cut off. Of its actions without an outcome, those that tell
+    (:data:`RUN_AGAIN`) and were not begun run now; the rest are only marked. One that was begun may have been
+    done, so it is never run again, but for ``job``: a wait wakes its job once whatever is asked."""
     watch = store.get(user, fire["watch_id"])
     if watch is None or _task_over(user, watch):
         return
-    deadline = fire["trigger_id"] == "deadline"
-    acts = watch["spec"].get("on_deadline" if deadline else "on_match") or []
+    acts = watch["spec"].get("on_deadline" if fire["trigger_id"] == "deadline" else "on_match") or []
+    out = fire["actions"] or [actions.result(str(a.get("type") or ""), store.WAITING) for a in acts]
+    for i, r in enumerate(out):
+        if r["status"] not in (store.WAITING, store.STARTED):
+            continue
+        same = i < len(acts) and acts[i].get("type") == r["type"]  # else the watch was changed since
+        if same and (r["type"] == "job" or (r["type"] in RUN_AGAIN and r["status"] == store.WAITING)):
+            out[i] = {**r, "status": store.WAITING}
+        else:
+            out[i] = actions.result(r["type"], actions.FAILED,
+                                    "Dana restarted before this was finished, so it may not have been done")
+    store.set_fire_actions(user, fire["id"], out)
     data = fire["event"] if isinstance(fire["event"], dict) else {}
     e = S.Event(fire["event_type"], data, S.parse_local(fire["at"]) or clock.now(),
                 _event_id(data)) if fire["event_type"] else None
-    await _run_fire(user, watch, [a for a in acts if a.get("type") in RUN_AGAIN], e, fire["trigger_id"], fire["id"])
-    left = [actions.result(str(a.get("type") or ""), actions.FAILED,
-                           "Dana restarted before this was finished; not done again, as it may have been done")
-            for a in acts if a.get("type") not in RUN_AGAIN]
-    if left:
-        done = store.get_fire(user, fire["id"])
-        store.set_fire_actions(user, fire["id"], (done["actions"] if done else []) + left)
+    await _run_fire(user, watch, acts, e, fire["trigger_id"], fire["id"], out)
 
 
 def _fired_since(fires: List[Dict[str, Any]], times: List[dt.datetime], o: dt.datetime, every: str) -> Set[str]:

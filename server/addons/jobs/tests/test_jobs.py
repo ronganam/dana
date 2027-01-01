@@ -726,6 +726,30 @@ async def test_waits(client: TestClient) -> None:
     check("cancel_waits deletes the watch", store.get_wait(ROBIN, w2["id"])["status"] == store.CANCELLED
           and wstore.get(ROBIN, w2["watch_id"]) is None, out)
 
+    # The watch fired, and the server stopped before its action ran: up again five minutes later, jobs look first.
+    COMPILE_REPLIES[:] = [car_spec()]
+    await tool(ROBIN, sid, "update_job", wait_for=[{"condition": "Robin drives off"}])
+    cut = store.waits(ROBIN, job["id"], (store.WAITING,))[0]
+    ago = clock.now() - dt.timedelta(minutes=5)
+    wstore.add_fire(ROBIN, cut["watch_id"], trigger_id="t", event_type="core.signal.car", event={"action": "enter"}, at=ago)
+    wstore.update(ROBIN, cut["watch_id"], status=wstore.DONE, closed_at=store.utc(ago))
+    waits.reconcile(ROBIN, job["id"], clock.now())
+    fake.load(answer("NOTHING_NEW on the way"))
+    await engine.tick(ROBIN)
+    await engine.drain()
+    await idle()
+    check("down for five minutes: the news a job waited for still wakes it", store.get_wait(ROBIN, cut["id"])["status"] == store.HAPPENED
+          and "Happened: Robin drives off" in fake.last_user(0), store.get_wait(ROBIN, cut["id"]))
+    done = wstore.fires(ROBIN, cut["watch_id"])[0]
+    steps = len(store.steps(ROBIN, job["id"]))
+    wstore.set_fire_actions(ROBIN, done["id"], [{**done["actions"][0], "status": "started"}])  # stopped after the wake, before its outcome
+    engine.forget_caches()
+    await engine.tick(ROBIN)
+    await engine.drain()
+    await idle()
+    check("… and only once", len(store.steps(ROBIN, job["id"])) == steps
+          and wstore.fires(ROBIN, cut["watch_id"])[0]["actions"][0]["status"] == "done", wstore.fires(ROBIN, cut["watch_id"])[0])
+
     COMPILE_REPLIES[:] = [car_spec()]
     await tool(ROBIN, sid, "update_job", wait_for=[{"condition": "Robin leaves work"}])
     w3 = store.waits(ROBIN, job["id"], (store.WAITING,))[0]

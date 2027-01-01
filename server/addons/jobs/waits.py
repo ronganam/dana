@@ -9,7 +9,7 @@ job wakes. Closing the job pauses its open waits, reopening resumes them, deleti
 
 import datetime as dt
 import logging
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from core import authorship, clock, web_address
 from core.addons.hooks import isolate
@@ -30,6 +30,12 @@ SETTLE = dt.timedelta(minutes=2)
 def _watches():
     from addons.watches import compiler, service, spec as S, store as wstore
     return compiler, service, S, wstore
+
+
+def _cut_off(user: User, now: dt.datetime) -> Set[str]:
+    """The watches with a fire whose actions are still to be finished (after a restart: by their next pass)."""
+    from addons.watches import engine, store as wstore
+    return {f["watch_id"] for f in wstore.unfinished(user, now - engine.GRACE)}
 
 
 def parse_until(value: Any, now: dt.datetime) -> Optional[dt.datetime]:
@@ -205,8 +211,8 @@ def reconcile(user: User, job_id: int, now: dt.datetime) -> int:
             continue
         if row is not None and row["status"] != wstore.PAUSED:
             closed = store.parse_local(row.get("closed_at"))
-            if closed is not None and now - closed < SETTLE:
-                continue  # its last fire may still be running
+            if (closed is not None and now - closed < SETTLE) or row["id"] in _cut_off(user, now):
+                continue  # its last fire may still be running, or was cut off by a restart
         store.set_wait(user, w["id"], store.CANCELLED)
         why = ("its watch was deleted" if row is None else "its watch was paused" if row["status"] == wstore.PAUSED
                else "its watch ended without news")
