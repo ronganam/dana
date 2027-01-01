@@ -21,7 +21,8 @@ _SKIPPED = ("self", "args", "kwargs")
 def parse_docstring(doc: str) -> Tuple[str, Dict[str, str]]:
     """Parses a docstring into a main description and parameter descriptions.
 
-    Supports Google and Sphinx style docstrings.
+    In the ``Args:`` section a parameter starts at the indent of the section's first line, with its name and a
+    colon; every other line (deeper, or with no name before its colon) goes on with the last parameter.
     """
     if not doc:
         return "", {}
@@ -31,13 +32,15 @@ def parse_docstring(doc: str) -> Tuple[str, Dict[str, str]]:
     param_descs: Dict[str, str] = {}
 
     in_args_section = False
+    indent = -1  # of the parameters in the Args section (-1: its first line is still to come)
+    last_param = ""
 
     for line in lines:
         stripped = line.strip()
 
         # Detect start of parameter sections
         if stripped.lower() in ("args:", "parameters:", "arguments:"):
-            in_args_section = True
+            in_args_section, indent, last_param = True, -1, ""
             continue
         # Detect start of other sections to exit parameter parsing
         elif stripped.lower() in ("returns:", "raises:", "example:", "examples:", "yields:"):
@@ -48,25 +51,17 @@ def parse_docstring(doc: str) -> Tuple[str, Dict[str, str]]:
             if not stripped:
                 continue
             main_desc_lines.append(stripped)
-        else:
-            # Parse parameters: e.g. "param_name (type): description" or "param_name: description"
-            if ":" in stripped:
-                name_part, desc_part = stripped.split(":", 1)
-                name_part = name_part.strip()
-                # Remove common bullet points
-                if name_part.startswith(("- ", "* ", "• ")):
-                    name_part = name_part[2:]
-                elif name_part.startswith(("-", "*")):
-                    name_part = name_part[1:]
-
-                # Strip type annotations in parentheses, e.g. "param (str)" -> "param"
-                name_part = name_part.split("(")[0].strip()
-
-                if name_part.isidentifier():
-                    param_descs[name_part] = desc_part.strip()
-            elif stripped and param_descs:
-                # Append to last parsed parameter description if it's a multiline block
-                last_param = list(param_descs.keys())[-1]
+        elif stripped:
+            depth = len(line) - len(line.lstrip())
+            if indent < 0:
+                indent = depth
+            # "param_name (type): description" or "param_name: description", also bulleted
+            name_part, colon, desc_part = stripped.partition(":")
+            name_part = name_part.lstrip("-*• ").split("(")[0].strip()
+            if colon and depth <= indent and name_part.isidentifier():
+                last_param = name_part
+                param_descs[last_param] = desc_part.strip()
+            elif last_param:
                 param_descs[last_param] += " " + stripped
 
     main_desc = " ".join(main_desc_lines).strip()
