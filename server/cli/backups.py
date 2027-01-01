@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import TextIO
+from typing import Sequence, TextIO
 
 from core import backups
 from core.pages_api import server_version
@@ -28,6 +28,12 @@ def _size(n: int) -> str:
     return f"{value:.1f} {unit}"
 
 
+def _print_skipped(names: Sequence[str], out: TextIO) -> None:
+    if names:
+        print(f"Not whole in it, as they could not be read ({len(names)}): {', '.join(names[:backups.SKIPPED_SHOWN])}"
+              + (", …" if len(names) > backups.SKIPPED_SHOWN else ""), file=out)
+
+
 def cmd_create(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     try:
         b = backups.back_up("cli")
@@ -36,6 +42,7 @@ def cmd_create(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     except backups.Invalid as e:
         raise CliError(e.detail)
     print(f"Backup written: {Path(backups.settings()['destination']) / b.name} ({_size(b.size)})", file=out)
+    _print_skipped(b.skipped, out)
     return 0
 
 
@@ -60,6 +67,7 @@ def cmd_restore(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     print(f"Backup of {manifest.get('created_at')} (Dana {manifest.get('dana_version')}): the database, "
           f"{manifest.get('files', 0)} files in {', '.join(manifest.get('dirs') or []) or 'no folders'}"
           + (", the credentials key file" if key == "file" else ""), file=out)
+    _print_skipped(manifest.get("skipped") or [], out)
     if manifest.get("dana_version") != server_version():
         print(f"This server is Dana {server_version()}: an older database is migrated at the next start; "
               "a newer one does not start on this version.", file=out)
@@ -71,7 +79,10 @@ def cmd_restore(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
         done = backups.restore(archive)
     except backups.RestoreError as e:
         raise CliError(str(e))
-    if done["snapshot"]:
+    if done["damaged"]:
+        print(f"The database that was here could not be read ({done['damaged']}); it is kept as it was in "
+              f"{done['snapshot']}", file=out)
+    elif done["snapshot"]:
         print(f"The database as it was is kept in {done['snapshot']}", file=out)
     print(f"Restored the database and {', '.join(done['restored']) or 'no folders'}.", file=out)
     if key == "env":

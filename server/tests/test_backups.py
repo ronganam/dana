@@ -426,6 +426,58 @@ def test_selfcheck() -> None:
 
 # --- Restore ----------------------------------------------------------------------------------------------
 
+def test_unreadable_files() -> None:
+    """A file that cannot be read is left out and said; the rest is backed up."""
+    shrinks = write("media/shrinks.bin", b"x" * 300_000)
+    real_info = tarfile.TarFile.gettarinfo
+
+    def info_then_cut(self: tarfile.TarFile, *args: Any, **kw: Any) -> Any:
+        info = real_info(self, *args, **kw)
+        if info.name.endswith("shrinks.bin"):
+            os.truncate(shrinks, 1000)  # its header says 300,000 bytes
+        return info
+
+    locked = write("recordings/locked.m4a", b"no")
+    folder = write("media/locked/clip.mp4", b"no").parent
+    as_root = os.geteuid() == 0  # root reads everything: only the file that shrinks is left
+    locked.chmod(0)
+    folder.chmod(0)
+    tarfile.TarFile.gettarinfo = info_then_cut
+    try:
+        b = backups.back_up("manual")
+    finally:
+        tarfile.TarFile.gettarinfo = real_info
+        locked.chmod(0o600)
+        folder.chmod(0o700)
+    m = members(OUTSIDE / b.name)
+    manifest = json.loads(read_member(OUTSIDE / b.name, "manifest.json"))
+    expected = ["media/shrinks.bin"] if as_root else ["media/locked", "media/shrinks.bin", "recordings/locked.m4a"]
+    check("backup: made although a file and a folder cannot be read and a file shrinks; the rest is in it",
+          "db.sqlite3" in m and "files/recordings/call-1.m4a" in m and "manifest.json" in m, sorted(m))
+    check("backup: the manifest names what is not whole in it", manifest.get("skipped") == expected, manifest)
+    check("backup: the file that shrank has what was left of it",
+          read_member(OUTSIDE / b.name, "files/media/shrinks.bin").rstrip(b"\0") == b"x" * 1000)
+    c = {x["key"]: x for x in checks.compute(user=ADMIN, keys=("backups",))}["backups"]
+    check("self-check: red, naming what the last backup left out",
+          not c["ok"] and "media/shrinks.bin" in c["why"] and str(len(expected)) in c["title"], c)
+    shrinks.unlink()
+    locked.unlink()
+    shutil.rmtree(folder)
+    backups.back_up("manual")
+    c = {x["key"]: x for x in checks.compute(user=ADMIN, keys=("backups",))}["backups"]
+    check("self-check: green after a whole backup", c["ok"], c)
+    key = paths.CREDENTIALS_KEY_FILE
+    if not as_root:
+        key.chmod(0)
+        try:
+            backups.back_up("manual")
+            check("a key file that cannot be read still fails the backup", False)
+        except OSError:
+            check("a key file that cannot be read still fails the backup", True)
+        finally:
+            key.chmod(0o600)
+
+
 def cli_run(*argv: str) -> Tuple[int, str]:
     out, err = io.StringIO(), io.StringIO()
     rc = cli.main(list(argv), stdout=out, stderr=err, stdin=io.StringIO(""))
@@ -466,6 +518,22 @@ def test_restore() -> None:
     check("restore: no staging left", not any(paths.BACKUP_WORK_DIR.iterdir()) if paths.BACKUP_WORK_DIR.exists() else True)
     check("restore: the restored database is migrated (the CLI accepts it)", not db.pending_migrations())
 
+    # What the command is for: the database that is there cannot be read.
+    for what, size, keep in (("its first page zeroed", None, 4096), ("cut to half", 0.5, 0)):
+        raw = paths.DATABASE_PATH.read_bytes()
+        broken = bytes(keep) + raw[keep:] if size is None else raw[:int(len(raw) * size)]
+        paths.DATABASE_PATH.write_bytes(broken)
+        Path(f"{paths.DATABASE_PATH}-journal").write_bytes(b"left by a crash")
+        rc, out = cli_run("backups", "restore", str(archive), "--yes")
+        kept = [p for p in paths.SNAPSHOTS_DIR.glob("db-before-restore-*.damaged.sqlite3") if p.read_bytes() == broken]
+        check(f"restore over a damaged database ({what}): done, the users are back",
+              rc == 0 and user_names() == sorted([ADMIN.name, "Maya"]), out)
+        check("… the damaged one kept as it was with its journal, and the output says so", len(kept) == 1
+              and Path(f"{kept[0]}-journal").read_bytes() == b"left by a crash" and str(kept[0]) in out
+              and "could not be read" in out and not Path(f"{paths.DATABASE_PATH}-journal").exists(), out)
+        check("… no half-made copy left", not list(paths.SNAPSHOTS_DIR.glob("*.tmp")))
+        kept[0].unlink()
+
     evil = OUTSIDE / "evil.tar.gz"
     with tarfile.open(evil, "w:gz") as tar:
         for name, data in (("manifest.json", json.dumps({"format": 1}).encode()), ("../escape.txt", b"x")):
@@ -493,6 +561,7 @@ async def main() -> None:
     test_settings()
     await test_api()
     test_selfcheck()
+    test_unreadable_files()
     test_restore()
 
 

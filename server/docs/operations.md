@@ -325,7 +325,7 @@ What an archive holds, the settings, the API and the CLI: `docs/backups.md`. In 
 
   An archive downloaded in the browser: add `-v ./dana-backup-….tar.gz:/restore.tar.gz:ro` to `run` and restore `/restore.tar.gz`.
 - **Kubernetes**: mount a second volume (another PVC, NFS) at `/backups` in the pod, or set the destination to a folder on it; with only the data volume, backups go to `<data dir>/backups` on the same volume (protects against mistakes, not a lost volume: copy them off, e.g. with your volume backups). Restore with the pod stopped: scale the deployment to 0, run a one-off pod with the same image and both volumes (`kubectl run … --overrides` or a Job), `dana backups restore /backups/<archive> --yes` in it, delete it, scale back to 1. A volume-level backup (Velero) can still run `python3 -m core.db_snapshot` as its pre-backup hook: it writes a consistent `<data dir>/snapshots/db.sqlite3` (a raw copy of a live SQLite file can catch it mid-write).
-- **Restore** (`bin/dana backups restore`, the server stopped) keeps the database it replaces as `snapshots/db-before-restore-<time>.sqlite3`; an older backup's database is migrated at the next start, a newer one does not start on an older Dana. When the manifest says the key came from env, start with that same `CREDENTIALS_KEY`.
+- **Restore** (`bin/dana backups restore`, the server stopped) keeps the database it replaces as `snapshots/db-before-restore-<time>.sqlite3` (`….damaged.sqlite3` when it cannot be read); an older backup's database is migrated at the next start, a newer one does not start on an older Dana. When the manifest says the key came from env, start with that same `CREDENTIALS_KEY`.
 
 ## Debugging production
 

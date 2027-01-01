@@ -14,13 +14,17 @@ listing, pruning, the schedule, restoring), `core/backups_api.py` (the API), `cl
 | `db.sqlite3` | A consistent copy of the database, made with SQLite's online backup API while the server runs (never a raw copy of the live file) |
 | `credentials.key` | The generated credentials key (`<data dir>/credentials.key`), when the key comes from that file. When `CREDENTIALS_KEY` is set in env the key is **not** in the archive: keep it in your secret store, a restore needs the same key to read the stored credentials. The manifest and Settings → Backups say which |
 | `files/…` | Everything else in the data directory: `recordings/`, `media/`, `uploads/`, `knowledge/`, `app-icons/`, `addons/` (installed add-ons), `money/` and any other folder or file there |
-| `manifest.json` | `format` (1), `dana_version`, `created_at`, `timezone`, `schema` (each owner's latest applied migration, `core` included), `credentials_key` (`file` / `env` / `none`), `dirs`, `files` and `files_bytes`, `left_out` |
+| `manifest.json` | `format` (1), `dana_version`, `created_at`, `timezone`, `schema` (each owner's latest applied migration, `core` included), `credentials_key` (`file` / `env` / `none`), `dirs`, `files` and `files_bytes`, `left_out`, `skipped` (below) |
 
 Left out on purpose: `snapshots/` (copies of the database itself, taken before migrations), `app-updates/` (offered
 Android APKs: read again from GitHub Releases or uploaded again), `backups/` and `.backup-work/` (backups themselves),
 `browser/` (the browser add-on's profiles: sign-ins kept as plain files, docs/browser.md; sign in again after a restore),
 the live database's own files (`-wal`, `-shm`, `-journal`), symbolic links and half-written `*.tmp` / `*.partial`
-files. An archive holds every user's data and the key that decrypts their credentials: keep it as safe as the server.
+files.
+
+A file or folder under `files/` that Dana cannot read does not stop the backup: it is left out. A file that gets shorter
+while it is copied is filled up with zeros. Both are named in the manifest's `skipped`, in the log, by the CLI and by the
+self-check. A database or key file that cannot be read does fail the backup. An archive holds every user's data and the key that decrypts their credentials: keep it as safe as the server.
 
 ## Settings
 
@@ -47,7 +51,8 @@ when complete. The last attempt and the last success are kept in `server_setting
 
 `backups`, for users with `manage_server` (`core/checks.py`): red with the reason when the last backup into the
 destination failed (scheduled, "Back up now" or `bin/dana backups create`), and when a schedule is more than two hours
-past due with no start (the server is stuck). A download in the browser does not count. Off is green ("no schedule").
+past due with no start (the server is stuck), or when the last backup does not hold some files whole because Dana could
+not read them. A download in the browser does not count. Off is green ("no schedule").
 
 ## API
 
@@ -61,7 +66,7 @@ All `manage_server` (others 403 `{"error": "forbidden", "needs": "manage_server"
 | `GET /api/backups/download` | A fresh archive as an attachment, built under `<data dir>/.backup-work` and deleted as it is sent (not kept, not pruned, not recorded); 409 `busy` |
 | `GET /api/backups/files/{name}` | One archive of the destination; any name that is not an archive's (a path, another file) → 404 |
 
-`last` / `last_ok`: `{ok, at, trigger: schedule | manual | cli, name, size, seconds, removed}`, or `{ok: false, at,
+`last` / `last_ok`: `{ok, at, trigger: schedule | manual | cli, name, size, seconds, removed, skipped?, skipped_count?}`, or `{ok: false, at,
 trigger, error}`.
 
 ## CLI
@@ -75,7 +80,8 @@ bin/dana backups restore ARCHIVE --yes     # with the server stopped
 
 A restore checks the archive first (a Dana backup of this format, only plain files under its own names, nothing
 outside the data directory, a database that opens), then writes a copy of the current database to
-`snapshots/db-before-restore-<time>.sqlite3`, replaces the database (removing its `-wal` / `-shm`), the key file when
+`snapshots/db-before-restore-<time>.sqlite3` (a database too damaged to copy is moved there as it is, with its journal,
+as `db-before-restore-<time>.damaged.sqlite3`, and the restore goes on), replaces the database (removing its `-wal` / `-shm`), the key file when
 the archive has one, and each folder and file of `files/` (a folder is replaced whole, so files added after the backup
 go; folders the archive does not have are left alone). An older database is migrated at the next start; a newer one
 does not start on an older Dana. When the manifest says the key came from env, start the server with that same

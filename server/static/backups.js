@@ -43,7 +43,7 @@
     const last = (status && status.last) || null;
     if (!last) return { tone: "none", text: "No backup yet." };
     if (!last.ok) return { tone: "bad", text: `Failed: ${last.error || "unknown reason"}` };
-    return { tone: "ok", text: `${last.name} · ${sizeText(last.size)}` };
+    return { tone: "ok", text: `${last.name} · ${sizeText(last.size)}${last.skipped_count ? ` · ${last.skipped_count} not whole in it (unreadable)` : ""}` };
   }
 
   /** The PUT body from the form's values; {error: {field, detail}} for one the server would refuse. */

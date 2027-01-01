@@ -31,6 +31,9 @@ def snapshot(source: Path = DATABASE_PATH, name: Optional[str] = None, folder: O
     dst = sqlite3.connect(tmp)
     try:
         src.backup(dst)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     finally:
         dst.close()
         src.close()

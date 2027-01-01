@@ -44,13 +44,14 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from core import clock, db, db_snapshot, model_history, paths, server_settings
 from core.addons import crypto
@@ -73,6 +74,8 @@ _SKIP_SUFFIXES = (".tmp", ".partial")
 # A schedule this late with no attempt is the self-check's "overdue".
 OVERDUE = datetime.timedelta(hours=2)
 LOOP_SECONDS = 60
+# How many of the files a backup could not read are named (the archive's manifest names them all).
+SKIPPED_SHOWN = 5
 
 _lock = threading.Lock()
 
@@ -100,6 +103,7 @@ class Backup:
     name: str
     size: int
     created_at: str
+    skipped: Tuple[str, ...] = ()  # what the one just made does not hold whole (the manifest's ``skipped``)
 
     def to_json(self) -> Dict[str, Any]:
         return {"name": self.name, "size": self.size, "created_at": self.created_at}
@@ -293,16 +297,23 @@ def _kept(name: str) -> bool:
     return not name.endswith(_SKIP_SUFFIXES) and not name.startswith(_WORK_PREFIX)
 
 
-def data_files(avoid: Optional[Path] = None) -> Tuple[List[str], List[Tuple[str, Path]]]:
+def data_files(avoid: Optional[Path] = None) -> Tuple[List[str], List[Tuple[str, Path]], List[str]]:
     """What a backup takes from the data directory besides the database and key: the
-    top-level folders, and every regular file as (path relative to the data directory, path)."""
+    top-level folders, every regular file as (path relative to the data directory, path), and
+    what could not be looked into (relative paths)."""
     data = paths.DATA_DIR
     excluded = _excluded_names()
     avoid = avoid.resolve() if avoid else None
     dirs: List[str] = []
     files: List[Tuple[str, Path]] = []
+    skipped: List[str] = []
+
+    def unreadable(e: OSError) -> None:
+        if not isinstance(e, FileNotFoundError):  # else removed meanwhile
+            skipped.append(Path(e.filename).relative_to(data).as_posix())
+
     if not data.is_dir():
-        return dirs, files
+        return dirs, files, skipped
     for entry in sorted(data.iterdir(), key=lambda p: p.name):
         if entry.name in excluded or entry.is_symlink() or not _kept(entry.name):
             continue
@@ -312,13 +323,34 @@ def data_files(avoid: Optional[Path] = None) -> Tuple[List[str], List[Tuple[str,
             files.append((entry.name, entry))
         elif entry.is_dir():
             dirs.append(entry.name)
-            for root, subdirs, names in os.walk(entry):
+            for root, subdirs, names in os.walk(entry, onerror=unreadable):
                 subdirs[:] = sorted(d for d in subdirs if not os.path.islink(os.path.join(root, d)))
                 for n in sorted(names):
                     p = Path(root, n)
-                    if _kept(n) and not p.is_symlink() and p.is_file():
-                        files.append((p.relative_to(data).as_posix(), p))
-    return dirs, files
+                    try:
+                        if _kept(n) and stat.S_ISREG(p.lstat().st_mode):
+                            files.append((p.relative_to(data).as_posix(), p))
+                    except OSError as e:
+                        unreadable(e)
+    return dirs, files, skipped
+
+
+class _Exactly:
+    """``f`` read as exactly ``size`` bytes, the size its header in the archive already says: one that got shorter
+    meanwhile (or cannot be read to its end) is filled up with zeros, and ``whole`` is False."""
+
+    def __init__(self, f: BinaryIO, size: int) -> None:
+        self._f, self._left, self.whole = f, size, True
+
+    def read(self, n: int) -> bytes:
+        n = min(n, self._left)
+        try:
+            data = self._f.read(n) if self.whole else b""
+        except OSError:
+            data = b""
+        self.whole = self.whole and len(data) == n
+        self._left -= n
+        return data.ljust(n, b"\0")
 
 
 def _copy_database(target: Path) -> None:
@@ -367,8 +399,10 @@ def _write_archive(folder: Path) -> Backup:
         db_copy = work / "db.sqlite3"
         _copy_database(db_copy)
         source = crypto.key_source()
+        if not source and paths.CREDENTIALS_KEY_FILE.exists():
+            paths.CREDENTIALS_KEY_FILE.read_bytes()  # one that cannot be read fails the backup, never "no key"
         key_file = paths.CREDENTIALS_KEY_FILE if source == "file" else None
-        dirs, files = data_files(avoid=folder)
+        dirs, files, skipped = data_files(avoid=folder)
         partial = work / f"{name}.partial"
         added, size = 0, 0
         with tarfile.open(partial, "w:gz", compresslevel=6) as tar:
@@ -379,11 +413,21 @@ def _write_archive(folder: Path) -> Backup:
                 tar.add(paths.DATA_DIR / d, arcname=f"files/{d}", recursive=False)
             for rel, path in files:
                 try:
-                    tar.add(path, arcname=f"files/{rel}", recursive=False)
+                    f = path.open("rb")
                 except FileNotFoundError:
                     continue  # removed while the backup ran
+                except OSError:
+                    skipped.append(rel)
+                    continue
+                with f:
+                    info = tar.gettarinfo(arcname=f"files/{rel}", fileobj=f)
+                    content = _Exactly(f, info.size)
+                    tar.addfile(info, content)
+                if not content.whole:
+                    skipped.append(rel)
                 added += 1
-                size += path.stat().st_size if path.exists() else 0
+                size += info.size
+            skipped.sort()
             manifest = {
                 "format": FORMAT,
                 "dana_version": server_version(),
@@ -395,6 +439,7 @@ def _write_archive(folder: Path) -> Backup:
                 "dirs": dirs,
                 "files": added,
                 "files_bytes": size,
+                "skipped": skipped,
                 "left_out": sorted(_excluded_names() - {paths.DATABASE_PATH.name, paths.CREDENTIALS_KEY_FILE.name}),
             }
             data = json.dumps(manifest, indent=2).encode()
@@ -408,8 +453,10 @@ def _write_archive(folder: Path) -> Backup:
         os.replace(partial, final)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    if skipped:
+        logger.warning(f"Backup {name}: {len(skipped)} files or folders could not be read whole: {', '.join(skipped[:SKIPPED_SHOWN])}")
     st = final.stat()
-    return Backup(name, st.st_size, clock.from_timestamp(st.st_mtime).isoformat(timespec="seconds"))
+    return Backup(name, st.st_size, clock.from_timestamp(st.st_mtime).isoformat(timespec="seconds"), tuple(skipped))
 
 
 def list_backups(folder: Optional[Path] = None) -> List[Backup]:
@@ -478,6 +525,8 @@ def back_up(trigger: str = "manual") -> Backup:
         _lock.release()
     result = {"ok": True, "at": at, "trigger": trigger, **backup.to_json(),
               "seconds": round(time.monotonic() - started, 1), "removed": removed}
+    if backup.skipped:
+        result.update(skipped=list(backup.skipped[:SKIPPED_SHOWN]), skipped_count=len(backup.skipped))
     _put_state(last=result, last_ok=result)
     logger.info(f"Backup ({trigger}) written: {backup.name} ({backup.size:,} bytes)")
     return backup
@@ -577,7 +626,9 @@ def restore(archive: Path) -> Dict[str, Any]:
     ``db-before-restore-<time>.sqlite3`` snapshot of the current database first,
     then the database, the key file (when the archive has one) and each of its
     top-level folders and files (replacing what is there). Returns
-    {manifest, snapshot, key: file | env | none, restored: [names]}.
+    {manifest, snapshot, damaged, key: file | env | none, restored: [names]}. A current
+    database that cannot be read is moved there instead, as it is with its journal
+    (``….damaged.sqlite3``; ``damaged``: why, else None).
 
     Raises:
         RestoreError: the archive is not a readable Dana backup (nothing is changed).
@@ -604,10 +655,17 @@ def restore(archive: Path) -> Dict[str, Any]:
         if ok != "ok":
             raise RestoreError(f"The archive's database is damaged: {ok}")
 
-        snapshot = None
+        snapshot, damaged = None, None
         if paths.DATABASE_PATH.exists():
             stamp = clock.now().strftime("%Y%m%d-%H%M%S")
-            snapshot = db_snapshot.snapshot(paths.DATABASE_PATH, f"db-before-restore-{stamp}.sqlite3")
+            try:
+                snapshot = db_snapshot.snapshot(paths.DATABASE_PATH, f"db-before-restore-{stamp}.sqlite3")
+            except sqlite3.Error as e:  # the very case a backup is for: kept as it is, and the restore goes on
+                damaged = str(e)
+                snapshot = paths.SNAPSHOTS_DIR / f"db-before-restore-{stamp}.damaged.sqlite3"
+                for suffix in ("-wal", "-shm", "-journal", ""):
+                    if os.path.exists(f"{paths.DATABASE_PATH}{suffix}"):
+                        os.replace(f"{paths.DATABASE_PATH}{suffix}", f"{snapshot}{suffix}")
         for suffix in ("-wal", "-shm", "-journal"):
             Path(f"{paths.DATABASE_PATH}{suffix}").unlink(missing_ok=True)
         os.replace(staged_db, paths.DATABASE_PATH)
@@ -633,5 +691,5 @@ def restore(archive: Path) -> Dict[str, Any]:
                 restored.append(entry.name)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    return {"manifest": manifest, "snapshot": str(snapshot) if snapshot else None,
+    return {"manifest": manifest, "snapshot": str(snapshot) if snapshot else None, "damaged": damaged,
             "key": manifest.get("credentials_key", "none"), "restored": restored}
