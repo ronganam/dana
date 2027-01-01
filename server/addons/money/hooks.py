@@ -259,19 +259,17 @@ async def act_money_target(user: User, ref: str, action: str, args: Dict[str, An
 
 @addon.briefing("money", default=None, rank=35)
 def briefing_money(user: User, ctx: BriefingContext) -> Optional[Section]:
-    """Bills due today (card bills, standing orders, yearly charges: the forecast's events) and the unusual
+    """Bills due today (card bills, standing orders, yearly charges: ``dashboard.due_today``) and the unusual
     charges since yesterday: ``{due: [{label, kind, amount, estimated}], unusual: [{transaction_id, title,
     why}], currency}`` (amounts positive, in minor units)."""
     today = ctx.now.date()
     try:
         book = money_dashboard.load(user, today)
-        fc = money_dashboard.forecast(user, 7, book)
+        due = money_dashboard.due_today(book, money_dashboard.labelled_accounts(user))
         flagged = insights.unusual(user, today - datetime.timedelta(days=1))
     except Exception as e:
         logger.warning(f"Briefing money section for user {user.id} failed: {e}")
         return None
-    due = [{"label": e["label"], "kind": e["kind"], "amount": -e["amount"], "estimated": e["estimated"]}
-           for e in (fc["events"] if fc else []) if e["date"] == today.isoformat() and e["amount"] < 0]
     unusual = [{"transaction_id": u["transaction"]["id"], "title": u["title"], "why": u["why"]} for u in flagged]
     if not due and not unusual:
         return None

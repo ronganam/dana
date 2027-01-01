@@ -186,7 +186,7 @@ Flows: `purchase`, `refund`, `transfer_out`, `transfer_in`, `income`, `card_bill
 | `GET /api/money/code-requests/{id}` | `{id, status, company, company_name, senders, code_regex, expires_at}` |
 | `POST /api/money/code-requests/{id} {code, via?: "phone"}` | `{ok: true}` · 400 `bad_code` · 404 · 409 `not_pending` |
 | `GET /api/money/meals?months=12` | `{accounts: [{id, label, number, company, company_name, balance_at, left, budget, start, end, days_left, used, card_paid, runs_out, current {start, end, days, days_left, budget, left, used, card_paid, count, per_day_left, runs_out}}], cycles: [{start, end, total, budget_paid, card_paid, count, billed: {txn_id, date, amount} \| null}] (newest first), meals: [{id, date, occurred_at, place, order_type, total, budget_paid, card_paid, active}] (newest first, 40), places: [{place, count, total}], kinds: [{order_type, label, count, total}], totals {total, budget_paid, card_paid, count}}` (`meals.meals`; `months` ≤ 24) |
-| `GET /api/money/portfolio?days=365&trades=50` | `{total {value, cash, day_change, profit, cost, as_of}, accounts: [{id, label, number, company_name, value, value_at, cash, day_change, profit, profit_pct, holdings: [...], history: [{date, value}]}], history (the total per day), trades (newest first), flows: [{date, amount}] (deposits +, withdrawals −), allocation: [{name, value, share}]}` (`portfolio.portfolio`) |
+| `GET /api/money/portfolio?days=365&trades=50` | `{total {value, cash, day_change, profit, cost, as_of}, accounts: [{id, label, number, company_name, value, value_at, cash, day_change, profit, profit_pct, holdings: [...], history: [{date, value}]}], history (the total per day: every account at its last value, from the first day all were known), trades (newest first), flows: [{date, amount}] (deposits +, withdrawals −), allocation: [{name, value, share}]}` (`portfolio.portfolio`) |
 
 A source:
 
@@ -333,7 +333,7 @@ The user's marks win (`one_off`, `yearly`: 1 / 0; NULL = Dana decides). Money se
 
 **Cash flow** (`cashflow(book, n=12, end=)`): per month, `income`, `fixed`, `yearly`, `everyday`, `one_off`, `spent` (their sum), `set_aside`, `net` (income − spent; money set aside is not spent) and `savings_rate` (net / income); `totals` over the span and `typical` (medians of the whole months shown).
 
-**Balance history** (`balance_history`): the bank balance at the end of each day, rebuilt backwards from the bank accounts' last balance through their own rows (a bank that gives every movement makes the line exact).
+**Balance history** (`balance_history`): the bank balance at the end of each day, rebuilt backwards from the bank accounts' last balance through their own rows (a bank that gives every movement makes the line exact). With several banks, `balance_at` is their balance together on the day the newest was read: one read earlier (a login that fails, a manual account) keeps its balance until then, plus its rows since.
 
 **Forecast** (`forecast(user, days=180)`, pure `project(book, accounts, balance, as_of, days)`): the bank balance day by day from its last balance, **one-offs left out**:
 
@@ -405,7 +405,7 @@ Every choice is listed under **Your choices** (the Cash flow view, `GET choices`
 
 | Event | Emitted when | Key | Fields |
 |---|---|---|---|
-| `money.forecast.low` | The forecast's bank balance goes below ₪2,000 (`dashboard.LOW_BALANCE_AGOROT`) within 14 days | `low_balance:<date>` | `date, days, balance, floor, due, due_amount` |
+| `money.forecast.low` | The forecast's bank balance goes below ₪2,000 (`dashboard.LOW_BALANCE_AGOROT`) within 14 days from today (the first such day) | `low_balance:<date>` | `date, days, balance, floor, due, due_amount` |
 | `money.charge.unusual` | A flagged charge of the last 2 days (`insights.unusual`: unexplained, unanswered) | `unusual:<transaction id>` | `transaction_id, amount, counterparty, account, reason (large \| first_time \| duplicate), why, typical` |
 | `money.income.late` | The salary has not reached the bank 2 days after its usual day | `salary:<expected date>` | `counterparty, amount, expected_date, days_late` |
 | `money.bill.due` | A card bill within 5 days (`bigger_than_usual` yes when ≥ 1.25× the median of the card's last 6 bills and ≥ ₪1,000 more), or a yearly charge within 14 days with last year's amount | `card_bill:<account id>:<date>` · `renewal:<merchant key>:<date>` | `kind (card_bill \| yearly), counterparty, amount, usual, bigger_than_usual, date, days, payments` |
@@ -418,11 +418,11 @@ Each of these events also carries `title`, `text`, `key` (as in the table), `by`
 
 ## Money over time
 
-`over_time.py`. **Tracked money** = the bank balance + the investment accounts' value − the card bills not paid yet: what Dana can see, labelled "Tracked money", never net worth. Accounts Dana cannot read (a pension, savings elsewhere) are added by hand as **own accounts** (`POST own-accounts {label, value}`: an investment account of company `manual` whose value the user updates; each update is that day's value in `money_account_values`), so they count from then on.
+`over_time.py`. **Tracked money** = the bank balance + the investment accounts' value − the card bills not paid yet: what Dana can see, labelled "Tracked money", never net worth. Accounts Dana cannot read (a pension, savings elsewhere) are added by hand as **own accounts** (`POST own-accounts {label, value}`: an investment account of company `manual` whose value the user updates; each update is that day's value in `money_account_values`), so they count from then on (in the Investments view's history, at their first value before that: adding one is no gain).
 
-`over_time(user, months=12, at=None)` → `{label, about, currency, now, series, projection, at, accounts {bank, investment, card, own [{id, label, value, value_at}]}}`, each point `{date, bank, investments, card_bills, total, partial, low?, high?}` (minor units; `partial`: some part is not known that day, e.g. before an account's first stored value):
+`over_time(user, months=12, at=None)` → `{label, about, currency, now, series, projection, at, accounts {bank, investment, card, own [{id, label, value, value_at}]}}`, each point `{date, bank, investments, card_bills, total, partial, low?, high?}` (minor units; `partial`: some part is not known that day, e.g. before an account's first stored value, or a bank not read since: its last balance is used):
 
-- `series`: each month's end over `months` (≤ 36), the last point today. The bank balance rebuilt day by day (`dashboard.balance_history`), each investment account's last stored value on or before the day, and the card rows bought on or before the day and charged after it.
+- `series`: each month's end over `months` (≤ 36), the last point today. The bank balance rebuilt day by day (`dashboard.balance_history`), each investment account's last stored value on or before the day, and the card rows bought on or before the day and charged after it (a row without a charge date, from a statement file or a payment notification, on the card's billing day after it, `dashboard.bill_date`).
 - `projection`: the next 12 month ends, within the forecast (`dashboard.FORECAST_MAX_DAYS`, 366 days): the forecast's bank balance and range, the investments at today's value with a range widened by their monthly swings of the last year (× √months), minus the card bills charged in the month after the day.
 - `at`: one day's point (`kind` `past` | `future`); a day beyond the forecast is refused (`Invalid`, 400).
 
@@ -431,7 +431,7 @@ The Plan view's **Tracked money** card draws it (the series, then the projection
 ## Search and briefing
 
 - **Search** (`@addon.search`, `hooks.search_money`): the user's transactions whose merchant, description, memo or note match, or whose amount is the query (`queries.search`), as hits of kind `transaction` ("₪1,200.00 · Merchant", "account · date · note"); a hit opens the transaction.
-- **Briefing** (`@addon.briefing("money", rank=35)`, off by default): bills due today (the forecast's events) and the unusual charges since yesterday: `{due [{label, kind, amount, estimated}], unusual [{transaction_id, title, why}]}`; nothing when there is neither.
+- **Briefing** (`@addon.briefing("money", rank=35)`, off by default): bills due today (`dashboard.due_today`: by the charges' own dates, whether or not the bank was read this morning, until they arrive) and the unusual charges since yesterday: `{due [{label, kind, amount, estimated}], unusual [{transaction_id, title, why}]}`; nothing when there is neither.
 
 ## Savings
 
