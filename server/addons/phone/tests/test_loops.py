@@ -232,9 +232,35 @@ async def test_call_loops() -> None:
     them = loops.list_loops(ANN, "open", "waiting_on_them")
     check("a later message from Noa proposes 'done?' on what Ann waits for, never closes it",
           len(them) == 2 and all(l["proposal"] and l["state"] == "open" for l in them), them)
+    await test_asked_done(them)
     later_call = loops.on_call(ANN, {"id": "call-2", "contact": "Noa Example", "when": clock.now()})
     check("a later call with Noa closes the reply loop, proposes nothing twice",
           later_call == {"closed": 1, "proposed": 0}, later_call)
+
+
+async def test_asked_done(them: List[Dict[str, Any]]) -> None:
+    """What looks done is asked at once, with a card for the watch, and once for each sign of it."""
+    sent: List[core_notify.Message] = []
+
+    async def fake_send(user, message):
+        sent.append(message)
+        return {"push": True}
+
+    async def awake(user, now=None):
+        return SimpleNamespace(known=True, asleep=False)
+
+    with patch.object(core_notify, "send", fake_send), patch.object(wake, "presence", awake):
+        asked, again = await loops_hooks.ask_done(ANN), await loops_hooks.ask_done(ANN)
+    on_watch = {m.data["wrist"]["title"]: m.data["wrist"] for m in sent}
+    first = on_watch.get(them[0]["title"]) or {}
+    item = f"loop:{them[0]['id']}"
+    check("asked done: each that looks done, once, as a card: Done, Not yet, or say something else",
+          (asked, again, len(on_watch)) == (2, 0, 2) and first["kicker"] == "Did Noa Example do it?" and first["text"] == them[0]["proposal"]
+          and [o["act"] for o in first["options"]] == [{"id": item, "action": "done"}] and first["no"]["act"] == {"id": item, "action": "keep"}
+          and {m.card for m in sent} == {f"loop:{l['id']}" for l in them} and all(m.lane == "need" for m in sent), sent)
+    ask = loops_hooks._ask(them[0], clock.now(), [])
+    check("asked done: the same two answers wherever it is listed", [a["action"] for a in ask["acts"]] == ["done", "keep"] and ask["about"] == loops_hooks.DONE, ask)
+    check("asked done: one that waited is said only while it looks done", await loops_hooks.still_looks_done(ANN, "", {"id": them[0]["id"]}))
 
 
 async def test_known_chat() -> None:

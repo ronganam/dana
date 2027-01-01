@@ -38,6 +38,13 @@ object MomentRule {
     fun shows(had: WatchMoment?, incoming: WatchMoment, nowMs: Long): Boolean =
         incoming.id.isNotBlank() && incoming.title.isNotBlank() && (incoming.until == 0L || incoming.until > nowMs) && (had == null || incoming.at > had.at)
 
+    /** The cards still to be answered after the one of [done], the one that waits longest first; [answers]: what was pressed already. */
+    fun waiting(cards: Map<String, WatchMoment>, done: String, answers: Map<String, AnswerState>, nowMs: Long): List<WatchMoment> =
+        cards.values.filter { m ->
+            val a = answers[WaitingModel.momentKey(m)]
+            m.id != done && (m.until == 0L || m.until > nowMs) && a !is AnswerState.Done && a != AnswerState.Sending
+        }.sortedBy { it.at }
+
     /** All a notification says of [m]: every word a button would send stands over the buttons (each in its own direction). */
     fun words(m: WatchMoment): String {
         val worded = m.options.filter { it.text.isNotBlank() }

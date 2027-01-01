@@ -66,6 +66,7 @@ addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", n
                     events=PHONE_EVENTS,
                     says=(SayKind("answer_ready", "Someone waits for your answer", level="now", per_day=10, counted="Prepared answers", needs=True),
                           SayKind("loop_due", "An answer, a call or a promise is due", level="now", needs=True),
+                          SayKind("loop_done", "Something that waits looks done: is it?", level="now", needs=True, per_day=20, counted="“Done?” about what waits"),
                           SayKind("call_suggestions", "Suggestions from a call that ended", level="now", needs=True)),
                     prompt_parts=(
                         PromptPart("tools", "call/voice memo history", rank=60),

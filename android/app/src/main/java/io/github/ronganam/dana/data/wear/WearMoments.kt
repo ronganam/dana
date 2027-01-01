@@ -20,6 +20,7 @@ import io.github.ronganam.dana.protocol.WatchTalk
 import io.github.ronganam.dana.protocol.WearPaths
 import io.github.ronganam.dana.push.ReadyAnswers
 import io.github.ronganam.dana.push.Shade
+import io.github.ronganam.dana.push.ShadeAct
 import io.github.ronganam.dana.push.ShadeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -86,6 +87,12 @@ object WearMoments {
     data class Way(val label: String, val place: String)
 
     fun way(event: JsonObject): Way? = cardOf(event)?.let(::options).orEmpty().firstNotNullOfOrNull { o -> o.text("navigate")?.let { Way(o.text("label").orEmpty(), it) } }
+
+    /** A card's own buttons, for the phone's notification of the same thing: those that need nothing more than a press. */
+    fun acts(event: JsonObject): List<ShadeAct> = cardOf(event)?.let { options(it) + listOfNotNull(it["no"] as? JsonObject) }.orEmpty().mapNotNull { o ->
+        val act = (o["act"] as? JsonObject)?.takeIf { it["args"] == null } ?: return@mapNotNull null
+        ShadeAct(act.text("id").orEmpty(), act.text("action").orEmpty(), o.text("label").orEmpty())
+    }
 
     /** The Now action behind the button [request] pressed on [card]; null when it has none. */
     fun actOf(card: JsonObject, request: WatchAnswer): JsonObject? {

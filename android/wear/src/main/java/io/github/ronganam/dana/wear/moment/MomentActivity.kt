@@ -19,9 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +60,8 @@ import kotlinx.coroutines.launch
 
 /**
  * One card of [WatchMoments]: what happened, its answers as big buttons (of messages to choose from, the button is the whole
- * message), a mic to say something else about it, and a quiet no. It closes when it was answered here or on the phone. The card comes with the
+ * message), a mic to say something else about it, and a quiet no. Answered here, the next card that waits takes its place, else
+ * it closes, as when it was answered on the phone. The card comes with the
  * intent, so a notification opens it in a new process too.
  */
 class MomentActivity : ComponentActivity() {
@@ -80,7 +83,12 @@ class MomentActivity : ComponentActivity() {
             DanaWearTheme {
                 val m by card.collectAsState()
                 val answers by WatchWaiting.answers.collectAsState()
-                m?.let { MomentScreen(it, answers[WaitingModel.momentKey(it)], ::press, ::no, ::talk, ::finish) }
+                val cards by WatchMoments.cards.collectAsState()
+                m?.let {
+                    val more = MomentRule.waiting(cards, it.id, answers, System.currentTimeMillis()).size
+                    // Each card starts from its top.
+                    key(it.id, it.at) { MomentScreen(it, answers[WaitingModel.momentKey(it)], ::press, ::no, ::talk, ::next, more) }
+                }
             }
         }
     }
@@ -92,7 +100,19 @@ class MomentActivity : ComponentActivity() {
     }
 
     private fun show(intent: Intent): Boolean {
-        val m = intent.getStringExtra(EXTRA_CARD)?.let(WatchMoment::decode) ?: return false
+        show(intent.getStringExtra(EXTRA_CARD)?.let(WatchMoment::decode) ?: return false)
+        return true
+    }
+
+    /** One was answered: the next that waits comes at once, so several are answered in one go. */
+    private fun next() {
+        val done = card.value ?: return finish()
+        val next = MomentRule.waiting(WatchMoments.cards.value, done.id, WatchWaiting.answers.value, System.currentTimeMillis()).firstOrNull() ?: return finish()
+        WatchMoments.closed(done.id, done = true)
+        show(next)
+    }
+
+    private fun show(m: WatchMoment) {
         card.value?.let { if (it.id != m.id) WatchMoments.closed(it.id, done = false) }
         card.value = m
         WatchMoments.opened(this, m)
@@ -106,7 +126,6 @@ class MomentActivity : ComponentActivity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
-        return true
     }
 
     private fun press(step: Int, option: WatchMomentOption) {
@@ -115,7 +134,7 @@ class MomentActivity : ComponentActivity() {
         lifecycleScope.launch {
             val ok = PhoneHandoff.openLink(this@MomentActivity, option.phone)
             Toast.makeText(this@MomentActivity, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
-            if (ok) finish()
+            if (ok) finish()  // they go on on the phone
         }
     }
 
@@ -146,19 +165,21 @@ class MomentActivity : ComponentActivity() {
     }
 }
 
-/** How long "Done" stands before the card closes. */
+/** How long "Done" stands before the card closes, or the next one comes. */
 private const val DONE_MS = 900L
+private const val NEXT_MS = 450L
 
 @Composable
 internal fun MomentScreen(
     m: WatchMoment, state: AnswerState?, onOption: (Int, WatchMomentOption) -> Unit, onNo: () -> Unit, onTalk: () -> Unit, onDone: () -> Unit,
+    more: Int = 0,
 ) {
     val view = LocalView.current
     fun pressed(then: () -> Unit) {
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         then()
     }
-    if (state is AnswerState.Done) LaunchedEffect(state) { delay(DONE_MS); onDone() }
+    if (state is AnswerState.Done) LaunchedEffect(state) { delay(if (more > 0) NEXT_MS else DONE_MS); onDone() }
     ListScaffold {
         item {
             Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -201,6 +222,9 @@ internal fun MomentScreen(
                         if (m.talk != null) RoundButton(Icons.Default.Mic, stringResource(R.string.moment_talk)) { pressed(onTalk) }
                         QuietPill(m.no.ifBlank { stringResource(R.string.moment_close) }, Modifier.weight(1f)) { pressed(onNo) }
                     }
+                }
+                if (more > 0) item {
+                    Text(pluralStringResource(R.plurals.moment_more, more, more), style = DanaType.Supporting, color = DanaWear.InkSoft)
                 }
             }
         }

@@ -1,0 +1,33 @@
+{
+ "title": "Done? 📦 Pick up the parcel",
+ "text": "the locker was opened · Corner Shop notification",
+ "tag": "taskdone-t1",
+ "channel": "messages",
+ "wrist": {
+  "id": "taskdone-t1",
+  "title": "📦 Pick up the parcel",
+  "options": [
+   {
+    "label": "Done",
+    "act": {
+     "id": "taskdone:t1",
+     "action": "done"
+    }
+   }
+  ],
+  "text": "the locker was opened · Corner Shop notification",
+  "kicker": "Done?",
+  "no": {
+   "label": "Not yet",
+   "act": {
+    "id": "taskdone:t1",
+    "action": "dismiss"
+   }
+  },
+  "talk": {
+   "kind": "task",
+   "id": "t1"
+  },
+  "until": "2026-12-30T11:00:00+02:00"
+ }
+}

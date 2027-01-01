@@ -86,7 +86,7 @@ async def send_digest(user: User, since_iso: str) -> bool:
         return False
     await notify(user, "🔔 Notifications digest\n\n" + d["text"])
     await push.notify(user, "🔔 Notifications digest", d["text"], tag="dana_digest", channel="digest",
-                      wait_while_asleep=True, lane="off")
+                      wait_while_asleep=True, more={"lane": "off"})
     return True
 
 

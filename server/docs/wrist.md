@@ -18,7 +18,7 @@ data={..., "wrist": wrist.card("left_on-12", "The bedroom AC is still on", kicke
 | `until` | when it goes by itself |
 | `full` | it lights the watch's screen at once. For what cannot wait a minute; else the watch buzzes softly and the card is there when the wrist is raised |
 
-The phone passes the card to a watch in reach whose app knows cards (`android/docs/wear.md`, "Cards"), does what its buttons say, and keeps its own notification to itself then, so one thing buzzes once. With no watch, or one that did not answer in two seconds, the phone tells it as before. The watch never talks to the server and knows nothing of what a card is about, so any add-on can send one.
+The phone passes the card to a watch in reach whose app knows cards (`android/docs/wear.md`, "Cards"), does what its buttons say, and keeps its own notification to itself then, so one thing buzzes once; the phone's has the same one-press buttons. With no watch, or one that did not answer in two seconds, the phone tells it as before. When one is answered on the watch, the next that waits takes its place at once. The watch never talks to the server and knows nothing of what a card is about, so any add-on can send one.
 
 ## Who sends one
 
@@ -26,6 +26,8 @@ The phone passes the card to a watch in reach whose app knows cards (`android/do
 |---|---|---|---|
 | Somebody waits for an answer (`addons/phone/drafts.py`) | with the notification `phone.answer_ready` | the two prepared answers, whole | no |
 | An idea out of a chat, or a single one (`addons/looks/ideas.py`) | with the notification `looks.ideas` | its steps ("Add"), No | when both models say it can't wait (`looks.md`, "How loud") |
+| A reminder looks done (`addons/tasks/evidence.py`) | `tasks.done_question`, as it is noticed | Done, Not yet | no |
+| A promise from a call, or what somebody owes the user, looks done (`addons/phone/loops_hooks.py`, `ask_done`) | `phone.loop_done`, within a minute, once it shows | Done, Not yet | no |
 | Something was left on at home (`addons/homeassistant/left_on.py`) | `homeassistant.left_on` | Turn off, Leave on | no |
 | Time to leave (`addons/travel/plan.py`) | `travel.leave`, about 15 minutes before | Navigate | no |
 | | the leaving time came and they are still there | Navigate | yes |

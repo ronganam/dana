@@ -42,7 +42,7 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
   fetches ``GET /api/money/code-requests/{id}`` and posts the code; 4 minutes)
 - ``notify``: title, text, tag, channel (``messages`` | ``digest`` | ``important``); a question with an answer ready
   also has ``answer`` (addons/phone/drafts.py: the texts to send with one tap); what one press answers has ``wrist``,
-  a card for the watch (core/wrist.py)
+  a card for the watch (core/wrist.py), Dana's ideas ``ideas`` and ``full`` (addons/looks/look.py);
   ``lane`` (``need`` | ``know`` | ``off``: an app that knows lanes shows only a ``need`` for itself, the rest is
   in ``shade``), ``need`` (its key there), ``rev`` (which telling of a note) and ``items`` (several things in one message, each its own)
 - ``notify_clear``: tag (silent: that notification is settled and goes away)
@@ -80,7 +80,7 @@ import datetime
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from urllib.parse import urlsplit
 
@@ -502,17 +502,13 @@ async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = Fal
 
 
 async def notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages",
-                 wait_while_asleep: bool = False, open: Optional[str] = None,
-                 say: Optional[Dict[str, Any]] = None, answer: Optional[Dict[str, Any]] = None, lane: str = "",
-                 need: str = "", rev: int = 0, items: Optional[List[Dict[str, Any]]] = None) -> bool:
-    """A plain notification on ``user``'s phone (posted by the app). ``open``: the path inside Dana it opens;
-    ``say``: ``{id, answers: [{answer, label}]}``, the answers of something Dana says unasked (core/speak.py);
-    ``answer``: a prepared answer the app can send from the notification (addons/phone/drafts.py); ``lane``, ``need``,
-    ``rev`` and ``items``: where it shows, what it is about, which telling of it and the several things one message holds (core/shade.py)."""
-    return await send(user, "notify", {"title": title[:200], "text": text[:4000], "tag": tag[:120] or None,
-                                       "channel": channel, "open": open, "say": say,
-                                       **{k: v for k, v in (("answer", answer), ("lane", lane), ("need", need),
-                                                            ("rev", rev), ("items", items)) if v}}, wait_while_asleep=wait_while_asleep)
+                 wait_while_asleep: bool = False, more: Optional[Mapping[str, Any]] = None) -> bool:
+    """A plain notification on ``user``'s phone (posted by the app). ``more``: everything else its message carries, passed
+    on as it is, so what a sender adds for the app needs no line here: ``open`` (the path inside Dana it opens), ``say``
+    (core/speak.py), ``answer`` (addons/phone/drafts.py), ``wrist`` (core/wrist.py), ``ideas`` and ``full``
+    (addons/looks/look.py), ``lane``, ``need``, ``rev`` and ``items`` (core/shade.py)."""
+    return await send(user, "notify", {**{k: v for k, v in (more or {}).items() if v}, "title": title[:200], "text": text[:4000],
+                                       "tag": tag[:120] or None, "channel": channel}, wait_while_asleep=wait_while_asleep)
 
 
 def _hold(user: User, type_: str, data: Dict[str, Any]) -> None:

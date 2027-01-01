@@ -6,6 +6,7 @@ import io.github.ronganam.dana.protocol.WatchMomentOption
 import io.github.ronganam.dana.protocol.WatchNeed
 import io.github.ronganam.dana.protocol.WatchNeedAct
 import io.github.ronganam.dana.protocol.WatchReply
+import io.github.ronganam.dana.wear.live.AnswerState
 import io.github.ronganam.dana.wear.live.WaitingEntry
 import io.github.ronganam.dana.wear.live.WaitingModel
 import org.junit.Assert.assertEquals
@@ -28,6 +29,14 @@ class MomentRuleTest {
         assertFalse(MomentRule.shows(null, card.copy(until = 100), 100))
         assertTrue(MomentRule.shows(null, card.copy(until = 101), 100))
         assertFalse(MomentRule.shows(null, card.copy(title = ""), 100))
+    }
+
+    @Test fun afterAnAnswerTheNextOneWaitingComes() {
+        val cards = listOf(card, card.copy(id = "b", at = 12), card.copy(id = "a", at = 11), card.copy(id = "over", at = 5, until = 100), card.copy(id = "pressed", at = 6))
+            .associateBy { it.id }
+        val answers = mapOf(WaitingModel.momentKey(cards.getValue("pressed")) to AnswerState.Done(50), WaitingModel.momentKey(cards.getValue("a")) to AnswerState.Failed("no"))
+        assertEquals(listOf("a", "b"), MomentRule.waiting(cards, card.id, answers, 100).map { it.id })
+        assertTrue(MomentRule.waiting(mapOf(card.id to card), card.id, emptyMap(), 100).isEmpty())
     }
 
     @Test fun everyWordAButtonSendsStandsOverTheButtons() {

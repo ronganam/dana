@@ -368,7 +368,7 @@ async def test_counted_apart() -> None:
     fresh("10:00")
     undone = speak_choices.choose(ROBIN, {}, {"probe.reply": 1, "urgent": 0})
     check("both numbers are the user's to choose", [(await say(ROBIN, "reply", key=k)).state for k in "ab"] == ["said", "quiet"]
-          and {n["name"]: n["value"] for n in speak_choices.numbers(ROBIN)} == {"probe.reply": 1, "messages": 3, "urgent": 0, "phone.answer_ready": 10}
+          and {n["name"]: n["value"] for n in speak_choices.numbers(ROBIN)} == {"probe.reply": 1, "messages": 3, "urgent": 0, "phone.answer_ready": 10, "phone.loop_done": 20}
           and {n["name"]: n["value"] for n in speak_choices.numbers(GAL)}["probe.reply"] == 4, speak_choices.numbers(ROBIN))
     await undo.run(undone)
     check("… with an Undo", {n["name"]: n["value"] for n in speak_choices.numbers(ROBIN)}["probe.reply"] == 4)

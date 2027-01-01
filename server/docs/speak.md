@@ -116,6 +116,8 @@ The kinds Dana's own add-ons declare, and where each starts:
 |---|---|---|---|
 | `phone.answer_ready` | now | Someone asked and still waits after a quarter of an hour, and the answer is there to send; counted by itself. Said again, in the same notification, at the question's deadline | The end of the last day they ask about; the question was answered, the answer changed, or they wrote after it |
 | `phone.loop_due` | now | It is about someone waiting for the user, on the day or at the hour they were promised | The end of the day for a date, 2 hours after a time; the loop was answered, done or put off |
+| `phone.loop_done` | now | A yes or no, answered with one press on the watch; counted by itself. Once for each thing that made it look done | Worth nothing after a day (`until`); it was answered, or no longer looks done |
+| `tasks.done_question` | now | The same about a reminder; a newer sign asks no second time while one waits | Worth nothing after a day (`until`); it was answered, or the reminder is done |
 | `phone.call_suggestions` | now | The call just ended and is still in mind; the phone opens its review | Worth nothing 6 hours after the call (`until`); every suggestion was answered |
 | `money.low_balance` | now | Money can still be moved, and a payment that bounces costs | The start of that day; the forecast no longer goes below the line |
 | `money.unusual` | now | An unknown or a double charge is easiest to stop on the day | None; the user answered it, or something explains it |

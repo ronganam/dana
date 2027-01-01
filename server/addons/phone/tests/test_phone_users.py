@@ -311,6 +311,16 @@ def events_of(user_id: str) -> List[Dict[str, Any]]:
     return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
 
+async def test_message_whole() -> None:
+    """What a sender puts in a message reaches the app: the watch's card and Dana's ideas were once dropped on the way."""
+    data = {"title": "Done? Water the plants", "text": "You wrote it is done", "tag": "t1", "channel": "messages", "open": "/", "wrist": {"id": "t1", "title": "x"},
+            "ideas": [{"id": "i1"}], "full": "i1", "something_new": {"a": 1}}
+    await core_notify.send(BOB, core_notify.Message(text="x", kind="notify", data=data, about="tests.whole", label="A test", lane="need"))
+    got = [e["data"] for e in events_of(BOB.id) if e["type"] == "notify"][-1]
+    check("a message reaches the phone with everything in it, and where it shows",
+          {k: got.get(k) for k in data} == data and got["lane"] == "need" and got["need"].startswith("note:"), got)
+
+
 # --- 2. Devices and push --------------------------------------------------------------------------
 
 async def test_push(client: TestClient) -> None:
@@ -927,6 +937,7 @@ async def main() -> None:
     app = build_app()
     async with TestClient(TestServer(app)) as client:
         await test_push(client)
+        await test_message_whole()
         await test_old_token(client)
         await test_notifications(client)
     await test_loops()

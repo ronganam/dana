@@ -10,15 +10,17 @@ Run: bin/test test_task_evidence
 import asyncio
 import datetime
 import json
+import os
 import sys
 import uuid
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("task_evidence_test")
 
-from core import clock, db, events, now as now_screen, notify as core_notify, speak_store, users  # noqa: E402
+from core import clock, db, events, now as now_screen, notify as core_notify, speak_store, users, wake  # noqa: E402
 from core.addons import NowContext, registry, store  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.phone import hooks as phone_hooks, tracked  # noqa: E402,F401
@@ -29,6 +31,7 @@ from addons.tasks import evidence, hooks as tasks_hooks, links, matching, servic
 db.migrate()
 users.bootstrap()
 
+FIXTURE = testenv.FIXTURES / "task_done_push_web.json"
 results: List[bool] = []
 
 
@@ -87,6 +90,10 @@ class Model:
 
 MODEL = Model()
 SENT: List[core_notify.Message] = []
+
+
+async def awake(user, now=None):
+    return SimpleNamespace(known=True, asleep=False)
 
 
 async def fake_send(user, message):
@@ -269,15 +276,31 @@ async def test_evidence() -> None:
           and card["title"] == "Done? 📦 Pick up the parcel" and card["why"] == "Looks done: the locker was opened · Corner Shop notification"
           and card["primary"] == {"action": "done", "label": "Done"}
           and card["secondary"] == [{"action": "dismiss", "label": "Not yet"}], (got, card))
+    asked = [m for m in SENT if m.about == evidence.QUESTION]
+    on_watch = asked[0].data["wrist"] if asked else {}
+    check("…and it is asked at once, on the watch as a card: Done, Not yet, or say something else",
+          len(asked) == 1 and asked[0].lane == "need" and asked[0].card == f"taskdone:{tid}" and on_watch["title"] == "📦 Pick up the parcel"
+          and on_watch["options"][0]["act"] == {"id": f"taskdone:{tid}", "action": "done"}
+          and on_watch["no"]["act"]["action"] == "dismiss" and on_watch["talk"] == {"kind": "task", "id": tid}, asked)
+    shown = json.loads(json.dumps({k: v for k, v in asked[0].data.items() if k != "say"}).replace(tid, "t1"))
+    shown["wrist"]["until"] = "2026-12-30T11:00:00+02:00"
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        FIXTURE.write_text(json.dumps(shown, ensure_ascii=False, indent=1) + "\n")
+    check("fixture: tests/fixtures/task_done_push_web.json is this push (WRITE_WEB_FIXTURE=1 rewrites it)",
+          FIXTURE.exists() and json.loads(FIXTURE.read_text()) == shown, shown)
+    check("…while it waits for an answer it still holds", await tasks_hooks.still_asks_done(ROBIN, "", {"task_id": tid}))
     with users.acting_as(ROBIN):
         res = await tasks_hooks.act_on_proposal(ROBIN, tid, "dismiss", {}, clock.now())
+    check("…answered, it no longer does", not await tasks_hooks.still_asks_done(ROBIN, "", {"task_id": tid}))
     check("Not yet: the task and its reminder stay, the card goes",
           res["ok"] and task_row(tid)["status"] == "needs_action" and task_row(tid)["triggers"] == trig
           and not cards_of(ROBIN) and evidence_rows(ROBIN, tid)[-1]["state"] == "not_yet", res)
     got = await evidence.check(ROBIN, [thing("b", "Corner Shop: locker 12 on its way out", ref="n-maybe")])
     check("…and the same thing never proposes it again", got == {} and not cards_of(ROBIN), got)
+    SENT.clear()
     await evidence.check(ROBIN, [thing("c", "Corner Shop: locker 12 on its way out (2)", ref="n-maybe-2")])
     await evidence.check(ROBIN, [thing("d", "Corner Shop: locker 12 on its way out (3)", ref="n-maybe-3")])
+    check("another sign asks again after a Not yet, a third one does not ask on top of it", len([m for m in SENT if m.about == evidence.QUESTION]) == 1, SENT)
     states = {r["ref_id"]: r["state"] for r in evidence_rows(ROBIN, tid)}
     check("one open proposal per task: a newer one replaces it",
           states["n-maybe-2"] == "linked" and states["n-maybe-3"] == "proposed" and len(cards_of(ROBIN)) == 1, states)
@@ -455,7 +478,7 @@ async def test_promises() -> None:
 
 async def main() -> None:
     test_decide()
-    with patch.object(matching.llm, "complete_json", MODEL.complete_json), patch.object(core_notify, "send", fake_send):
+    with patch.object(matching.llm, "complete_json", MODEL.complete_json), patch.object(core_notify, "send", fake_send), patch.object(wake, "presence", awake):
         await test_add_task()
         await test_evidence()
         await test_tracked()

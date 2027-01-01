@@ -81,6 +81,10 @@
     <string name="channel_moment_description">A plan to add, an answer to send, something left on, time to leave</string>
     <string name="moment_talk">Say something else</string>
     <string name="moment_close">Close</string>
+    <plurals name="moment_more">
+        <item quantity="one">%d more</item>
+        <item quantity="other">%d more</item>
+    </plurals>
     <string name="channel_live">Live</string>
     <string name="channel_live_description">What is live right now: trains, sessions that ask</string>
     <string name="channel_reminders">Task Reminders</string>

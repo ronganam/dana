@@ -294,6 +294,11 @@ async def still_marked_done(user: User, key: str, data: Dict[str, Any]) -> bool:
     return evidence.still_marked(user, str(data["task_id"]))
 
 
+@addon.still_true("done_question")
+async def still_asks_done(user: User, key: str, data: Dict[str, Any]) -> bool:
+    return evidence.still_asks(user, str(data["task_id"]))
+
+
 # --- The day line: someday (someday.py) ----------------------------------------------
 
 @addon.provide("day_someday")
@@ -452,14 +457,15 @@ def done_cards(user: User, ctx: NowContext) -> List[Card]:
     for row in evidence.proposals(user):
         t = row["task"]
         out.append(Card(
-            id=f"taskdone:{t['id']}", kind="reminder", source=_evidence_source(row, ctx.now),
+            id=evidence.question(t["id"]), kind="reminder", about=evidence.QUESTION, source=_evidence_source(row, ctx.now),
             title=f"Done? {cards.clip(t['title'], 150)}", why=f"Looks done: {evidence.reason(row)}",
             primary=cards.action("done", "Done"), secondary=[cards.action("dismiss", "Not yet")],
             asks_until=(helpers.parse_time(row.get("at")) or ctx.now) + datetime.timedelta(hours=ASKS_HOURS),
-            asks=[{"key": f"taskdone:{t['id']}", "title": f"Done? {cards.clip(t['title'], 150)}", "text": evidence.reason(row),
-                   "acts": [{"id": f"taskdone:{t['id']}", "action": "done", "label": "Done"},
-                            {"id": f"taskdone:{t['id']}", "action": "dismiss", "label": "Not yet"}]}],
+            asks=[{"key": evidence.question(t["id"]), "tag": evidence.question_tag(t["id"]), "title": f"Done? {cards.clip(t['title'], 150)}", "text": evidence.reason(row),
+                   "acts": [{"id": evidence.question(t["id"]), "action": "done", "label": "Done"},
+                            {"id": evidence.question(t["id"]), "action": "dismiss", "label": "Not yet"}]}],
             schedulable=False, ref={"type": "task", "id": t["id"]}))
+    asking = len(out)  # every question is on the user's list: what is not there has no card on the watch either
     for row in evidence.auto_completed(user, ctx.now):
         t = row["task"]
         hidden = ctx.hidden.get(f"taskauto:{t['id']}")
@@ -472,7 +478,7 @@ def done_cards(user: User, ctx: NowContext) -> List[Card]:
             why=" · ".join(x for x in (evidence.reason(row), "Dana marked it done") if x),
             primary=cards.action("undo", "Not done"), secondary=[cards.action("dismiss", "OK")], can_wait=True,
             schedulable=False, ref={"type": "task", "id": t["id"]}))
-    return out[:MAX_DONE_CARDS]
+    return out[:max(MAX_DONE_CARDS, asking)]
 
 
 @addon.now_action("taskdone")

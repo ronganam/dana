@@ -14,9 +14,10 @@ done ≥ 0.9 and about ≥ 0.8        ``completed``: the task is marked done
                                   reminder cleared on the phone, an Undo, a
                                   "Done: …" card for 24 h; Dana says so
                                   quietly (``tasks.marked_done``)
-done ≥ 0.6                        ``proposed``: a "Done? …" card asks (one
-                                  open proposal per task: a newer one
-                                  replaces it)
+done ≥ 0.6                        ``proposed``: a "Done? …" card asks, at once
+                                  on the watch too (:func:`_ask`; one open
+                                  proposal per task: a newer one replaces it
+                                  and asks no second time that day)
 about ≥ 0.75                      ``linked``: the thing is linked to the task
                                   (``task_links``, role ``about``)
 anything else                     nothing, no row
@@ -43,7 +44,7 @@ import uuid
 from collections import deque
 from typing import Any, Deque, Dict, List, Mapping, Optional, Sequence, TypedDict
 
-from core import cards, clock, notify, speak, undoable, users
+from core import cards, clock, notify, speak, undoable, users, wrist
 from core.addons import helpers, registry
 from core.db import connection
 from core.users import User
@@ -72,6 +73,9 @@ STATES = (LINKED, PROPOSED, COMPLETED, NOT_YET, UNDONE)
 ANSWERED = (NOT_YET, UNDONE)
 _RANK = {LINKED: 1, PROPOSED: 2, COMPLETED: 3}
 ROLE = "about"
+# What asks "done?" (addon.py ``says``), and how long the question is worth answering with one press.
+QUESTION = "tasks.done_question"
+ASKS_FOR = datetime.timedelta(hours=24)
 SUMMARY_CHARS = 300
 
 # user id → the events waiting for the next batched check, and the task that will run it.
@@ -338,9 +342,12 @@ async def _apply(user: User, item: Mapping[str, Any], m: matching.Match) -> Opti
            "state": state,
            "before": json.dumps({k: task.get(k) for k in ("triggers", "snooze_count", "updated_at")}, ensure_ascii=False)
            if state == COMPLETED else ""}
+    before = latest(user, task["id"], PROPOSED) if state == PROPOSED else None
     _keep(user, row, earlier)
     if state == COMPLETED:
         await _announce(user, task, row)
+    elif state == PROPOSED and not (before and clock.now() - (helpers.parse_time(before["at"]) or clock.now()) < ASKS_FOR):
+        await _ask(user, task, row)
     logger.info(f"Task {task['id']} of user {user.id}: {state} by {ref_type or 'an event'} {ref_id} "
                 f"(about {m.about:.2f}, done {m.done:.2f})")
     return _outcome(row, task["title"])
@@ -378,6 +385,36 @@ async def _announce(user: User, task: Mapping[str, Any], row: Mapping[str, Any])
                                         link="/tasks", data={"task_id": task_id}))
     except Exception as e:
         logger.warning(f"Telling user {user.id} that task {task_id} was marked done failed: {e}")
+
+
+def question(task_id: str) -> str:
+    """The Now card that asks whether the task is done; the key of the same thing among what needs the user."""
+    return f"taskdone:{task_id}"
+
+
+def question_tag(task_id: str) -> str:
+    return f"taskdone-{task_id}"
+
+
+async def _ask(user: User, task: Mapping[str, Any], row: Mapping[str, Any]) -> None:
+    """Ask at once whether ``task`` is done: a card on the watch answered with one press, else the phone's notification."""
+    task_id, title, why = str(task["id"]), helpers.one_line(task.get("title") or ""), reason(row)
+    item, until = question(task_id), clock.now() + ASKS_FOR
+    data = {"title": f"Done? {cards.clip(title, 150)}", "text": why, "tag": question_tag(task_id), "channel": "messages",
+            wrist.KEY: wrist.card(question_tag(task_id), title, why, kicker="Done?", options=[wrist.act("Done", item, "done")],
+                                  no=wrist.act("Not yet", item, "dismiss"), talk=("task", task_id), until=until)}
+    try:
+        await speak.say(user, speak.Say(
+            QUESTION, key=str(row["id"]), title=data["title"], text=why, why="Something that happened looks like it", until=until,
+            link="/tasks", card=item, data={"task_id": task_id},
+            message=notify.Message(text=f"{data['title']}\n{why}", kind="notify", data=data, card=item, hours=ASKS_FOR.total_seconds() / 3600)))
+    except Exception as e:
+        logger.warning(f"Asking user {user.id} whether task {task_id} is done failed: {e}")
+
+
+def still_asks(user: User, task_id: str) -> bool:
+    """Whether "done?" still waits for ``user``'s answer about the task."""
+    return any(p["task_id"] == task_id for p in proposals(user))
 
 
 def still_marked(user: User, task_id: str) -> bool:

@@ -16,7 +16,8 @@ addon = Addon(
     examples=("Remind me tomorrow at 9 to call the bank", "What's on my list today?"), on_connect=groups.ensure_default_groups,
     events=TASK_EVENTS,
     # Its entry on the day's line is the task's own, with "Not done" (hooks.finished_today).
-    says=(SayKind("marked_done", "Dana marked a reminder done", own_entry=True),),
+    says=(SayKind("marked_done", "Dana marked a reminder done", own_entry=True),
+          SayKind("done_question", "A reminder looks done: is it?", level="now", needs=True, per_day=20, counted="“Done?” about reminders")),
     prompt_parts=(
         PromptPart("tools", "task list/todos", rank=30),
         PromptPart("undoable", "adding/completing/editing tasks", rank=10),

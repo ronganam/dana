@@ -295,9 +295,9 @@ async def test_voice(client: TestClient) -> None:
 
     sent: List[Any] = []
 
-    async def fake_notify(user, title, text, tag="", channel="messages", wait_while_asleep=False, lane="", need=""):
+    async def fake_notify(user, title, text, tag="", channel="messages", wait_while_asleep=False, more=None):
         sent.append((user.id, title, text, tag, wait_while_asleep))
-        lanes.append((lane, need))
+        lanes.append((more.get("lane", ""), more.get("need", "")))
         return True
 
     lanes: List[Any] = []

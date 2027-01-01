@@ -104,7 +104,7 @@ async def on_message(user: User, data: Mapping[str, Any]) -> Optional[str]:
     to = shade.route(user, about="phone.voice", label="What a voice message says", hours=12, ref=ref(chat_id),
                      data={"title": title, "text": transcript, "tag": tag})
     if to.lane != shade.OFF:
-        await push.notify(user, title, transcript, tag=tag, channel="messages", wait_while_asleep=True, lane=to.lane, need=to.need)
+        await push.notify(user, title, transcript, tag=tag, channel="messages", wait_while_asleep=True, more=to.mark())
     return nid
 
 

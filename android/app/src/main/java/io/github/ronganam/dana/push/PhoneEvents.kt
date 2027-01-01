@@ -275,7 +275,8 @@ object PhoneEvents {
         }
         val onWatch = WearMoments.offer(context, d, need?.key, buzz = alert)
         val way = WearMoments.way(d)
-        if (need != null) Shade.need(context, need, s("title") ?: "Dana", text, s("tag"), open, alert, answer, say?.id, phone = s("phone").orEmpty(), way = way)
+        if (need != null) Shade.need(context, need, s("title") ?: "Dana", text, s("tag"), open, alert, answer, say?.id, phone = s("phone").orEmpty(),
+            acts = WearMoments.acts(d).ifEmpty { Shade.usualActs(context, need) }, way = way)
         else plain(context, s("title") ?: "Dana", text, s("tag"), open, say, answer, onWatch, way)
     }
 

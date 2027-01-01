@@ -6,6 +6,7 @@ import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WatchReply
 import io.github.ronganam.dana.protocol.WatchTalk
 import io.github.ronganam.dana.push.ReadyAnswer
+import io.github.ronganam.dana.push.ShadeAct
 import io.github.ronganam.dana.push.ShadeNeed
 import io.github.ronganam.dana.push.ShadeState
 import kotlinx.serialization.json.JsonObject
@@ -31,6 +32,15 @@ class WearMomentsTest {
         assertEquals("Sorry, I can't", (act["args"] as JsonObject).text("text"))
         assertNull(WearMoments.actOf(card, WatchAnswer(WatchAnswer.MOMENT, m.id, WatchAnswer.OPTION, "7", step = 2)))
         assertNull("it has no \"no\"", WearMoments.actOf(card, WatchAnswer(WatchAnswer.MOMENT, m.id, WatchAnswer.NO, "7")))
+    }
+
+    @Test fun isItDone() {
+        val event = event("task_done_push_web.json")
+        val card = WearMoments.cardOf(event)!!
+        val m = WearMoments.toWatch(card, 1, buzz = true)
+        assertEquals(listOf("Done?", "Done", "Not yet"), listOf(m.kicker, m.options.single().label, m.no))
+        assertEquals(listOf(ShadeAct("taskdone:t1", "done", "Done"), ShadeAct("taskdone:t1", "dismiss", "Not yet")), WearMoments.acts(event))
+        assertTrue("words to send need the whole button", WearMoments.acts(event("answer_push_web.json")).isEmpty())
     }
 
     @Test fun whatWasLeftOn() {

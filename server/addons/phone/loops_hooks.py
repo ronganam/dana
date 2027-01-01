@@ -15,7 +15,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Dict, List, Optional, Set
 
-from core import briefing as briefings, cards, clock, now as now_screen, undo
+from core import briefing as briefings, cards, clock, notify, now as now_screen, speak, speak_store, undo, wrist
 from core.addons import BriefingContext, Card, NowContext, Section, Soon, helpers, isolate, minutes
 from core.aloud import Fact, spell
 from core.db import connection
@@ -27,6 +27,7 @@ from addons.phone.addon import addon
 
 NOW_MAX = 8
 DUE = "phone.loop_due"
+DONE = "phone.loop_done"
 # A person's question or call asks for the user this long after it came; then it can wait, with the others.
 ASKS_HOURS = 24
 SECTION_ID = "loops:open"
@@ -131,12 +132,13 @@ def _ask(loop: Dict[str, Any], now: datetime.datetime, there: List[Dict[str, Any
         "text": " · ".join(x for x in (due, called if loop["source"] == "missed_call" else loop["detail"]) if x),
         "acts": [{"id": f"loop:{loop['id']}", "action": "done", "label": "Done"}]}
     # Each by its own kind (addon.py ``says``), which the user may keep out of "Needs you".
-    out["about"] = drafts.READY if draft else DUE
+    out["about"] = drafts.READY if draft else DONE if loop.get("proposal") else DUE
     if draft:
         out.update(title=f"Answer {draft['to']}", answer={"loop_id": loop["id"], "to": draft["to"], "made_at": draft["made_at"],
                                                           "options": draft["options"]})
     elif loop.get("proposal"):
-        out.update(title=f"Done? {loop['title']}", text=loop["proposal"])
+        out.update(title=f"Done? {loop['title']}", text=loop["proposal"],
+                   acts=[*out["acts"], {"id": out["key"], "action": "keep", "label": "Not yet"}])
     elif loop["source"] == "missed_call" and loop["phone"]:
         out["phone"] = loop["phone"]
     # The app's own notification says it already, with its own Reply: no second one beside it.
@@ -241,7 +243,39 @@ async def act_one(user: User, ref: str, action: str, args: Dict[str, Any], now: 
 @addon.job(every=minutes(1))
 async def loops_tick(user: User) -> Dict[str, int]:
     """``user``'s loops over time (loops.tick): snoozed back, shown, one word at a deadline, expiry."""
-    return await loops.tick(user, nudge=drafts.say_due)
+    done = await loops.tick(user, nudge=drafts.say_due)
+    return {**done, "asked": await ask_done(user)}
+
+
+async def ask_done(user: User) -> int:
+    """Ask at once about each open loop that looks done: a card on the watch answered with one press, else the phone's
+    notification. Once for each thing that made it look so. Here and not where it is noticed, since a loop may not show
+    yet then."""
+    asked = 0
+    for loop in loops.list_loops(user, "open"):
+        why, key = loop["proposal"], f"{loop['id']}:{loop['proposal']}"
+        if not why or loop["draft"]:
+            continue
+        with connection() as conn:
+            if any(speak_store.known(conn, user, DONE, key)):
+                continue
+        item, tag, title = f"loop:{loop['id']}", drafts.tag(loop["id"]), helpers.one_line(loop["title"])
+        who = helpers.one_line(loop["who"]) if loop["direction"] == "waiting_on_them" else ""
+        until = clock.now() + datetime.timedelta(hours=ASKS_HOURS)
+        data = {"title": f"Done? {cards.clip(title, 150)}", "text": why, "tag": tag, "channel": "messages", "open": loops.path(loop["id"]),
+                wrist.KEY: wrist.card(tag, title, why, kicker=f"Did {who} do it?" if who else "Done?", options=[wrist.act("Done", item, "done")],
+                                      no=wrist.act("Not yet", item, "keep"), talk=("loop", loop["id"]), until=until)}
+        await speak.say(user, speak.Say(
+            DONE, key=key, title=data["title"], text=why, why=loops.FROM.get(loop["source"], ""), until=until, link=data["open"], card=item,
+            data={"id": loop["id"]}, message=notify.Message(text=f"{data['title']}\n{why}", kind="notify", data=data, card=item)))
+        asked += 1
+    return asked
+
+
+@addon.still_true("loop_done")
+async def still_looks_done(user: User, key: str, data: Dict[str, Any]) -> bool:
+    loop = loops.get_loop(user, str(data["id"]))
+    return bool(loop and loop["state"] == "open" and loop["proposal"])
 
 
 @addon.still_true("loop_due")
