@@ -689,8 +689,20 @@ async def test_zone_renamed() -> None:
     where = [{"field": "zone", "op": "in", "value": "home|studio"}, {"field": "action", "op": "eq", "value": "arrive"}]
     specs = watch_spec([{"id": "s", "kind": "event", "event_type": "core.signal.location", "where": where}], repeat="each")
     mine, other = await make(BOB, specs), await make(ADMIN, specs)
+    chore = {"title": "Air the room"}
+    alone = await make(BOB, watch_spec([{"id": "s", "kind": "event", "event_type": "core.signal.location", "where": where}], title="Airing",
+                                       on_match=[{"type": "tool", "tool": "add_task", "args_json": json.dumps(chore), "autonomy": "ask_first"}]),
+                       "when I get to the studio add a task to air the room")
+    for _ in range(standing_ok.TIMES):
+        standing_ok.answered(BOB, "watch", alone["id"], "add_task", chore, True)
+    standing_ok.choose(BOB, standing_ok.listing(BOB, "watch", alone["id"])[0]["id"], True)
+    SENT.clear()
     zones.update(BOB, zone.id, {"name": "Atelier"})
     await events.drain()
+    told = [m.data["text"] for _, m in SENT]
+    check("… one that acted without asking asks again, and the user is told which", len(told) == 1 and "Airing" in told[0]
+          and "asks you again" in told[0] and not standing_ok.listing(BOB, "watch", alone["id"], status="on"), told)
+    store.delete(BOB, alone["id"])
     await emit(BOB, "core.signal.location", zone="Atelier", action="arrive", target="atelier", source="phone")
     check("a zone renamed: a watch on it still fires", len(fires(BOB, mine["id"])) == 1,
           store.get(BOB, mine["id"])["spec"]["triggers"])

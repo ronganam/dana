@@ -57,7 +57,8 @@ that is not one of the caller's zones is refused).
 
 Every change of a user's zones (create, update, delete, a new Home, an import that added any) emits
 `core.zones.changed` for them (`core/zones.py`), with `renamed: {from, to}` when a zone got another name: the tasks
-and watches add-ons then rename it in that user's reminders and watches. The phone addon sends their phone a `zones_changed` push event
+and watches add-ons then rename it in that user's reminders and watches (a watch that
+did something without asking asks again, and the user is told: `docs/watches.md`, "Without asking"). The phone addon sends their phone a `zones_changed` push event
 (`{changed_at}`, replacing an earlier one; `docs/notifications.md`), and the app reads `GET /api/zones` again and
 registers its geofences. A user with no phone registered for push gets no event: the app reads the zones when it
 starts. The server never learns where the phone is, only "arrived at Home at 18:02".

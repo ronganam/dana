@@ -70,7 +70,7 @@ When the user approved the same call of the same watch three times in a row, a c
 - **The watch is the user's own** (`spec.own`, above).
 - **The arguments are written in the watch**: a `tool` action's `args_json` with no `{field}` of the event in it. The run's model may have been told anything by the event: only a card whose call equals the watch's own counts, and what runs later is the watch's own text. A call Dana's agent chose in an `agent` action never can.
 
-Counting listens to every answer, wherever it was given (`session_runner.on_answer`). A denial, or a card left unanswered, starts over and ends one that was on. Any change of the spec (`store.update`) ends the count, the offer and the yes; the noes stay. Deleting the watch forgets all of it.
+Counting listens to every answer, wherever it was given (`session_runner.on_answer`). A denial, or a card left unanswered, starts over and ends one that was on. Any change of the spec (`store.update`) ends the count, the offer and the yes; the noes stay. That includes a zone of the watch being renamed (the watch knows it by name only, so it can't be sure it is the same place the user allowed): the user is told which watch asks again. Deleting the watch forgets all of it.
 
 The Watches page shows each call that was offered on its watch, with "Ask me again" or "Don't ask again": the user's own choice either way, also after a no. Payload: `standing: [{id, words, detail, on}]`.
 

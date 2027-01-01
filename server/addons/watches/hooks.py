@@ -69,7 +69,7 @@ async def provide_watch_paused_why(user: User, watch_id: str) -> Optional[str]:
 async def on_zone_renamed(user: User, data: Dict[str, Any]) -> None:
     """A zone renamed keeps the watches on it."""
     if data.get("renamed"):
-        service.zone_renamed(user, data["renamed"]["from"], data["renamed"]["to"])
+        await service.zone_renamed(user, data["renamed"]["from"], data["renamed"]["to"])
 
 
 @addon.job(daily="04:20")

@@ -5,7 +5,7 @@ import copy
 import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core import authorship, clock, speak, undo
+from core import authorship, clock, notify, speak, undo
 from core.addons import Follow, may_see, registry
 from core.connector import apps as connector_apps, scope as connector_scope
 from core.users import User
@@ -329,17 +329,27 @@ def over(row: Mapping[str, Any]) -> bool:
     return end is not None and end <= clock.now()
 
 
-def zone_renamed(user: User, old: str, new: str) -> int:
-    """``user`` renamed a zone: their watches that wait for it by name follow. Returns how many changed."""
+async def zone_renamed(user: User, old: str, new: str) -> int:
+    """``user`` renamed a zone: their watches that wait for it by name follow. Returns how many changed. A watch
+    knows a zone by its name alone, so one that did something without asking asks again, and the user is told."""
     n = 0
+    asks: List[str] = []
     for row in store.list_for(user):
         sp = copy.deepcopy(row["spec"])
         for c in (c for t in sp.get("triggers") or [] if t.get("event_type") == "core.signal.location"
                   for c in t.get("where") or [] if c.get("field") in ("zone", "target")):
             c["value"] = "|".join(new if S.norm(v) == S.norm(old) else v for v in str(c.get("value") or "").split("|"))
         if sp != row["spec"]:
+            if row["status"] in (store.ACTIVE, store.PAUSED) and any(x["on"] for x in standing.payload(user, row)):
+                asks.append(f"“{row['title']}”")
             store.update(user, row["id"], spec=sp)
             n += 1
+    if asks:
+        text = (f"You renamed “{old}” to “{new}”. {', '.join(asks)} now {'asks' if len(asks) == 1 else 'ask'} you again "
+                "before doing what you had allowed without asking.")
+        await notify.send(user, notify.Message(f"👀 {text}", kind="notify", data={
+            "title": "A watch asks you again", "text": text, "tag": "watch-asks-again", "channel": "updates"},
+            about="watches.asks_again", label="A watch asks you again", lane="need"))
     return n
 
 
