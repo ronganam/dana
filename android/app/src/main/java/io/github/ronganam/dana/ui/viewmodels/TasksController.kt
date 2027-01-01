@@ -16,8 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-
-enum class SortMode { BY_GROUP, BY_PRIORITY, BY_DUE_DATE }
+import java.util.concurrent.ConcurrentHashMap
 
 /** Tasks, task groups, list filters and zones (used by location triggers). */
 class TasksController(private val ctx: ControllerContext, private val appContext: Context) {
@@ -37,12 +36,6 @@ class TasksController(private val ctx: ControllerContext, private val appContext
     private val _selectedGroupFilter = MutableStateFlow<String?>(null)
     val selectedGroupFilter: StateFlow<String?> = _selectedGroupFilter.asStateFlow()
 
-    private val _sortMode = MutableStateFlow(SortMode.BY_GROUP)
-    val sortMode: StateFlow<SortMode> = _sortMode.asStateFlow()
-
-    private val _selectedTriggerFilter = MutableStateFlow<String?>(null)
-    val selectedTriggerFilter: StateFlow<String?> = _selectedTriggerFilter.asStateFlow()
-
     private val _zones = MutableStateFlow<List<String>>(emptyList())
     val zones: StateFlow<List<String>> = _zones.asStateFlow()
 
@@ -50,11 +43,19 @@ class TasksController(private val ctx: ControllerContext, private val appContext
     private val _zoneItems = MutableStateFlow<List<io.github.ronganam.dana.data.models.ZoneItem>>(emptyList())
     val zoneItems: StateFlow<List<io.github.ronganam.dana.data.models.ZoneItem>> = _zoneItems.asStateFlow()
 
+    /** Reminders deleted here: true once the server is told, until then Undo brings them back. */
+    private val deleted = ConcurrentHashMap<String, Boolean>()
+
+    /** The server's list, without what was deleted here (it may not know yet). */
+    private fun show(list: List<Task>) {
+        _tasks.value = list.filter { !deleted.containsKey(it.id) }
+    }
+
     fun fetchTasks() {
         ctx.scope.launch {
             _isLoadingTasks.value = true
             try {
-                ctx.load("Tasks") { ctx.api.tasks.tasks() }?.let { _tasks.value = it }
+                ctx.load("Tasks") { ctx.api.tasks.tasks() }?.let(::show)
             } finally {
                 _isLoadingTasks.value = false
             }
@@ -65,12 +66,6 @@ class TasksController(private val ctx: ControllerContext, private val appContext
     fun updateTaskStatus(taskId: String, newStatus: String) {
         ctx.action("Couldn't update task") {
             ctx.api.tasks.update(taskId, TaskChanges(status = newStatus)).also { if (it) fetchTasks() }
-        }
-    }
-
-    fun deleteTask(taskId: String) {
-        ctx.action("Couldn't delete task") {
-            ctx.api.tasks.delete(taskId).also { if (it) fetchTasks() }
         }
     }
 
@@ -85,34 +80,8 @@ class TasksController(private val ctx: ControllerContext, private val appContext
         }
     }
 
-    fun createTaskGroup(name: String, emoji: String, color: String, description: String?) {
-        ctx.action("Couldn't create group") {
-            ctx.api.tasks.createGroup(name, emoji, color, description).also { if (it) fetchTaskGroups() }
-        }
-    }
-
-    fun updateTaskGroup(id: String, name: String, emoji: String, color: String, description: String?) {
-        ctx.action("Couldn't update group") {
-            ctx.api.tasks.updateGroup(id, name, emoji, color, description).also { if (it) fetchTaskGroups() }
-        }
-    }
-
-    fun deleteTaskGroup(id: String) {
-        ctx.action("Couldn't delete group") {
-            ctx.api.tasks.deleteGroup(id).also { if (it) fetchTasks() }
-        }
-    }
-
     fun setGroupFilter(groupId: String?) {
         _selectedGroupFilter.value = groupId
-    }
-
-    fun setSortMode(mode: SortMode) {
-        _sortMode.value = mode
-    }
-
-    fun setTriggerFilter(triggerType: String?) {
-        _selectedTriggerFilter.value = triggerType
     }
 
     fun fetchZones() {
@@ -149,7 +118,7 @@ class TasksController(private val ctx: ControllerContext, private val appContext
             }
             SubmitResult.REJECTED -> {
                 ctx.messages.post("$failure: the server rejected the request")
-                ctx.load("Tasks") { ctx.api.tasks.tasks() }?.let { _tasks.value = it }
+                ctx.load("Tasks") { ctx.api.tasks.tasks() }?.let(::show)
             }
         }
     }
@@ -208,35 +177,45 @@ class TasksController(private val ctx: ControllerContext, private val appContext
 
     /**
      * Delete with Undo: the reminder leaves the list at once and is deleted on
-     * the server only when the Undo message goes away.
+     * the server when the Undo message goes away, or the app leaves the screen
+     * ([sendDeletes]).
      */
     fun deleteWithUndo(taskId: String) {
         val list = _tasks.value
         val index = list.indexOfFirst { it.id == taskId }
         if (index < 0) return
         val task = list[index]
+        deleted[taskId] = false
         _tasks.value = list.filter { it.id != taskId }
         ctx.messages.postUndoable(
             task.title.takeIf { it.isNotBlank() }?.let { "Deleted ${io.github.ronganam.dana.ui.components.quoted(it)}" } ?: "Deleted",
             onUndo = {
-                _tasks.update { cur ->
+                if (!deleted.remove(taskId, false)) ctx.messages.post("Too late to undo that")
+                else _tasks.update { cur ->
                     if (cur.any { it.id == taskId }) cur
                     else cur.toMutableList().apply { add(index.coerceAtMost(size), task) }
                 }
             },
-            onTimeout = {
-                ctx.action("Couldn't delete the reminder") {
-                    ctx.api.tasks.delete(taskId).also { if (!it) fetchTasks() }
-                }
-            }
+            onTimeout = { sendDelete(taskId) }
         )
+    }
+
+    /** The app leaves the screen: nobody is left to press Undo, and the message may never go away by itself. */
+    fun sendDeletes() = deleted.keys.forEach(::sendDelete)
+
+    private fun sendDelete(taskId: String) {
+        if (!deleted.replace(taskId, false, true)) return
+        TaskActionQueue.deleteAsync(appContext, taskId) { result ->
+            if (result == SubmitResult.REJECTED) deleted.remove(taskId)
+            ctx.scope.launch { report(result, "Couldn't delete the reminder") }
+        }
     }
 
     /** "+ Add a reminder": create it, then [onCreated] with its id (to open it in the editor). */
     fun quickAdd(title: String, groupId: String?, onCreated: (String) -> Unit) {
         ctx.action("Couldn't add the reminder") {
             val id = ctx.api.tasks.createReturningId(title, groupId)
-            ctx.load("Tasks") { ctx.api.tasks.tasks() }?.let { _tasks.value = it }
+            ctx.load("Tasks") { ctx.api.tasks.tasks() }?.let(::show)
             if (id != null) onCreated(id)
             id != null
         }

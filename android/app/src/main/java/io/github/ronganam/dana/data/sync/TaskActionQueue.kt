@@ -63,7 +63,7 @@ object TaskActionQueue {
     data class Action(
         val id: String,
         val taskId: String,
-        /** "status" (payload: {status}), "snooze" (payload: snooze body) or "update" (payload: changed fields). */
+        /** "status" (payload: {status}), "snooze" (payload: snooze body), "update" (payload: changed fields) or "delete". */
         val kind: String,
         val payload: JsonObject,
         val createdAt: Long
@@ -85,6 +85,16 @@ object TaskActionQueue {
     suspend fun update(context: Context, taskId: String, fields: TaskChanges): SubmitResult =
         submit(context, newAction(taskId, KIND_UPDATE, ApiJson.encodeToJsonElement(TaskChanges.serializer(), fields) as JsonObject))
 
+    /** Delete a task; one that is gone already counts as deleted. */
+    suspend fun delete(context: Context, taskId: String): SubmitResult =
+        submit(context, newAction(taskId, KIND_DELETE, JsonObject(emptyMap())))
+
+    /** [delete] that goes on when the screen that asked is gone; [then] hears how it went. */
+    fun deleteAsync(context: Context, taskId: String, then: (SubmitResult) -> Unit) {
+        val app = context.applicationContext
+        scope.launch { then(delete(app, taskId)) }
+    }
+
     private fun newAction(taskId: String, kind: String, payload: JsonObject) =
         Action(UUID.randomUUID().toString(), taskId, kind, payload, System.currentTimeMillis())
 
@@ -100,7 +110,7 @@ object TaskActionQueue {
         val code = try {
             withTimeoutOrNull(IMMEDIATE_TIMEOUT_MS) { attempt(app, action) } ?: -1
         } catch (e: CancellationException) {
-            runCatching { PendingSyncWorker.schedule(app) }.onFailure { Log.w(TAG, "Couldn't schedule the queue", it) }
+            retryLater(app)
             throw e
         }
         return when {
@@ -110,7 +120,7 @@ object TaskActionQueue {
             }
             code == UNAUTHORIZED -> SubmitResult.QUEUED
             isRetryable(code) -> {
-                PendingSyncWorker.schedule(app)
+                retryLater(app)
                 SubmitResult.QUEUED
             }
             else -> {
@@ -122,6 +132,10 @@ object TaskActionQueue {
                 SubmitResult.REJECTED
             }
         }
+    }
+
+    private fun retryLater(app: Context) {
+        runCatching { PendingSyncWorker.schedule(app) }.onFailure { Log.w(TAG, "Couldn't schedule the queue", it) }
     }
 
     /** Number of actions still waiting for the server. */
@@ -184,6 +198,7 @@ object TaskActionQueue {
             KIND_STATUS -> api.tasks.updateCode(action.taskId, TaskChanges(status = action.payload.text("status") ?: "completed"))
             KIND_SNOOZE -> api.tasks.snoozeCode(action.taskId, due(ApiJson.decodeFromJsonElement(TaskSnooze.serializer(), action.payload), System.currentTimeMillis() - action.createdAt))
             KIND_UPDATE -> api.tasks.updateCode(action.taskId, ApiJson.decodeFromJsonElement(TaskChanges.serializer(), action.payload))
+            KIND_DELETE -> api.tasks.deleteCode(action.taskId).let { if (it == 404) 200 else it }
             else -> 400
         }
     } catch (e: CancellationException) {
@@ -202,7 +217,8 @@ object TaskActionQueue {
 
     /**
      * Add [action] to the queue. The latest decision about a task wins:
-     * completing replaces an earlier queued snooze and vice versa. Field
+     * completing replaces an earlier queued snooze and vice versa, and a
+     * delete everything before it. Field
      * updates merge into one (newer values win) placed after everything else,
      * so they still apply on top of an earlier snooze.
      */
@@ -212,7 +228,7 @@ object TaskActionQueue {
             val payload = JsonObject(earlier?.payload.orEmpty() + action.payload)
             return queue.filter { it !== earlier } + action.copy(payload = payload)
         }
-        return queue.filter { it.taskId != action.taskId || it.kind == KIND_UPDATE } + action
+        return queue.filter { it.taskId != action.taskId || (it.kind == KIND_UPDATE && action.kind != KIND_DELETE) } + action
     }
 
     /**
@@ -228,10 +244,13 @@ object TaskActionQueue {
         }
         return queue.mapNotNull { queued ->
             if (queued.taskId != action.taskId) queued
+            else if (action.kind == KIND_DELETE) null
             else if (queued.kind != KIND_UPDATE) queued.takeIf { action.kind == KIND_UPDATE }
             else queued.copy(payload = JsonObject(queued.payload - fields)).takeIf { it.payload.isNotEmpty() }
         }
     }
+
+    fun clear(context: Context) = synchronized(fileLock) { write(context, emptyList()) }
 
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
 
@@ -250,8 +269,6 @@ object TaskActionQueue {
             return
         }
         val tmp = File(f.parentFile, "$FILE_NAME.tmp")
-    fun clear(context: Context) = synchronized(fileLock) { write(context, emptyList()) }
-
         tmp.writeText(encode(actions))
         if (!tmp.renameTo(f)) {
             f.writeText(tmp.readText())
@@ -281,4 +298,5 @@ object TaskActionQueue {
     private const val KIND_STATUS = "status"
     private const val KIND_SNOOZE = "snooze"
     private const val KIND_UPDATE = "update"
+    private const val KIND_DELETE = "delete"
 }

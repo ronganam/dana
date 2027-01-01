@@ -285,6 +285,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** True while this view model's activity is started (on view); set by MainActivity. */
     @Volatile
     private var visible = false
+        if (!on) tasksController.sendDeletes()
 
     /** MainActivity started ([on] true) or stopped. */
     fun setVisible(on: Boolean) {

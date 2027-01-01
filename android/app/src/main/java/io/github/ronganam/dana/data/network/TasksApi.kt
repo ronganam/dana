@@ -97,7 +97,8 @@ class TasksApi(private val http: ApiClient) {
     suspend fun snoozeCode(taskId: String, snooze: TaskSnooze): Int =
         http.sendForCode(http.request("/api/tasks/${enc(taskId)}/snooze") { post(jsonBody(TaskSnooze.serializer(), snooze)) })
 
-    suspend fun delete(taskId: String): Boolean = http.send(http.request("/api/tasks/${enc(taskId)}") { delete() })
+    /** Delete a task; returns the HTTP status (for the offline queue). */
+    suspend fun deleteCode(taskId: String): Int = http.sendForCode(http.request("/api/tasks/${enc(taskId)}") { delete() })
 
     // --- Groups ---
 
