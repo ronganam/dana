@@ -20,7 +20,8 @@ from typing import Optional
 import httpx
 from aiohttp import web
 
-from core.auth import request_user
+from core import served_files
+from core.auth import request_user, still_signed_in
 from addons.cameras import client as cameras_client, config as cameras_config
 from core.addons import store
 from addons.homeassistant import client as ha_client, config as ha_config
@@ -55,8 +56,8 @@ async def ha_camera_proxy_api(request: web.Request) -> web.Response:
             return web.json_response({"error": f"HA returned {r.status_code}"}, status=502)
         return web.Response(
             body=r.content,
-            content_type=r.headers.get("Content-Type", "image/jpeg"),
-            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+            headers={**served_files.headers(r.headers.get("Content-Type", "image/jpeg")),
+                     "Cache-Control": "no-cache, no-store, must-revalidate"},
         )
     except Exception as e:
         logger.error(f"Error proxying camera {entity_id}: {e}", exc_info=True)
@@ -103,6 +104,8 @@ async def frigate_camera_proxy_api(request: web.Request) -> web.StreamResponse:
         # Stream directly — no probe request (non-streaming GET on MJPEG hangs forever)
         async with client.stream("GET", stream_url, headers=headers, timeout=WATCHDOG_TIMEOUT) as stream:
             async for chunk in stream.aiter_bytes():
+                if not still_signed_in(request):
+                    break
                 await response.write(chunk)
 
         await response.write_eof()

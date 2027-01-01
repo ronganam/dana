@@ -54,7 +54,8 @@ first user's values), tables from migrations `m0002_users` and
   from it (cookie lookups). `last_used_at` is written at most once an hour per
   token.
 - **Web login** uses the cookie `dana_session` = HMAC-SHA256 of the token
-  with the constant `dana-web-session` (`users.session_cookie_value`).
+  with the constant `ganam-web-session` (`users.session_cookie_value`; it stays as it
+  is: another one would sign every browser out).
   `/login` accepts any valid token, or a pairing code of kind `browser` (the
   browser becomes a device of the code's user and gets its own token's
   cookie); revoking a token also ends the web logins made with it.
@@ -65,7 +66,7 @@ first user's values), tables from migrations `m0002_users` and
   `/api/setup/admin`, `/static/*`, `/sw.js`, `/manifest.json`) need nothing
   and get no user; pairing and setup prove themselves with a code.
 - **Inbound webhook.** A request without credentials reaches only the
-  inbound webhook path (`/webhook/waha`; `auth.INBOUND_PATHS`), with no
+  inbound webhook path (`/webhook/waha`; `webhooks.is_inbound`), with no
   `request["user"]`; its handler accepts it only when WAHA signed the raw body
   with `WAHA_WEBHOOK_SECRET` (HMAC-SHA512 in `X-Webhook-Hmac`; "Inbound") and
   finds its user from the payload. The `Host` header proves nothing: an
@@ -210,7 +211,7 @@ Covers only what addons cannot express.
 
 | Capability | `admin` | `member` | Enforced by |
 |---|---|---|---|
-| `ops`: connect the `ops` addon (kubectl, Python) | yes | no | `store.connect` (`Addon(requires="ops")`) → `PermissionError` |
+| `ops`: connect the `ops` addon (kubectl, Python) | yes | no | `store.connect` (`Addon(requires="ops")`) → `PermissionError`; an admin made a member no longer has it (`store.connected_addons`, `store.get`): the connection stays stored, unused, until they are an admin again or turn it off |
 | `manage_users`: other users' addons over the API | yes | no | `?user=<id>` on `/api/addons*` (`core/addons_api.py`); `bin/dana` works on the database and needs shell access to the server instead |
 | `see_everyone`: everyone's usage, the server's own self-checks | yes | own usage only; the self-checks of their own addons | `/api/usage` (`user=`), `core/checks.py` (`SERVER_CHECKS`: `reminders`) |
 | `manage_server`: the server's log buffer | yes | no | `GET` / `DELETE /api/debug/logs` |
@@ -313,6 +314,15 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   by a Bearer token (no page can make a browser add one), `/mcp` (a token
   only), inbound webhooks (they prove their sender). Tests:
   `bin/test test_same_origin`.
+- **Files people and other services give Dana** (a file of a project item, a
+  downloaded media file, a chat picture, a recording, a camera's picture) are
+  served from Dana's own address, so a browser must never run one as a page
+  of Dana, with the reader's sign-in. Every route that serves one takes its
+  headers from `core/served_files.py`: shown in the browser only for types
+  that carry no scripts (pictures but SVG, PDF, plain text, audio, video), a
+  download for the rest, `nosniff`, and `Content-Security-Policy: sandbox` on
+  all but a PDF (the browser's viewer does not open in a sandbox). Tests:
+  `bin/test test_knowledge_sections`.
 - **The tablet's and the TV's WebView sign-in.** The apps sign their
   dashboard's WebView in at `GET /login/device?next=<page>` with the device
   token as an `Authorization: Bearer` header (`WebView.loadUrl` with
@@ -364,7 +374,12 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   while there are no users, is checked in constant time and rate-limited the
   same way, and is spent by the first admin (`already_set_up` after). Each
   device has its own token and push registration, so removing a device ends
-  its sign-in and its pushes at once (docs/devices.md).
+  its sign-in and its pushes at once (docs/devices.md): a browser's web push
+  subscription names the token it was made with and goes with it, and the
+  unused answer tokens of pushes already shown stop working (every device
+  still signed in answers with its own credentials). A subscription made
+  before this is tied the next time that browser opens Dana; until then it is
+  listed, and removed, under Settings → Notifications → Other browsers.
 - **Debug export** (`GET /api/debug/sessions/{id}`, the Telegram debug file;
   `core/debug_env.py`). The `environment` section is filled only for a user
   with `manage_server`; everyone else gets `{}` (same payload shape). For an
@@ -1296,10 +1311,14 @@ addons disconnect USER ADDON
   they own go — sessions, thread, learned phrases, tokens, Telegram ids,
   addons (credentials included), task lists and tasks, shopping list,
   projects and entries, About facts, people, phone devices / notifications /
-  calls (recording files and saved images deleted from disk), briefings,
-  reviews, Now state, and the shares they gave or were given. Kept: usage
+  calls, briefings, Now state, and the shares they gave or were given; and
+  their files: recordings, chat pictures, app icons, browser profiles, the
+  files and media of their entries and of every entry in their projects
+  (`core/user_files.py`; an add-on that keeps files names the person's with
+  `@addon.removing_user`, which changes nothing). The Household screen does
+  the same (`users.remove`). Kept: usage
   rows (the server's cost history; their `user_id` stays as it was) and what they added to other users' shared lists or
-  projects (it belongs to the list's / project's owner; `created_by` keeps
+  projects, files included (it belongs to the list's / project's owner; `created_by` keeps
   their old id). Other users' tasks pointing at a removed project lose the
   link. Without `--delete-data` it lists the counts and removes nothing.
 

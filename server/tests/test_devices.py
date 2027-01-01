@@ -5,7 +5,7 @@ Setup mode (no users, no API_TOKEN: only the setup page, its API, /api/health an
 admin created once with the one-time code, signed in, their browser their first device), pairing (codes: 8
 characters, 5 minutes, single use, stored hashed; the QR string; wrong kind; expiry; reuse; the wrong-code limit per
 client and overall), devices (the request's device and its last_seen_at, rename / room / role, revoke: the token
-stops at once), isolation between two members and the admin, /login with a pairing code, no code or token in the
+and a browser's pushes stop at once), isolation between two members and the admin, /login with a pairing code, no code or token in the
 logs, and the phone addon's phone_devices rows moved onto core devices by its migration. Temp DB, no network.
 """
 
@@ -14,10 +14,13 @@ import json
 import logging
 import os
 import re
+import socket
 import sqlite3
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("devices_test")
@@ -27,10 +30,12 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 import addons  # noqa: F401  (loads the addons: the first admin's default addons)
-from core import access, db, devices, devices_api, pages_api, public_url, ratelimit, setup, setup_api, users
+from core import access, db, devices, devices_api, followup, notify_api, pages_api, public_url, ratelimit, setup
+from core import setup_api, users, webpush
 from core.auth import SESSION_COOKIE, request_device, setup_auth
 from core.db import get_db_connection
 from core.addons import store
+from core.connector import apps
 from core.paths import DATABASE_PATH
 
 db.migrate()
@@ -84,6 +89,7 @@ def build_app() -> web.Application:
     pages_api.setup(app)
     devices_api.setup(app)
     setup_api.setup(app)
+    notify_api.setup(app)
     app.router.add_get("/api/whoami", whoami)
     app.router.add_get("/somewhere", whoami)
     return app
@@ -458,6 +464,59 @@ async def test_devices(client: TestClient, S: Dict[str, Any]) -> None:
           (await r.json()) == {"user": maya.user.id, "device": dev.id} and dev.name == "Device")
 
 
+async def test_browser_pushes(client: TestClient, S: Dict[str, Any]) -> None:
+    """Removing a browser ends its web push, and what was pushed to it answers nothing without signing in."""
+    gal, maya = S["gal"], S["maya"].user
+    client.session.cookie_jar.clear()
+
+    async def subscribed(user: users.User, name: str) -> Tuple[devices.Device, str]:
+        token, device = devices.create(user, "browser", name)
+        point = webpush._point(webpush.ec.generate_private_key(webpush.ec.SECP256R1()).public_key())
+        r = await client.post("/api/notify/webpush", headers=bearer(token), json={"subscription": {
+            "endpoint": f"https://push.example.com/{device.id}",
+            "keys": {"p256dh": webpush.b64u(point), "auth": webpush.b64u(b"0123456789abcdef")}}})
+        return device, (await r.json()).get("id", "")
+
+    lost, _ = await subscribed(gal, "Lost laptop")
+    kept, kept_sub = await subscribed(gal, "Desktop")
+    revoked, _ = await subscribed(gal, "Old browser")
+    _, maya_sub = await subscribed(maya, "Maya's browser")
+    pushed, _ = followup.issue_token(gal, "main", "r1", "approval", "c1")
+    hers, _ = followup.issue_token(maya, "main", "r2", "approval", "c2")
+    check("pushes: three browsers subscribed", len(webpush.subscriptions(gal)) == 3)
+    r = await client.delete(f"/api/devices/{lost.id}", headers=bearer(S["admin_token"]))
+    check("revoke: a removed browser gets no more pushes; the user's others do", r.status == 200
+          and len(webpush.subscriptions(gal)) == 2, webpush.subscriptions(gal))
+    check("revoke: the Approve of a push already shown stops working without signing in; another user's stays",
+          followup.redeem(pushed) is None and followup.redeem(hers) is not None)
+    pushed, _ = followup.issue_token(gal, "main", "r3", "approval", "c3")
+    users.revoke_token(revoked.token_id)
+    check("revoke: the same for a token revoked alone", [s["id"] for s in webpush.subscriptions(gal)] == [kept_sub]
+          and followup.redeem(pushed) is None, webpush.subscriptions(gal))
+    check("revoke: another user's browser is untouched", [s["id"] for s in webpush.subscriptions(maya)] == [maya_sub])
+    devices.remove(kept)
+
+    # Where the endpoint's name leads is looked up away from the event loop: a slow DNS holds nobody up.
+    real, lookups = socket.getaddrinfo, {}
+
+    def lookup(host: Any, *args: Any, **kw: Any) -> Any:
+        if not str(host).endswith(".example.com"):
+            return real(host, *args, **kw)
+        lookups[host] = threading.current_thread() is threading.main_thread()
+        address = "10.0.0.7" if host == "inside.example.com" else "93.184.216.34"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))]
+
+    point = webpush._point(webpush.ec.generate_private_key(webpush.ec.SECP256R1()).public_key())
+    keys = {"p256dh": webpush.b64u(point), "auth": webpush.b64u(b"0123456789abcdef")}
+    with patch.object(socket, "getaddrinfo", new=lookup):
+        statuses = [(await client.post("/api/notify/webpush", headers=bearer(S["gal_token"]), json={
+            "subscription": {"endpoint": f"https://{host}/x", "keys": keys}})).status
+            for host in ("push.example.com", "inside.example.com")]
+    check("subscribe: a host that leads to the server's own network is refused (400)", statuses == [200, 400], statuses)
+    check("subscribe: the host is never looked up on the event loop",
+          lookups == {"push.example.com": False, "inside.example.com": False}, lookups)
+
+
 async def test_login_with_code(client: TestClient, S: Dict[str, Any]) -> None:
     ratelimit.PAIRING_FAILURES.clear()
     _, p = await start(client, S["gal_token"], {"kind": "browser"})
@@ -515,6 +574,15 @@ async def test_unpaired_tokens(client: TestClient, S: Dict[str, Any]) -> None:
     still = await client.get("/api/whoami", headers=bearer(maya_raw))
     check("revoke token isolation: another user's token id answers 404 like a missing one, and keeps working",
           r.status == 404 and r2.status == 404 and await r.json() == await r2.json() and still.status == 200)
+    store.connect(gal, "tasks")
+    _, app = apps.create(gal, "Claude on the laptop", ["tasks"])
+    with get_db_connection() as conn:
+        app_token = conn.execute("SELECT token_id FROM connected_apps WHERE id = ?", (app.id,)).fetchone()[0]
+    r = await client.get("/api/devices", headers=bearer(S["gal_token"]))
+    ids = {t["id"] for t in (await r.json())["unpaired_tokens"]}
+    r = await client.delete(f"/api/devices/tokens/{app_token}", headers=bearer(S["gal_token"]))
+    check("tokens: a connected app's is not one of them, and is not revoked here (404)",
+          app_token not in ids and gal_old.id in ids and r.status == 404, (ids, r.status))
     phone_tok, phone_dev = devices.create(gal, "phone", "Gal's new phone")
     SECRETS.append(phone_tok)
     r = await client.delete(f"/api/devices/tokens/{phone_dev.token_id}", headers=bearer(S["gal_token"]))
@@ -601,6 +669,7 @@ async def main() -> None:
         await test_pairing(client, S)
         await test_limits(client, S)
         await test_devices(client, S)
+        await test_browser_pushes(client, S)
         await test_login_with_code(client, S)
         await test_unpaired_tokens(client, S)
     test_phone_migration()

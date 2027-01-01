@@ -225,6 +225,13 @@ async def main() -> None:
             check("older upload -> 409", r.status == 409 and body.get("offered_version_code") == 70)
             r = await upload(client, "phone", "../evil", 80)
             check("upload with a path in version_name -> 400", r.status == 400)
+            r = await client.post("/api/app/upload", headers={"Authorization": "Bearer ключ"})
+            check("upload with a token that is not ASCII -> 401", r.status == 401)
+            saved, app_updates._save_manifest = app_updates._save_manifest, None
+            r = await upload(client, "phone", "10.9.0", 75)
+            app_updates._save_manifest = saved
+            check("an update that fails before the manifest names it leaves the offered APK in place",
+                  r.status == 500 and "phone-10.2.0-own.apk" in stored_apks())
             gh.release("11.0.0", {"phone": 80, "wear": 80})
             check("release newer than the upload -> installed",
                   await app_updates.sync_releases("acme/dana") == ["phone", "wear"])

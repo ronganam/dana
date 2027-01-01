@@ -41,14 +41,13 @@ import json
 import logging
 import os
 import secrets
-import shutil
 import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from core import access, paths, user_rows
+from core import access, user_rows
 from core.db import ChangeWatch, connection
 
 logger = logging.getLogger(__name__)
@@ -322,6 +321,11 @@ def by_session_cookie(value: str) -> Optional[User]:
     return found.user if found else None
 
 
+def token_exists(token_id: str) -> bool:
+    """Whether the stored token is still there (in memory: cheap enough to ask before every event of a stream)."""
+    return token_id in _current().token_labels
+
+
 def _resolve_token(hit: Optional[Tuple[str, str]]) -> Optional[Identity]:
     if not hit:
         return None
@@ -471,8 +475,8 @@ def _admin_count() -> int:
 def remove(user_id: str) -> None:
     """Delete a user and, through the database's cascades, everything they
     own (sessions, addons, tasks, calls, … ; ``bin/dana users remove``
-    says what first), their ``system_marks``, their app icons folder and their history (core/model_history.py). Usage rows are kept
-    (server cost history).
+    says what first), their files (core/user_files.py), the shares of their items, their ``system_marks`` and their
+    history (core/model_history.py). Usage rows are kept (server cost history).
 
     Raises:
         LookupError: no such user.
@@ -483,16 +487,20 @@ def remove(user_id: str) -> None:
         raise LookupError(f"No user {user_id!r}")
     if user.is_admin and _admin_count() <= 1:
         raise ValueError(f"{user.name} is the last admin and cannot be removed.")
+    from core import model_history, user_files  # (they import this module)
+    from core.addons import sharing
+    files = user_files.of(user)
     try:
         with connection() as conn:
+            user_files.leaving(user, conn)
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             # Marks have no user column: theirs are those with their id in the key ("speak:<id>:evening", "travel:<id>").
             conn.execute("DELETE FROM system_marks WHERE instr(':' || key || ':', ':' || ? || ':') > 0", (user_id,))
             conn.commit()
     finally:
         invalidate()
-    shutil.rmtree(paths.APP_ICONS_DIR / user_id, ignore_errors=True)
-    from core import model_history  # (imports core.clock, which imports this module)
+    user_files.delete(user, files)
+    sharing.forget_gone()
     model_history.forget_later(user_id)
 
 
@@ -582,11 +590,22 @@ def issue_token(user_id: str, label: str = "") -> Tuple[str, Token]:
     return result
 
 
+def end_push_answers(conn: sqlite3.Connection, user_id: str) -> None:
+    """Drop the unused action tokens of ``user_id``'s pushes (core/followup.py), on ``conn`` (no commit). Each lets
+    whoever holds the notification answer it with no sign-in, and does not say which device it went to, so all go when
+    one is removed; a device still signed in answers with its own credentials."""
+    conn.execute("DELETE FROM push_actions WHERE user_id = ? AND used_at IS NULL", (user_id,))
+
+
 def revoke_token(token_id: str) -> bool:
     """Delete a stored token (its Bearer header and web logins stop working;
-    a device paired with it goes with it: core/devices.py). Returns False
-    when there was no such token."""
+    a device paired with it goes with it: core/devices.py; a browser's pushes
+    end). Returns False when there was no such token."""
     with connection() as conn:
+        # scoped: the admin CLI revokes a token by its id (bin/dana)
+        owner = conn.execute("SELECT user_id FROM user_tokens WHERE id = ?", (token_id,)).fetchone()
+        if owner is not None:
+            end_push_answers(conn, owner["user_id"])
         # scoped: the admin CLI revokes a token by its id (bin/dana)
         cur = conn.execute("DELETE FROM user_tokens WHERE id = ?", (token_id,))
         conn.commit()

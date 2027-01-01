@@ -43,6 +43,9 @@ SNIPPET_COLUMNS = ((3, "body"), (8, "files"), (4, "summary"), (5, "transcript"),
 
 # --- Scope -----------------------------------------------------------------------------
 
+# The entries (``e``) the database removes with a user: theirs, and every one in their projects. Their id, twice.
+GOES_WITH_USER = "(e.user_id = ? OR e.project_id IN (SELECT id FROM projects WHERE user_id = ?))"
+
 def visible_sql(user: Optional[User], alias: str = "e") -> Tuple[str, List[Any]]:
     """A WHERE condition (and its parameters) for the entries ``user`` can
     see: their own plus those in projects shared with them; nothing without a

@@ -30,9 +30,9 @@ from typing import Any, Dict, List, Optional, Union
 import aiohttp
 from aiohttp import web
 
-from core import answer_ui, device_screen, followup, live_transcript, llm, spoken_answer
+from core import answer_ui, device_screen, followup, live_transcript, llm, served_files, spoken_answer
 from core.connector import scope as connector_scope
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.images import get_image_path, save_image
 from core.models import catalog_payload, resolve_profile
 from core.realtime import assistant_realtime_ws_api
@@ -294,7 +294,7 @@ async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
             logger.error(f"Failed to transcribe web audio: {te}", exc_info=True)
             return web.json_response({"error": f"Transcription failed: {str(te)}"}, status=500)
 
-        logger.info(f"Transcribed web audio: '{transcript}'")
+        logger.info(f"Transcribed web audio ({len(transcript)} characters, session {session_id})")
         if not transcript:
             return web.json_response({"error": "No speech detected", "code": "no_speech"}, status=422)
 
@@ -390,6 +390,8 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
 
     try:
         async for msg in ws:
+            if not still_signed_in(request):
+                break
             if msg.type == aiohttp.WSMsgType.BINARY:
                 if partial and not audio_buffer:
                     live = live_transcript.start(user, show_words)
@@ -444,7 +446,7 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
                 await send_state()
                 continue
 
-            logger.info(f"Stream transcribed: '{transcript}'")
+            logger.info(f"Stream transcribed ({len(transcript)} characters, session {session_id})")
             if not transcript:
                 await ws.send_json({"type": "no_speech"})
                 continue
@@ -478,6 +480,9 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
             with run.attach():
                 while not ws.closed:
                     events = await run.wait_for_events(seq, SSE_HEARTBEAT_SECONDS)
+                    if not still_signed_in(request):
+                        await ws.close()
+                        break
                     if not events:
                         if run.finished:
                             break
@@ -614,7 +619,7 @@ async def serve_image_api(request: web.Request) -> web.Response:
     content_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                     ".webp": "image/webp", ".gif": "image/gif"}.get(ext, "application/octet-stream")
     # NOTE: web.FileResponse takes no content_type kwarg (TypeError on aiohttp 3.13+)
-    return web.FileResponse(path, headers={"Content-Type": content_type})
+    return web.FileResponse(path, headers=served_files.headers(content_type))
 
 
 async def assistant_message_with_image_api(request: web.Request) -> web.StreamResponse:

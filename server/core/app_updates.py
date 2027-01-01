@@ -126,22 +126,13 @@ def offered_version_code(artifact: str) -> int:
 def _install(artifact: str, version_name: str, version_code: int, staged: Path,
              release_notes: str) -> Dict[str, Any]:
     """Offer the APK at ``staged`` (in the app-updates folder) as ``artifact``:
-    store it as ``<artifact>-<versionName>.apk``, prune the artifact's older
-    APKs and write its manifest entry, which is returned."""
+    store it as ``<artifact>-<versionName>.apk``, write its manifest entry,
+    which is returned, and prune the artifact's older APKs."""
     stored_name = f"{artifact}-{version_name}.apk"
     if not _FILENAME_RE.match(stored_name):
         staged.unlink(missing_ok=True)
         raise ValueError(f"version name {version_name!r} does not make a valid file name")
     os.replace(staged, os.path.join(APP_UPDATES_DIR, stored_name))
-    # Only the latest APK of each artifact is kept: the data volume is often small.
-    prefix = f"{artifact}-"
-    for entry in os.listdir(APP_UPDATES_DIR):
-        if entry.startswith(prefix) and entry.endswith(".apk") and entry != stored_name:
-            try:
-                os.remove(os.path.join(APP_UPDATES_DIR, entry))
-                logger.info(f"Pruned superseded APK: {entry}")
-            except OSError as e:
-                logger.warning(f"Could not prune {entry}: {e}")
     path = Path(APP_UPDATES_DIR) / stored_name
     manifest = _load_manifest()
     manifest[artifact] = {
@@ -154,6 +145,16 @@ def _install(artifact: str, version_name: str, version_code: int, staged: Path,
         "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     _save_manifest(manifest)
+    # Only the latest APK of each artifact is kept (the data volume is often small), once the manifest
+    # names it: an update that stops halfway leaves the one offered before in place.
+    prefix = f"{artifact}-"
+    for entry in os.listdir(APP_UPDATES_DIR):
+        if entry.startswith(prefix) and entry.endswith(".apk") and entry != stored_name:
+            try:
+                os.remove(os.path.join(APP_UPDATES_DIR, entry))
+                logger.info(f"Pruned superseded APK: {entry}")
+            except OSError as e:
+                logger.warning(f"Could not prune {entry}: {e}")
     return manifest[artifact]
 
 
@@ -186,7 +187,7 @@ def _check_publish_token(request: web.Request) -> bool:
         logger.warning(f"{problem}: app publishing is disabled, upload refused")
         return False
     auth = request.headers.get("Authorization", "")
-    return hmac.compare_digest(auth, f"Bearer {expected}")
+    return hmac.compare_digest(auth.encode("utf-8", "surrogateescape"), f"Bearer {expected}".encode())
 
 
 async def get_app_version_api(request: web.Request) -> web.Response:

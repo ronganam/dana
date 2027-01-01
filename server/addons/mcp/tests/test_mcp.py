@@ -10,9 +10,12 @@ Run: bin/test test_mcp
 
 import asyncio
 import os
+import socket
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("mcp_test")
@@ -79,6 +82,21 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "ShortIP", "url": "https://127.1/mcp"})
     check("Gal (member) may not bypass IP checks with non-canonical IPv4 (400 url)",
           r.status == 400 and (await r.json())["field"] == "url")
+    # Where a member's host leads is looked up away from the event loop: a slow DNS holds nobody up.
+    real, lookups = socket.getaddrinfo, []
+
+    def lookup(host: Any, *args: Any, **kw: Any) -> Any:
+        if host != "tools.example.com":
+            return real(host, *args, **kw)
+        lookups.append(threading.current_thread() is threading.main_thread())
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 443))]
+
+    with patch.object(socket, "getaddrinfo", new=lookup):
+        r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN),
+                              json={"name": "Inside", "url": "https://tools.example.com/mcp"})
+    check("Gal (member): a public name that leads to the server's own network is refused (400 url)",
+          r.status == 400 and (await r.json())["field"] == "url")
+    check("…and was never looked up on the event loop", lookups and not any(lookups), lookups)
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "X", "command": ["true"]})
     check("Gal (member) may not run a command (400 command)", r.status == 400 and (await r.json())["field"] == "command")
 
@@ -149,6 +167,20 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     check("calling a stdio tool returns its text", "water the ferns" in text, text)
     text2 = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "basil"})
     check("the session is reused for a second call", "basil" in text2 and len(mcp_client._links) >= 1)
+
+    # An admin made a member runs no command on the server any more, not even on the session already open.
+    users.update(GAL.id, access_level="admin")
+    users.update(ROBIN.id, access_level="member")
+    try:
+        after = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "ferns"})
+    except Exception as e:
+        after = str(e)
+    check("Robin made a member: his stdio server is not run", "water the ferns" not in after
+          and "Only an admin" in after, after)
+    users.update(ROBIN.id, access_level="admin")
+    users.update(GAL.id, access_level="member")
+    text = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "ferns"})
+    check("an admin again: it runs again", "water the ferns" in text, text)
 
     r = await client.delete(f"/api/mcp/servers/{server_id}", headers=h(ROBIN_TOKEN))
     check("Robin removes his server: its tools are gone", r.status == 200 and not registry.has_tool(ROBIN, search))

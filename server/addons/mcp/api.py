@@ -14,6 +14,7 @@ error, refreshed_at, tools: [{name, tool, description, read_only}]}``:
 ``headers`` are the names only, ``command`` only for admins, never a secret.
 """
 
+import asyncio
 import logging
 
 from aiohttp import web
@@ -54,10 +55,11 @@ async def add_api(request: web.Request) -> web.Response:
     if isinstance(command, str) or not isinstance(command, (list, tuple)):
         return _refused(servers.Refused("command", "The command is a list: the program, then its arguments."))
     try:
-        server = servers.add(user, str(body.get("name") or ""), url=str(body.get("url") or ""),
-                             headers=body.get("headers") if isinstance(body.get("headers"), dict) else None,
-                             token=str(body.get("token") or ""), command=command,
-                             env=body.get("env") if isinstance(body.get("env"), dict) else None)
+        server = await asyncio.to_thread(
+            servers.add, user, str(body.get("name") or ""), url=str(body.get("url") or ""),
+            headers=body.get("headers") if isinstance(body.get("headers"), dict) else None,
+            token=str(body.get("token") or ""), command=command,
+            env=body.get("env") if isinstance(body.get("env"), dict) else None)
     except servers.Refused as e:
         return _refused(e)
     except crypto.CredentialsKeyError as e:

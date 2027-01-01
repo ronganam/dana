@@ -11,6 +11,7 @@ import datetime
 import logging
 import os
 import sqlite3
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock, model_history, paths, users
@@ -94,6 +95,15 @@ def list_rows(user: Optional[User]) -> List[sqlite3.Row]:
     where, args = owned_sql(user)
     with connection() as conn:
         return conn.execute(f"SELECT * FROM phone_calls WHERE {where} ORDER BY call_timestamp DESC", args).fetchall()
+
+
+def files_of(user: User) -> List[Path]:
+    """``user``'s recordings on disk, and the report of a backfill (backfill.py)."""
+    with connection() as conn:
+        rows = conn.execute("SELECT filename FROM phone_calls WHERE user_id = ?", (user.id,)).fetchall()
+    return [RECORDINGS_DIR / r["filename"] for r in rows
+            if r["filename"] and r["filename"] == os.path.basename(r["filename"])] + [
+            paths.DATA_DIR / f"call_backfill_report_{user.id}.json"]
 
 
 def find_duplicate(user: User, sha: str, source_filename: str) -> Optional[Dict[str, Any]]:
