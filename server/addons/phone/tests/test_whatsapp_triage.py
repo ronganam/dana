@@ -149,6 +149,15 @@ async def test_burst() -> None:
     check("redelivery: no second row", len(rows(ANN, "whatsapp")) == 1, rows(ANN, "whatsapp"))
 
 
+async def test_long_burst() -> None:
+    """More messages than a burst holds: the last ones are kept, a question at the end among them."""
+    texts = [f"photo {i}" for i in range(notif_wa.MAX_BURST + 4)] + ["Can you bring the keys?"]
+    with patch.object(notif_wa, "flush") as flush:
+        await asyncio.gather(*(notif_wa.on_message(ANN, {"chat_id": NOA, "message_id": f"long-{i}", "text": t}) for i, t in enumerate(texts)))
+    got = [m["text"] for m in flush.await_args.args[2]]
+    check("a long burst keeps its end", got == texts[-notif_wa.MAX_BURST:], got)
+
+
 async def test_phone_path() -> None:
     waiting = questions_of(ANN)
     announced: List[Tuple[str, str]] = []
@@ -277,6 +286,7 @@ async def main() -> None:
         with patch.object(judges, "judge", lambda: FakeJudge()):
             await test_covered()
             await test_burst()
+            await test_long_burst()
             await test_phone_path()
             await test_restart()
             await test_isolation()
