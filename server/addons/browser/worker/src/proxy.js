@@ -196,14 +196,26 @@ export class EgressProxy {
       path: url.pathname + url.search,
       headers,
       setHost: false,
-    }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.rawHeaders);
-      up.pipe(res);
     });
-    upstream.on('error', () => {
+    const fail = () => {
       if (!res.headersSent) res.writeHead(502, { 'Content-Length': 0 });
       res.end();
+    };
+    upstream.on('response', (up) => {
+      try {                                          // a site may answer what Node will not pass on (status 099)
+        res.writeHead(up.statusCode ?? 502, up.rawHeaders);
+      } catch {
+        up.destroy();
+        fail();
+        return;
+      }
+      up.pipe(res);
     });
+    upstream.on('upgrade', (_up, socket) => {        // nobody asked for one: it would wait for ever
+      socket.destroy();
+      fail();
+    });
+    upstream.on('error', fail);
     req.pipe(upstream);
   }
 }

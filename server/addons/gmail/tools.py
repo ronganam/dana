@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 from core import llm
 from core.undoable import UndoConflict, safe_record
 from core.users import User
-from core.addons import Approval, Connection, NotConnected, isolate, store
+from core.addons import Approval, Connection, MaybeSent, NotConnected, isolate, store
 from addons.gmail import client, compose, content, seen
 from addons.gmail.client import ME
 from addons.gmail.config import (BODY_MAX_CHARS, ADDON, MAX_BATCH, MAX_RESULTS, RESULT_MAX_CHARS,
@@ -40,6 +40,8 @@ def _guarded(doing: str, missing: str = "There is no such email in this Gmail ac
                 return await fn(conn, *args, **kwargs)
             except compose.Refused as e:
                 return f"Error: {e}"
+            except MaybeSent:
+                return f"Error {doing}: Gmail did not answer. It may have been sent: look in the sent mail before sending again."
             except NotConnected:
                 raise
             except Exception as e:
@@ -277,7 +279,7 @@ async def read_email_thread(conn: Connection, thread_id: str) -> str:
 # --- Sending (asks first) -------------------------------------------------------------------------
 
 def _send(conn: Connection, message: compose.Outgoing) -> Dict[str, Any]:
-    return client.service(conn).users().messages().send(userId=ME, body=compose.body_for(message)).execute()
+    return client.send(client.service(conn), compose.body_for(message))
 
 
 def _original(svc: Any, message_id: str) -> Dict[str, str]:
@@ -361,7 +363,7 @@ def reply(conn: Connection, message_id: str, body: str, reply_all: bool) -> Tupl
     """Answer the account's message ``message_id`` in its conversation (blocking): what was sent, and Gmail's answer."""
     svc = client.service(conn)
     message = compose.reply(_original(svc, message_id), client.own_address(conn, svc), body, reply_all)
-    return message, svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute()
+    return message, client.send(svc, compose.body_for(message))
 
 
 @addon.tool(stores={"body": ""}, is_write=True, confirm=True, describe=_describe_reply_to_email, realtime=True)

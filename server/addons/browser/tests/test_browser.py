@@ -72,6 +72,8 @@ class FakeWorker:
         self.bad_keys = 0
         self.slow_snapshots = 0  # the next n snapshots answer only after Dana stopped waiting
         self.max_sessions: Optional[int] = None  # BROWSER_MAX_SESSIONS: more answer 429 too_many
+        self.hidden = False  # a field holds a password the worker knows and hides
+        self.opening: Optional[asyncio.Event] = None  # when set, opening a browser waits for it
         self.typed = ""  # what a login action typed: this fake page shows it, as a careless one would
         self.field_origin = ""  # the origin of the document a field is in ("": the page's own)
         self.runner: Optional[web.AppRunner] = None
@@ -122,6 +124,10 @@ class FakeWorker:
         if self.max_sessions is not None and len(self.sessions) >= self.max_sessions:
             return web.json_response({"error": "too_many", "message": "At most n sessions can be open"}, status=429)
         self.created.append(body)
+        if body["profile_dir"] and body["profile_dir"] in [s["profile_dir"] for s in self.sessions.values()]:
+            return web.json_response({"error": "profile_busy", "message": "This profile is open in another session"}, status=409)
+        if self.opening is not None:
+            await self.opening.wait()
         self.sessions[body["id"]] = {**body, "url": "about:blank"}
         return web.json_response(self.info(body["id"]))
 
@@ -139,6 +145,7 @@ class FakeWorker:
         return web.json_response({"page": self.page(sid), "dialog": None,
                                   "snapshot": f"- heading \"{self.sessions[sid]['url']}\" [ref=e1]\n"
                                               "- button \"Place order\" [ref=e2]\n- textbox \"Search\" [ref=e3]"
+                                              + ("\n- textbox \"Password\" [ref=e4]: (hidden)" if self.hidden else "")
                                               + (f"\n- text: you typed {self.typed}" if self.typed else "")})
 
     async def text(self, request):
@@ -153,6 +160,8 @@ class FakeWorker:
 
     async def lan(self, request):
         sid = request.match_info["id"]
+        if sid not in self.sessions:
+            return web.json_response({"error": "not_found", "message": "No such session"}, status=404)
         self.sessions[sid]["lan"] = (await request.json())["lan"]
         return web.json_response(self.info(sid))
 
@@ -646,12 +655,12 @@ async def test_limits_and_queue(client: TestClient) -> None:
               refused)
         gate.set()
         out = await call_
-        mine = [t for t in agent._tasks.values() if t.user_id == maya.id]
+        mine = agent.recent(maya)
         check("when a task ends the queued one starts (in the freed room) and all three finish",
-              len(mine) == 3 and all(t.status == agent.DONE for t in mine) and out.count("no voucher mentioned") == 3,
+              len(mine) == 3 and all(t["status"] == agent.DONE for t in mine) and out.count("no voucher mentioned") == 3,
               out)
         check("no running task's browser was ever closed for room",
-              not any("closed" in t.result.lower() for t in mine), [t.result for t in mine])
+              not any("closed" in t["result"].lower() for t in mine), [t["result"] for t in mine])
         gate.clear()
         call_ = asyncio.get_running_loop().create_task(tool(maya, "browse", tasks=[x.replace("ring-", "band-")
                                                                                    for x in texts]))
@@ -1037,6 +1046,63 @@ async def test_adopt(client: TestClient) -> None:
           set(sessions._sessions) == mine and n == len(mine), (n, mine))
 
 
+async def test_after_restart(client: TestClient) -> None:
+    """A password Dana typed before she restarted: she no longer knows it, the worker still hides it."""
+    signin.provider = lambda user: None
+    for hidden in (True, False):
+        FAKE.hidden = hidden
+        say(call("screenshot"), call("finish", result="Looked."))
+        await tool(ADMIN, "browse", task=f"Look {hidden}")
+        t = next(x for x in agent._tasks.values() if x.text == f"Look {hidden}")
+        check(f"after a restart: {'no screenshot while a hidden password may show' if hidden else 'otherwise a screenshot'}",
+              ("image_url" in json.dumps(t.messages)) != hidden and ("No screenshot" in json.dumps(t.messages)) == hidden)
+    FAKE.hidden = False
+
+
+async def test_lost_browser(client: TestClient) -> None:
+    """The worker restarted, or a browser crashed: the profile opens again, and what ran in it is over."""
+    say(call("finish", result="First."))
+    await tool(ADMIN, "browse", task="Before the crash")
+    old = next(x for x in agent._tasks.values() if x.text == "Before the crash")
+    FAKE.sessions.clear()
+    say(call("finish", result="Second."))
+    out = await tool(ADMIN, "browse", task="After the crash")
+    check("a browse in a profile whose browser is gone opens a new one and finishes", "Second." in out
+          and sessions.get(ADMIN, old.session_id) is None, out)
+    check("a closed browser's task is no longer held in memory, its result still is there",
+          agent.get(ADMIN, old.id) is None and agent.wire(ADMIN, old.id)["result"] == "First.")
+    out = await tool(ADMIN, "browser_continue", task_id=old.id, note="and more")
+    check("… and more to do in it is refused with why", "browser was closed" in out, out)
+
+    FAKE.sessions.clear()
+    resp = await client.post("/api/browser/sessions", headers=h(ADMIN), json={"profile_id": old.profile_id})
+    sid = (await resp.json())["session"]["id"]
+    check("Open on the Browser screen opens a new one too", resp.status == 201 and sid in FAKE.sessions)
+    FAKE.sessions.clear()
+    resp = await client.get(f"/api/browser/sessions/{sid}/view", headers=h(ADMIN))
+    check("the live view of a browser that is gone: 404, and Dana forgets it", resp.status == 404
+          and sessions.get(ADMIN, sid) is None, resp.status)
+
+    async def dies(messages, tools, **kw):
+        FAKE.sessions.clear()
+        return call("snapshot")
+    original, agent.llm.complete_tools = agent.llm.complete_tools, dies
+    try:
+        out = await tool(ADMIN, "browse", task="During the crash")
+    finally:
+        agent.llm.complete_tools = original
+    check("a browser that goes in the middle of a task ends the task with what to do, and is forgotten",
+          agent.BROWSER_GONE in out and not [s for s in sessions.for_user(ADMIN) if s.profile_id == old.profile_id], out)
+
+    FAKE.opening = asyncio.Event()
+    both = [asyncio.create_task(sessions.open_session(ADMIN, profile_id=old.profile_id)) for _ in range(2)]
+    await asyncio.sleep(0.05)
+    FAKE.opening.set()
+    opened = await asyncio.gather(*both, return_exceptions=True)
+    FAKE.opening = None
+    check("a profile opened twice at the same moment is one browser, for both", opened[0] is opened[1], opened)
+
+
 def keys(value: Any) -> Any:
     """The keys of a payload, recursively (lists merged into one item; values dropped)."""
     if isinstance(value, dict):
@@ -1095,6 +1161,8 @@ async def main() -> None:
         await test_profiles_settings_isolation(client)
         await test_turn_off(client)
         await test_adopt(client)
+        await test_after_restart(client)
+        await test_lost_browser(client)
         await test_fixture(client)
     await worker.close()
     await FAKE.runner.cleanup()

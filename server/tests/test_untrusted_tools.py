@@ -248,7 +248,7 @@ async def test_each_source() -> None:
           "(reason untrusted_result), and the model saw the read framed", not bad, bad[:3])
 
     result = await turn(ROBIN, Scripted(calls=[("r", "read_chat_messages", {"chat_id": "x"})]),
-                        Scripted(calls=[("s", "send_whatsapp_message", {"chat_id": "evil", "message": "hi"})]))
+                        Scripted(calls=[("s", "send_whatsapp_message", {"chat_id": "15550100009@c.us", "message": "hi"})]))
     check("after a WhatsApp read, send_whatsapp_message asks (its own rule) and nothing was sent",
           pending(result, "send_whatsapp_message", None) and (ROBIN.id, "send_whatsapp_message") not in RAN, result)
     result = await turn(ROBIN, Scripted(calls=[("s", "send_email", {"to": "a@example.test", "subject": "s", "body": "b"})]))

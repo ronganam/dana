@@ -488,7 +488,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `news`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, calm=False, realtime=None, stores=None, standing=False, lookup=None)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, calm=False, realtime=None, stores=None, standing=False, lookup=None, pin=None)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -572,6 +572,10 @@ Args:
     lookup: Dana may call the tool on her own while she finds out what an answer needs (core/find_out.py).
         None (the default): when it only reads by its other flags. False: it reads, but starts work, costs a
         model call, or has nothing an answer could need. True is refused on a tool that changes or acts.
+    pin: For a tool that asks and takes a target by name: `f(user, args) -> args`, sync or async, with the
+        one target the name means (a chat's id), run when a call in Dana's own chat is about to ask. The card
+        shows, and the approved call runs with, what it returns. `ValueError` (several, or none): no card;
+        its sentence is the call's result. A connected app's call has `Connector(pin=)`.
 
 Re-registering a name in the same addon replaces that tool in place
 (tests swap a tool for a fake this way); a name owned by another addon

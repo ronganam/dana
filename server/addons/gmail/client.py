@@ -12,10 +12,12 @@ import asyncio
 import logging
 from typing import Any, Callable, Dict, Mapping, Optional, Set, Tuple, TypeVar
 
+from google.auth.exceptions import GoogleAuthError
 from googleapiclient.discovery import build
+from httplib2 import ServerNotFoundError
 
 from core.users import User
-from core.addons import Connection, NotConnected, store
+from core.addons import Connection, MaybeSent, NotConnected, store
 from addons.gmail.config import ADDON, SERVICE
 from addons.google_account import oauth
 
@@ -46,6 +48,25 @@ async def run(fn: Callable[..., T], *args: Any) -> T:
 def status_of(error: Exception) -> Optional[int]:
     """The HTTP status of a failed Gmail request (None when it never got an answer)."""
     return getattr(getattr(error, "resp", None), "status", None)
+
+
+def send(svc: Any, body: Mapping[str, Any]) -> Dict[str, Any]:
+    """Send a message (Gmail's ``{raw, threadId}``) once.
+
+    Raises:
+        MaybeSent: Gmail did not say whether it left (no answer, or a failure of its own).
+        Exception: it did not leave: Gmail said no (a 4xx), was never reached, or the sign-in was refused.
+    """
+    try:
+        return svc.users().messages().send(userId=ME, body=body).execute()
+    except (GoogleAuthError, ServerNotFoundError, ConnectionRefusedError):
+        raise
+    except Exception as e:
+        status = status_of(e)
+        if status is not None and 400 <= int(status) < 500:
+            raise
+        logger.warning(f"Gmail did not say whether a mail left: {type(e).__name__}: {e}")
+        raise MaybeSent("It may have been sent. Look in your sent mail first.") from e
 
 
 def missing(error: Exception) -> bool:

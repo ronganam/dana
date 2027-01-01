@@ -77,15 +77,10 @@ def _known_chat(user: Optional[User], value: str) -> Optional[str]:
     contacts, exactly as the send resolves it), or None."""
     if user is None or not value:
         return None
-    low = value.lower()
     try:
-        rows = saved_contacts.resolve_rows(user, low, low.replace(" ", "_").replace("-", "_"))
+        return resolve.saved_chat(user, value)
     except Exception:
-        rows = []
-    if rows:
-        exact = [r for r in rows if r["key"] == low.replace(" ", "_").replace("-", "_")]
-        return str((exact or rows)[0]["value"]).strip()
-    return saved_contacts.preferred(user, low)
+        return None
 
 
 def known_as(user: User, chat_id: str) -> str:
@@ -143,6 +138,13 @@ def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
     title = f"Send a WhatsApp message to {_who(user, a.get('chat_id'))}"
     return Approval(title, "WhatsApp message", "💬", title + "?", yes="Send", no="Don't send",
                     body_label="Message", body=a.get("text"), facts=[_by_name(user, a.get("chat_id")), ("In reply to", _replying_to(user, a.get("reply_to")))])
+
+
+async def _pin_chat(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """The arguments of a call in Dana's own chat with the chat's id in place of its name (``@addon.tool(pin=)``), so the
+    card shows where it goes; a name that fits several chats or none is refused with the candidates."""
+    chat_id, _ = await resolve.resolve_chat_id_and_name(store.require(user, "whatsapp"), str(args.get("chat_id") or ""))
+    return {**args, "chat_id": chat_id}
 
 
 async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -523,7 +525,7 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
     return "\n".join(lines) + "\n"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
+@addon.tool(is_write=True, confirm=True, describe=_describe_send, pin=_pin_chat, connector=Connector(
     "send_whatsapp_message", "Send a WhatsApp message", stores={"text": "", "reply_to": ""}, gives="sending WhatsApp messages as you", pin=_pin_send, others_text=True, model=True,
     description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
                  "(ends in @c.us for a person, @g.us for a group; a bare phone number is not one); a name must match "
@@ -550,9 +552,9 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
       1. First call check_whatsapp_number(phone) to validate it and get the chat ID.
       2. Then pass the returned chat ID (e.g. '15550100302@c.us') here.
 
-    The tool supports bilingual matching (Hebrew <-> English translations/transliterations, e.g. 'ענבל' matches 'Inbal Cohen'), nicknames, and partial searches.
-    When a name matches multiple contacts, the tool automatically prefers the most recently active one.
-    If the name query is still ambiguous after recency filtering, it returns all candidates so you can ask the user to clarify.
+    A name must be exactly one chat's: its whole name, else whole words of it ('Dan' is 'Dan Cohen', never 'Dana Levi').
+    When several chats match, or none does, nothing is sent and the candidates are returned (also those that only come close:
+    a nickname, another spelling or script): ask the user which one is meant, never choose yourself, then pass its chat ID.
 
     Args:
         chat_id: The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name.
@@ -580,40 +582,23 @@ async def check_whatsapp_number(conn: Connection, phone: str) -> str:
     Args:
         phone: The phone number to check (e.g. '+15550100301' or '15550100301').
     """
-    url, headers, session = waha.config(conn)
-    endpoint = waha.api_url(conn, "contacts", "check-exists")
-
-    # Normalize to international format (a leading 0 → DEFAULT_COUNTRY_CODE when set)
+    # International format (a leading 0 → DEFAULT_COUNTRY_CODE when set)
     cleaned_phone = waha.normalize_to_international(phone)
-
-    params = {
-        "phone": cleaned_phone,
-        "session": session
-    }
-
     logger.info(f"Checking if phone number exists on WhatsApp: {cleaned_phone}")
-    async with httpx.AsyncClient() as client:
-        try:
-            r = await client.get(endpoint, headers=headers, params=params, timeout=20.0)
-            if r.status_code != 200:
-                logger.error(f"Failed to check WhatsApp number: {r.status_code} - {r.text}")
-                return f"Error checking WhatsApp number via WAHA: {r.text}"
-
-            res = r.json()
-            # WAHA returns numberExists/chatId (v2+) or exists/id (v1)
-            exists = res.get("numberExists", res.get("exists", False))
-            chat_id = res.get("chatId", res.get("id")) or f"{cleaned_phone}@c.us"
-            if exists:
-                return f"Phone number `{phone}` is registered on WhatsApp. Chat ID: `{chat_id}`"
-            else:
-                return f"Phone number `{phone}` is NOT registered on WhatsApp."
-        except Exception as e:
-            logger.error(f"Exception checking WhatsApp number: {e}", exc_info=True)
-            err_msg = str(e).strip() or type(e).__name__
-            return f"Error connecting to WAHA API: {err_msg}"
+    try:
+        chat_id = await waha.check_number(conn, cleaned_phone)
+    except httpx.HTTPStatusError as e:
+        logger.error(f"Failed to check WhatsApp number: {e.response.status_code} - {e.response.text}")
+        return f"Error checking WhatsApp number via WAHA: {e.response.text}"
+    except Exception as e:
+        logger.error(f"Exception checking WhatsApp number: {e}", exc_info=True)
+        return f"Error connecting to WAHA API: {str(e).strip() or type(e).__name__}"
+    if chat_id:
+        return f"Phone number `{phone}` is registered on WhatsApp. Chat ID: `{chat_id}`"
+    return f"Phone number `{phone}` is NOT registered on WhatsApp."
 
 
-@addon.tool(stores={"caption": "", "filename": "", "file": "", "mimetype": ""}, is_write=True, confirm=True, describe=_describe_file)
+@addon.tool(stores={"caption": "", "filename": "", "file": "", "mimetype": ""}, is_write=True, confirm=True, describe=_describe_file, pin=_pin_chat)
 async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption: Optional[str] = None,
                              filename: Optional[str] = None, mimetype: Optional[str] = None) -> str:
     """Send a file to a WhatsApp chat: a file Dana holds (a call recording, a file on a project entry, an image sent in chat) or one at a public http(s) URL. The user approves it with the file's name and size shown.
@@ -645,7 +630,6 @@ async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
         return f"Error: {ve}"
-    _, headers, session = waha.config(conn)
     if held is None:
         name = filename or target.split("?")[0].rstrip("/").rsplit("/", 1)[-1] or "file"
         file_payload: Dict[str, Any] = {"url": target,
@@ -655,29 +639,19 @@ async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption:
         name = filename or held.name
         file_payload = {"data": base64.b64encode(held.data).decode(), "mimetype": mimetype or held.mime,
                         "filename": name}
-    payload: Dict[str, Any] = {"session": session, "chatId": resolved_id, "file": file_payload}
+    payload: Dict[str, Any] = {"chatId": resolved_id, "file": file_payload}
     if caption:
         payload["caption"] = caption
-
-    logger.info(f"Sending file to {resolved_name} (ID: {resolved_id}) via WAHA session {session}")
-    async with httpx.AsyncClient() as client:
-        try:
-            r = await client.post(waha.api_url(conn, "sendFile"), headers=headers, json=payload, timeout=120.0)
-            if r.status_code not in (200, 201):
-                logger.error(f"Failed to send file via WAHA to {resolved_id}: {r.status_code} - {r.text}")
-                return f"Error sending file via WAHA: {r.text}"
-            res_json = r.json()
-            msg_id = res_json.get("key", {}).get("id") or res_json.get("id") or "Unknown ID"
-            size = f", {_size(len(held.data))}" if held else ""
-            return (f"Successfully sent '{name}'{size} to **{resolved_name}** (ID: `{resolved_id}`). "
-                    f"Message ID: {msg_id}")
-        except Exception as e:
-            logger.error(f"Exception sending file via WAHA: {e}", exc_info=True)
-            err_msg = str(e).strip() or type(e).__name__
-            return f"Error connecting to WAHA API: {err_msg}"
+    try:
+        msg_id = await messages_fmt.post_send(conn, "sendFile", payload, timeout=120.0, doing="sending file")
+    except (messages_fmt.NotSent, messages_fmt.NoAnswer) as e:
+        return f"Error {e.detail}"
+    size = f", {_size(len(held.data))}" if held else ""
+    return (f"Successfully sent '{name}'{size} to **{resolved_name}** (ID: `{resolved_id}`). "
+            f"Message ID: {msg_id or 'Unknown ID'}")
 
 
-@addon.tool(stores={"what": ""}, is_write=True, confirm=True, describe=_describe_forward)
+@addon.tool(stores={"what": ""}, is_write=True, confirm=True, describe=_describe_forward, pin=_pin_chat)
 async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
                                    what: Optional[str] = None) -> str:
     """Forward a WhatsApp message to another chat exactly as it is: a file (PDF, document),
@@ -694,7 +668,6 @@ async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: s
         message_id: The full id of the message to forward, exactly as shown (e.g. 'false_15550101234@c.us_3EB0C0FFEE').
         what: A few words on what is being forwarded, shown to the user on the approval card (e.g. "Ori's price quote PDF").
     """
-    url, headers, session = waha.config(conn)
     message_id = _message_id(message_id) or ""
     if not message_id:
         return BAD_ID
@@ -703,30 +676,21 @@ async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: s
     except ValueError as ve:
         return f"Error: {ve}"
 
-    payload = {"session": session, "chatId": resolved_id, "messageId": message_id}
-    logger.info(f"Forwarding a WhatsApp message to {resolved_name} (ID: {resolved_id}) via WAHA session {session}")
-    async with httpx.AsyncClient() as client:
-        try:
-            r = await client.post(waha.api_url(conn, "forwardMessage"), headers=headers, json=payload, timeout=60.0)
-            if r.status_code not in (200, 201):
-                logger.error(f"Failed to forward WhatsApp message to {resolved_id}: {r.status_code} - {r.text}")
-                if r.status_code == 422:
-                    return (f"Error: WhatsApp has no message with id '{message_id}' (it may be too old for WAHA's "
-                            "store). Read the chat again and use an id it shows.")
-                return f"Error forwarding message via WAHA: {r.text}"
-            try:
-                res_json = r.json()
-            except ValueError:
-                res_json = {}
-            msg_id = (res_json.get("id") or res_json.get("key", {}).get("id") or "Unknown ID") if isinstance(res_json, dict) else "Unknown ID"
-            return f"Successfully forwarded the message to **{resolved_name}** (ID: `{resolved_id}`). Message ID: {msg_id}"
-        except Exception as e:
-            logger.error(f"Exception forwarding WhatsApp message: {e}", exc_info=True)
-            err_msg = str(e).strip() or type(e).__name__
-            return f"Error connecting to WAHA API: {err_msg}"
+    try:
+        msg_id = await messages_fmt.post_send(conn, "forwardMessage", {"chatId": resolved_id, "messageId": message_id},
+                                              timeout=60.0, doing="forwarding message")
+    except messages_fmt.NotSent as e:
+        if e.status == 422:
+            return (f"Error: WhatsApp has no message with id '{message_id}' (it may be too old for WAHA's "
+                    "store). Read the chat again and use an id it shows.")
+        return f"Error {e.detail}"
+    except messages_fmt.NoAnswer as e:
+        return f"Error {e.detail}"
+    return (f"Successfully forwarded the message to **{resolved_name}** (ID: `{resolved_id}`). "
+            f"Message ID: {msg_id or 'Unknown ID'}")
 
 
-@addon.tool(stores={"new_text": ""}, is_write=True, confirm=True, describe=_describe_edit)
+@addon.tool(stores={"new_text": ""}, is_write=True, confirm=True, describe=_describe_edit, pin=_pin_chat)
 async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str, new_text: str) -> str:
     """Edit a WhatsApp text message previously sent.
 
@@ -768,7 +732,7 @@ async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete, pin=_pin_chat)
 async def delete_whatsapp_message(conn: Connection, chat_id: str, message_id: str) -> str:
     """Delete (revoke) a sent message from a WhatsApp chat.
 

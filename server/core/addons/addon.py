@@ -67,6 +67,8 @@ SettingsRule = Callable[[User, Mapping[str, Any], Mapping[str, Any], Mapping[str
 # The Approve card of one call of a tool: (the user, the call's arguments) → a
 # core.addons.hooks.Approval (typed Any here).
 DescribeRule = Callable[[User, Dict[str, Any]], Any]
+# f(user, args) -> args with a loose target made exact, sync or async (``@addon.tool(pin=)``).
+PinRule = Callable[[User, Dict[str, Any]], Any]
 DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # Composer hooks: their functions are plain (not async): composers call them in
 # a worker thread, next to their own database reads. ``FLEX_HOOKS`` accept either
@@ -247,6 +249,8 @@ class Tool:
     standing: StandingRule = False
     # Offered when Dana looks something up on her own (core/find_out.py); None: as its flags say (looks_up).
     lookup: Optional[bool] = None
+    # Makes a loose target exact before Dana's own approval card is made (registry.pin).
+    pin: Optional[PinRule] = None
 
     @property
     def looks_up(self) -> bool:
@@ -652,7 +656,8 @@ class Addon:
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
              connector: Optional[Connector] = None, wary: ConfirmRule = False, calm: ConfirmRule = False,
              realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None,
-             standing: StandingRule = False, lookup: Optional[bool] = None) -> Callable[[F], F]:
+             standing: StandingRule = False, lookup: Optional[bool] = None,
+             pin: Optional[PinRule] = None) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -735,6 +740,10 @@ class Addon:
             lookup: Dana may call the tool on her own while she finds out what an answer needs (core/find_out.py).
                 None (the default): when it only reads by its other flags. False: it reads, but starts work, costs a
                 model call, or has nothing an answer could need. True is refused on a tool that changes or acts.
+            pin: For a tool that asks and takes a target by name: ``f(user, args) -> args``, sync or async, with the
+                one target the name means (a chat's id), run when a call in Dana's own chat is about to ask. The card
+                shows, and the approved call runs with, what it returns. ``ValueError`` (several, or none): no card;
+                its sentence is the call's result. A connected app's call has ``Connector(pin=)``.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
@@ -762,7 +771,8 @@ class Addon:
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
                               shortcut_describe=shortcut_describe, connector=connector, wary=wary, calm=calm,
                               realtime=None if realtime is None else bool(realtime),
-                              stores=dict(stores) if stores is not None else None, standing=standing, lookup=lookup)
+                              stores=dict(stores) if stores is not None else None, standing=standing, lookup=lookup,
+                              pin=pin)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")

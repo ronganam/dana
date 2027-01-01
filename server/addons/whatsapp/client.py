@@ -89,6 +89,37 @@ def normalize_to_international(phone: str) -> str:
     return user_locale.international_digits(phone)
 
 
+async def check_number(conn: Connection, phone: str) -> Optional[str]:
+    """The chat id WhatsApp has for a phone number (international digits), None when it is not on WhatsApp.
+
+    Raises:
+        httpx.HTTPError: WAHA could not be asked, or answered with an error.
+    """
+    _, hdrs, sess = config(conn)
+    async with httpx.AsyncClient() as client:
+        r = await client.get(api_url(conn, "contacts", "check-exists"), headers=hdrs,
+                             params={"phone": phone, "session": sess}, timeout=20.0)
+    r.raise_for_status()
+    res = r.json()
+    # WAHA answers numberExists/chatId (v2+) or exists/id (v1)
+    if not res.get("numberExists", res.get("exists", False)):
+        return None
+    return str(res.get("chatId") or res.get("id") or f"{phone}@c.us")
+
+
+async def number_behind(conn: Connection, lid: str) -> str:
+    """The digits of the phone number behind a linked id (``…@lid``), "" when WhatsApp does not say."""
+    _, hdrs, sess = config(conn)
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(api_url(conn, sess, "lids", lid), headers=hdrs, timeout=10.0)
+        r.raise_for_status()
+        return str(r.json().get("pn") or "").split("@")[0]
+    except Exception as e:
+        logger.info(f"No number known for a linked id: {type(e).__name__}")
+        return ""
+
+
 # ---------------------------------------------------------------------------
 # The session's own identifiers ("me")
 # ---------------------------------------------------------------------------
@@ -198,12 +229,25 @@ async def own_chat_id(conn: Connection) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 NAME_MAP_TTL_SECONDS = 300
+# After a failed read: what is known stands in for this long, so a burst of messages does not ask a WAHA that is down each time.
+NAME_MAP_RETRY_SECONDS = 15
 _name_maps: Dict[Signature, Tuple[datetime.datetime, Dict[str, str]]] = {}
+
+
+def push_name_of(chat: Dict[str, Any]) -> Optional[str]:
+    """The name the sender of a chat's last message chose (a push name, a business's verified name); None when
+    the user sent it: that name is theirs, not the chat's."""
+    last = chat.get("lastMessage") or {}
+    data = last.get("_data") or {}
+    if last.get("fromMe") or (data.get("key") or {}).get("fromMe"):
+        return None
+    return (data.get("pushName") or "").lstrip("~").strip() or data.get("verifiedBizName") or None
 
 
 async def get_chat_id_to_name_map(conn: Connection) -> Dict[str, str]:
     """Retrieves all contacts and active chats to build a mapping from IDs/LIDs to friendly names.
-    Results are cached per connection for 5 minutes to reduce WAHA API calls.
+    Results are cached per connection for 5 minutes to reduce WAHA API calls; when WAHA did not answer
+    both requests, what was known stays and is asked again after :data:`NAME_MAP_RETRY_SECONDS`.
     """
     key = signature(conn)
     now = datetime.datetime.now()
@@ -212,6 +256,8 @@ async def get_chat_id_to_name_map(conn: Connection) -> Dict[str, str]:
         return hit[1]
 
     mapping: Dict[str, str] = {}
+    nameless: Dict[str, str] = {}  # chats nobody named: shown by their id
+    answered = 0
     url, hdrs, sess = config(conn)
 
     # 1. Fetch contacts
@@ -227,6 +273,7 @@ async def get_chat_id_to_name_map(conn: Connection) -> Dict[str, str]:
                         mapping[c_id] = c_name
                         c_id_clean = c_id.split("@")[0]
                         mapping[c_id_clean] = c_name
+                answered += 1
     except Exception as e:
         logger.warning(f"Error building contact name mapping: {e}")
 
@@ -237,50 +284,33 @@ async def get_chat_id_to_name_map(conn: Connection) -> Dict[str, str]:
             if r.status_code == 200:
                 chats = r.json()
                 for chat in chats:
-                    chat_id = chat.get("id")
+                    chat_id = chat.get("id") or ""
                     chat_name = chat.get("name")
-
-                    last_msg = chat.get("lastMessage")
-                    push_name_to_use = None
-                    if last_msg:
-                        _d = last_msg.get("_data") or {}
-                        push_name = _d.get("pushName")
-                        if push_name:
-                            push_name = push_name.lstrip("~").strip()
-                        biz_name = _d.get("verifiedBizName")
-
-                        name_to_use = push_name or biz_name
-                        push_name_to_use = name_to_use
-                        if name_to_use:
-                            key_data = _d.get("key") or {}
-                            sender_jid = key_data.get("participant") or key_data.get("remoteJid")
-                            remote_jid = key_data.get("remoteJid")
-                            remote_jid_alt = key_data.get("remoteJidAlt")
-                            participant = key_data.get("participant")
-                            participant_alt = key_data.get("participantAlt")
-                            if sender_jid:
-                                mapping[sender_jid] = name_to_use
-                            if remote_jid:
-                                mapping[remote_jid] = name_to_use
-                            if remote_jid_alt:
-                                mapping[remote_jid_alt] = name_to_use
-                            if participant:
-                                mapping[participant] = name_to_use
-                            if participant_alt:
-                                mapping[participant_alt] = name_to_use
-
-                    if chat_id:
-                        effective_name = chat_name or push_name_to_use
-                        if effective_name:
-                            mapping[chat_id] = effective_name
-                            mapping[chat_id.split("@")[0]] = effective_name
-                        elif chat_id not in mapping:
-                            mapping[chat_id] = chat_id
-                            mapping[chat_id.split("@")[0]] = chat_id
+                    group = chat_id.endswith("@g.us")
+                    push_name = push_name_of(chat)
+                    if push_name:
+                        # The sender's own ids; the chat's are the sender's only when it is one person. A name known stays.
+                        sent_by = ((chat.get("lastMessage") or {}).get("_data") or {}).get("key") or {}
+                        for field in ("participant", "participantAlt") + (() if group else ("remoteJid", "remoteJidAlt")):
+                            if sent_by.get(field):
+                                mapping.setdefault(sent_by[field], push_name)
+                    if chat_id and chat_name:
+                        mapping[chat_id] = mapping[chat_id.split("@")[0]] = chat_name
+                    elif chat_id and push_name and not group:
+                        mapping.setdefault(chat_id, push_name)
+                        mapping.setdefault(chat_id.split("@")[0], push_name)
+                    elif chat_id:
+                        nameless[chat_id] = nameless[chat_id.split("@")[0]] = chat_id
+                answered += 1
     except Exception as e:
         logger.warning(f"Error building chat name mapping from overview: {e}")
 
-    _name_maps[key] = (datetime.datetime.now(), mapping)
+    read_at = datetime.datetime.now()
+    if answered < 2:
+        mapping = {**(hit[1] if hit is not None else {}), **mapping}
+        read_at -= datetime.timedelta(seconds=NAME_MAP_TTL_SECONDS - NAME_MAP_RETRY_SECONDS)
+    mapping = {**nameless, **mapping}
+    _name_maps[key] = (read_at, mapping)
     return mapping
 
 
