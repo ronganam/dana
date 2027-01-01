@@ -81,6 +81,9 @@ async def zz_slow_lookup(conn, query: str) -> str:
     return f"result for {query}"
 
 
+SENT: list = []   # what zz_write_thing sent
+
+
 @essentials_addon.tool(name="zz_write_thing", is_write=True, confirm=True)
 async def zz_write_thing(conn, value: str) -> str:
     """Send something to someone (asks first).
@@ -88,6 +91,7 @@ async def zz_write_thing(conn, value: str) -> str:
     Args:
         value: The value to write.
     """
+    SENT.append(value)
     return f"wrote {value}"
 
 
@@ -518,6 +522,147 @@ async def test_cancel(client):
     check("cancel: session is idle afterwards", rest[-1]["state"]["status"] == "idle")
 
 
+async def post(client, path, **body):
+    """(status, frames or the JSON body) of an assistant POST, read to its end."""
+    res = await client.post(path, json=body)
+    if res.content_type == "application/json":
+        return res.status, await res.json()
+    return res.status, await read_sse(res)
+
+
+def send(client, session_id, message):
+    return post(client, "/api/assistant/message", session_id=session_id, message=message)
+
+
+def answer(client, session_id, action, **more):
+    return post(client, "/api/assistant/approve", session_id=session_id, action=action, **more)
+
+
+def asks(call_id, value, index=0, last=True):
+    return tool_chunk(index, call_id, "zz_write_thing", {"value": value}, finish="tool_calls" if last else None)
+
+
+async def detail(client, session_id):
+    return await (await client.get(f"/api/sessions/{session_id}")).json()
+
+
+def waiting_cards(state):
+    return [m["toolCall"]["toolCallId"] for m in state["messages"] if m["toolCall"] and m["toolCall"]["requiresApproval"]]
+
+
+def told(kwargs, call_id):
+    """What the model is told a call gave."""
+    return [m["content"] for m in kwargs["messages"] if m.get("role") == "tool" and m["tool_call_id"] == call_id]
+
+
+async def test_stopped_turn_keeps_what_ran(client):
+    """Stop after something ran: the history says it ran, so it is not offered or done again."""
+    SENT.clear()
+    fake.load([asks("c_gal", "Gal")], answer_script(["Sent ", "it."], gap=10.0))
+    await send(client, "s_stop", "write to Gal")
+    res = await client.post("/api/assistant/approve", json={"session_id": "s_stop", "action": "approve"})
+    await read_sse(res, max_seconds=1.0)
+    await answer(client, "s_stop", "cancel")
+    await wait_idle("s_stop")
+    check("stop after approve: the sent message is not a card that still waits",
+          SENT == ["Gal"] and waiting_cards(await detail(client, "s_stop")) == [])
+    fake.load(answer_script(["ok"]))
+    await send(client, "s_stop", "go on")
+    check("stop after approve: the next turn knows it was sent", told(fake.calls[0], "c_gal") == ["wrote Gal"],
+          str(told(fake.calls[0], "c_gal")))
+
+    fake.load([tool_chunk(0, "c_milk", "zz_change_thing", {"value": "milk"}, finish="tool_calls")],
+              answer_script(["Added ", "it."], gap=10.0))
+    res = await client.post("/api/assistant/message", json={"session_id": "s_stop2", "message": "add milk"})
+    await read_sse(res, max_seconds=1.0)
+    await answer(client, "s_stop2", "cancel")
+    await wait_idle("s_stop2")
+    fake.load(answer_script(["ok"]))
+    await send(client, "s_stop2", "continue")
+    check("stop after a change: the next turn knows it was made", told(fake.calls[0], "c_milk") == ["set milk"]
+          and _sent_pairs_ok(fake.calls[0]), str(fake.calls[0]["messages"])[-400:])
+
+    fake.load([asks("c_maya", "Maya")], answer_script(["Done."]))
+    await send(client, "s_stop3", "write to Maya")
+    await answer(client, "s_stop3", "approve")
+    stored = [m.get("tool_call_id") for m in get_history(OWNER.id, "s_stop3") if m["role"] == "tool"]
+    check("an approved call's result is stored once", stored == ["c_maya"], str(stored))
+
+
+async def test_answer_names_its_call(client):
+    """An answer that names another call, or is of another kind than what waits, runs nothing and drops nothing."""
+    SENT.clear()
+    fake.load([asks("n_gal", "Gal")])
+    await send(client, "s_named", "write to Gal")
+    fake.load([asks("n_maya", "Maya")])
+    await send(client, "s_named", "write to Maya")
+    for action, more in (("approve", {"tool_call_id": "n_gal"}), ("deny", {"tool_call_id": "n_gal"}),
+                         ("extend_iterations", {}), ("decline_iterations", {}), ("select", {"selection": [0]})):
+        status, body = await answer(client, "s_named", action, **more)
+        state = await detail(client, "s_named")
+        check(f"{action} of something else: 409, and the approval still waits",
+              status == 409 and body["error"] == "answered" and not SENT and state["status"] == "waiting_approval"
+              and waiting_cards(state) == ["n_maya"], f"{status} {body} {SENT}")
+    fake.load(answer_script(["Sent."]))
+    status, _ = await answer(client, "s_named", "approve", tool_call_id="n_maya")
+    check("the card that waits is approved by its id", status == 200 and SENT == ["Maya"], str(SENT))
+
+    fake.load([asks("n_old", "old")], answer_script(["Sent."]))
+    await send(client, "s_named", "once more")
+    status, _ = await answer(client, "s_named", "approve")
+    check("an approve without an id (a client built before) still works", status == 200 and SENT == ["Maya", "old"])
+
+    fake.load([tool_chunk(0, "n_pick", "request_user_selection",
+                          {"prompt": "Which?", "options": [{"label": "A", "value": "a"}]}, finish="tool_calls")])
+    await send(client, "s_named", "pick")
+    for action in ("approve", "deny"):
+        status, _ = await answer(client, "s_named", action)
+        check(f"{action} while a choice waits: 409, the choice still waits",
+              status == 409 and (await detail(client, "s_named"))["status"] == "awaiting_selection")
+
+    fake.load(*[[tool_chunk(0, f"n_s{i}", "zz_slow_lookup", {"query": "x"}, finish="tool_calls")] for i in range(10)])
+    global TOOL_DELAY
+    TOOL_DELAY = 0.0
+    _, frames = await send(client, "s_steps", "a long one")
+    TOOL_DELAY = 0.3
+    event = [f for f in frames if f["type"] == "iterations_exceeded"][0]
+    steps_id = frames[-1]["state"]["pending_approval"]["tool_call_id"]
+    check("a step limit has an id too, in its event and in the state", bool(steps_id) and event["id"] == steps_id)
+    status, _ = await answer(client, "s_steps", "extend_iterations", tool_call_id="steps_other")
+    check("extending another step limit: 409", status == 409)
+    status, _ = await answer(client, "s_steps", "decline_iterations", tool_call_id=steps_id)
+    check("ending this one by its id works", status == 200)
+
+
+async def test_message_while_waiting(client):
+    """A new message in an ordinary chat closes its open prompt, as in the shared thread."""
+    SENT.clear()
+    fake.load([asks("w_gal", "Gal")])
+    await send(client, "s_wait", "write to Gal")
+    fake.load(answer_script(["Noon."]))
+    _, frames = await send(client, "s_wait", "what time is it?")
+    state = frames[-1]["state"]
+    check("a message while an approval waits: the approval is closed, its card too",
+          state["pending_approval"] is None and waiting_cards(state) == [] and state["status"] == "idle")
+    check("and the model is told the user moved on", told(fake.calls[0], "w_gal") == [session_runner.NEW_MESSAGE],
+          str(told(fake.calls[0], "w_gal")))
+    status, _ = await answer(client, "s_wait", "approve", tool_call_id="w_gal")
+    check("its old card runs nothing", status == 400 and not SENT, str(status))
+
+
+async def test_deny_one_of_two(client):
+    """Denying one of several sends made together closes the others too."""
+    SENT.clear()
+    fake.load([asks("d_gal", "Gal", last=False), asks("d_maya", "Maya", index=1)], answer_script(["Neither was sent."]))
+    _, frames = await send(client, "s_two", "write to Gal and Maya")
+    check("two sends together: only the one that waits has a card to answer",
+          waiting_cards(frames[-1]["state"]) == ["d_gal"], str(waiting_cards(frames[-1]["state"])))
+    _, frames = await answer(client, "s_two", "deny", tool_call_id="d_gal")
+    check("deny the first: none waits, nothing was sent", waiting_cards(frames[-1]["state"]) == [] and not SENT)
+    check("and the model is told the other never ran", "denied" in str(told(fake.calls[1], "d_maya")),
+          str(told(fake.calls[1], "d_maya")))
+
+
 async def test_voice_ws(client):
     async def fake_transcribe(audio, mime, **_):
         return "what's up"
@@ -565,6 +710,10 @@ async def main():
         await test_retry(client)
         await test_missing_key(client)
         await test_cancel(client)
+        await test_stopped_turn_keeps_what_ran(client)
+        await test_answer_names_its_call(client)
+        await test_message_while_waiting(client)
+        await test_deny_one_of_two(client)
         await test_voice_ws(client)
     finally:
         await client.close()

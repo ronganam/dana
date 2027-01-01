@@ -429,15 +429,17 @@ async def test_approvals_telegram():
     bot = TelegramBot.__new__(TelegramBot)
     bot.bot = AsyncMock()
     bot.selection_toggles = {}
+    bot.selection_messages = {}
     bot.user_memory_states = {}
     bot._handle_agent_result = AsyncMock()
     session.set_pending(ADMIN.id, "tg_-500", {"status": "pending_approval", "tool_name": "zz_mu_send",
-                                             "tool_args": {"text": "group hello"}, "chat_id": -500})
+                                             "tool_args": {"text": "group hello"}, "chat_id": -500,
+                                             "tool_call_id": "tg_admin"})
     message = types.Message(message_id=7, date=datetime.datetime.now(datetime.timezone.utc),
                             chat=types.Chat(id=-500, type="group"))
     started = []
 
-    def fake_resume(user, session_id, action, device="", follow_up=True):
+    def fake_resume(user, session_id, action, device="", follow_up=True, call_id=""):
         started.append((user.id, session_id, action, users.current_id()))
         done = asyncio.get_running_loop().create_future()
         done.set_result(("Sent.", []))
@@ -450,11 +452,26 @@ async def test_approvals_telegram():
 
     with patch.object(types.Message, "edit_text", new=AsyncMock()) as edit, \
             patch.object(tb, "start_resume_task", new=fake_resume):
-        cb = await press(222, "approve_action")
+        approve_it = f"approve_action:{tb.prompt_tag('tg_admin')}"
+        cb = await press(222, approve_it)
         check("telegram: another user's press on the buttons gets an alert, nothing runs",
               cb.answer.await_args.kwargs.get("show_alert") is True and not started and not edit.await_count
               and session.get_pending(ADMIN.id, "tg_-500") is not None, str(cb.answer.await_args))
-        await press(111, "approve_action")
+        session.set_pending(MEMBER.id, "tg_-500", {"status": "pending_approval", "tool_name": "zz_mu_send",
+                                                  "tool_args": {"text": "mine"}, "chat_id": -500,
+                                                  "tool_call_id": "tg_member"})
+        cb = await press(222, approve_it)
+        check("telegram: and it never answers what they have waiting themselves",
+              cb.answer.await_args.kwargs.get("show_alert") is True and not started and not edit.await_count)
+        for stale in (f"approve_action:{tb.prompt_tag('tg_earlier')}", f"deny_action:{tb.prompt_tag('tg_earlier')}",
+                      "approve_action", f"extend_iterations:{tb.prompt_tag('tg_earlier')}",
+                      f"sel_pick:0:{tb.prompt_tag('tg_earlier')}", "sel_pick:0"):
+            edit.reset_mock()
+            await press(111, stale)
+            check(f"telegram: a press on an older message ({stale.split(':')[0]}) runs nothing and says so",
+                  not started and "no longer valid" in str(edit.await_args)
+                  and session.get_pending(ADMIN.id, "tg_-500") is not None, str(edit.await_args))
+        await press(111, approve_it)
         check("telegram: the owner's press resumes their run, as them",
               started == [(ADMIN.id, "tg_-500", "approve", ADMIN.id)], str(started))
 

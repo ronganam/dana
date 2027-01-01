@@ -1216,7 +1216,9 @@ async def test_selection_toggles() -> None:
     bot.get_keyboard = lambda: None
     chat = -600
     opts = [{"label": "A", "value": "a"}, {"label": "B", "value": "b"}, {"label": "C", "value": "c"}]
-    sel = {"status": "awaiting_selection", "options": opts, "multiple": True, "chat_id": chat, "prompt": "pick"}
+    sel = {"status": "awaiting_selection", "options": opts, "multiple": True, "chat_id": chat, "prompt": "pick",
+           "tool_call_id": "pick1"}
+    tag = tb.prompt_tag("pick1")
     sent_ids = iter([71, 72])
 
     async def send_message(**kw):
@@ -1230,7 +1232,7 @@ async def test_selection_toggles() -> None:
                               chat=types.Chat(id=chat, type="group")) for mid in (71, 72)}
     started = []
 
-    def fake_resume(user, session_id, selection, follow_up=True):
+    def fake_resume(user, session_id, selection, follow_up=True, call_id=""):
         started.append((user.id, session_id, list(selection)))
         done = asyncio.get_running_loop().create_future()
         done.set_result(("ok", []))
@@ -1244,13 +1246,13 @@ async def test_selection_toggles() -> None:
     with patch.object(types.Message, "edit_text", new=AsyncMock()), \
             patch.object(types.Message, "edit_reply_markup", new=AsyncMock()), \
             patch.object(tb, "start_resume_selection_task", new=fake_resume):
-        await press(111, 71, "sel_toggle:0")
-        await press(222, 72, "sel_toggle:1")
-        cb = await press(222, 71, "sel_toggle:2")
+        await press(111, 71, f"sel_toggle:0:{tag}")
+        await press(222, 72, f"sel_toggle:1:{tag}")
+        cb = await press(222, 71, f"sel_toggle:2:{tag}")
         check("selection: another user's press on someone's prompt gets an alert",
               cb.answer.await_args.kwargs.get("show_alert") is True, str(cb.answer.await_args))
-        await press(111, 71, "sel_done")
-        await press(222, 72, "sel_done")
+        await press(111, 71, f"sel_done:{tag}")
+        await press(222, 72, f"sel_done:{tag}")
     check("selection: each user's multi-select is their own (no mixing)",
           started == [(ADMIN.id, f"tg_{chat}", [0]), (BOB.id, f"tg_{chat}", [1])], started)
 

@@ -199,15 +199,15 @@ function applyEvent(run, event) {
     break
   case "approval_required":
     var tool = upsert(String(event.id), { name: String(event.name || ""), args: event.args, state: "needs_approval" })
-    next.pending = { kind: "approval", name: tool.name, title: humanTool(tool.name), lines: argLines(tool.args) }
+    next.pending = { kind: "approval", id: tool.id, name: tool.name, title: humanTool(tool.name), lines: argLines(tool.args) }
     next.activity = ""
     break
   case "selection_required":
-    next.pending = selectionPending(event)
+    next.pending = selectionPending(event, event.id)
     next.activity = ""
     break
   case "iterations_exceeded":
-    next.pending = { kind: "iterations", summary: oneLine(event.summary, 600) }
+    next.pending = { kind: "iterations", id: String(event.id || ""), summary: oneLine(event.summary, 600) }
     next.activity = ""
     break
   case "final":
@@ -232,9 +232,9 @@ function applyEvent(run, event) {
   return next
 }
 
-function selectionPending(req) {
+function selectionPending(req, id) {
   var options = Array.isArray(req && req.options) ? req.options.slice(0, 9).map(function(o) { return oneLine(o, 200) }) : []
-  return { kind: "selection", prompt: oneLine(req && req.prompt, 400), options: options, multiple: !!(req && req.multiple) }
+  return { kind: "selection", id: String(id || ""), prompt: oneLine(req && req.prompt, 400), options: options, multiple: !!(req && req.multiple) }
 }
 
 // ---------------------------------------------------------------- thread
@@ -286,19 +286,39 @@ function turnsFromState(state, nowSeconds) {
 
 function pendingFromState(state, turns) {
   if (!state) return null
-  if (state.status === "awaiting_selection" && state.selection_request) return selectionPending(state.selection_request)
+  var id = String((state.pending_approval && state.pending_approval.tool_call_id) || "")
+  if (state.status === "awaiting_selection" && state.selection_request) return selectionPending(state.selection_request, id)
   if (state.status === "iterations_exceeded")
-    return { kind: "iterations", summary: oneLine(state.extend_summary || "", 600) }
+    return { kind: "iterations", id: id, summary: oneLine(state.extend_summary || "", 600) }
   if (state.pending_approval) {
     for (var i = turns.length - 1; i >= 0; i--) {
       for (var j = turns[i].tools.length - 1; j >= 0; j--) {
         var t = turns[i].tools[j]
-        if (t.state === "needs_approval") return { kind: "approval", name: t.name, title: humanTool(t.name), lines: argLines(t.args) }
+        if (id ? t.id === id : t.state === "needs_approval") return { kind: "approval", id: id, name: t.name, title: humanTool(t.name), lines: argLines(t.args) }
       }
     }
-    return { kind: "approval", name: "", title: "", lines: [] }
+    return { kind: "approval", id: id, name: "", title: "", lines: [] }
   }
   return null
+}
+
+// The body that answers `pending` (POST /api/assistant/approve): `answer` is
+// approve | deny | extend_iterations | decline_iterations, or a list of picked
+// option indexes. It names what was shown, so an old card never answers the
+// prompt that waits by now (the server says 409 `answered`).
+function answerBody(sessionId, pending, answer) {
+  var body = { session_id: sessionId, device: DEVICE }
+  if (pending && pending.id) body.tool_call_id = pending.id
+  if (Array.isArray(answer)) { body.action = "select"; body.selection = answer }
+  else body.action = String(answer)
+  return body
+}
+
+// A refused answer to a prompt that no longer waits: show what does instead.
+function answeredElsewhere(path, status, text) {
+  if (path !== "/api/assistant/approve") return false
+  if (status === 400) return true
+  try { return status === 409 && JSON.parse(text).error === "answered" } catch (e) { return false }
 }
 
 // ---------------------------------------------------------------- display

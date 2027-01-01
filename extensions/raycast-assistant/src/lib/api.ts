@@ -134,17 +134,22 @@ export async function sendMessage(
 
 export type ResumeAction = "approve" | "deny" | "extend_iterations" | "decline_iterations";
 
-/** POST /api/assistant/approve → SSE (resumes a paused run). */
+/**
+ * POST /api/assistant/approve → SSE (resumes a paused run). `callId`: the prompt being answered;
+ * ApiError(409, error=answered) when another one waits by now.
+ */
 export async function resume(
   sessionId: string,
   action: ResumeAction | { select: number[] },
+  callId: string | undefined,
   { onFrame, signal }: StreamOptions,
 ): Promise<void> {
   const body =
     typeof action === "string"
       ? { session_id: sessionId, action }
       : { session_id: sessionId, action: "select", selection: action.select };
-  const response = await request("/api/assistant/approve", { method: "POST", json: body, signal }, false);
+  const json = { ...body, tool_call_id: callId };
+  const response = await request("/api/assistant/approve", { method: "POST", json, signal }, false);
   await readStream(response, onFrame);
 }
 

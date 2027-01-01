@@ -54,7 +54,7 @@ so a client can attach at any time, replay what it missed and keep following:
                                                       (action ``navigate``, a geo: uri) or open the dialer
                                                       (``call``, a tel: uri) on the car's screen
                                                       (addons/essentials/drive.py)
-    iterations_exceeded{iteration, max_iterations, summary}
+    iterations_exceeded{id, iteration, max_iterations, summary}
     cancelled          {}
     ignored            {text, message_seq, reason}    a spoken message not meant for Dana
                                                       (core/speech.py): nothing ran; the

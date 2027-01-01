@@ -19,6 +19,7 @@ import {
   applyEvent,
   humanToolName,
   LiveRun,
+  callIdOf,
   newLiveRun,
   newSessionId,
   Pending,
@@ -248,9 +249,19 @@ export function Chat({ sessionId: fixedSessionId, title, initialPrompt }: ChatPr
           t.state === "needs_approval" ? { ...t, state: action === "deny" ? "failed" : "running" } : t,
         );
       }
-      void stream(run, (opts) => api.resume(sessionRef.current, action, opts));
+      const callId = callIdOf(liveRef.current ? liveRef.current.pending : pending);
+      void stream(
+        run,
+        (opts) => api.resume(sessionRef.current, action, callId, opts),
+        async () => {
+          // Answered on another device meanwhile (or still busy): show what is there now.
+          await showToast({ style: Toast.Style.Failure, title: "That was already answered" });
+          const state = await api.getSession(sessionRef.current);
+          if (state) applyState(state, { follow: true });
+        },
+      );
     },
-    [turns, stream],
+    [turns, pending, stream, applyState],
   );
 
   const stop = useCallback(async () => {

@@ -1,5 +1,5 @@
 import * as api from "./api";
-import { humanToolName, pendingFromState, turnsFromMessages } from "./chat";
+import { callIdOf, humanToolName, pendingFromState, turnsFromMessages } from "./chat";
 import type { SessionState } from "./types";
 
 /** Conversation Raycast AI uses when it talks to Dana (shows up in Search Chats). */
@@ -20,6 +20,11 @@ async function untilDone(start: (opts: api.StreamOptions) => Promise<void>): Pro
       },
     });
   } catch (error) {
+    if (error instanceof api.ApiError && error.body?.error === "answered") {
+      throw new Error(
+        "That was already answered, so nothing was done. Call ask-dana if the user still wants something.",
+      );
+    }
     if (error instanceof api.ApiError && error.status === 409) {
       // Dana is still busy with an earlier request: wait for it, then report.
       await api.attach(AI_SESSION, undefined, 0, {
@@ -55,6 +60,8 @@ export interface DanaReply {
   pendingAction?: { name: string; arguments: string };
   /** Present when Dana asked the user to choose. Answer with respond-to-dana (action "select", 0-based indices). */
   choice?: { prompt: string; options: string[]; multiple: boolean };
+  /** What she waits for: pass it to respond-to-dana. */
+  callId?: string;
   note?: string;
 }
 
@@ -63,10 +70,12 @@ export function describe(state: SessionState): DanaReply {
   const turns = turnsFromMessages(state.messages ?? []);
   const reply = turns[turns.length - 1]?.answer ?? "";
   const pending = pendingFromState(state, turns);
+  const callId = callIdOf(pending);
   if (pending?.kind === "approval") {
     return {
       reply,
       status: "needs_approval",
+      callId,
       pendingAction: { name: humanToolName(pending.tool.name), arguments: pending.tool.args ?? "" },
       note: "Dana is waiting for permission. Tell the user what she wants to do; if they agree, call respond-to-dana with action 'approve' (or 'deny').",
     };
@@ -75,6 +84,7 @@ export function describe(state: SessionState): DanaReply {
     return {
       reply,
       status: "needs_selection",
+      callId,
       choice: pending.request,
       note: "Ask the user to choose, then call respond-to-dana with action 'select' and the 0-based option indices.",
     };
@@ -83,6 +93,7 @@ export function describe(state: SessionState): DanaReply {
     return {
       reply: reply || pending.summary,
       status: "paused",
+      callId,
       note: "Dana paused after many steps. Call respond-to-dana with action 'continue' to let her go on, or 'stop'.",
     };
   }
@@ -97,7 +108,7 @@ export async function askDana(message: string): Promise<DanaReply> {
 
 export type DanaResponse = "approve" | "deny" | "select" | "continue" | "stop";
 
-export async function respond(action: DanaResponse, selection?: number[]): Promise<DanaReply> {
+export async function respond(action: DanaResponse, callId: string, selection?: number[]): Promise<DanaReply> {
   const resumeAction =
     action === "select"
       ? { select: selection ?? [] }
@@ -106,7 +117,7 @@ export async function respond(action: DanaResponse, selection?: number[]): Promi
         : action === "stop"
           ? "decline_iterations"
           : action;
-  const state = await untilDone((opts) => api.resume(AI_SESSION, resumeAction, opts));
+  const state = await untilDone((opts) => api.resume(AI_SESSION, resumeAction, callId, opts));
   return describe(state);
 }
 

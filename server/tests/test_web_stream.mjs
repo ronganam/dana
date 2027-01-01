@@ -139,6 +139,33 @@ check("ctx: tracks run id and last seq",
         `patches=${s.patchCount} deltas=${deltas} renders=${s.renderCount}`);
 }
 
+// ── An answer names the prompt its card showed ──────────────────────────
+{
+    const body = (s, ...a) => JSON.parse(s.answerRequest("main", ...a).body);
+    for (const [how, feedIn] of [
+        ["the events", (s, c) => feed(s, c, [
+            { type: "approval_required", id: "c1", name: "send", args: {} },
+            { type: "selection_required", id: "c2", prompt: "Which?", options: [{ label: "A" }] },
+            { type: "iterations_exceeded", id: "steps_3", summary: "Long" }])],
+        ["the state", (s, c) => {
+            s.applyAssistantState(c, { status: "waiting_approval", pending_approval: { tool_call_id: "c1", tool_name: "send" } });
+            s.applyAssistantState(c, { status: "awaiting_selection", pending_approval: { tool_call_id: "c2" },
+                selection_request: { prompt: "Which?", options: [{ label: "A" }] } });
+            s.applyAssistantState(c, { status: "iterations_exceeded", pending_approval: { tool_call_id: "steps_3" }, extend_summary: "Long" });
+        }],
+    ]) {
+        const s = makeSandbox();
+        feedIn(s, s.newRunContext());
+        const card = (role) => s.chatMessages.find((m) => m.role === role) || {};
+        const sent = [body(s, "approve", card("tool").toolCallId, { read: true }),
+            body(s, "select", card("selection").callId, { selection: [0] }), body(s, "extend_iterations", card("iteration").callId)];
+        check(`answer: each card's prompt is named (from ${how})`,
+            sent.map((b) => b.tool_call_id).join() === "c1,c2,steps_3" && sent[0].read === true && sent[1].selection[0] === 0,
+            JSON.stringify(sent));
+    }
+    check("answer: an older server's prompt without an id sends none", !("tool_call_id" in body(makeSandbox(), "deny", "")));
+}
+
 // ── Reattach: replayed events must not render twice ─────────────────────
 {
     const s = makeSandbox();

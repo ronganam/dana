@@ -20,7 +20,7 @@ import traceback
 import json
 import uuid
 from typing import Any, Callable, Dict, Iterator, List, Optional
-from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
+from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, finished, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
 from core import action_log, aloud, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage, user_locale
@@ -211,6 +211,7 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
                                device_screen: Optional[Dict[str, Any]] = None, source: str = "",
                                surface: str = "", tap: Optional[Dict[str, Any]] = None, purpose: str = "chat",
                                untrusted_message: bool = False):
+    entries: List[Dict[str, Any]] = []  # the turn's messages until they are stored
     try:
         set_session_status(user.id, session_id, "running")
         usage.bind(source or device or "app")
@@ -238,8 +239,10 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
             UNTRUSTED_CONTEXT if untrusted_message or carries_untrusted(extra_context or "")
             or carries_untrusted(user_text) or (tap or {}).get("tainted") else False)
         result = await agent().run(user_message_for_llm, history_for_llm, model_id=model_id,
-                                   extra_context=extra_context, untrusted_content=untrusted, purpose=purpose)  # run on prior history, run() will append user_text
+                                   extra_context=extra_context, untrusted_content=untrusted, purpose=purpose,
+                                   new_entries=entries)  # run on prior history, run() will append user_text
 
+        entries = []
         await handle_agent_result(user, session_id, result, is_voice, user_text, model_id=model_id, device=device)
         # A phrase is learned only from a turn the user's own words steered (never a tap's).
         if not screen and not has_images and not device_screen and not untrusted and not tap \
@@ -250,6 +253,7 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
 
     except asyncio.CancelledError:
         logger.info(f"Agent task cancelled for session {session_id}")
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "idle")
         try:
             save_session_debug(user.id, session_id, error_context="Task interrupted by user")
@@ -258,9 +262,16 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
         raise
     except Exception as e:
         logger.error(f"Error in background agent loop for session {session_id}: {e}", exc_info=True)
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "error")
         save_session_debug(user.id, session_id, error_context=traceback.format_exc(), agent=agent())
         raise e
+
+
+def _store_stopped(user: User, session_id: str, entries: List[Dict[str, Any]], device: str) -> None:
+    """A run stopped part-way (Stop, a restart, an error) keeps the steps it finished: without them the next
+    turn is told they never ran and does them again."""
+    append_history(user.id, session_id, finished(entries), device)
 
 
 def _carried_others(messages: List[Dict[str, Any]]) -> bool:
@@ -350,7 +361,12 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
         raise e
 
 
+INTERRUPTED = ("Error: the run was stopped while this was running, so it may or may not have been done. "
+               "Check before doing it again.")
+
+
 async def resume_agent_background(user: User, session_id: str, action: str, device: str = "", purpose: str = "chat"):
+    entries: List[Dict[str, Any]] = []  # the turn's messages until they are stored
     try:
         set_session_status(user.id, session_id, "running")
 
@@ -369,6 +385,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
 
         # Execute tool or simulate refusal
         started = time.monotonic()
+        stopped: Optional[asyncio.CancelledError] = None
         with undo.collect() as undos:
             doing_for = registry.acting_for()
             app_id = doing_for.app_id if doing_for is not None else None
@@ -386,6 +403,8 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                         tool_result = await registry.execute(user, tool_name, pending["tool_args"])
                     tool_result_str = str(tool_result)
                     ok = True
+                except asyncio.CancelledError as e:  # Stop while it runs: recorded below, then the run ends
+                    stopped, tool_result_str, ok = e, INTERRUPTED, False
                 except registry.ToolNotAvailable as e:
                     # Checked again at resume: the addon was disconnected
                     # since the card was shown. The model gets the same refusal
@@ -401,6 +420,9 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                 logger.info(f"User denied action: '{tool_name}'")
                 tool_result_str = "Error: User denied/cancelled this action. Do not attempt this action again."
                 ok = False
+        # Stored now, not with the reply: a run stopped from here on did this.
+        append_history(user.id, session_id, AgentOrchestrator.answered(
+            pending["pending_tool_calls"], tool_call_id, tool_name, tool_result_str)[0], device)
         add_undos(undos)
         if app_id:  # the run's prompt in the app's record: approved (a send counts) or denied
             connector_policy.answered_in_run(user, app_id, tool_name,
@@ -425,17 +447,20 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
             "approved": action == "approve",
             "undos": list(undos),
         })
+        if stopped is not None:
+            raise stopped
 
         # Resume the agent loop
         # NOTE: Use a fresh new_entries list — the previous new_entries were already
-        # extended into history during handle_agent_result when the agent suspended.
+        # extended into history during handle_agent_result when the agent suspended,
+        # and the call's result just above.
         # Reusing the same list would duplicate every entry, creating consecutive
         # assistant messages without intervening tool responses, which Gemini rejects.
         # Convert any relative image URLs in messages to data URIs
         messages_for_llm = _convert_image_urls_in_history(pending["messages"])
         result = await agent().resume_run(
             messages=messages_for_llm,
-            new_entries=[],
+            new_entries=entries,
             iteration=pending["iteration"],
             max_iterations=10,
             tool_result_str=tool_result_str,
@@ -447,12 +472,14 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
             purpose=purpose,
         )
 
+        entries = []
         await handle_agent_result(user, session_id, result, pending.get("is_voice", False),
                                   pending.get("user_text", ""), model_id=pending.get("model_id"), device=device)
         return result
 
     except asyncio.CancelledError:
         logger.info(f"Agent resume task cancelled for session {session_id}")
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "idle")
         try:
             save_session_debug(user.id, session_id, error_context="Task interrupted by user")
@@ -461,6 +488,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
         raise
     except Exception as e:
         logger.error(f"Error in background resume agent loop for session {session_id}: {e}", exc_info=True)
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "error")
         save_session_debug(user.id, session_id, error_context=traceback.format_exc(), agent=agent())
         raise e
@@ -559,6 +587,7 @@ async def resume_iterations_background(user: User, session_id: str, action: str,
         action: 'extend_iterations' to continue with a larger budget,
                 'decline_iterations' to stop and let the user pivot the session.
     """
+    entries: List[Dict[str, Any]] = []  # the turn's messages until they are stored
     try:
         pending = pop_pending(user.id, session_id)
         if pending is None:
@@ -566,13 +595,6 @@ async def resume_iterations_background(user: User, session_id: str, action: str,
             set_session_status(user.id, session_id, "idle")
             return None
 
-        if pending.get("status") != "iterations_exceeded":
-            logger.warning(
-                f"Session {session_id} pending state is '{pending.get('status')}', "
-                "not 'iterations_exceeded' — ignoring extension request"
-            )
-            set_session_status(user.id, session_id, "idle")
-            return None
         device = device or pending.get("device") or ""
         usage.bind(device or "app")
 
@@ -592,11 +614,13 @@ async def resume_iterations_background(user: User, session_id: str, action: str,
             messages=messages_for_llm,
             iteration=pending.get("iteration") or 0,
             max_iterations=new_max,
+            new_entries=entries,
             model_id=pending.get("model_id"),
             untrusted_content=pending.get("untrusted_content") or False,
             purpose=purpose,
         )
 
+        entries = []
         await handle_agent_result(
             user, session_id, result,
             pending.get("is_voice", False),
@@ -608,10 +632,12 @@ async def resume_iterations_background(user: User, session_id: str, action: str,
 
     except asyncio.CancelledError:
         logger.info(f"Agent task cancelled for session {session_id}")
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "idle")
         raise
     except Exception as e:
         logger.error(f"Error in background extend-iterations loop for session {session_id}: {e}", exc_info=True)
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "error")
         save_session_debug(user.id, session_id, error_context=traceback.format_exc(), agent=agent())
         raise e
@@ -665,12 +691,12 @@ def decline_prompt(user: User, session_id: str, device: str = "", result: str = 
 
 
 def _drop_unanswered_prompt(user: User, session_id: str, device: str) -> None:
-    """The shared thread moves on when a new message arrives while an
+    """The conversation moves on when a new message arrives while an
     approval / selection / step-limit prompt is still open (often on another
     device): the prompt counts as declined (:func:`decline_prompt`)."""
     pending = decline_prompt(user, session_id, device)
     if pending is not None:
-        logger.info(f"Thread {session_id}: dropped an unanswered '{pending.get('status')}' prompt")
+        logger.info(f"Session {session_id}: dropped an unanswered '{pending.get('status')}' prompt")
 
 
 # --- Sessions an addon owns (core/addons/hooks.py SessionOwner) ---------------------
@@ -723,6 +749,35 @@ class SessionGone(LookupError):
     there, or it would come back as an ordinary chat. ``str()`` says so in words."""
 
     code = "session_gone"
+
+
+class PromptChanged(SessionGone):
+    """The answer is not for what the session waits on by now: that was answered, or a newer prompt took
+    its place. Nothing ran and what waits still does."""
+
+    code = "answered"
+
+
+_ANSWERS = {"select": ("awaiting_selection",), "extend_iterations": ("iterations_exceeded",),
+            "decline_iterations": ("iterations_exceeded",)}
+
+
+def refuse_other(user: User, session_id: str, action: str, call_id: str = "") -> None:
+    """An answer fits what waits: the same prompt when it names one (``call_id``, its ``tool_call_id``), and
+    always the same kind (a stale Extend never touches an approval).
+
+    Raises:
+        PromptChanged: it does not.
+    """
+    pending = get_pending(user.id, session_id)
+    if pending is None:
+        if call_id:
+            raise PromptChanged("That was already answered.")
+        return
+    if (pending.get("status") not in _ANSWERS.get(action, ("pending_approval", "tool_call"))
+            or (call_id and call_id != str(pending.get("tool_call_id") or ""))):
+        logger.warning(f"Refused an answer ({action}) to something that no longer waits ({session_id})")
+        raise PromptChanged("That was already answered. Something else waits for you now.")
 
 
 def _refuse_gone(user: User, session_id: str, owner: Any) -> None:
@@ -953,19 +1008,17 @@ def start_agent_task(
         user_entry["tap"] = {"ui": tap["ui"], "button": tap["button"]}
 
     def prepare() -> Callable[[], Any]:
-        """Store the message (an open prompt in the thread counts as declined) and pick what answers it.
+        """Store the message (an open prompt counts as declined) and pick what answers it.
         Called once, after the speech check let the message through."""
         if owner is not None and not purposes.is_background(purpose):
             try:  # the owner sees the user's own message only when it runs (never a dropped spoken one)
                 owner[1].before_message(user, session_id, user_text)
             except Exception:
                 logger.exception(f"The {owner[0]} session owner failed before a message in {session_id}")
-        if thread.is_thread(session_id) or surface == "car":  # the car moves on in any chat: nobody looks back at a card
-            _drop_unanswered_prompt(user, session_id, device)
+        _drop_unanswered_prompt(user, session_id, device)
         append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
         shortcut = None
         if (not images and not screen and not device_screen and not tap and not untrusted and not for_an_app
-                and get_pending(user.id, session_id) is None
                 and not carries_untrusted(user_text) and not _untrusted_context(user, session_id, None)):
             try:
                 shortcut = shortcuts.match(user, user_text)
@@ -1029,10 +1082,12 @@ def _pending_surface(user: User, session_id: str) -> str:
 
 
 def start_resume_task(user: User, session_id: str, action: str, device: str = "", follow_up: bool = True,
-                      purpose: str = "chat", pre_events: Optional[List[Dict[str, Any]]] = None) -> Run:
+                      purpose: str = "chat", pre_events: Optional[List[Dict[str, Any]]] = None,
+                      call_id: str = "") -> Run:
     """Start a run resuming the user's session after approve/deny/extend/decline
     (``follow_up`` / ``purpose`` and a session an addon owns: as for :func:`start_agent_task`;
-    an answer is the user's, so ``chat`` by default)."""
+    an answer is the user's, so ``chat`` by default). ``call_id`` and an answer that does not fit what
+    waits: :func:`refuse_other`."""
     busy = runs.active(user.id, session_id)
     if busy is not None:
         raise SessionBusyError(busy)
@@ -1040,6 +1095,7 @@ def start_resume_task(user: User, session_id: str, action: str, device: str = ""
     owner = _owner(user, session_id)
     _refuse_gone(user, session_id, owner)
     _refuse_expired(user, session_id, device)
+    refuse_other(user, session_id, action, call_id)
     if action in ("extend_iterations", "decline_iterations"):
         body = lambda: resume_iterations_background(user, session_id, action, device=device, purpose=purpose)
     else:
@@ -1052,7 +1108,7 @@ def start_resume_task(user: User, session_id: str, action: str, device: str = ""
 
 
 def start_resume_selection_task(user: User, session_id: str, selection: List[int], device: str = "",
-                                follow_up: bool = True, purpose: str = "chat") -> Run:
+                                follow_up: bool = True, purpose: str = "chat", call_id: str = "") -> Run:
     """Start a run resuming the user's session after they answered a
     ``request_user_selection`` prompt (empty selection = cancelled; the rest as for :func:`start_resume_task`)."""
     busy = runs.active(user.id, session_id)
@@ -1062,6 +1118,7 @@ def start_resume_selection_task(user: User, session_id: str, selection: List[int
     owner = _owner(user, session_id)
     _refuse_gone(user, session_id, owner)
     _refuse_expired(user, session_id, device)
+    refuse_other(user, session_id, "select", call_id)
     with _run_context(user, session_id, owner):
         return runs.start(
             user, session_id, "select",
@@ -1085,6 +1142,7 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
         The agent ``_run_loop`` result: a ``(text, new_entries)`` tuple on
         completion or a dict on suspend (approval / selection / iteration limit).
     """
+    entries: List[Dict[str, Any]] = []  # the turn's messages until they are stored
     try:
         pending = pop_pending(user.id, session_id)
         if pending is None:
@@ -1092,13 +1150,6 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
             set_session_status(user.id, session_id, "idle")
             return None
 
-        if pending.get("status") != "awaiting_selection":
-            logger.warning(
-                f"Session {session_id} pending state is '{pending.get('status')}', "
-                "not 'awaiting_selection' — ignoring selection"
-            )
-            set_session_status(user.id, session_id, "idle")
-            return None
         device = device or pending.get("device") or ""
         usage.bind(device or "app")
         answer_ui.restore(pending.get("datasets") or ())
@@ -1125,12 +1176,14 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
             )
 
         set_session_status(user.id, session_id, "running")
+        append_history(user.id, session_id, AgentOrchestrator.answered(
+            pending["pending_tool_calls"], pending["tool_call_id"], pending["tool_name"], tool_result_str)[0], device)
 
         # Convert any relative image URLs in messages to data URIs
         messages_for_llm = _convert_image_urls_in_history(pending["messages"])
         result = await agent().resume_run(
             messages=messages_for_llm,
-            new_entries=[],
+            new_entries=entries,
             iteration=pending["iteration"],
             max_iterations=10,
             tool_result_str=tool_result_str,
@@ -1142,6 +1195,7 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
             purpose=purpose,
         )
 
+        entries = []
         await handle_agent_result(
             user, session_id, result,
             pending.get("is_voice", False),
@@ -1153,10 +1207,12 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
 
     except asyncio.CancelledError:
         logger.info(f"Agent task cancelled for session {session_id}")
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "idle")
         raise
     except Exception as e:
         logger.error(f"Error in background selection resume loop for session {session_id}: {e}", exc_info=True)
+        _store_stopped(user, session_id, entries, device)
         set_session_status(user.id, session_id, "error")
         save_session_debug(user.id, session_id, error_context=traceback.format_exc(), agent=agent())
         raise e

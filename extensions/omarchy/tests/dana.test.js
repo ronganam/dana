@@ -9,7 +9,7 @@ const assert = require("assert")
 const root = path.join(__dirname, "..")
 const src = fs.readFileSync(path.join(root, "lib", "Dana.js"), "utf8").replace(/^\.pragma library\s*$/m, "")
 const names = ["cleanText", "oneLine", "expandHome", "parseEnv", "baseUrl", "token", "readFrames", "humanTool",
-  "argLines", "newRun", "applyEvent", "messageSeq", "turnsFromState", "pendingFromState", "safeMarkdown",
+  "argLines", "newRun", "applyEvent", "messageSeq", "turnsFromState", "pendingFromState", "answerBody", "answeredElsewhere", "safeMarkdown",
   "safeLink", "summary", "parseNow", "approvalSession", "secondaryOf", "errorKind", "THREAD", "DEVICE",
   "parseLive", "liveActivity", "liveView", "liveStep", "liveDuration", "liveTimer", "soonestLive", "liveBarText",
   "liveApply", "livePath", "liveOpenUrl", "liveGlyph"]
@@ -97,15 +97,16 @@ test("reducer: text across steps, retry, approval, selection, errors", () => {
   assert.strictEqual(run.pending.kind, "approval")
   assert.strictEqual(run.pending.title, "Send whatsapp")
   assert.deepStrictEqual(run.pending.lines, ["To: Gal", "Message: On my way"])
-  run = D.applyEvent(run, { type: "selection_required", prompt: "Which Gal?", options: ["Gal A", "Gal B"], multiple: false })
-  assert.deepStrictEqual(run.pending, { kind: "selection", prompt: "Which Gal?", options: ["Gal A", "Gal B"], multiple: false })
+  assert.strictEqual(D.answerBody("main", run.pending, "approve").tool_call_id, "c1")
+  run = D.applyEvent(run, { type: "selection_required", id: "c2", prompt: "Which Gal?", options: ["Gal A", "Gal B"], multiple: false })
+  assert.deepStrictEqual(run.pending, { kind: "selection", id: "c2", prompt: "Which Gal?", options: ["Gal A", "Gal B"], multiple: false })
   run = D.applyEvent(run, { type: "error", message: "boom" })
   assert.strictEqual(run.error, "boom")
 })
 
 test("thread state: only the remembered window, pending approval", () => {
   const state = {
-    thread: true, status: "waiting_approval", context_from_seq: 12, pending_approval: { status: "pending_approval" },
+    thread: true, status: "waiting_approval", context_from_seq: 12, pending_approval: { status: "pending_approval", tool_call_id: "c1" },
     messages: [
       { id: "msg_user_3", isUser: true, message: "old question" },
       { id: "msg_assistant_4", isUser: false, message: "old answer" },
@@ -118,6 +119,15 @@ test("thread state: only the remembered window, pending approval", () => {
   assert.strictEqual(turns[0].prompt, "Tell Gal I'm late")
   const pending = D.pendingFromState(state, turns)
   assert.strictEqual(pending.kind, "approval")
+  assert.deepStrictEqual(D.answerBody("main", pending, "deny"), { session_id: "main", device: D.DEVICE, tool_call_id: "c1", action: "deny" })
+  const pick = D.pendingFromState({ status: "awaiting_selection", selection_request: { options: ["A"] }, pending_approval: { tool_call_id: "c2" } }, [])
+  assert.deepStrictEqual(D.answerBody("main", pick, [0]), { session_id: "main", device: D.DEVICE, tool_call_id: "c2", action: "select", selection: [0] })
+  const steps = D.pendingFromState({ status: "iterations_exceeded", pending_approval: { tool_call_id: "steps_3" } }, [])
+  assert.strictEqual(D.answerBody("main", steps, "extend_iterations").tool_call_id, "steps_3")
+  assert.ok(!("tool_call_id" in D.answerBody("main", { kind: "approval", id: "" }, "approve"))) // an older server
+  assert.ok(D.answeredElsewhere("/api/assistant/approve", 409, '{"error": "answered"}'))
+  assert.ok(!D.answeredElsewhere("/api/assistant/approve", 409, '{"code": "session_busy"}'))
+  assert.ok(!D.answeredElsewhere("/api/assistant/message", 400, ""))
   assert.deepStrictEqual(pending.lines, ["To: Gal"])
   assert.deepStrictEqual(D.turnsFromState({ thread: true, context_from_seq: null, messages: state.messages }), [])
   const quiet = { thread: true, context_from_seq: 3, context_expires_at: 1000, messages: state.messages.slice(0, 2) }

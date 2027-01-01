@@ -41,7 +41,9 @@ from core.session import find_ui, get_pending, set_session_status
 from core.session_runner import (
     cancel_agent_task,
     normalize_screen,
+    PromptChanged,
     SessionGone,
+    refuse_other,
     start_agent_task,
     start_ignored_message,
     start_resume_selection_task,
@@ -56,7 +58,10 @@ logger = logging.getLogger(__name__)
 
 
 def _gone_response(gone: Exception) -> web.Response:
-    """409 ``session_gone``: the session's item was deleted (an addon's session: a job's)."""
+    """409 ``session_gone``: the session's item was deleted (an addon's session: a job's); ``answered``: the
+    answer is not for what waits now (:class:`core.session_runner.PromptChanged`)."""
+    if isinstance(gone, PromptChanged):
+        return web.json_response({"error": gone.code, "message": str(gone), "detail": str(gone)}, status=409)
     return web.json_response({"error": str(gone), "code": "session_gone"}, status=409)
 
 
@@ -498,15 +503,13 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     return ws
 
 
-ALREADY_ANSWERED = "That was already answered. Something else waits for you now."
-
-
 async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
     """POST /api/assistant/approve {session_id, action, selection?, device?, read?, tool_call_id?} → SSE
 
     ``action``: approve | deny | extend_iterations | decline_iterations | select
-    | cancel (aliases: stop, interrupt — returns JSON, not a stream). ``tool_call_id``: the call the user
-    answered; 409 ``answered`` when another one waits by now (the card on the screen was an old one).
+    | cancel (aliases: stop, interrupt — returns JSON, not a stream). ``tool_call_id``: what the user
+    answered (the prompt's own id: a step limit has one too), optional for clients built before. 409 ``answered``
+    when another one waits by now (the card on the screen was an old one), or one this action does not answer.
     """
     request_user(request)
     try:
@@ -531,10 +534,10 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
             return web.json_response({"error": "No pending actions found or expired"}, status=400)
 
         answered = str(data.get("tool_call_id") or "")
-        if action in ("approve", "deny", "select") and answered and answered != str(pending.get("tool_call_id") or ""):
-            logger.warning(f"Refused an answer ({action}) to a call that no longer waits ({session_id})")
-            return web.json_response({"error": "answered", "message": ALREADY_ANSWERED, "detail": ALREADY_ANSWERED},
-                                     status=409)
+        try:
+            refuse_other(user, session_id, action, answered)
+        except PromptChanged as changed:
+            return _gone_response(changed)
 
         device = data.get("device") or ""
         by_app = connector_scope.asking_app(session_id, pending) is not None
@@ -560,9 +563,9 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
                 selection = data.get("selection") or []
                 if not isinstance(selection, list):
                     return web.json_response({"error": "Selection must be a list of option indices"}, status=400)
-                run = start_resume_selection_task(user, session_id, selection, device=device)
+                run = start_resume_selection_task(user, session_id, selection, device=device, call_id=answered)
             else:
-                run = start_resume_task(user, session_id, action, device=device)
+                run = start_resume_task(user, session_id, action, device=device, call_id=answered)
         except SessionBusyError as busy:
             return _busy_response(busy)
         except SessionGone as gone:
