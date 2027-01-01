@@ -140,12 +140,23 @@ def invalidate() -> None:
 
 # --- Lookups ----------------------------------------------------------------------
 
+def _may_have(addon: Addon, user_id: str) -> bool:
+    """The user's level now lets them have ``addon``: an admin made a member keeps the connection stored, unused,
+    until they are an admin again (asked of the stored user: a run or a stream may hold an older one)."""
+    if addon.requires is None:
+        return True
+    user = users.get(user_id)
+    return user is not None and addon.allowed_for(user)
+
+
 def connected_addons(user: User) -> Tuple[str, ...]:
     """The addons ``user`` has, in the fixed addon order (``everyone`` addons
-    included; addons disabled on the server left out: core/addons/state.py)."""
+    included; addons disabled on the server, core/addons/state.py, and those
+    their access level does not allow left out)."""
     mine = _current().rows.get(user.id, {})
     off = state.disabled()
-    return tuple(k.name for k in all_addons() if (k.everyone or k.name in mine) and k.name not in off)
+    return tuple(k.name for k in all_addons() if (k.everyone or k.name in mine) and k.name not in off
+                 and _may_have(k, user.id))
 
 
 def is_connected(user: User, name: str) -> bool:
@@ -153,7 +164,7 @@ def is_connected(user: User, name: str) -> bool:
 
 
 def get(user: User, name: str, *, disabled_too: bool = False) -> Optional[Connection]:
-    """``user``'s connection of ``name`` (None when not connected, or when the
+    """``user``'s connection of ``name`` (None when not connected, when their access level does not allow it, or when the
     addon is disabled on the server unless ``disabled_too``: the Addons page
     still shows a disabled addon's stored settings).
 
@@ -162,7 +173,7 @@ def get(user: User, name: str, *, disabled_too: bool = False) -> Optional[Connec
         CredentialsKeyError: its credentials cannot be decrypted.
     """
     addon = get_addon(name)
-    if not disabled_too and not state.is_enabled(name):
+    if (not disabled_too and not state.is_enabled(name)) or not _may_have(addon, user.id):
         return None
     if addon.everyone:
         return Connection(user=user, addon=name, settings=MappingProxyType(addon.setting_defaults()))
@@ -209,10 +220,12 @@ def list_connections(user: User) -> List[ConnectionInfo]:
 
 def users_with(name: str) -> List[str]:
     """Ids of the users who have ``name`` connected (not for ``everyone``
-    addons; none while it is disabled on the server)."""
+    addons; none while it is disabled on the server; those whose access level
+    no longer allows it left out)."""
     if not state.is_enabled(name):
         return []
-    return sorted(uid for uid, mine in _current().rows.items() if name in mine)
+    addon = get_addon(name)
+    return sorted(uid for uid, mine in _current().rows.items() if name in mine and _may_have(addon, uid))
 
 
 # --- Who may set what (docs/access.md, "Security rules") ------------------------------

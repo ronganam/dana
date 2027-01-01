@@ -210,7 +210,7 @@ Covers only what addons cannot express.
 
 | Capability | `admin` | `member` | Enforced by |
 |---|---|---|---|
-| `ops`: connect the `ops` addon (kubectl, Python) | yes | no | `store.connect` (`Addon(requires="ops")`) → `PermissionError` |
+| `ops`: connect the `ops` addon (kubectl, Python) | yes | no | `store.connect` (`Addon(requires="ops")`) → `PermissionError`; an admin made a member no longer has it (`store.connected_addons`, `store.get`): the connection stays stored, unused, until they are an admin again or turn it off |
 | `manage_users`: other users' addons over the API | yes | no | `?user=<id>` on `/api/addons*` (`core/addons_api.py`); `bin/dana` works on the database and needs shell access to the server instead |
 | `see_everyone`: everyone's usage, the server's own self-checks | yes | own usage only; the self-checks of their own addons | `/api/usage` (`user=`), `core/checks.py` (`SERVER_CHECKS`: `reminders`) |
 | `manage_server`: the server's log buffer | yes | no | `GET` / `DELETE /api/debug/logs` |

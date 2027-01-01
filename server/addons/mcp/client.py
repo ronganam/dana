@@ -23,7 +23,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 
 from core import users
 from core.addons import addresses, store
-from addons.mcp.servers import HTTP, Server, _member_host_ok
+from addons.mcp.servers import COMMAND_CAPABILITY, HTTP, Server, _member_host_ok
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,13 @@ async def _serve(link: _Link, client: Client) -> None:
 
 
 async def _run(server: Server, work: Job, timeout: float = CALL_TIMEOUT_SECONDS) -> Any:
-    """Run ``work`` on ``server``'s session (opened when needed), once more on a new one when it broke."""
+    """Run ``work`` on ``server``'s session (opened when needed), once more on a new one when it broke.
+    A command runs only while its owner may run commands on the server: not after they stopped being an admin."""
+    if server.transport != HTTP:
+        owner = users.get(server.user_id)
+        if owner is None or not owner.level.allows(COMMAND_CAPABILITY):
+            await close(server.id)
+            raise McpError("Only an admin can run a command on the server as an MCP server.")
     for attempt in range(2):
         link = _links.get(server.id)
         if link is None or link.closed or link.server != server:

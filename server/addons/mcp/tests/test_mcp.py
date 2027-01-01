@@ -150,6 +150,20 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     text2 = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "basil"})
     check("the session is reused for a second call", "basil" in text2 and len(mcp_client._links) >= 1)
 
+    # An admin made a member runs no command on the server any more, not even on the session already open.
+    users.update(GAL.id, access_level="admin")
+    users.update(ROBIN.id, access_level="member")
+    try:
+        after = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "ferns"})
+    except Exception as e:
+        after = str(e)
+    check("Robin made a member: his stdio server is not run", "water the ferns" not in after
+          and "Only an admin" in after, after)
+    users.update(ROBIN.id, access_level="admin")
+    users.update(GAL.id, access_level="member")
+    text = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "ferns"})
+    check("an admin again: it runs again", "water the ferns" in text, text)
+
     r = await client.delete(f"/api/mcp/servers/{server_id}", headers=h(ROBIN_TOKEN))
     check("Robin removes his server: its tools are gone", r.status == 200 and not registry.has_tool(ROBIN, search))
 

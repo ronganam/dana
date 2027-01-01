@@ -598,11 +598,17 @@ async def put_addon_api(request: web.Request) -> web.Response:
 
 
 async def delete_addon_api(request: web.Request) -> web.Response:
-    """DELETE /api/addons/{name}"""
-    resolved = _resolve(request)
-    if isinstance(resolved, web.Response):
-        return resolved
-    target, addon = resolved
+    """DELETE /api/addons/{name}: also one the user's level no longer allows (an admin made a member)."""
+    target = _target(request)
+    if isinstance(target, web.Response):
+        return target
+    name = request.match_info["name"]
+    addon = (get_addon(name) if any(c.addon == name for c in store.list_connections(target))
+             else _addon_for(target, name))
+    if isinstance(addon, web.Response):
+        return addon
+    if addon.everyone:
+        return web.json_response({"error": "unknown_addon", "addon": name}, status=404)
     caller = request_user(request)
     try:
         with users.acting_as(target):

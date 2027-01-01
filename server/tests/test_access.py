@@ -71,7 +71,7 @@ from core import assistant_api, debug_api
 from addons.phone import api as phone_api
 import core.telegram_bot as tb
 import addons.calendar.tools as calendar_tools
-from core import actions_api, now_api, session, session_runner, shortcuts
+from core import actions_api, addons_api, now_api, session, session_runner, shortcuts
 from core.agent import ESCALATE_TOOL, AgentOrchestrator
 from core.auth import setup_auth
 from core.db import get_db_connection
@@ -265,6 +265,7 @@ def build_app() -> web.Application:
     r.add_get("/api/checks", now_api.checks_api)
     r.add_post("/api/checks/{key}/ignore", now_api.check_ignore_api)
     actions_api.setup(app)
+    addons_api.setup(app)
     return app
 
 
@@ -711,6 +712,34 @@ def test_ops_connect():
     check("ops: the admin has it once turned on", store.is_connected(ADMIN, "ops") and registry.has_tool(ADMIN, "run_kubectl"))
 
 
+async def test_ops_after_demotion(client):
+    """An admin made a member has no ops tool any more, can turn it off, and has it back with the level."""
+    was_admin = users.create("Noa", "admin")
+    token = users.issue_token(was_admin.id, "t")[0]
+    store.connect(was_admin, "ops")
+    users.update(was_admin.id, access_level="member")
+    for user in (users.get(was_admin.id), was_admin):  # the member, and the admin a running answer still holds
+        try:
+            ran = await registry.execute(user, "run_python", {"code": "print(6*7)"})
+        except registry.ToolNotAvailable:
+            ran = None
+        check("ops: an admin made a member has none of its tools, and one called anyway does not run",
+              not store.is_connected(user, "ops") and store.get(user, "ops") is None
+              and not registry.has_tool(user, "run_python") and ran is None, ran)
+    check("ops: they are not among its users", was_admin.id not in store.users_with("ops"))
+    users.update(was_admin.id, access_level="admin")
+    check("ops: an admin again, they have it again", store.is_connected(was_admin, "ops"))
+    users.update(was_admin.id, access_level="member")
+    status, body = await call(client, "PUT", token, "/api/addons/ops", json={})
+    check("ops: as a member they cannot change it", status == 403, f"{status} {body}")
+    status, body = await call(client, "DELETE", token, "/api/addons/ops")
+    check("ops: as a member they can turn it off for good", status == 200 and body["disconnected"]
+          and "ops" not in {c.addon for c in store.list_connections(was_admin)}, f"{status} {body}")
+    status, body = await call(client, "DELETE", token, "/api/addons/ops")
+    check("ops: not connected, it is refused as before", status == 403, f"{status} {body}")
+    users.remove(was_admin.id)
+
+
 async def main() -> None:
     async with TestClient(TestServer(build_app())) as client:
         await test_tool_lists(client)
@@ -723,6 +752,7 @@ async def main() -> None:
         await test_not_connected(client)
         await test_profiles(client)
         await test_admin_only(client)
+        await test_ops_after_demotion(client)
         test_ops_connect()
 
     failed = [n for n, ok in results if not ok]

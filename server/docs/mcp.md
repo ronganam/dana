@@ -7,7 +7,7 @@ The official `mcp` addon makes any [Model Context Protocol](https://modelcontext
 Turn on **MCP servers** on the Addons page; its page (**MCP servers** in the navigation, `addons/mcp/web/panel.js`) has two sections: your servers (a row each: its tool count, its address, an error in the error colour; Reconnect as its action, Remove in "⋯") and the form that adds one (Add, the page's filled action). A server can be:
 
 - **A streamable HTTP server**: its address and, optionally, a token (sent as `Authorization: Bearer …`) or headers (`POST /api/mcp/servers {name, url, token?, headers?}`). Anyone may add an `https://` address of a public host, or an origin listed for `mcp` in `MEMBER_ALLOWED_ORIGINS` (docs/configuration.md); an admin (`manage_users`) any `http(s)` address, the server's own network included.
-- **A command run on the server** (stdio): admins with `manage_server` only (`{name, command: [program, args…], env?}`), since it runs with the server's access.
+- **A command run on the server** (stdio): admins with `manage_server` only (`{name, command: [program, args…], env?}`), since it runs with the server's access; asked at every call, so an admin made a member can no longer use theirs.
 
 Tokens, headers and environment values are stored encrypted with the credentials key (`mcp_servers.secrets`) and never sent back. Everything is per user: another user's servers answer like missing ones, and their tools are not offered to anyone else.
 
