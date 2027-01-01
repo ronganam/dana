@@ -23,6 +23,7 @@ import re
 import sys
 import time
 from typing import Any, Dict, List, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("cameras_users_test")
@@ -392,6 +393,21 @@ async def test_endpoints() -> None:
         check("HA proxies: the streams went to the caller's HA camera entity",
               HA_B.requests == ["/api/camera_proxy/camera.porch", "/api/camera_proxy_stream/camera.porch"],
               HA_B.requests)
+        token, lost = users.issue_token(ERIN.id, "lost tablet")
+        frames = []
+
+        async def endless(self):
+            while len(frames) < 100:
+                frames.append(1)
+                yield b"frame"
+                await asyncio.sleep(0.02)
+
+        with patch.object(cameras_api.httpx.Response, "aiter_bytes", new=endless):
+            r = await http.get("/api/frigate/porch", headers={"Authorization": f"Bearer {token}"})
+            await r.content.readexactly(5)
+            users.revoke_token(lost.id)
+            await asyncio.wait_for(r.content.read(), 5)
+        check("HA proxy: a removed device's camera stream ends", 0 < len(frames) < 50, len(frames))
 
     keys = {k[0] for k in cam_client._events_cache} | {k[0] for k in cam_client._clip_cache}
     check("caches: keyed per connection (user and Frigate address)",

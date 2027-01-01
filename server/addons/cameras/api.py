@@ -21,7 +21,7 @@ import httpx
 from aiohttp import web
 
 from core import served_files
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from addons.cameras import client as cameras_client, config as cameras_config
 from core.addons import store
 from addons.homeassistant import client as ha_client, config as ha_config
@@ -104,6 +104,8 @@ async def frigate_camera_proxy_api(request: web.Request) -> web.StreamResponse:
         # Stream directly — no probe request (non-streaming GET on MJPEG hangs forever)
         async with client.stream("GET", stream_url, headers=headers, timeout=WATCHDOG_TIMEOUT) as stream:
             async for chunk in stream.aiter_bytes():
+                if not still_signed_in(request):
+                    break
                 await response.write(chunk)
 
         await response.write_eof()
