@@ -43,7 +43,8 @@ def too_long(text: str) -> bool:
 
 
 def parts(text: str) -> List[str]:
-    """``text`` as messages Telegram takes, cut at a line break, else a space, else where one is full."""
+    """``text`` as messages Telegram takes, cut at a line break in the second half of one, else a space there,
+    else where one is full."""
     out = []
     while too_long(text):
         size = end = 0
@@ -51,7 +52,7 @@ def parts(text: str) -> List[str]:
             size += 2 if ord(char) > 0xFFFF else 1
             if size > TELEGRAM_MAX_CHARS:
                 break
-        at = next((i for i in (text.rfind("\n", 1, end + 1), text.rfind(" ", 1, end + 1)) if i > 0 and text[:i].strip()), 0)
+        at = next((i for i in (text.rfind("\n", end // 2, end + 1), text.rfind(" ", end // 2, end + 1)) if i > 0 and text[:i].strip()), 0)
         out.append(text[:at or end])
         text = text[at + 1:] if at else text[end:]
     if text.strip() or not out:

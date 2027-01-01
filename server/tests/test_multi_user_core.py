@@ -542,6 +542,9 @@ async def test_telegram_long():
     await show(("🍋" * 5000, []))
     check("telegram: … also with no line break in it, never cut inside an emoji",
           "".join(t for t, _, _ in sent) == "🍋" * 5000, [len(t) for t, _, _ in sent])
+    await show(("Title\n" + "word " * 1500, []))
+    check("telegram: … and a long paragraph after a short line does not leave a tiny first message",
+          len(sent) == 2 and len(sent[0][0]) > 4000, [len(t) for t, _, _ in sent])
     await show((lines, []), edit_message=status)
     check("telegram: after an approval, the message is edited to the first part and the rest follows",
           len(edited) == 1 and "\n".join([edited[0][0], *(t for t, _, _ in sent)]) == lines, (len(edited), len(sent)))
