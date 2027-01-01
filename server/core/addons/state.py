@@ -101,6 +101,13 @@ def is_enabled(name: str) -> bool:
     return name not in _current()[1]
 
 
+def enabled_at(name: str) -> float:
+    """When an admin last enabled addon ``name`` again (a Unix time; 0: never disabled, or disabled now)."""
+    with connection() as conn:
+        row = conn.execute("SELECT changed_at FROM addon_state WHERE addon = ? AND disabled = 0", (name,)).fetchone()
+    return datetime.datetime.fromisoformat(row["changed_at"]).timestamp() if row is not None else 0.0
+
+
 def set_disabled(name: str, value: bool, *, by: Optional[User] = None) -> None:
     """Disable (or enable again) addon ``name`` for everyone; ``by``: the admin
     (None: the server's CLI).

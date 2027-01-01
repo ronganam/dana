@@ -5,7 +5,8 @@ on the server (stdio).
 A server's session is kept open between calls (:class:`_Link`: one task holds
 the client, because its transport must be entered and left in one task) and
 closed after :data:`IDLE_SECONDS` without a call, when the server is removed
-or refreshed, or when it broke (the call is tried once more on a new session).
+or refreshed, or when it broke. A call whose session ended goes to a new one
+only when it cannot be done twice: it was never sent, or its tool is read-only.
 """
 
 import asyncio
@@ -16,11 +17,12 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tupl
 from urllib.parse import urlsplit
 
 import mcp_types
-from mcp import Client
+from mcp import Client, MCPError
 from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
+from addons.mcp import servers
 from core import users
 from core.addons import addresses, store
 from addons.mcp.servers import COMMAND_CAPABILITY, HTTP, Server, _member_host_ok
@@ -30,11 +32,23 @@ logger = logging.getLogger(__name__)
 IDLE_SECONDS = 300.0
 CONNECT_TIMEOUT_SECONDS = 30.0
 CALL_TIMEOUT_SECONDS = 120.0
+CLOSE_TIMEOUT_SECONDS = 10.0
 CLIENT_INFO = mcp_types.Implementation(name="dana", version="1")
 
 
 class McpError(Exception):
     """Talking to the server failed (the message names no secret)."""
+
+
+class _NotSent(McpError):
+    """The session ended before the call was sent: it did not run."""
+
+
+class _Broken(McpError):
+    """The connection closed under the call: it may have run."""
+
+
+MAY_HAVE_RUN = "The connection closed during the call: it may have run, so check before doing it again."
 
 
 Job = Callable[[Client], Awaitable[Any]]
@@ -53,7 +67,7 @@ class _Link:
     async def call(self, work: Job, timeout: float) -> Any:
         await asyncio.wait_for(asyncio.shield(self.ready), CONNECT_TIMEOUT_SECONDS)
         if self.closed:
-            raise McpError("The MCP session closed.")
+            raise _NotSent("The MCP session closed.")
         done: asyncio.Future = asyncio.get_running_loop().create_future()
         await self.queue.put((work, done))
         return await asyncio.wait_for(done, timeout)
@@ -62,7 +76,7 @@ class _Link:
         if not self.closed:
             await self.queue.put(None)
         try:
-            await asyncio.wait_for(self.task, 10)
+            await asyncio.wait_for(self.task, CLOSE_TIMEOUT_SECONDS)
         except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
             self.task.cancel()
 
@@ -114,7 +128,7 @@ async def _run_link(link: _Link) -> None:
                 await _serve(link, client)
     except BaseException as e:
         if not link.ready.done():
-            link.ready.set_exception(McpError(_reason(e)))
+            link.ready.set_exception(_NotSent(_reason(e)))
         if isinstance(e, asyncio.CancelledError):
             raise
         logger.info(f"MCP session {server.key} ended: {_reason(e)}")
@@ -123,7 +137,14 @@ async def _run_link(link: _Link) -> None:
         while not link.queue.empty():
             job = link.queue.get_nowait()
             if job is not None and not job[1].done():
-                job[1].set_exception(McpError("The MCP session closed."))
+                job[1].set_exception(_NotSent("The MCP session closed."))
+
+
+def _connection_closed(error: Exception) -> bool:
+    """The client library says the connection closed under a request. Told by its words too: servers use the same
+    code for errors of their own."""
+    return (isinstance(error, MCPError) and error.code == mcp_types.CONNECTION_CLOSED
+            and (error.message == "Connection closed" or error.message.startswith("SSE stream")))
 
 
 async def _serve(link: _Link, client: Client) -> None:
@@ -137,11 +158,20 @@ async def _serve(link: _Link, client: Client) -> None:
         if job is None:
             return
         work, done = job
+        if done.done():
+            continue  # its caller stopped waiting (the time was up, the turn was stopped): it must not run now
         try:
             result = await work(client)
         except Exception as e:
+            broken = _connection_closed(e)
             if not done.done():
-                done.set_exception(e)
+                done.set_exception(_Broken(MAY_HAVE_RUN) if broken else e)
+            if broken:
+                return
+        except BaseException:  # the session is being closed (removed, refreshed)
+            if not done.done():
+                done.set_exception(McpError(MAY_HAVE_RUN))
+            raise
         else:
             if not done.done():
                 done.set_result(result)
@@ -163,19 +193,35 @@ async def _run(server: Server, work: Job, timeout: float = CALL_TIMEOUT_SECONDS)
             link = _links[server.id] = _Link(server)
         try:
             return await link.call(work, timeout)
-        except McpError:
-            _links.pop(server.id, None)
+        except _NotSent:
+            _forget(link)
             if attempt:
                 raise
+            owner = users.get(server.user_id)
+            if owner is None or servers.get(owner, server.id) is None:
+                raise McpError("This MCP server was removed.") from None
+        except McpError:
+            _forget(link)
+            raise
         except asyncio.TimeoutError:
             raise McpError(f"The MCP server {server.name} did not answer in time.") from None
         except Exception as e:
-            if not link.closed:
-                raise McpError(_reason(e)) from None
-            _links.pop(server.id, None)
-            if attempt:
-                raise McpError(_reason(e)) from None
+            raise McpError(_reason(e)) from None
     raise McpError("Unreachable")
+
+
+def _forget(link: _Link) -> None:
+    """``link`` ended: the next call opens a new session (unless another one did already)."""
+    if _links.get(link.server.id) is link:
+        del _links[link.server.id]
+
+
+async def _run_reading(server: Server, work: Job) -> Any:
+    """:func:`_run` for ``work`` that changes nothing: when the connection closed under it, once more."""
+    try:
+        return await _run(server, work)
+    except _Broken:
+        return await _run(server, work)
 
 
 async def close(server_id: str) -> None:
@@ -203,15 +249,17 @@ async def list_tools(server: Server) -> List[mcp_types.Tool]:
             if not cursor:
                 break
         return found
-    return await _run(server, work)
+    return await _run_reading(server, work)
 
 
 async def call_tool(server: Server, tool: str, arguments: Mapping[str, Any]) -> mcp_types.CallToolResult:
     """Call ``tool`` on ``server`` with ``arguments``.
 
     Raises:
-        McpError: it could not be reached, or the call failed at the protocol level.
+        McpError: it could not be reached, or the call failed at the protocol level. When the session ended
+            under a tool that is not read-only, the message says that it may have run.
     """
     async def work(client: Client) -> mcp_types.CallToolResult:
         return await client.call_tool(tool, dict(arguments))
-    return await _run(server, work)
+    read_only = any(t.tool == tool and t.read_only for t in server.tools)
+    return await (_run_reading if read_only else _run)(server, work)

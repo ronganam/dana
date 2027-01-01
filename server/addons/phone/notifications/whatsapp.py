@@ -40,7 +40,7 @@ import uuid
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import clock, user_profile
-from core.addons import store
+from core.addons import state, store
 from core.addons.addon import get_addon
 from core.db import connection
 from core.users import User
@@ -147,7 +147,7 @@ async def on_message(user: User, data: Dict[str, Any]) -> None:
 async def missed(user: User) -> List[Dict[str, Any]]:
     """The messages of ``user``'s one-to-one and group chats that no stored burst has: those that waited in memory when
     Dana stopped, or came while it was down. As the event's data, oldest first in each chat, the user's own too (what
-    they answered meanwhile). Raises on a WAHA error."""
+    they answered meanwhile). Nothing from before this add-on was last enabled. Raises on a WAHA error."""
     conn = store.get(user, ADDON) if covered(user) else None
     if conn is None:
         return []
@@ -156,7 +156,8 @@ async def missed(user: User) -> List[Dict[str, Any]]:
                           "source = ? ORDER BY created_at DESC LIMIT 1000", (user.id, SOURCE)).fetchall()
     if not rows:
         return []  # nothing was ever read here: no old chats either
-    after = max(int(rows[0]["at"]) - max_hold_seconds() - MISSED_MARGIN_SECONDS, time.time() - MISSED_MAX_HOURS * 3600)
+    after = max(int(rows[0]["at"]) - max_hold_seconds() - MISSED_MARGIN_SECONDS, time.time() - MISSED_MAX_HOURS * 3600,
+                state.enabled_at("phone"))  # not what came while the add-on was off
     from addons.whatsapp import messages as wa_messages  # the WAHA side; imported only when covered
     chats = await wa_messages.since(conn, after, known=[r["message_id"] or "" for r in rows])
     return [m for chat in chats for m in chat]

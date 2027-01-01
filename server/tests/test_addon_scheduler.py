@@ -3,7 +3,7 @@
 Run: bin/test test_addon_scheduler
 
 One installed addon (``sch``, through DANA_ADDON_DIRS) declares an every= job, a
-daily= job and a job that hangs. ``scheduler._now`` / ``scheduler._sleep`` are
+daily= job, an at_start= job and a job that hangs. ``scheduler._now`` / ``scheduler._sleep`` are
 replaced by a fake clock: sleeping moves it on, and a test ends a job's loop
 by raising from the fake sleep once it has seen enough.
 """
@@ -40,11 +40,15 @@ ROOT = Path(testenv.scratch_path("addon_dirs"))
     @addon.job(every=minutes(1), timeout=0.2)
     async def hangs(user):
         await asyncio.sleep(3600)
+
+    @addon.job(at_start=True)
+    async def warm(user):
+        RUNS.append("warm")
     '''))
 os.environ["DANA_ADDON_DIRS"] = str(ROOT)
 
 from core import clock, db, users  # noqa: E402
-from core.addons import registry, scheduler, store  # noqa: E402
+from core.addons import registry, scheduler, state, store  # noqa: E402
 
 db.migrate()
 users.bootstrap()
@@ -65,6 +69,7 @@ TZ = clock.get_timezone()
 TICK = registry.job("sch.tick")
 MORNING = registry.job("sch.morning")
 HANGS = registry.job("sch.hangs")
+WARM = registry.job("sch.warm")
 
 
 class Stop(Exception):
@@ -184,9 +189,26 @@ def test_timeout_and_raising_pass() -> None:
     check("a raising pass is logged and the job's loop goes on to its next pass", len(calls) == 2, calls)
 
 
+def test_at_start() -> None:
+    state.set_disabled("sch", True)
+    try:
+        def enabled_later(f: FakeClock) -> bool:
+            if len(f.sleeps) == 2:
+                state.set_disabled("sch", False)
+            return len(f.sleeps) > 5
+        fake = drive(WARM, T0, enabled_later)
+    finally:
+        state.set_disabled("sch", False)
+    check("at_start: an addon disabled at start gets its one pass once it is enabled",
+          len(fake.runs) == 1 and len(fake.sleeps) == 2, f"{fake.runs} {fake.sleeps}")
+    fake = drive(WARM, T0, lambda f: True)
+    check("at_start: enabled, one pass and no waiting", len(fake.runs) == 1 and not fake.sleeps, fake.runs)
+
+
 test_every()
 test_daily()
 test_timeout_and_raising_pass()
+test_at_start()
 
 passed = sum(results)
 print(f"\n{passed}/{len(results)} passed")

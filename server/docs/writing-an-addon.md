@@ -208,6 +208,8 @@ addon = Addon("tides", connect_url=oauth.connect_path("tides"), connect_label="S
 token = await oauth.access_token(conn, "tides")   # refreshed when it expired; Reconnect when refused
 ```
 
+When the service refuses the refresh, `access_token` raises `oauth.OAuthError` and the user gets a Reconnect card. When it only could not answer (a timeout, HTTP 429 or 5xx), it raises the subclass `oauth.OAuthUnavailable` and asks for nothing: try again later. Calls at the same time share one refresh.
+
 The Addons page's button opens `/api/oauth/<provider>/connect` (signed in), which sends the browser to the service with a one-time `state` bound to the user and a PKCE challenge; the service returns to `/api/oauth/<provider>/callback` (register that address, from `PUBLIC_URL` or the request, with the service), the code is exchanged and the grant stored encrypted in the connection's credentials (`oauth_token`), then the browser lands back on the Addons page with `?oauth=connected|denied|expired|failed&provider=<name>`. `on_grant=` stores the grant another way (the Google sign-in connects every Google addon from one consent: `addons/google_account/oauth.py`); `scopes=` can be a function of the user.
 
 ### Telegram buttons
