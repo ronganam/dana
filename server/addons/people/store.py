@@ -21,9 +21,9 @@ from core.addons import marks as text_marks
 from core import authorship
 from core.db import connection, get_db_connection
 from core.users import User
-from core.addons import store as connections
+from core.addons import registry, store as connections
 from addons.people import activity
-from addons.people.values import (HEBREW, ADDON, clean_emails, clean_list, initials, loads,
+from addons.people.values import (HEBREW, ADDON, UNKNOWN_NAMES, clean_emails, clean_list, initials, loads,
                                         looks_like_number, norm_name, norm_phone, now_iso, translit,
                                         valid_birthday)
 from addons.tasks import links as task_links
@@ -139,6 +139,27 @@ def phone_map(conn: sqlite3.Connection, user: User) -> Dict[str, str]:
             for r in conn.execute(f"SELECT phone, person_id FROM person_phones WHERE {where}", args)}
 
 
+def recheck_unmatched(conn: sqlite3.Connection, user: User) -> None:
+    """``user``'s names or numbers changed: look at their unmatched activity again. A call goes to the person who has
+    its number, else the only one with its name; it makes nobody and teaches no number (an old call would bring back
+    who the user deleted, or a number they took off somebody)."""
+    phones, names = phone_map(conn, user), alias_map(conn, user)
+    for c in activity.unmatched_calls(conn, user):
+        num, contact = activity.other_side(c)
+        key = norm_name(contact)
+        pid = phones.get(num) or (None if key in UNKNOWN_NAMES or looks_like_number(contact) else names.get(key))
+        if pid:
+            activity.set_call_person(conn, c["id"], pid)
+    activity.recheck_notifications(conn, user)
+
+
+def tell_moved(conn: sqlite3.Connection, user: User, person_id: str, to: str) -> None:
+    """``user``'s person ``person_id`` became ``to`` (merged), or is gone (''): the add-ons that keep a person's id
+    change theirs, in the same transaction (the provider ``person_moved``)."""
+    for hook in registry.providers("person_moved", user):
+        hook.func(user, conn, person_id, to)
+
+
 # --- Create / update / delete -----------------------------------------------------------
 
 def add_phone(conn: sqlite3.Connection, user: User, person_id: str, phone: str) -> bool:
@@ -199,7 +220,7 @@ def create_person(user: User, name: str, *, phones: Iterable[str] = (), aliases:
         for p in phones or []:
             add_phone(conn, user, pid, p)
         if recheck:
-            activity.recheck_unmatched(conn, user)
+            recheck_unmatched(conn, user)
         if own:
             conn.commit()
         found = row(conn, user, pid)
@@ -274,7 +295,7 @@ def update_person(user: User, person_id: str, changes: Dict[str, Any]) -> Dict[s
                          (*sets.values(), person_id))
         if "aliases" in sets or "name" in sets:
             activity.recheck_notifications_of(conn, person_id)
-        activity.recheck_unmatched(conn, user)
+        recheck_unmatched(conn, user)
         conn.commit()
         updated = row(conn, user, person_id)
         assert updated is not None
@@ -293,6 +314,7 @@ def delete_person(user: User, person_id: str) -> bool:
         conn.execute("DELETE FROM person_phones WHERE person_id = ?", (person_id,))
         activity.unlink_person(conn, person_id)
         task_links.forget_ref("person", person_id, conn=conn)
+        tell_moved(conn, user, person_id, "")
         conn.commit()
     return True
 
@@ -372,34 +394,54 @@ def find_by_phone(user: Optional[User], phone: str) -> Optional[str]:
         return found[0]["person_id"] if len(found) == 1 else None
 
 
-def resolve(user: Optional[User], query: str) -> Optional[str]:
-    """``user``'s person id from an id, a phone number or a (partial, Hebrew or English) name."""
+def matching(user: Optional[User], query: str) -> List[sqlite3.Row]:
+    """``user``'s people ``query`` says exactly: the one with this id or phone number; else everyone with this name (a
+    Hebrew and an English spelling are one name); else everyone with it as a whole word of theirs ("Noa")."""
     q = (query or "").strip()
     if not q:
-        return None
+        return []
     with connection() as conn:
-        if row(conn, user, q) is not None:
-            return q
+        found = row(conn, user, q)
+        if found is None and re.search(r"\d{5}", q):
+            pid = find_by_phone(user, q)
+            found = row(conn, user, pid) if pid else None
+        if found is not None:
+            return [found]
         everyone = rows(conn, user)
-    if re.search(r"\d{5}", q):
-        pid = find_by_phone(user, q)
-        if pid:
-            return pid
     qn = norm_name(q)
-    qt = norm_name(translit(q)) if HEBREW.search(q) else qn
-    exact = [r for r in everyone if qn in names_of(r) or qt in names_of(r)]
-    if len(exact) >= 1:
-        return sorted(exact, key=lambda r: r["hidden"])[0]["id"]
-    words = [r for r in everyone if any(f" {qn} " in f" {k} " for k in names_of(r))]
-    if words:
-        return sorted(words, key=lambda r: (r["hidden"], not r["pinned"]))[0]["id"]
-    best, score = None, 0.0
-    for r in everyone:
-        for k in names_of(r) + [norm_name(translit(n)) for n in names_of(r)]:
-            s = max(difflib.SequenceMatcher(None, qn, k).ratio(), difflib.SequenceMatcher(None, qt, k).ratio())
-            if s > score:
-                best, score = r["id"], s
-    return best if score >= 0.75 else None
+    if not qn:
+        return []
+    qt = norm_name(translit(q))
+    exact = [r for r in everyone if qn in names_of(r) or qt in names_of(r)
+             or not HEBREW.search(q) and qn in [norm_name(translit(n)) for n in names_of(r)]]
+    return exact or [r for r in everyone if any(f" {qn} " in f" {k} " for k in names_of(r))]
+
+
+def only(user: Optional[User], query: str) -> Optional[str]:
+    """The id of the one person of ``user``'s that ``query`` says exactly (:func:`matching`); None when nobody or
+    several are. What anything is written by, or taken for somebody by."""
+    found = matching(user, query)
+    return found[0]["id"] if len(found) == 1 else None
+
+
+def near(user: Optional[User], query: str) -> List[sqlite3.Row]:
+    """``user``'s people whose name is much like ``query`` ("Gall" for Gal), the likest first. Nobody is near a number."""
+    qn = norm_name(query)
+    if not qn or looks_like_number(query):
+        return []
+    with connection() as conn:
+        everyone = rows(conn, user)
+    spelled = {qn, norm_name(translit(query))}
+    scored = [(max((difflib.SequenceMatcher(None, q, k).ratio() for q in spelled
+                    for k in names_of(r) + [norm_name(translit(n)) for n in names_of(r)]), default=0.0), r) for r in everyone]
+    return [r for score, r in sorted(scored, key=lambda x: -x[0]) if score >= 0.75]
+
+
+def resolve(user: Optional[User], query: str) -> Optional[str]:
+    """``user``'s person id from an id, a phone number or a (partial, Hebrew or English) name, the likeliest one: for
+    reading about somebody. To write, or to say who somebody is: :func:`only`."""
+    found = sorted(matching(user, query), key=lambda r: (r["hidden"], not r["pinned"])) or near(user, query)
+    return found[0]["id"] if found else None
 
 
 def mentioned_in(user: Optional[User], text: str, *, limit: int = 3) -> List[str]:

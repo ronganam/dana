@@ -6,7 +6,7 @@ Anybody can choose the name of somebody the user knows. So of a chat Dana can an
 choose tells who they are (:func:`contact`): their number, and the user's own name for it.
 
 A person is found only through the people add-on's lookups
-(``addons.people.store.find_by_phone`` / ``resolve``) and only for a user who
+(``addons.people.store.find_by_phone`` / ``only``) and only for a user who
 has it; without it a party is matched by name and number alone. Missed calls
 come from any dialer or chat app's notification in Android's standard
 ``missed_call`` category; which of its title and text names the caller differs
@@ -95,7 +95,7 @@ def contact(user: User, channel: str, chat_id: str, called: str = "") -> Contact
     pid = (people_store.find_by_phone(user, number) or "") if people and number else ""
     own = (people_store.name_of(user, pid) or "") if pid else told["own"] or contacts_store.caller_name(user, number) or ""
     if own and not pid and people:
-        found = people_store.resolve(user, own) or ""
+        found = people_store.only(user, own) or ""
         if found and _named_exactly(user, found, own) and not not_theirs(user, found, tail(number)):
             pid = found
     called = " ".join(called.split())
@@ -111,7 +111,7 @@ def of_chat(user: User, channel: str, chat_id: str, called: str = "") -> Party:
 def party(user: Optional[User], name: str = "", phone: str = "", person_id: str = "") -> Party:
     """The party called ``name`` with number ``phone``, its person looked up in
     ``user``'s people when they have the add-on and none is given: by the number; by the name
-    only when no number says it is somebody else."""
+    only when it is exactly one person's and no number says it is somebody else."""
     name = (name or "").strip()
     if not phone and looks_like_number(name):
         phone = name
@@ -121,7 +121,7 @@ def party(user: Optional[User], name: str = "", phone: str = "", person_id: str 
         if digits:
             pid = people_store.find_by_phone(user, phone) or ""
         if not pid and name and not looks_like_number(name):
-            pid = people_store.resolve(user, name) or ""
+            pid = people_store.only(user, name) or ""
             if pid and not_theirs(user, pid, digits):
                 pid = ""
     who = name or (people_store.name_of(user, pid) if pid else "") or phone

@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import clock
 from core.users import User
-from addons.people.values import loads, parse_time
+from addons.people.values import loads, looks_like_number, norm_phone, parse_time
 
 
 # --- The two seams -------------------------------------------------------------------
@@ -82,6 +82,20 @@ def unchecked_calls(conn: sqlite3.Connection, user: User) -> List[sqlite3.Row]:
         f"AND {where} ORDER BY call_timestamp", args).fetchall()
 
 
+def unmatched_calls(conn: sqlite3.Connection, user: User) -> List[sqlite3.Row]:
+    """``user``'s calls that were checked and are nobody's ('')."""
+    where, args = calls_sql(user)
+    return conn.execute(f"SELECT id, caller, receiver, phone_number FROM phone_calls WHERE person_id = '' AND {where}",
+                        args).fetchall()
+
+
+def other_side(call: sqlite3.Row) -> Tuple[str, str]:
+    """Who a call was with, as it says: (their number '' when it has none, the name)."""
+    caller = (call["caller"] or "").strip()
+    contact = (call["receiver"] or "").strip() if caller == "Me" else caller
+    return norm_phone(call["phone_number"]) or (norm_phone(contact) if looks_like_number(contact) else ""), contact
+
+
 def unchecked_notifications(conn: sqlite3.Connection, user: User) -> List[sqlite3.Row]:
     """``user``'s notifications not matched to anyone yet."""
     where, args = notifications_sql(user)
@@ -91,8 +105,8 @@ def unchecked_notifications(conn: sqlite3.Connection, user: User) -> List[sqlite
 
 
 def set_call_person(conn: sqlite3.Connection, call_id: str, person_id: str) -> None:
-    """A call from :func:`unchecked_calls` checked: ``person_id`` or '' (no match)."""
-    # scoped: a call from unchecked_calls (the user's)
+    """A call from :func:`unchecked_calls` or :func:`unmatched_calls` checked: ``person_id`` or '' (no match)."""
+    # scoped: a call from unchecked_calls or unmatched_calls (the user's)
     conn.execute("UPDATE phone_calls SET person_id = ? WHERE id = ?", (person_id, call_id))
 
 
@@ -102,18 +116,16 @@ def set_notification_person(conn: sqlite3.Connection, notification_id: str, pers
     conn.execute("UPDATE notifications SET person_id = ? WHERE id = ?", (person_id, notification_id))
 
 
-def recheck_unmatched(conn: sqlite3.Connection, user: User) -> None:
-    """``user``'s names or numbers changed: look at their unmatched activity again."""
-    where, args = calls_sql(user)
-    conn.execute(f"UPDATE phone_calls SET person_id = NULL WHERE person_id = '' AND {where}", args)
+def recheck_notifications(conn: sqlite3.Connection, user: User) -> None:
+    """Look at ``user``'s unmatched notifications again."""
     where, args = notifications_sql(user)
     conn.execute(f"UPDATE notifications SET person_id = NULL WHERE person_id = '' AND {where}", args)
 
 
 def recheck_calls_of(conn: sqlite3.Connection, person_id: str) -> None:
-    """A number of theirs was removed: their calls are matched again."""
+    """A number of theirs was removed: their calls are nobody's until ``store.recheck_unmatched`` matches them again."""
     # scoped: a person id is one user's; the caller resolved it with store.row(user)
-    conn.execute("UPDATE phone_calls SET person_id = NULL WHERE person_id = ?", (person_id,))
+    conn.execute("UPDATE phone_calls SET person_id = '' WHERE person_id = ?", (person_id,))
 
 
 def recheck_notifications_of(conn: sqlite3.Connection, person_id: str) -> None:

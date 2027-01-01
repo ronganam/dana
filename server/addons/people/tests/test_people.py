@@ -415,6 +415,67 @@ async def main():
     check("delete: removed and activity left unmatched", detail.get_person(OWNER, tmp["id"]) is None
           and people_store.find_by_phone(OWNER, "0539990000") is not None)  # a new call recreates them (they're a real caller)
 
+    # --- What an edit must not bring back ------------------------------------------------
+    def person(pid):
+        with get_db_connection() as conn:
+            r = people_store.row(conn, OWNER, pid)
+            return people_store.to_api(r, conn) if r else None
+
+    def called(name):
+        with get_db_connection() as conn:
+            return [r["id"] for r in people_store.rows(conn, OWNER) if r["name"] == name]
+
+    add_call("bob-old", "Plumber Bob", "0531110001", 3)
+    add_call("ash-old", "Robin Ash", "0531110002", 3)
+    linking.link_pending(OWNER)
+    people_store.delete_person(OWNER, called("Plumber Bob")[0])
+    ash = called("Robin Ash")[0]
+    people_store.update_person(OWNER, ash, {"phones": []})
+    linking.link_pending(OWNER)
+    check("recheck: a deleted person is not made again by an edit of somebody else",
+          called("Plumber Bob") == [] and person_of("phone_calls", "bob-old") == "")
+    check("recheck: a number taken off somebody stays off, their call stays theirs",
+          person(ash)["phones"] == [] and person_of("phone_calls", "ash-old") == ash, person(ash))
+    pat = people_store.create_person(OWNER, "Pat Pipes", phones=["0531110001"])["id"]
+    linking.link_pending(OWNER)
+    check("recheck: an old call goes to the person who is given its number", person_of("phone_calls", "bob-old") == pat)
+    two = {people_store.create_person(OWNER, "Dan Twin")["id"], people_store.create_person(OWNER, "Dan Twin")["id"]}
+    for i in range(2):
+        add_call(f"twin-{i}", "Dan Twin", None, 2 - i)
+        linking.link_pending(OWNER)
+    check("link: a call from a name two people have, with no number, makes no third", set(called("Dan Twin")) == two
+          and person_of("phone_calls", "twin-0") == "", called("Dan Twin"))
+    add_call("twin-num", "Dan Twin", "0531110003", 0)
+    add_note("n-twin", "Dan Twin", "hi")
+    linking.link_pending(OWNER)
+    check("link: with a number nobody has it is one more; a message under that name stays nobody's",
+          len(called("Dan Twin")) == 3 and person_of("notifications", "n-twin") == "")
+
+    # --- Whom a name means, before anything is written ------------------------------------
+    async def update(**args):
+        return await registry.execute(OWNER, "update_person", args)
+
+    lev = people_store.create_person(OWNER, "Noa Levi")["id"]
+    for name in ("Ron Levi", "Noam Levi"):
+        out = await update(person=name, birthday="1990-05-05")
+        check(f"update_person: {name} is not Noa Levi: nobody is changed or made, and she is offered",
+              out.startswith("Error:") and lev in out and person(lev)["birthday"] == "" and called(name) == [], out)
+    out = await update(person="Ron Levi", birthday="1990-05-05", new=True)
+    check("update_person: somebody new with a similar name is made when told so",
+          out.startswith("Created Ron Levi") and len(called("Ron Levi")) == 1, out)
+    check("update_person: a first name only one person has is them",
+          (await update(person="noa", relation="cousin")).startswith("Updated Noa Levi") and person(lev)["relation"] == "cousin")
+    shalev = people_store.create_person(OWNER, "Noa Shalev")["id"]
+    out = await update(person="Noa", relation="friend")
+    check("update_person: a name two people have names both and changes neither", out.startswith("Error:") and lev in out
+          and shalev in out and person(lev)["relation"] == "cousin" and person(shalev)["relation"] == "", out)
+    out = await registry.execute(OWNER, "link_task_to_person", {"task_id": "t-mom", "person": "Noam Levi"})
+    check("link_task_to_person: nobody near is linked", out.startswith("Error:") and lev in out, out)
+    heb = people_store.create_person(OWNER, "דן רון")["id"]
+    check("update_person: a Hebrew name by its English letters", people_store.only(OWNER, "dn rvn") == heb
+          or people_store.only(OWNER, people_values.translit("דן רון")) == heb)
+    check("resolve: a number nobody has is nobody, though it looks like another's", people_store.resolve(OWNER, "0531110009") is None)
+
     # --- API ------------------------------------------------------------------------
     async with TestClient(TestServer(build_app())) as client:
         r = await client.get("/api/people")
