@@ -244,7 +244,7 @@ A release is a published image: `ghcr.io/ronganam/dana:<version>` (amd64 and arm
 
 1. Merge to `master`. Pushing master runs the tests first: the repository's `.githooks/pre-push` hook (once per clone: `git config core.hooksPath .githooks`), on a clean checkout of the pushed commit, runs `bin/test --changed <remote>` (only the scripts the change touches) when the push changes more than docs under `server/` or `examples/`. `DANA_FULL_TESTS=1 git push …` runs every script (`bin/test --full`), plus the Dockerfile's `test` stage (the suite on the exact image, Python 3.14) when it changes `server/Dockerfile` or `server/requirements.txt` / `requirements.lock`. A failure stops the push; `git push --no-verify` skips it. Android changes are not tested by the hook. It deploys nothing.
 2. Bump the version: `server/VERSION` and the apps' `versionName` / `versionCode` (`android/app/build.gradle.kts`, `android/wear/build.gradle.kts`; `../../android/docs/release.md`), in one commit.
-3. Tag and push: `git tag v<version> && git push origin v<version>`. The release workflow checks the tag equals `server/VERSION` and the apps' `versionName`, publishes the server image as `:<version>` and `:latest`, and makes the GitHub Release with the signed APKs.
+3. Tag and push: `git tag v<version> && git push origin v<version>`. The release workflow checks the tag equals `server/VERSION` and the apps' `versionName`, publishes the server image as `:<version>` (and `:latest` when it is the highest version), and makes the GitHub Release with the signed APKs.
 
 `/api/health` reports the running image's `VERSION`, and the web release digest (`pages_api.web_release()`, the dashboard's and the service worker's `?v=`) follows it, so every release reaches cached clients.
 

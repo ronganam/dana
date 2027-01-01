@@ -1,7 +1,8 @@
 # A release: on a pushed tag v<version> (or by hand for an existing tag).
 #   1. the tag must equal server/VERSION and the versionName of :app and :wear;
 #   2. the server image ghcr.io/<owner>/dana:<version> and :latest (amd64 + arm64, each on a native runner),
-#      and the browser add-on's worker image ghcr.io/<owner>/dana-browser-worker:<version> and :latest;
+#      and the browser add-on's worker image ghcr.io/<owner>/dana-browser-worker:<version> and :latest
+#      (:latest, and GitHub's "latest release", only when the tag is the highest version: not for an older one by hand);
 #   3. the Android release APKs (phone, tablet = kiosk, TV, watch, watch face), signed with
 #      the project key from the repository secrets, built with no site (no server, no defaults);
 #   4. the GitHub Release: the APKs, SHA256SUMS, versions.json (read by servers that offer
@@ -33,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
+      revision: ${{ steps.tag.outputs.revision }}
+      latest: ${{ steps.tag.outputs.latest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +53,13 @@ jobs:
           done
           [ "$status" = 0 ] && echo "version=$version" >> "$GITHUB_OUTPUT"
           exit $status
+      - id: tag
+        name: The tag's commit, and whether it is the highest version
+        run: |
+          highest=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -n 1)
+          [ -n "$highest" ] || { echo "::error::no version tags found"; exit 1; }
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [ "$TAG" = "$highest" ]; then echo "latest=true"; else echo "latest=false"; fi >> "$GITHUB_OUTPUT"
 
   # Each platform on its own native runner (no QEMU: arm64 under emulation took ~15 min),
   # pushed by digest; image-manifest joins them under the version tag and :latest.
@@ -89,7 +99,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.version.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.version.outputs.revision }}
             org.opencontainers.image.licenses=AGPL-3.0-only
           outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=release-${{ steps.name.outputs.pair }}
@@ -125,7 +135,8 @@ jobs:
       - working-directory: ${{ runner.temp }}/digests
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dana"
-          docker buildx imagetools create -t "$image:${{ needs.version.outputs.version }}" -t "$image:latest" \
+          docker buildx imagetools create -t "$image:${{ needs.version.outputs.version }}" \
+            ${{ needs.version.outputs.latest == 'true' && '-t "$image:latest"' || '' }} \
             $(printf "$image@sha256:%s " *)
 
   # The browser add-on's worker (server/addons/browser/worker, docs/browser.md), the same way.
@@ -165,7 +176,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.version.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.version.outputs.revision }}
             org.opencontainers.image.licenses=AGPL-3.0-only
           outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=release-browser-worker-${{ steps.name.outputs.pair }}
@@ -201,7 +212,8 @@ jobs:
       - working-directory: ${{ runner.temp }}/digests
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dana-browser-worker"
-          docker buildx imagetools create -t "$image:${{ needs.version.outputs.version }}" -t "$image:latest" \
+          docker buildx imagetools create -t "$image:${{ needs.version.outputs.version }}" \
+            ${{ needs.version.outputs.latest == 'true' && '-t "$image:latest"' || '' }} \
             $(printf "$image@sha256:%s " *)
 
   android:
@@ -318,7 +330,7 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dana:$VERSION"
           {
-            echo "Server image: \`$image\` (also \`:latest\`). Quick start: \`compose.yaml\` at the repository root."
+            echo "Server image: \`$image\`${{ needs.version.outputs.latest == 'true' && ' (also \`:latest\`)' || '' }}. Quick start: \`compose.yaml\` at the repository root."
             echo
             echo "Browser worker (the browser add-on's sidecar): \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dana-browser-worker:$VERSION\`."
             echo
@@ -339,6 +351,7 @@ jobs:
           tag_name: ${{ env.TAG }}
           name: Dana ${{ needs.version.outputs.version }}
           body_path: notes.md
+          make_latest: ${{ needs.version.outputs.latest }}
           fail_on_unmatched_files: true
           files: |
             release/dana-phone-${{ needs.version.outputs.version }}.apk

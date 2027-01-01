@@ -76,6 +76,7 @@ function stopVoiceRecording() {
 
 async function sendVoiceBlob(blob) {
     const ctx = newRunContext();
+    ctx.onBusy = () => "Say it again once this is done.";
     startThinking(ctx, "Transcribing…");
     flushRender();
 
