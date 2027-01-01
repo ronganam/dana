@@ -277,6 +277,14 @@ async def test_oauth(client: TestClient, base: str) -> None:
     check("two calls at once refresh once (a refresh token may be good for one use) and both get the token",
           got == ["at-rot-2", "at-rot-2"] and len(token_requests) == before + 1, got)
     check("…nobody is asked to reconnect", not store.reconnects(GAL, "hooky"))
+    conn, before = expired(rotating[-1]), len(token_requests)
+    stopped, other = (asyncio.create_task(oauth.access_token(conn, "hookysvc")) for _ in range(2))
+    while len(token_requests) == before:
+        await asyncio.sleep(0.005)
+    stopped.cancel()  # its turn was stopped while the service was already replacing the refresh token
+    got = (await asyncio.gather(stopped, other, return_exceptions=True))[1]
+    check("the caller that refreshes is stopped: the other one still gets the token, from the one refresh",
+          got == f"at-{rotating[-1]}" and len(token_requests) == before + 1 and not store.reconnects(GAL, "hooky"), got)
     try:
         await oauth.access_token(expired("down"), "hookysvc")
         check("a 503 while refreshing raises, without asking to reconnect", False)

@@ -301,7 +301,7 @@ def store_grant(prov: Provider, user: User, grant: Grant) -> bool:
     return True
 
 
-_refreshing: Dict[Tuple[str, str], asyncio.Lock] = {}  # (user id, addon) -> one refresh at a time
+_refreshing: Dict[Tuple[str, str], "asyncio.Task[str]"] = {}  # (user id, addon) -> the refresh under way
 
 
 async def access_token(conn: store.Connection, name: str) -> str:
@@ -319,26 +319,35 @@ async def access_token(conn: store.Connection, name: str) -> str:
     grant = stored(conn)
     if grant is not None and _current(grant):
         return grant.access_token
-    async with _refreshing.setdefault((conn.user.id, conn.addon), asyncio.Lock()):
-        # Read again: another call may have refreshed it, and a refresh token may be good for one use only.
-        now = store.get(conn.user, conn.addon)
-        grant = stored(now) if now is not None else None
-        if grant is None:
-            raise OAuthError(f"The {conn.addon} connection has no {name} sign-in; connect it again.")
-        if _current(grant):
-            return grant.access_token
-        if not grant.refresh_token:
-            store.needs_reconnect(conn.user, conn.addon, f"The {name} sign-in expired; sign in again.")
-            raise OAuthError(f"The {name} sign-in expired and cannot be refreshed; connect it again.")
-        try:
-            fresh = await refresh(prov, grant.refresh_token)
-        except OAuthUnavailable:
-            raise
-        except OAuthError as e:
-            store.needs_reconnect(conn.user, conn.addon, str(e))
-            raise
-        store.update(conn.user, conn.addon, credentials={CREDENTIAL: json.dumps(fresh.to_json())})
-        return fresh.access_token
+    key = (conn.user.id, conn.addon)
+    task = _refreshing.get(key)
+    if task is None or task.done():
+        task = _refreshing[key] = asyncio.create_task(_refresh_stored(conn, prov), name=f"oauth:{conn.addon}")
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())  # heard also when every caller left
+    # A caller that is stopped must not stop it: the service may have replaced the refresh token already.
+    return await asyncio.shield(task)
+
+
+async def _refresh_stored(conn: store.Connection, prov: Provider) -> str:
+    """:func:`access_token`'s refresh: the connection as stored now, its new grant stored."""
+    now = store.get(conn.user, conn.addon)  # the caller's copy may be older than the last refresh
+    grant = stored(now) if now is not None else None
+    if grant is None:
+        raise OAuthError(f"The {conn.addon} connection has no {prov.name} sign-in; connect it again.")
+    if _current(grant):
+        return grant.access_token
+    if not grant.refresh_token:
+        store.needs_reconnect(conn.user, conn.addon, f"The {prov.name} sign-in expired; sign in again.")
+        raise OAuthError(f"The {prov.name} sign-in expired and cannot be refreshed; connect it again.")
+    try:
+        fresh = await refresh(prov, grant.refresh_token)
+    except OAuthUnavailable:
+        raise
+    except OAuthError as e:
+        store.needs_reconnect(conn.user, conn.addon, str(e))
+        raise
+    store.update(conn.user, conn.addon, credentials={CREDENTIAL: json.dumps(fresh.to_json())})
+    return fresh.access_token
 
 
 def _current(grant: Grant) -> bool:
