@@ -174,18 +174,25 @@ class ShoppingStore(
         return try {
             send(op)
         } catch (e: CancellationException) {
-            if (op in _state.value.inflight) enqueue(op)
+            enqueue(op)
             throw e
         }
     }
 
     private suspend fun send(op: ShoppingOp): Outcome =
         sendLock.withLock {
+            // Queued while it waited for its turn ([enqueue]), and maybe sent from there.
+            if (op !in _state.value.inflight) return@withLock if (op in _state.value.queued) Outcome.Queued else Outcome.Sent(null)
             if (_state.value.queued.isNotEmpty()) {
                 enqueue(op)
                 return@withLock Outcome.Queued
             }
-            val (code, text) = withTimeoutOrNull(immediateTimeoutMs) { attempt(op) } ?: (-1 to "")
+            val (code, text) = try {
+                withTimeoutOrNull(immediateTimeoutMs) { attempt(op) } ?: (-1 to "")
+            } catch (e: CancellationException) {
+                enqueue(op)  // before the next one gets its turn
+                throw e
+            }
             when {
                 code in 200..299 -> {
                     val answer = ShoppingJson.answer(text)
@@ -202,7 +209,7 @@ class ShoppingStore(
                     Outcome.Queued
                 }
                 else -> {
-                    change { it.copy(inflight = it.inflight - op) }
+                    change { s -> s.copy(inflight = s.inflight - op, queued = s.queued - op) }
                     onChanged()
                     Outcome.Rejected(code, ShoppingJson.refusal(text))
                 }
@@ -241,8 +248,13 @@ class ShoppingStore(
         -1 to ""
     }
 
+    /** [op] waits for a later flush, after the changes made before it: one still being sent leaves the queue when it lands. */
     private fun enqueue(op: ShoppingOp, retry: Boolean = true) {
-        change { it.copy(inflight = it.inflight - op, queued = it.queued + op) }
+        if (op !in _state.value.inflight) return
+        change { s ->
+            val n = s.inflight.indexOf(op) + 1
+            s.copy(inflight = s.inflight.drop(n), queued = s.queued + s.inflight.take(n))
+        }
         if (retry) scheduleRetry()
         onChanged()
     }
