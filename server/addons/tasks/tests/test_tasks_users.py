@@ -685,6 +685,31 @@ async def test_http(client: TestClient) -> None:
           ts[wt].get("shared_by") == ADMIN.name and all("access" not in t for i, t in ts.items() if i != wt),
           str(ts.get(wt)))
 
+    # A task at a place of whoever made it, in a list shared for editing: the place is checked only when it changes.
+    zone = zones.create(ADMIN, "Studio", 40.5, -74.5)
+    shared = groups.create_group(ADMIN, "Shared errands")
+    sharing.set_level(ADMIN, "task_list", shared, BOB.id, sharing.EDIT)
+    place = {"location": {"location": "Studio", "event": "arrive"}}
+    at_studio = service.create_task(ADMIN, title="Take the keys", group_id=shared, triggers=json.dumps(place))
+
+    async def put(body: Dict[str, Any]) -> int:
+        return (await client.put(f"/api/tasks/{at_studio}", headers=auth(BOB_TOKEN), json=body)).status
+
+    status = await put({"title": "Take both keys", "triggers": place})
+    now_row = service.get_task(ADMIN, at_studio)
+    check("PUT the title with the place it had, not one of Bob's zones → 200, the trigger as it was",
+          status == 200 and now_row["title"] == "Take both keys" and json.loads(now_row["triggers"]) == place, str((status, now_row)))
+    status = await put({"triggers": {"location": {"location": "Moon", "event": "arrive"}}})
+    check("PUT another place Bob does not have → 400, nothing changed",
+          status == 400 and json.loads(service.get_task(ADMIN, at_studio)["triggers"]) == place, str(status))
+    status = await put({"status": "completed"})
+    now_row = service.get_task(ADMIN, at_studio)
+    check("PUT {status} by Bob → done, the trigger as it was",
+          status == 200 and now_row["status"] == "completed" and json.loads(now_row["triggers"]) == place, str((status, now_row)))
+    service.delete_task(ADMIN, at_studio)
+    groups.delete_group(ADMIN, shared)
+    zones.delete(ADMIN, zone.id)
+
 
 async def http_main() -> None:
     async with TestClient(TestServer(build_app())) as client:
