@@ -381,6 +381,7 @@ class Keys:
             return self._by_hash
         self._looked = now
         if self._watch.changed() or generation != self._generation:
+            self._generation = None  # a read that fails is tried again at the next look
             self._by_hash, self._generation = apps.cloud_keys(), generation
         return self._by_hash
 

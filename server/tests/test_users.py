@@ -13,7 +13,7 @@ import sqlite3
 import sys
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("users_test")
@@ -25,7 +25,8 @@ os.environ["API_TOKEN"] = "env-token"
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from core import access, db, users
+from core import access, db, devices, users
+from core.addons import state, store
 from core import auth  # noqa: E402
 from core.auth import SESSION_COOKIE, setup_auth
 from core.db import get_db_connection
@@ -234,6 +235,45 @@ def test_cache():
           users.get(STATE["member"].id).name == "Dana Renamed")
 
 
+def test_failed_reload():
+    """A change was seen, but reading it failed once: the next lookup reads again, never the old copy."""
+    member = STATE["member"]
+    raw = users.issue_token(member.id, "old laptop")[0]
+    device_token, device = devices.create(member, "tablet", "Hall")
+    store.connect(member, "tasks")
+    token_id = device.token_id
+    check("before: the tokens resolve, the add-on is connected", users.by_token(raw) and devices.by_token_id(token_id)
+          and store.is_connected(member, "tasks") and state.is_enabled("tasks"))
+    conn = sqlite3.connect(DATABASE_PATH)  # as bin/dana in another process
+    conn.execute("DELETE FROM user_tokens WHERE user_id = ? AND label = 'old laptop'", (member.id,))
+    conn.execute("DELETE FROM devices WHERE id = ?", (device.id,))
+    conn.execute("DELETE FROM connections WHERE user_id = ? AND addon = 'tasks'", (member.id,))
+    conn.execute("INSERT INTO addon_state (addon, disabled, changed_at) VALUES ('phone', 1, '2026-01-01T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+
+    def no_database():
+        raise sqlite3.OperationalError("disk I/O error")
+
+    for module, look in ((users, lambda: users.by_token(raw)), (devices, lambda: devices.by_token_id(token_id)),
+                         (state, lambda: state.disabled()), (store, lambda: store._current())):
+        with patch.object(module, "connection", no_database):
+            try:
+                look()
+                failed = False
+            except sqlite3.OperationalError:
+                failed = True
+        check(f"{module.__name__}: a read that fails is an error, not the old answer", failed)
+    check("after a failed reload: the revoked token is nobody's", users.by_token(raw) is None)
+    check("after a failed reload: the removed device is gone", devices.by_token_id(token_id) is None)
+    check("after a failed reload: the disabled add-on is disabled", not state.is_enabled("phone"))
+    check("after a failed reload: the connection is gone", not store.is_connected(member, "tasks"))
+    conn = sqlite3.connect(DATABASE_PATH)
+    conn.execute("DELETE FROM addon_state")
+    conn.commit()
+    conn.close()
+
+
 # --- Web auth middleware ------------------------------------------------------------
 
 async def whoami(request: web.Request) -> web.Response:
@@ -341,6 +381,7 @@ test_telegram()
 asyncio.run(test_telegram_middleware())
 test_access()
 test_cache()
+test_failed_reload()
 asyncio.run(test_web_auth())
 test_bootstrap_default_name()
 
