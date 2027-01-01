@@ -72,7 +72,7 @@ DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # a worker thread, next to their own database reads. ``FLEX_HOOKS`` accept either
 # sync or async functions (e.g. ``briefing`` sections that fetch weather, or ``provide``).
 SYNC_HOOKS = ("now_cards", "day_items", "day_past", "glance", "search", "selfcheck", "context", "context_card",
-              "context_block", "demo")
+              "context_block", "demo", "removing_user")
 FLEX_HOOKS = ("briefing", "news", "provide", "widget", "screen")
 # Hooks declared for a key (a card prefix, a section key, a check key, an item
 # type, a context kind): one addon per key and kind across every addon (the
@@ -981,6 +981,13 @@ class Addon:
         if name not in {k.name for k in self.says}:
             raise ValueError(f"{self.name}: @addon.still_true({name!r}): says= declares no such kind")
         return self._hook("still_true", name)
+
+    def removing_user(self, func: F) -> F:
+        """``def f(user) -> Iterable[Path]``: ``user`` is about to be removed from Dana. Name the files and folders this
+        addon keeps for them in the data directory (a folder's name must hold their id): deleted once their rows are
+        gone. Only what is theirs alone, never a file someone else still uses. Rows need nothing (``ON DELETE
+        CASCADE``); clear here what points at theirs from others'. Asked of every addon, also one turned off."""
+        return self._hook("removing_user")(func)
 
     def now_action(self, prefix: str) -> Callable[[F], F]:
         """``async def f(user, ref, action, args, now) -> dict``: acting on this

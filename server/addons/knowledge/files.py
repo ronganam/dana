@@ -237,6 +237,15 @@ def delete_file(user: User, entry_id: str, file_id: str) -> bool:
     return True
 
 
+def of_user(user: User) -> List[Path]:
+    """The files on the entries that go when ``user`` is removed from Dana: their own, and every one in their projects."""
+    with connection() as conn:
+        # scoped: the user's own entries and those in their projects (GOES_WITH_USER)
+        rows = conn.execute("SELECT f.stored FROM entry_files f JOIN entries e ON e.id = f.entry_id "
+                            f"WHERE {entries.GOES_WITH_USER}", (user.id, user.id)).fetchall()
+    return [_dir() / r["stored"] for r in rows if r["stored"]]
+
+
 def forget_entries(conn: Any, entry_ids: List[str]) -> None:
     """Remove the files of entries about to be deleted (rows and disk), inside the caller's transaction."""
     if not entry_ids:

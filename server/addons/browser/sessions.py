@@ -8,6 +8,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 
 from core import clock, user_locale, users
@@ -290,13 +291,26 @@ async def adopt() -> int:
 def after_change(user: User) -> None:
     """The addon was connected, changed or turned off for ``user``: turned off closes their
     sessions and deletes their profiles."""
-    if addon_store.get(user, ADDON) is not None:
-        return
+    if addon_store.get(user, ADDON) is None:
+        _forget(user)
 
+
+@addon.removing_user
+def profiles_of_user(user: User) -> List[Path]:
+    """The folder of the user's profiles (the sites they are signed in to); an open browser is closed first, which
+    may write to it once more."""
+    if for_user(user):
+        _forget(user)
+    return [store.user_dir(user)]
+
+
+def _forget(user: User) -> None:
     async def forget() -> None:
-        for s in for_user(user):
-            await close(user, s.id, "The browser was turned off")
-        store.forget_user(user)
+        try:
+            for s in for_user(user):
+                await close(user, s.id, "The browser was turned off")
+        finally:
+            store.forget_user(user)
 
     try:
         asyncio.get_running_loop().create_task(forget())

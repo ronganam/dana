@@ -64,6 +64,7 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("screen_action", (), "screen"),
     ("webhook", ("webhook",), ""),
     ("telegram_button", (), ""),
+    ("removing_user", (), ""),
 )
 # Manifest fields that take a function, and the example of each.
 CALLBACKS: Tuple[Tuple[str, str], ...] = (

@@ -1256,6 +1256,13 @@ sent with `notify.telegram_send`) was pressed by `user`, who has the
 addon active; it runs as them. Check that `key` is theirs before
 acting, and answer the press (`press.answer`). One per addon.
 
+### `@addon.removing_user`
+
+`def f(user) -> Iterable[Path]`: `user` is about to be removed from Dana. Name the files and folders this
+addon keeps for them in the data directory (a folder's name must hold their id): deleted once their rows are
+gone. Only what is theirs alone, never a file someone else still uses. Rows need nothing (``ON DELETE
+CASCADE``); clear here what points at theirs from others'. Asked of every addon, also one turned off.
+
 ## What hooks get and return
 
 From `core.addons` (`core/addons/hooks.py`); `to_json()` gives the payload clients read.

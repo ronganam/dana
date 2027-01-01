@@ -41,14 +41,13 @@ import json
 import logging
 import os
 import secrets
-import shutil
 import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from core import access, paths, user_rows
+from core import access, user_rows
 from core.db import ChangeWatch, connection
 
 logger = logging.getLogger(__name__)
@@ -471,8 +470,8 @@ def _admin_count() -> int:
 def remove(user_id: str) -> None:
     """Delete a user and, through the database's cascades, everything they
     own (sessions, addons, tasks, calls, … ; ``bin/dana users remove``
-    says what first), their ``system_marks``, their app icons folder and their history (core/model_history.py). Usage rows are kept
-    (server cost history).
+    says what first), their files (core/user_files.py), the shares of their items, their ``system_marks`` and their
+    history (core/model_history.py). Usage rows are kept (server cost history).
 
     Raises:
         LookupError: no such user.
@@ -483,6 +482,9 @@ def remove(user_id: str) -> None:
         raise LookupError(f"No user {user_id!r}")
     if user.is_admin and _admin_count() <= 1:
         raise ValueError(f"{user.name} is the last admin and cannot be removed.")
+    from core import model_history, user_files  # (they import this module)
+    from core.addons import sharing
+    files = user_files.of(user)
     try:
         with connection() as conn:
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
@@ -491,8 +493,8 @@ def remove(user_id: str) -> None:
             conn.commit()
     finally:
         invalidate()
-    shutil.rmtree(paths.APP_ICONS_DIR / user_id, ignore_errors=True)
-    from core import model_history  # (imports core.clock, which imports this module)
+    user_files.delete(user, files)
+    sharing.forget_gone()
     model_history.forget_later(user_id)
 
 

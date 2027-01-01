@@ -341,6 +341,12 @@ def update_project(user: User, project_id: str, *, title: Optional[str] = None, 
         return _payload(row)
 
 
+def owned_ids(user: User) -> List[str]:
+    """The ids of the projects ``user`` owns."""
+    with connection() as conn:
+        return [r["id"] for r in conn.execute("SELECT id FROM projects WHERE user_id = ?", (user.id,))]
+
+
 def delete_project(user: User, project_id: str) -> bool:
     """Delete a project ``user`` owns along with its entries, end its shares
     and emit ``knowledge.project.deleted`` (``project_id``): the tasks addon

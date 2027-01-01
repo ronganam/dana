@@ -22,7 +22,7 @@ import os
 import signal
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import authorship, budget, llm, outbound, paths, users
 from core.db import connection
@@ -355,6 +355,18 @@ def start_processing(entry_id: str, url: str, requester: User) -> "asyncio.Task[
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return task
+
+
+def of_user(user: User) -> List[Path]:
+    """The media files of the entries that go when ``user`` is removed from Dana, but one an entry that stays names too."""
+    from addons.knowledge import entries  # entries → media
+    with connection() as conn:
+        rows = conn.execute(f"SELECT DISTINCT e.media_path FROM entries e WHERE e.media_path LIKE ? AND {entries.GOES_WITH_USER} "
+                            "AND NOT EXISTS (SELECT 1 FROM entries o LEFT JOIN projects p ON p.id = o.project_id "
+                            "WHERE o.media_path = e.media_path AND o.user_id != ? AND COALESCE(p.user_id, '') != ?)",
+                            (URL_PREFIX + "%", user.id, user.id, user.id, user.id)).fetchall()
+    names = [r["media_path"][len(URL_PREFIX):] for r in rows]
+    return [Path(MEDIA_DIR) / name for name in names if name and name == os.path.basename(name)]
 
 
 def file_for(visible_where: str, args: list, name: str) -> Optional[Path]:

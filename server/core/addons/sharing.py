@@ -255,6 +255,17 @@ def set_level(owner: User, type_name: str, item_id: str, user_id: str, level: st
     return before
 
 
+def forget_gone() -> None:
+    """Drop the grants of items that no longer exist (their owner was removed from Dana)."""
+    with connection() as conn:
+        # scoped: every shared item, only to drop the grants of those without an owner
+        rows = conn.execute("SELECT DISTINCT item_type, item_id FROM item_access").fetchall()
+    for row in rows:
+        t = _types.get(row["item_type"])
+        if t is not None and t.owner_of(row["item_id"]) is None:
+            forget(t.name, row["item_id"])
+
+
 def forget(type_name: str, item_id: str) -> None:
     """Drop every grant of an item (its service calls this when it deletes the item)."""
     item_type(type_name)
