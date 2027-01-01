@@ -12,6 +12,7 @@
 Every route is the caller's own.
 """
 
+import asyncio
 from typing import Any, Dict
 
 from aiohttp import web
@@ -57,9 +58,10 @@ async def subscribe_api(request: web.Request) -> web.Response:
     user = request_user(request)
     body = await _json(request)
     try:
-        out = webpush.subscribe(user, body.get("subscription"), origin=public_url.base_url(request),
-                                browser=devices.browser_name(request.headers.get("User-Agent", "")),
-                                token_id=request_token_id(request))
+        out = await asyncio.to_thread(webpush.subscribe, user, body.get("subscription"),
+                                      origin=public_url.base_url(request),
+                                      browser=devices.browser_name(request.headers.get("User-Agent", "")),
+                                      token_id=request_token_id(request))
     except webpush.Refused as e:
         return web.json_response({"error": "invalid_subscription", "message": str(e)}, status=400)
     return web.json_response(out)

@@ -14,10 +14,13 @@ import json
 import logging
 import os
 import re
+import socket
 import sqlite3
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("devices_test")
@@ -491,6 +494,26 @@ async def test_browser_pushes(client: TestClient, S: Dict[str, Any]) -> None:
           and followup.redeem(pushed) is None, webpush.subscriptions(gal))
     check("revoke: another user's browser is untouched", [s["id"] for s in webpush.subscriptions(maya)] == [maya_sub])
     devices.remove(kept)
+
+    # Where the endpoint's name leads is looked up away from the event loop: a slow DNS holds nobody up.
+    real, lookups = socket.getaddrinfo, {}
+
+    def lookup(host: Any, *args: Any, **kw: Any) -> Any:
+        if not str(host).endswith(".example.com"):
+            return real(host, *args, **kw)
+        lookups[host] = threading.current_thread() is threading.main_thread()
+        address = "10.0.0.7" if host == "inside.example.com" else "93.184.216.34"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))]
+
+    point = webpush._point(webpush.ec.generate_private_key(webpush.ec.SECP256R1()).public_key())
+    keys = {"p256dh": webpush.b64u(point), "auth": webpush.b64u(b"0123456789abcdef")}
+    with patch.object(socket, "getaddrinfo", new=lookup):
+        statuses = [(await client.post("/api/notify/webpush", headers=bearer(S["gal_token"]), json={
+            "subscription": {"endpoint": f"https://{host}/x", "keys": keys}})).status
+            for host in ("push.example.com", "inside.example.com")]
+    check("subscribe: a host that leads to the server's own network is refused (400)", statuses == [200, 400], statuses)
+    check("subscribe: the host is never looked up on the event loop",
+          lookups == {"push.example.com": False, "inside.example.com": False}, lookups)
 
 
 async def test_login_with_code(client: TestClient, S: Dict[str, Any]) -> None:

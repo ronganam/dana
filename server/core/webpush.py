@@ -213,8 +213,8 @@ _INTERNAL_SUFFIXES = (".local", ".localhost", ".internal", ".lan", ".home", ".ar
 _NUMERIC_LABEL = re.compile(r"^(0x[0-9a-f]+|[0-9]+)$")
 
 
-def _check_public_host(host: str, port: int, *, require_resolve: bool) -> None:
-    """Refuse private, loopback, link-local, non-canonical IP, or internal hostnames."""
+def _check_public_host(host: str) -> None:
+    """Refuse private, loopback, link-local, non-canonical IP, or internal hostnames (by the name alone)."""
     h = host.lower().rstrip(".")
     if not h or "." not in h or h == "localhost" or h.endswith(_INTERNAL_SUFFIXES):
         raise Refused("The endpoint must be a public https host.")
@@ -226,23 +226,23 @@ def _check_public_host(host: str, port: int, *, require_resolve: bool) -> None:
     else:
         if not ip.is_global:
             raise Refused("The endpoint must be a public https host.")
-        return
+
+
+def _check_resolves_public(endpoint: str) -> None:
+    """Refuse a host whose address is the server's own network's (one that does not resolve now is checked again
+    at each push). Waits for the lookup: never on the event loop."""
+    parts = urlsplit(endpoint)
     try:
-        infos = socket.getaddrinfo(h, port, type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(parts.hostname or "", parts.port or 443, type=socket.SOCK_STREAM)
     except OSError:
-        if require_resolve:
-            raise Refused("The endpoint host could not be resolved.") from None
         return
-    if not infos and require_resolve:
-        raise Refused("The endpoint host could not be resolved.")
-    for info in infos:
-        addr = info[4][0]
-        if not ipaddress.ip_address(addr).is_global:
-            raise Refused("The endpoint resolves to a non-public address.")
+    if any(not ipaddress.ip_address(info[4][0]).is_global for info in infos):
+        raise Refused("The endpoint resolves to a non-public address.")
 
 
 def check_endpoint(endpoint: Any) -> str:
-    """The endpoint cleaned, if the server may POST to it (https, a public host, no credentials, not too long).
+    """The endpoint cleaned, if it may be one (https, a public host's name, no credentials, not too long); where the
+    name leads is looked up apart.
 
     Raises:
         Refused: why.
@@ -252,7 +252,7 @@ def check_endpoint(endpoint: Any) -> str:
         raise Refused("The endpoint is missing or not a URL.")
     try:
         parts = urlsplit(endpoint)
-        port = parts.port
+        parts.port
     except ValueError:
         raise Refused("The endpoint is not a valid URL.") from None
     if parts.scheme != "https" and not (parts.scheme == "http" and _insecure_dev()):
@@ -260,7 +260,7 @@ def check_endpoint(endpoint: Any) -> str:
     if not parts.hostname or parts.username is not None or parts.password is not None:
         raise Refused("The endpoint has no host, or carries a user name or password.")
     if not _insecure_dev():
-        _check_public_host(parts.hostname, port or 443, require_resolve=False)
+        _check_public_host(parts.hostname)
     return endpoint
 
 
@@ -279,6 +279,7 @@ def subscribe(user: User, subscription: Any, origin: str = "", browser: str = ""
               token_id: Optional[str] = None) -> Dict[str, Any]:
     """Store ``subscription`` (``PushSubscription.toJSON()``: ``{endpoint, keys: {p256dh, auth}}``) for ``user``,
     until the stored token ``token_id`` the browser signed in with is gone (None: it used no stored token).
+    Looks the endpoint's host up: call it in a thread.
 
     Raises:
         Refused: an endpoint or keys the server will not use.
@@ -286,6 +287,8 @@ def subscribe(user: User, subscription: Any, origin: str = "", browser: str = ""
     if not isinstance(subscription, dict) or not isinstance(subscription.get("keys"), dict):
         raise Refused("Send the browser's subscription: {endpoint, keys: {p256dh, auth}}.")
     endpoint = check_endpoint(subscription.get("endpoint"))
+    if not _insecure_dev():
+        _check_resolves_public(endpoint)
     p256dh, auth = _check_keys(subscription["keys"].get("p256dh"), subscription["keys"].get("auth"))
     sub_id = uuid.uuid4().hex[:16]
     with connection() as conn:
