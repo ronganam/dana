@@ -204,6 +204,7 @@ async def test_webhooks(client: TestClient) -> None:
 # --- OAuth ---------------------------------------------------------------------------------
 
 token_requests: List[Dict[str, str]] = []
+rotating = ["rot-1"]
 
 
 async def fake_token(request: web.Request) -> web.Response:
@@ -214,6 +215,12 @@ async def fake_token(request: web.Request) -> web.Response:
             return web.json_response({"error": "invalid_grant"}, status=400)
         return web.json_response({"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3600,
                                   "scope": "read write"})
+    if form.get("refresh_token") == "down":
+        return web.json_response({"error": "temporarily_unavailable"}, status=503)
+    if form.get("refresh_token") == rotating[-1]:  # a service that replaces the refresh token at each use
+        rotating.append(f"rot-{len(rotating) + 1}")
+        await asyncio.sleep(0.05)
+        return web.json_response({"access_token": f"at-{rotating[-1]}", "refresh_token": rotating[-1], "expires_in": 3600})
     if form.get("grant_type") == "refresh_token" and form.get("refresh_token") == "rt-1":
         return web.json_response({"access_token": "at-2", "expires_in": 3600})
     return web.json_response({"error": "invalid_grant"}, status=400)
@@ -257,6 +264,25 @@ async def test_oauth(client: TestClient, base: str) -> None:
     conn = store.require(GAL, "hooky")
     check("an expiring one is refreshed (and kept the refresh token)", await oauth.access_token(conn, "hookysvc") == "at-2"
           and oauth.stored(store.require(GAL, "hooky")).refresh_token == "rt-1")
+
+    def expired(refresh_token: str) -> Any:
+        store.update(GAL, "hooky", credentials={oauth.CREDENTIAL: json.dumps(
+            {"access_token": "x", "refresh_token": refresh_token, "expires_at": time.time()})})
+        return store.require(GAL, "hooky")
+
+    conn = expired("rot-1")
+    before = len(token_requests)
+    got = await asyncio.gather(oauth.access_token(conn, "hookysvc"), oauth.access_token(conn, "hookysvc"),
+                               return_exceptions=True)
+    check("two calls at once refresh once (a refresh token may be good for one use) and both get the token",
+          got == ["at-rot-2", "at-rot-2"] and len(token_requests) == before + 1, got)
+    check("…nobody is asked to reconnect", not store.reconnects(GAL, "hooky"))
+    try:
+        await oauth.access_token(expired("down"), "hookysvc")
+        check("a 503 while refreshing raises, without asking to reconnect", False)
+    except oauth.OAuthError:
+        check("a 503 while refreshing raises, without asking to reconnect", not store.reconnects(GAL, "hooky"),
+              store.reconnects(GAL, "hooky"))
     store.update(GAL, "hooky", credentials={oauth.CREDENTIAL: json.dumps({"access_token": "x", "refresh_token": "bad",
                                                                           "expires_at": time.time()})})
     try:

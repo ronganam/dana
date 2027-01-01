@@ -28,6 +28,7 @@ sign-in's ``/api/google/*``). ``await access_token(conn, name)`` gives a tool
 a current access token, refreshing (and storing) it when it is about to expire.
 """
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -78,6 +79,11 @@ class Grant:
 
 class OAuthError(Exception):
     """The service refused (the message names no secret)."""
+
+
+class OAuthUnavailable(OAuthError):
+    """The service could not be reached or could not answer now (a timeout, HTTP 429 or 5xx): worth a
+    retry, and no reason to sign in again."""
 
 
 # The scopes to ask a user for (a list, or a function of the user).
@@ -224,7 +230,9 @@ async def _post_token(prov: Provider, data: Dict[str, str]) -> Grant:
         async with httpx.AsyncClient(timeout=TOKEN_TIMEOUT_SECONDS) as client:
             resp = await client.post(prov.token_url, data=form, headers={"Accept": "application/json"})
     except httpx.HTTPError as e:
-        raise OAuthError(f"Could not reach {prov.name}'s token endpoint ({type(e).__name__}).") from None
+        raise OAuthUnavailable(f"Could not reach {prov.name}'s token endpoint ({type(e).__name__}).") from None
+    if resp.status_code == 429 or resp.status_code >= 500:
+        raise OAuthUnavailable(f"{prov.name}'s token endpoint could not answer (HTTP {resp.status_code}).")
     try:
         body = resp.json()
     except ValueError:
@@ -246,7 +254,7 @@ async def exchange(prov: Provider, code: str, pending: _Pending) -> Grant:
     """Turn the ``code`` the service sent to the callback into a :class:`Grant`.
 
     Raises:
-        OAuthError: the service refused the code.
+        OAuthError: the service refused the code (:class:`OAuthUnavailable`: it could not answer).
     """
     data = {"grant_type": "authorization_code", "code": code, "redirect_uri": pending.redirect_uri}
     if pending.verifier:
@@ -259,7 +267,7 @@ async def refresh(prov: Provider, refresh_token: str) -> Grant:
     refresh token when the service sends none).
 
     Raises:
-        OAuthError: the service refused it (revoked, expired).
+        OAuthError: the service refused it (revoked, expired; :class:`OAuthUnavailable`: it could not answer).
     """
     grant = await _post_token(prov, {"grant_type": "refresh_token", "refresh_token": refresh_token})
     if not grant.refresh_token:
@@ -293,31 +301,48 @@ def store_grant(prov: Provider, user: User, grant: Grant) -> bool:
     return True
 
 
+_refreshing: Dict[Tuple[str, str], asyncio.Lock] = {}  # (user id, addon) -> one refresh at a time
+
+
 async def access_token(conn: store.Connection, name: str) -> str:
     """A current access token of ``conn`` signed in at provider ``name``,
     refreshed (and stored again) when it expires within
-    :data:`REFRESH_MARGIN_SECONDS`. When the service refuses the refresh, the
-    connection is marked for reconnecting (``store.needs_reconnect``).
+    :data:`REFRESH_MARGIN_SECONDS`; calls at the same time share one refresh.
+    When the service refuses the refresh, the connection is marked for
+    reconnecting (``store.needs_reconnect``); not when it could not answer.
 
     Raises:
-        OAuthError: no stored sign-in, or the refresh was refused.
+        OAuthError: no stored sign-in, or the refresh was refused
+            (:class:`OAuthUnavailable`: the service could not answer now).
     """
     prov = provider(name)
     grant = stored(conn)
-    if grant is None:
-        raise OAuthError(f"The {conn.addon} connection has no {name} sign-in; connect it again.")
-    if grant.expires_at == 0 or grant.expires_at - time.time() > REFRESH_MARGIN_SECONDS:
+    if grant is not None and _current(grant):
         return grant.access_token
-    if not grant.refresh_token:
-        store.needs_reconnect(conn.user, conn.addon, f"The {name} sign-in expired; sign in again.")
-        raise OAuthError(f"The {name} sign-in expired and cannot be refreshed; connect it again.")
-    try:
-        fresh = await refresh(prov, grant.refresh_token)
-    except OAuthError as e:
-        store.needs_reconnect(conn.user, conn.addon, str(e))
-        raise
-    store.update(conn.user, conn.addon, credentials={CREDENTIAL: json.dumps(fresh.to_json())})
-    return fresh.access_token
+    async with _refreshing.setdefault((conn.user.id, conn.addon), asyncio.Lock()):
+        # Read again: another call may have refreshed it, and a refresh token may be good for one use only.
+        now = store.get(conn.user, conn.addon)
+        grant = stored(now) if now is not None else None
+        if grant is None:
+            raise OAuthError(f"The {conn.addon} connection has no {name} sign-in; connect it again.")
+        if _current(grant):
+            return grant.access_token
+        if not grant.refresh_token:
+            store.needs_reconnect(conn.user, conn.addon, f"The {name} sign-in expired; sign in again.")
+            raise OAuthError(f"The {name} sign-in expired and cannot be refreshed; connect it again.")
+        try:
+            fresh = await refresh(prov, grant.refresh_token)
+        except OAuthUnavailable:
+            raise
+        except OAuthError as e:
+            store.needs_reconnect(conn.user, conn.addon, str(e))
+            raise
+        store.update(conn.user, conn.addon, credentials={CREDENTIAL: json.dumps(fresh.to_json())})
+        return fresh.access_token
+
+
+def _current(grant: Grant) -> bool:
+    return grant.expires_at == 0 or grant.expires_at - time.time() > REFRESH_MARGIN_SECONDS
 
 
 # --- Routes -------------------------------------------------------------------------------
