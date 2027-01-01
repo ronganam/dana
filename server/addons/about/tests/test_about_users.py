@@ -501,7 +501,7 @@ async def test_learner() -> None:
     first, second = order[0], order[1]
     LEARN_REPLY["fail_for"] = first
     LEARN_REPLY["reply"] = {
-        ADMIN.id: {"add": [{"text": "Dalia is Robin's neighbour who waters the plants", "section": "people", "from": "chat-1"}],
+        ADMIN.id: {"add": [{"text": "Dalia is Robin's neighbour who waters the plants", "section": "people", "from": "chat-2"}],
                    "update": []},
         BOB.id: {"add": [{"text": "Noa is Bob's sister, lives in Haifa", "section": "people", "from": "chat-1"}],
                  "update": []},

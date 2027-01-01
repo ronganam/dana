@@ -416,12 +416,14 @@ def build_learn_prompt(user: User, items: List[Dict[str, Any]], known_facts: Lis
     )
 
 
-def _needs_ok(src: Optional[Dict[str, Any]], confidence: str, about: str) -> bool:
+def _needs_ok(src: Optional[Dict[str, Any]], items: List[Dict[str, Any]], confidence: str, about: str) -> bool:
     """A learned fact waits for the user's OK: a guess, or from other people's
-    words unless certain and about the user themselves."""
+    words unless certain and about the user themselves. One whose source the model
+    named wrongly (no ``src``) is from others when any of the pass's ``items`` is."""
     if confidence == "low":
         return True
-    return bool(src and src.get("by_others")) and not (confidence == "high" and about == "owner")
+    by_others = any(it.get("by_others") for it in ([src] if src else items))
+    return by_others and not (confidence == "high" and about == "owner")
 
 
 def apply_learned(user: User, result: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, List[str]]:
@@ -442,7 +444,7 @@ def apply_learned(user: User, result: Dict[str, Any], items: List[Dict[str, Any]
         if (not f or f["status"] != "active" or not is_learned(f["source_kind"]) or not text
                 or len(text) > FACT_MAX_CHARS or looks_sensitive(text) or facts.is_forgotten(user, text)
                 or normalize(text) == normalize(f["text"])
-                or _needs_ok(src, str(u.get("confidence") or ""), "owner")):
+                or _needs_ok(src, items, str(u.get("confidence") or ""), "owner")):
             skipped.append(text or str(u.get("id")))
             continue
         try:
@@ -465,7 +467,7 @@ def apply_learned(user: User, result: Dict[str, Any], items: List[Dict[str, Any]
         where = {"source_kind": kind, "source_ref": src["source_ref"] if src else None,
                  "source_label": src["label"] if src else None}
         try:
-            if _needs_ok(src, str(a.get("confidence") or ""), str(a.get("about") or "")):
+            if _needs_ok(src, items, str(a.get("confidence") or ""), str(a.get("about") or "")):
                 fact = facts.propose_fact(user, text, a.get("section"), **where)
                 if fact:
                     proposed.append(fact["id"])
