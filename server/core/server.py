@@ -32,7 +32,8 @@ from aiohttp import web
 from aiohttp.web_urldispatcher import AbstractResource, DynamicResource, PlainResource, StaticResource
 
 from core import (actions_api, addons_api, app_updates, assistant_api, backups, backups_api, briefing, briefing_api,
-                  dashboard_api, debug_api, demo_api, devices_api, events, followup_api, household_api, kept_api, live, live_api,
+                  dashboard_api, debug_api, demo_api, devices_api, events, followup_api, household_api, kept_api, lifecycle,
+                  live, live_api,
                   llm_api, now_api, notify_api, pages_api, profile_api, screens_api,
                   sessions_api, setup_api, shade, shade_api, speak_api, sharing_api, signals_api, usage,
                   usage_api, users, wake, wizard_api,
@@ -206,7 +207,7 @@ async def start_webhook_listener(port: int = 8080, host: str = "0.0.0.0") -> web
     app.on_cleanup.append(events.stop)
     app.on_cleanup.append(_flush_connector)
 
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(app, shutdown_timeout=lifecycle.SHUTDOWN_SECONDS)
     await runner.setup()
     
     site = web.TCPSite(runner, host, port)

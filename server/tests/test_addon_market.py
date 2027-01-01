@@ -18,10 +18,12 @@ import asyncio
 import io
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -189,7 +191,7 @@ from aiohttp import ClientSession, web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from yarl import URL  # noqa: E402
 
-from core import db, events, lifecycle, server, users  # noqa: E402
+from core import db, devices, events, lifecycle, server, users  # noqa: E402
 
 db.migrate()
 users.bootstrap()
@@ -681,8 +683,29 @@ async def test_start_listener() -> None:
             check("start: the server main.py starts answers", r.status == 200, r.status)
         check("start: the addons' background work is stopped on cleanup",
               scheduler.stop in runner.app.on_cleanup)
+        token, _ = devices.create(users.first_admin(), "tablet", "Hall")
+        async with ClientSession(headers={"Authorization": f"Bearer {token}"}) as s, \
+                s.get(f"http://127.0.0.1:{port}/api/dashboard/events") as r:
+            await r.content.readline()
+            started = time.monotonic()
+            await runner.cleanup()
+            took = time.monotonic() - started
+        check("stop: an open dashboard holds it for seconds, within the 10 s Docker gives a stop", r.status == 200 and took < 8,
+              f"{took:.1f} s")
     finally:
         await runner.cleanup()
+
+
+async def test_sigterm() -> None:
+    """SIGTERM ends the wait main.py serves in, so its clean-up runs (as PID 1 of a container it was ignored)."""
+    lifecycle._event, lifecycle._requested = None, False
+    lifecycle.stop_on_sigterm()
+    waiting = asyncio.create_task(lifecycle.wait_for_restart())
+    await asyncio.sleep(0)
+    os.kill(os.getpid(), signal.SIGTERM)
+    await asyncio.wait_for(waiting, 5)
+    check("stop: SIGTERM ends the wait, and no restart was asked for", not lifecycle.restart_requested())
+    asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
 
 
 async def main() -> None:
@@ -700,6 +723,7 @@ async def main() -> None:
         test_worker_image()
         await test_restart(c)
     await test_start_listener()
+    await test_sigterm()
 
 
 asyncio.run(main())

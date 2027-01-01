@@ -288,7 +288,7 @@ An addon that declares `worker=Worker(port, url_env, image)` (`core/addons/hooks
 
 ### Restarting
 
-Installing, updating or removing an addon (the web Addons page, `/api/addons/install`, `/api/addons/<name>/remove`) changes files on disk; the server loads addons only at start. `POST /api/server/restart` (admins: `manage_server`; the page's Restart button) makes `main.py` stop the bot and the web server and exit with status 0 (`core/lifecycle.py`); the **supervisor starts it again**: Docker's `restart: unless-stopped` (`compose.yaml`), Kubernetes' default `restartPolicy: Always`. Run by hand (`python main.py`) it just exits. Disabling or enabling an addon on the server needs no restart (`../docs/addons.md`).
+Installing, updating or removing an addon (the web Addons page, `/api/addons/install`, `/api/addons/<name>/remove`) changes files on disk; the server loads addons only at start. `POST /api/server/restart` (admins: `manage_server`; the page's Restart button) makes `main.py` stop the bot and the web server and exit with status 0 (`core/lifecycle.py`); the **supervisor starts it again**: Docker's `restart: unless-stopped` (`compose.yaml`), Kubernetes' default `restartPolicy: Always`. Run by hand (`python main.py`) it just exits. SIGTERM (`docker compose stop`, a pod's end) stops it the same way, with or without the Telegram bot. An open event stream (a dashboard on a wall) holds a stop for about 4 seconds and is then cut; the page connects again by itself. Disabling or enabling an addon on the server needs no restart (`../docs/addons.md`).
 
 ## App updates
 
