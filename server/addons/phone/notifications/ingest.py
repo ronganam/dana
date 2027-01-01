@@ -131,7 +131,9 @@ def _last_same(conn: sqlite3.Connection, user: User, n: Dict[str, Any]) -> Optio
 def _happened_again(n: Dict[str, Any], last: sqlite3.Row, removed: List[Dict[str, Any]]) -> bool:
     """Whether ``n``, no chat's, tells of a new event (a second missed call) in the words of ``last``: it was posted
     after that one was closed, in Dana or by a removal of this batch. While ``last`` is active, it is the same one
-    posted again."""
+    posted again. Posted no later than ``last`` it is that one too, whatever the phone's clock says beside the server's."""
+    if _when(n["posted_at"]) <= _when(last["posted_at"]):
+        return False
     if last["status"] != "active":
         closed = [(last["removed_reason"], _when(last["removed_at"]))] if last["removed_at"] else []
     else:
@@ -173,7 +175,8 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
                 n["content_hash"] = _with_time(n)
             same_hash = "SELECT id, device_key, status FROM notifications WHERE content_hash = ? AND user_id = ?"
             existing = conn.execute(same_hash, (n["content_hash"], user.id)).fetchone()
-            last = _last_same(conn, user, n) if existing and not n["sender"] else None
+            # By its words, also when none has the hash: the first row with them may be purged, a later one's has its time.
+            last = None if n["sender"] else _last_same(conn, user, n)
             if last and _happened_again(n, last, gone):
                 n["content_hash"] = _with_time(n)
                 existing = conn.execute(same_hash, (n["content_hash"], user.id)).fetchone()

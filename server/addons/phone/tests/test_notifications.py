@@ -310,6 +310,28 @@ def test_told_again() -> None:
     got = sync([call("f2", 11, "Noa")]), sync([call("f3", 40, "Noa")])
     check("again: closed by its app: only some minutes later", got == ((0, 1, []), (1, 0, [])), got)
 
+    def dose(key, days_ago):
+        return {**note(key, "Take your vitamins", title="Daily", package="com.example.dialer"),
+                "posted_at": int((clock.now() - datetime.timedelta(days=days_ago)).timestamp() * 1000)}
+
+    sync([dose("v1", 31)])
+    shade.set_status(OWNER, [row_by_key("v1")["id"]], "dismissed")
+    with get_db_connection() as conn:
+        conn.execute("UPDATE notifications SET removed_at = ? WHERE device_key = 'v1'", (values.posted_iso(dose("v1", 30.9)["posted_at"]),))
+        conn.commit()
+    second = dose("v2", 1)
+    sync([second])
+    retention.purge_old(OWNER)
+    got = sync([second], active=["v2"]), sync([dose("v2", 0.5)], active=["v2"])
+    check("again: the shade sent once more after the first with these words was purged is none", got == ((0, 1, []),) * 2, got)
+    shade.set_status(OWNER, [row_by_key("v2")["id"]], "dismissed")
+    got = sync([second], active=["v2"])
+    check("again: and one dismissed in Dana stays so, and leaves the phone", got == (0, 1, ["v2"]), got)
+    sync([call("c1", 30, "Robin")])
+    dismiss("c1", 29)
+    got = sync([call("c1", 30, "Robin")], active=["c1"])
+    check("again: dismissed before it was posted, by a phone whose clock is ahead: the same entry", got == (0, 1, ["c1"]), got)
+
     def alarm(text, minutes):
         return {**note("a", text, title="Alarm", package="com.example.alarm"), "posted_at": at(minutes)}
 
