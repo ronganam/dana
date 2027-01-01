@@ -266,6 +266,8 @@ async def view(request: web.Request) -> web.StreamResponse:
     try:
         upstream = await worker.view(s.id)
     except worker.WorkerError as e:
+        if e.code == "not_found":
+            await sessions.close(user, s.id, "The browser stopped", gone=True)
         return _worker_error(e)
     ws = web.WebSocketResponse(heartbeat=30, max_msg_size=MAX_INPUT)
     await ws.prepare(request)
