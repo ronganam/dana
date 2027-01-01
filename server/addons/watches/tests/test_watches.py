@@ -364,8 +364,18 @@ def test_spec() -> None:
     while expected.weekday() not in {(first + i) % 7 for i in range(5)}:
         expected += dt.timedelta(days=1)
     check("every weekdays: the five days from the week's first day", nxt == expected, (nxt, first))
-    check("every monthly clamps to the month's last day",
-          S.step(dt.datetime(2027, 1, 31, 8, 0, tzinfo=tz), "monthly") == dt.datetime(2027, 2, 28, 8, 0, tzinfo=tz))
+    def monthly(first: str, until: dt.datetime, tid: str = "a") -> List[str]:
+        sp = {"triggers": [{"id": "a", "kind": "time", "at": first, "every": "monthly"},
+                           {"id": "b", "kind": "time", "relative_to": "a", "offset_minutes": -60}]}
+        return [(S.fmt(o) or "")[:16] for o in S.occurrences(sp, tid, until)]
+
+    may = dt.datetime(2027, 5, 1, tzinfo=tz)
+    check("every monthly from the 31st: a short month's last day, then the 31st again",
+          monthly("2027-01-31 08:00", may) == ["2027-01-31 08:00", "2027-02-28 08:00", "2027-03-31 08:00", "2027-04-30 08:00"],
+          monthly("2027-01-31 08:00", may))
+    check("… from the 30th, over the year's end and a leap year; a relative trigger follows",
+          monthly("2027-12-30 08:00", dt.datetime(2028, 4, 1, tzinfo=tz), "b")
+          == ["2027-12-30 07:00", "2028-01-30 07:00", "2028-02-29 07:00", "2028-03-30 07:00"])
     occ = list(S.occurrences({"triggers": [{"id": "a", "kind": "time", "at": "2026-12-01 08:00", "every": "daily"},
                                            {"id": "b", "kind": "time", "relative_to": "a", "offset_minutes": -15}]},
                              "b", dt.datetime(2026, 12, 3, 9, 0, tzinfo=tz)))
