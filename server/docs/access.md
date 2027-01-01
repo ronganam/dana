@@ -54,7 +54,8 @@ first user's values), tables from migrations `m0002_users` and
   from it (cookie lookups). `last_used_at` is written at most once an hour per
   token.
 - **Web login** uses the cookie `dana_session` = HMAC-SHA256 of the token
-  with the constant `dana-web-session` (`users.session_cookie_value`).
+  with the constant `ganam-web-session` (`users.session_cookie_value`; it stays as it
+  is: another one would sign every browser out).
   `/login` accepts any valid token, or a pairing code of kind `browser` (the
   browser becomes a device of the code's user and gets its own token's
   cookie); revoking a token also ends the web logins made with it.
@@ -65,7 +66,7 @@ first user's values), tables from migrations `m0002_users` and
   `/api/setup/admin`, `/static/*`, `/sw.js`, `/manifest.json`) need nothing
   and get no user; pairing and setup prove themselves with a code.
 - **Inbound webhook.** A request without credentials reaches only the
-  inbound webhook path (`/webhook/waha`; `auth.INBOUND_PATHS`), with no
+  inbound webhook path (`/webhook/waha`; `webhooks.is_inbound`), with no
   `request["user"]`; its handler accepts it only when WAHA signed the raw body
   with `WAHA_WEBHOOK_SECRET` (HMAC-SHA512 in `X-Webhook-Hmac`; "Inbound") and
   finds its user from the payload. The `Host` header proves nothing: an
