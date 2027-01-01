@@ -459,10 +459,12 @@ def pointer_answer(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 # --- Applying it -----------------------------------------------------------------------------
 
-def _set(conn, sid: str, **cols: Any) -> None:
+def _set(conn, sid: str, **cols: Any) -> bool:
+    """Write on a suggestion that is still pending. False: the user answered it meanwhile, and that stays."""
     sets = ", ".join(f"{k} = ?" for k in cols)
     # scoped: the caller read the row among the user's own suggestions
-    conn.execute(f"UPDATE call_suggestions SET {sets} WHERE id = ?", (*cols.values(), sid))
+    return conn.execute(f"UPDATE call_suggestions SET {sets} WHERE id = ? AND status = 'pending'",
+                        (*cols.values(), sid)).rowcount > 0
 
 
 def _known(item: Dict[str, Any], a: Dict[str, float], action: str) -> Dict[str, Any]:
@@ -494,9 +496,9 @@ def apply(user: User, row: Dict[str, Any], action: str, item: Optional[Dict[str,
                       "original": {"kind": row["kind"], "payload": row["payload"]}}
             if _moment(row["payload"]) and not item.get("due"):
                 update["due_date"] = _moment(row["payload"])
-            _set(conn, row["id"], kind="task_update", payload=json.dumps(update, ensure_ascii=False))
+            pending = _set(conn, row["id"], kind="task_update", payload=json.dumps(update, ensure_ascii=False))
             conn.commit()
-            return True
+            return pending
         if action == "supersede":
             old = conn.execute("SELECT payload FROM call_suggestions WHERE id = ? AND user_id = ? AND status = 'pending'",
                                (item["id"], user.id)).fetchone()
@@ -507,10 +509,11 @@ def apply(user: User, row: Dict[str, Any], action: str, item: Optional[Dict[str,
                 p["due_date"] = op["due_date"]
             p["replaces"] = {"id": item["id"], "title": item["text"]}
             op["known"] = {**_known(item, a, "superseded"), "id": row["id"], "title": p.get("title")}
+            if not _set(conn, row["id"], payload=json.dumps(p, ensure_ascii=False)):
+                return False  # the new one was answered: the old one stays
             _set(conn, item["id"], status="dismissed", result_ref=f"superseded:{row['id']}",
                  payload=json.dumps(op, ensure_ascii=False),
                  resolved_at=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
-            _set(conn, row["id"], payload=json.dumps(p, ensure_ascii=False))
             conn.commit()
             return True
     return True
@@ -569,11 +572,11 @@ def retire_passed(user: User, now: Optional[datetime.datetime] = None) -> int:
         gone = []
         for r in rows:
             p = _loads(r["payload"])
+            if p.get(RESTORED):
+                continue
             start = p.get("start") if r["kind"] == "event" else None
             trig = p.get("triggers") if isinstance(p.get("triggers"), dict) else {}
             try:
-            if p.get(RESTORED):
-                continue
                 if start and datetime.datetime.fromisoformat(str(start)).replace(tzinfo=now.tzinfo) < now:
                     gone.append(r["id"])
                 elif p.get("due_date") and str(p["due_date"])[:10] < today:

@@ -283,6 +283,32 @@ async def test_accept_update() -> None:
           res["status"] == "accepted" and t2 and "insurance covers Pickle" in t2["title"], (res, t2))
 
 
+async def test_answered_meanwhile() -> None:
+    """Accepted twice at once: one task. Accepted while Dana compares it: the answer stays."""
+    clear(ROBIN)
+
+    async def slow_title(title: str) -> str:
+        await asyncio.sleep(0.02)
+        return title
+
+    sid = suggestion(ROBIN, "Book the piano tuner", "n30")
+    with patch.object(actions.task_titles, "sanitize_task_title", slow_title):
+        both = await asyncio.gather(actions.accept_suggestion(ROBIN, sid), actions.accept_suggestion(ROBIN, sid))
+    made = [t for t in tasks_service.list_tasks(ROBIN) if "piano tuner" in t["title"]]
+    check("accepted twice at once: one task, and the second answers already",
+          len(made) == 1 and sorted(bool(r.get("already")) for r in both) == [False, True], (both, made))
+
+    judged = {"same": 0.9, "matter": 0.9}
+    was = row(sid)
+    stale = {"id": sid, "kind": "task", "payload": was["payload"]}
+    old = suggestion(ROBIN, "Tune the piano", "n31")
+    for action, item in (("fold", {"type": "task", "id": "t9", "text": "Piano"}), ("update", {"type": "task", "id": "t9", "text": "Piano"}),
+                         ("supersede", {"type": "suggestion", "id": old, "text": "Tune the piano"})):
+        pending = known.apply(ROBIN, stale, action, item, judged)
+        check(f"compared after the user answered ({action}): the answer stays", not pending and row(sid) == was
+              and row(old)["status"] == "pending", (row(sid), row(old)))
+
+
 # --- Choices stay visible -----------------------------------------------------------------------
 
 def test_restore_and_feedback() -> None:
@@ -313,6 +339,8 @@ def test_retire_passed() -> None:
     n = known.retire_passed(ROBIN)
     check("retire: an event that started, a due date gone, a reminder time over a day ago",
           n == 3 and all(row(s)["status"] == "dismissed" and row(s)["result_ref"] == "passed" for s in (ev, due, trig)), n)
+    actions.restore_suggestion(ROBIN, due)
+    check("…nor one the user brought back", known.retire_passed(ROBIN) == 0 and row(due)["status"] == "pending", row(due))
     check("…not what is still ahead or has no moment", row(ahead)["status"] == "pending" and row(plain)["status"] == "pending")
 
 
@@ -339,8 +367,6 @@ async def test_task_written_by_the_user() -> None:
         tid = tasks_service.create_task(ROBIN, title="Pick up the parcel")
         folded = await known.on_task_created(ROBIN, tid)
     check("a pending suggestion of minutes ago with no word in common is judged and folded into the new task",
-    actions.restore_suggestion(ROBIN, due)
-    check("…nor one the user brought back", known.retire_passed(ROBIN) == 0 and row(due)["status"] == "pending", row(due))
           folded == 1 and row(other)["result_ref"] == f"known:task:{tid}", row(other))
     check("…one of days ago with no word in common is not asked about",
           row(old)["status"] == "pending" and not [x for x in ans.asked if "locker" in x[0]], ans.asked)
@@ -417,6 +443,7 @@ async def main() -> None:
     await test_screen_llm_and_failures()
     await test_isolation()
     await test_accept_update()
+    await test_answered_meanwhile()
     test_restore_and_feedback()
     test_retire_passed()
     await test_task_written_by_the_user()
