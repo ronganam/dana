@@ -1,5 +1,5 @@
 // Start the worker: its folders, the egress proxy, the sessions and the API (used by main.js and the tests).
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { KeyStore } from './key.js';
 import { EgressProxy } from './proxy.js';
@@ -16,6 +16,7 @@ export async function startWorker(options) {
   const dataDir = path.resolve(options.dataDir);
   // Fresh sessions' folders left by a worker that stopped without closing them.
   await rm(path.join(dataDir, 'tmp'), { recursive: true, force: true });
+  await removeOldDownloads(path.join(dataDir, 'downloads'));
   for (const dir of ['profiles', 'tmp', 'downloads']) await mkdir(path.join(dataDir, dir), { recursive: true });
 
   const proxy = new EgressProxy({ resolve: options.resolve });
@@ -42,6 +43,20 @@ export async function startWorker(options) {
       proxy.close();
     },
   };
+}
+
+/**
+ * Remove what sessions of a worker that stopped downloaded: the folders named after one of Dana's
+ * sessions, nothing else there.
+ * No session is open yet.
+ * @param {string} downloads
+ */
+async function removeOldDownloads(downloads) {
+  for (const entry of await readdir(downloads, { withFileTypes: true }).catch(() => [])) {
+    if (entry.isDirectory() && /^s[0-9a-f]{16}$/.test(entry.name)) {
+      await rm(path.join(downloads, entry.name), { recursive: true, force: true }).catch(() => {});
+    }
+  }
 }
 
 /** The worker's version: its package.json's. */

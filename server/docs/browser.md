@@ -119,7 +119,7 @@ When a task ends, asks or needs the user while no `browse` / `browser_continue` 
 | `login` | `ref`, `field` (`username` / `password` / `code`), `text`, `origin`, `submit`: fills a saved login in, only while the field's document is of `origin`, a password only into a password field; a failure never names the text |
 | `passkey` | `credential: {id, rp_id, key, user_handle}` (base64): the tab signs in with it for three minutes; refused on a page that is not `rp_id`'s |
 
-A ref resolves with `page.getByRef(ref)` against the last snapshot; a stale ref answers `ok: false` "take a new snapshot". Downloads go to `downloads/<session>/<name>` and the act's answer carries `download: {name, size}`. Dialogs are kept open until a `dialog` action (the snapshot shows them); a dialog left open 60 s is dismissed.
+A ref resolves with `page.getByRef(ref)` against the last snapshot; a stale ref answers `ok: false` "take a new snapshot". Downloads go to `downloads/<session>/<name>` and the act's answer carries `download: {name, size}`; the folder is removed when its session closes (a profile's too), and at the worker's start those of sessions a stopped worker left. Dialogs are kept open until a `dialog` action (the snapshot shows them); a dialog left open 60 s is dismissed.
 
 ### Live view WebSocket `GET /sessions/{id}/view`
 

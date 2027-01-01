@@ -247,6 +247,39 @@ test("a context's proxy carries no credentials (with them Playwright intercepts 
     assert.deepEqual(SessionManager.proxyAt(4321), { server: 'http://127.0.0.1:4321', bypass: '<-loopback>' });
   });
 
+test('downloads go with their session, and at the start those of a worker that stopped; other files stay',
+  { skip: !hasPlaywright && 'no patchright-core' }, async () => {
+    const { Session } = await import('../src/sessions.js');
+    const { startWorker } = await import('../src/worker.js');
+    const data = await mkdtemp(path.join(tmp, 'downloads-'));
+    const open = (id) => new Session({ id, owner: {}, profile_dir: 'profiles/u/p', viewport: { width: 1, height: 1 },
+      lan: false, locale: 'en', timezone: 'UTC' }, { profileAbs: null, tmpDir: null, downloadsDir: path.join(data, 'downloads', id) });
+    const left = () => readdir(path.join(data, 'downloads'));
+    const file = (saveAs) => /** @type {any} */ ({ suggestedFilename: () => 'statement.pdf', saveAs });
+    const [one, two] = [open('s-one'), open('s-two')];
+    for (const s of [one, two]) await s.saveDownload(file((to) => writeFile(to, 'private')));
+    assert.deepEqual(await left(), ['s-one', 's-two']);
+    await one.close('done');
+    assert.deepEqual(await left(), ['s-two'], "another open session's stay");
+    let finish;
+    const late = two.saveDownload(file(async (to) => {
+      await new Promise((r) => { finish = r; });
+      await mkdir(path.dirname(to), { recursive: true });
+      await writeFile(to, 'private');
+    }));
+    while (!finish) await new Promise((r) => { setTimeout(r, 5); });
+    await two.close('done');
+    finish();
+    await late;
+    assert.deepEqual(await left(), [], 'also one that was still being saved');
+    await mkdir(path.join(data, 'downloads', 's0123456789abcdef'));
+    await writeFile(path.join(data, 'downloads', 's0123456789abcdef', 'statement.pdf'), 'private');
+    await writeFile(path.join(data, 'downloads', 'put here by hand.txt'), 'x');
+    await mkdir(path.join(data, 'downloads', 'folder'));
+    await (await startWorker({ dataDir: data, headless: true })).close();
+    assert.deepEqual((await left()).sort(), ['folder', 'put here by hand.txt']);
+  });
+
 test("a browser's languages, as a real one sends them", { skip: !hasPlaywright && 'no patchright-core' }, async () => {
   const { acceptLanguages, launchArgs } = await import('../src/sessions.js');
   assert.equal(acceptLanguages('he-IL'), 'he-IL,he,en-US,en');
