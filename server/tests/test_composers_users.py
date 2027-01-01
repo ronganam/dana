@@ -135,7 +135,8 @@ from core import zones  # noqa: E402
 zones.create(ADMIN, "Home", 32.08, 34.78, is_home=True)
 zones.create(BOB, "Home", 40.71, -74.01, is_home=True)
 task_groups.ensure_default_groups_for_everyone()
-shopping_lists.ensure_lists_for_everyone()
+for _uid in store.users_with("shopping"):
+    shopping_lists.ensure_list(users.get(_uid))
 TOKENS = {u.id: users.issue_token(u.id, "test")[0] for u in (ADMIN, BOB, CARL, EVE)}
 NAMES = {ADMIN.id: "admin", BOB.id: "bob", CARL.id: "carl", EVE.id: "eve"}
 

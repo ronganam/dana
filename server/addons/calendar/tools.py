@@ -63,6 +63,12 @@ def _field(value: Moment) -> Dict[str, str]:
     return {"dateTime": value.isoformat()} if isinstance(value, datetime.datetime) else {"date": value.isoformat()}
 
 
+def _patch_field(value: Moment) -> Dict[str, Optional[str]]:
+    """:func:`_field` for a patch. Google merges a patch into the start or end that is there and refuses one with both a
+    ``date`` and a ``dateTime``, so the other form is cleared (an all-day one has no zone either)."""
+    return {**_field(value), **({"date": None} if isinstance(value, datetime.datetime) else {"dateTime": None, "timeZone": None})}
+
+
 def _read(field: Dict[str, Any]) -> Optional[Moment]:
     try:
         if field.get("dateTime"):
@@ -501,7 +507,7 @@ def update_event(conn: Connection, event_id: str, summary: Optional[str] = None,
             new_start = start if start is not None else old_start
             if new_start is None:
                 raise ValueError("the event has no start time; give start_time too")
-            body["start"], body["end"] = _field(new_start), _field(_end_for(new_start, end, length))
+            body["start"], body["end"] = _patch_field(new_start), _patch_field(_end_for(new_start, end, length))
         except ValueError as e:
             return f"Error: {e}."
     if emails:
@@ -516,6 +522,9 @@ def update_event(conn: Connection, event_id: str, summary: Optional[str] = None,
     title = updated.get("summary") or "(no title)"
     if not emails:  # invitations that went out cannot be called back
         previous = {k: before.get(k) if before.get(k) is not None else "" for k in body}
+        # As in _patch_field: what the start and the end did not have is cleared, or the change would stay beside it.
+        previous.update({k: {"date": None, "dateTime": None, "timeZone": None, **(before.get(k) or {})}
+                         for k in ("start", "end") if k in body})
         safe_record(f"Changed “{title}” in the calendar",
                     _undo_update_event(conn.user, cid, event_id, previous, updated.get("updated")), "update_event")
     changed = ", ".join(sorted(body))

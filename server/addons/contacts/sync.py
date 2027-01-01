@@ -94,23 +94,6 @@ async def sync_job(user: User) -> Optional[Dict[str, int]]:
         return None
 
 
-async def sync_all() -> Dict[str, Optional[Dict[str, int]]]:
-    """Sync every user who has ``contacts``, each as that user, one after
-    another. Returns user id → result (a user whose sync failed is left out
-    and logged; the next one still runs)."""
-    out: Dict[str, Optional[Dict[str, int]]] = {}
-    for uid in connections.users_with(ADDON):
-        user = users.get(uid)
-        if user is None:
-            continue
-        try:
-            with users.acting_as(user):
-                out[user.id] = await sync_user(user)
-        except Exception as e:
-            _log_failure(user, e)
-    return out
-
-
 async def _sync_in_background(user: User) -> None:
     try:
         with users.acting_as(user):

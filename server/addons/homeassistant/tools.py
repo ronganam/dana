@@ -327,6 +327,7 @@ def runs_without_asking(user: User, args: Dict[str, Any]) -> bool:
 # The values an ordinary call sets (finding A4): a set point people live with (°C, or °F on an imperial Home Assistant)
 # and a volume short of loud. Beyond them a call asks, as anything outside the allow list does.
 COMFORT_C, COMFORT_F, LOUD = (16.0, 30.0), (60.0, 86.0), 0.7
+LOUDER = 20  # points a relative step up may be without counting as loud
 
 
 def unusual_data(kind: str, data: Dict[str, Any]) -> bool:
@@ -802,9 +803,10 @@ def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 
 def _loud(args: Dict[str, Any]) -> bool:
-    """``wary=`` of tv_volume: a level above :data:`LOUD` (finding A4)."""
+    """``wary=`` of tv_volume: a level above :data:`LOUD` (finding A4), or a step up of more than :data:`LOUDER`
+    (the volume it starts from is not known here)."""
     try:
-        return args.get("level") is not None and int(args["level"]) > LOUD * 100
+        return int(args.get("level") or 0) > LOUD * 100 or int(args.get("change") or 0) > LOUDER
     except (TypeError, ValueError):
         return True
 

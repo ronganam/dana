@@ -434,6 +434,13 @@ async def test_learner():
     check("learner: a certain fact about the owner from a call is kept at once; a guess from a chat waits",
           "Robin parks in spot 14 at the office" in texts() and "Robin might like jazz" in texts("proposed"), str(r))
 
+    calls = [{"ref": f"call-{n}", "kind": "call", "source_ref": f"c{n}", "label": "a call", "text": "x", "by_others": True} for n in (1, 2)]
+    chats = [{"ref": f"chat-{n}", "kind": "chat", "source_ref": f"w{n}", "label": "a chat", "text": "x", "by_others": False} for n in (1, 2)]
+    for items, fact, where in ((calls, "The gate opener is Sam", "proposed"), (chats, "The gate code sheet is in the kitchen", "active")):
+        learner.apply_learned(OWNER, {"add": [{"text": fact, "section": "home", "from": "call-9", "confidence": "medium", "about": "other"}],
+                                      "update": []}, items)
+        check(f"learner: a fact from an item that was not read, in a pass of {items[0]['label']}s, is {where}", fact in texts(where))
+
     seen["calls"].clear()
     seen["reply"] = None
     await learner.run_pass(OWNER)
@@ -448,7 +455,7 @@ async def test_learner():
         conn.commit()
     seen["reply"] = lambda p: {"add": [], "update": [
         {"id": next(f["id"] for f in about_facts.list_facts(OWNER) if f["text"].startswith("Gal is")),
-         "text": "Gal is Robin's younger brother, lives in Haifa", "from": "chat-1"}]}
+         "text": "Gal is Robin's younger brother, lives in Haifa", "from": "chat-2"}]}
     await learner.run_pass(OWNER)
     prompt = seen["calls"][-1] if seen["calls"] else ""
     check("learner: only the new messages of a conversation are re-read",

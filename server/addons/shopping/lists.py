@@ -106,14 +106,6 @@ def ensure_list(user: User) -> str:
     return list_id
 
 
-def ensure_lists_for_everyone() -> None:
-    """:func:`ensure_list` for every user with ``shopping`` connected (at startup)."""
-    for uid in store.users_with(ADDON):
-        user = users.get(uid)
-        if user is not None:
-            ensure_list(user)
-
-
 # --- Sharing -------------------------------------------------------------------------
 
 def owner_of(list_id: str) -> Optional[str]:

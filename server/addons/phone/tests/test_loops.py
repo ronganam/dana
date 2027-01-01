@@ -27,7 +27,7 @@ from core.addons import BriefingContext, NowContext, registry, store  # noqa: E4
 from core.addons.hooks import Hook  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
-from addons.people import store as people_store  # noqa: E402
+from addons.people import merge, store as people_store  # noqa: E402
 from addons.phone import api as phone_api, event_types, hooks as phone_hooks, loops, loops_api, loops_hooks, now_cards as phone_cards, parties  # noqa: E402,F401
 from addons.phone.calls import actions as suggestion_actions, context as call_context, suggest  # noqa: E402
 from addons.phone.notifications import ingest, judges, processing  # noqa: E402
@@ -285,6 +285,44 @@ async def test_known_chat() -> None:
         check("known chat: the loop is of the person, not of the name the app shows", loop["person_id"] == dor["id"], loop)
         loops.on_call(ANN, {"id": "call-dor", "contact": "Dor Example", "phone_number": "0500000011", "when": clock.now()})
         check("known chat: a call with them closes it", loops.get_loop(ANN, loop["id"])["closed_by"] == "call", loops.get_loop(ANN, loop["id"]))
+
+
+def test_whose_loop() -> None:
+    """A loop is of the person it names exactly, and follows them when they are merged or deleted."""
+    def owes(who, key, chat_id="") -> str:
+        return loops.open_loop(ANN, direction="waiting_on_them", source="call", source_id=key, source_key=key, who=who,
+                               title="Send the file", opened_at=clock.now() - datetime.timedelta(hours=3))
+
+    def loop_of(loop_id) -> Dict[str, Any]:
+        return next(r for r in rows(ANN) if r["id"] == loop_id)
+
+    levi = people_store.create_person(ANN, "Shir Levi", phones=["+972500000031"])
+    near = parties.party(ANN, "Shira Levi")
+    check("party: an unknown Shira Levi is not Shir Levi", near.person_id == "" and near.who == "Shira Levi", near)
+    loop = loops.get_loop(ANN, owes(near, "near"))
+    check("… nor is Shir's number offered on her loop", (loop["person_id"], loop["phone"]) == (None, None), loop)
+    check("party: a first name one person has is them", parties.party(ANN, "Shir").person_id == levi["id"])
+    people_store.create_person(ANN, "Shir Kaplan")
+    check("party: one two people have is nobody", parties.party(ANN, "Shir").person_id == "")
+    hidden, seen = (people_store.create_person(ANN, "Maya Cohen")["id"] for _ in range(2))
+    people_store.update_person(ANN, hidden, {"hidden": True})
+    check("party: a hidden person of the same name does not hide the visible one",
+          parties.party(ANN, "Maya Cohen").person_id == seen)
+
+    other = people_store.create_person(ANN, "Shirley L", phones=["+972500000032"])
+    moved = owes(parties.party(ANN, "Shirley L"), "merged")
+    merge.merge_people(ANN, levi["id"], other["id"])
+    check("merge: what waited for the other is the kept person's",
+          [l["id"] for l in loops.list_loops(ANN, person_id=levi["id"])] == [moved], rows(ANN))
+    res = loops.on_call(ANN, {"id": "call-shir", "contact": "Shir Levi", "phone_number": "0500000031", "when": clock.now()})
+    check("… and a call with them is about it", bool(loops.get_loop(ANN, moved)["proposal"]) or loops.get_loop(ANN, moved)["state"] == "done", res)
+    gone = people_store.create_person(ANN, "Tal Gone", phones=["+972500000033"])
+    left = owes(parties.party(ANN, "Tal Gone"), "deleted")
+    people_store.delete_person(ANN, gone["id"])
+    check("delete: the loop stays, of nobody", loop_of(left)["person_id"] == "", loop_of(left))
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM phone_loops WHERE user_id = ? AND source_key IN ('near', 'merged', 'deleted')", (ANN.id,))
+        conn.commit()
 
 
 async def test_actions_api(client: TestClient) -> None:
@@ -632,6 +670,7 @@ async def main() -> None:
             await test_missed_calls()
             await test_call_loops()
             await test_known_chat()
+            test_whose_loop()
             async with TestClient(TestServer(app)) as client:
                 await test_actions_api(client)
             await test_now_briefing()

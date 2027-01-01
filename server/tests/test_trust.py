@@ -1230,6 +1230,8 @@ async def test_wary_list() -> None:
     check("A4: in a clean conversation the undoable ones still run at once", not clean, clean)
     check("A4: a TV volume of 40 is no wary call, 90 is", not registry.wary_call("tv_volume", {"level": 40})
           and registry.wary_call("tv_volume", {"level": 90}) and registry.wary_call("tv_volume", {"level": "loud"}))
+    check("A4: louder by 100 is a wary call; a step up of 10 or down of 50 is not", registry.wary_call("tv_volume", {"change": 100})
+          and not registry.wary_call("tv_volume", {"change": 10}) and not registry.wary_call("tv_volume", {"change": -50}))
     tv = lambda action, **kw: registry.needs_confirmation("control_android_tv", {"action": action, **kw}, wary=True)  # noqa: E731
     check("the TV: a channel or a remote's key runs in a conversation that read others' words; a command, or one "
           "dressed as either, asks", not tv("watch_channel", channel="15") and not tv("watch_channel", channel=15)

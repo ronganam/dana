@@ -146,7 +146,6 @@ def person_cards_for_text(user: User, texts: Sequence[str], limit: int = 2) -> L
 def fill_from_contacts(user: User) -> int:
     """Fill ``user``'s people from their Google Contacts copy (0 without ``contacts``)."""
     from addons.contacts import store as contacts_store
-    from addons.people import activity as people_activity
     if not people_store.has_people(user) or not contacts_store.has_contacts(user):
         return 0
     linked = 0
@@ -167,13 +166,16 @@ def fill_from_contacts(user: User) -> int:
                 linked += 1 if current in contacts else 0
                 continue
             contact = contacts[chosen]
+            # A number contacts of different names have (a family's landline) is nobody's, as for a caller's name.
+            own = [n for n in contacts_store.numbers_of(contact)
+                   if len({norm_name(contacts[rid]["name"]) for rid in by_number.get(n, [])} - {""}) < 2]
             recheck = people_store.fill_from_contact(
                 conn, user, person, resource=chosen, name=contact["name"],
-                phones=contacts_store.numbers_of(contact),
+                phones=own,
                 birthday=contact["birthday"], emails=[e["value"] for e in contact["emails"]]) or recheck
             linked += 1
         if recheck:
-            people_activity.recheck_unmatched(conn, user)
+            people_store.recheck_unmatched(conn, user)
         conn.commit()
     return linked
 

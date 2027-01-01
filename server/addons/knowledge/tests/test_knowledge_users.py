@@ -29,6 +29,7 @@ import asyncio
 import os
 import sqlite3
 import sys
+import time
 from typing import Any, Dict, List, Tuple
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
@@ -68,7 +69,8 @@ from core.addons import sharing
 from addons.phone.calls import context as call_context
 from core.auth import setup_auth
 from core.db import get_db_connection
-from core.addons import registry, store
+from core.addons import registry, scheduler, store
+from core.addons.addon import get_addon
 from addons.knowledge import entries, media, projects
 from addons.tasks import links, titles
 
@@ -544,6 +546,54 @@ async def test_http(client: TestClient) -> None:
     check("media: no path tricks", resp.status == 404)
 
 
+async def test_media_left_behind() -> None:
+    """What a download brought for a link that is no longer the entry's, and the files of entries that are gone."""
+    path = lambda name: os.path.join(media.MEDIA_DIR, name)  # noqa: E731
+
+    def put(name: str, hours: float) -> None:
+        with open(path(name), "wb") as f:
+            f.write(b"VIDEO")
+        os.utime(path(name), (time.time() - hours * 3600,) * 2)
+
+    with users.acting_as(ADMIN):
+        eid = await entries.create_entry(ADMIN, "p1", kind="link", url="https://a.example/old")
+    await asyncio.gather(*media._tasks)
+    with get_db_connection() as conn:
+        conn.execute("UPDATE entries SET title = '', summary = NULL WHERE id = ?", (eid,))
+        conn.commit()
+
+    async def slow(url: str, restricted: bool) -> Dict[str, Any]:
+        put("late.mp4", 0)
+        with get_db_connection() as conn:  # the user corrects the link meanwhile
+            conn.execute("UPDATE entries SET url = 'https://b.example/new' WHERE id = ?", (eid,))
+            conn.commit()
+        return {"media_path": media.URL_PREFIX + "late.mp4", "summary": "The old page", "title": "Old", "tags": [], "transcript": ""}
+
+    real, media.download_and_process_media = media.download_and_process_media, slow
+    try:
+        await media.process_knowledge_media(eid, "https://a.example/old", ADMIN)
+    finally:
+        media.download_and_process_media = real
+    got = row("entries", eid)
+    check("media: a link changed during its download gets nothing of the old page, whose file goes",
+          (got["title"], got["summary"], got["media_path"]) == ("", None, None) and not os.path.exists(path("late.mp4")), dict(got))
+
+    put("deleted.mp4", 30)
+    put("kept.mp4", 30)
+    put("coming.mp4.part", 1)
+    with get_db_connection() as conn:
+        conn.execute("UPDATE entries SET media_path = ? WHERE id = ?", (media.URL_PREFIX + "deleted.mp4", eid))
+        conn.execute("UPDATE entries SET media_path = ? WHERE id = 'e1'", (media.URL_PREFIX + "kept.mp4",))
+        conn.commit()
+    entries.delete_entry(ADMIN, eid)
+    await scheduler.run_once(next(j for j in get_addon("knowledge").jobs if j.name == "sweep_media"))
+    check("media: the file of a deleted entry goes; one an entry has, or a fresh one, stays",
+          [os.path.exists(path(n)) for n in ("deleted.mp4", "kept.mp4", "coming.mp4.part")] == [False, True, True], os.listdir(media.MEDIA_DIR))
+    with get_db_connection() as conn:
+        conn.execute("UPDATE entries SET media_path = NULL WHERE id = 'e1'")
+        conn.commit()
+
+
 EVE_TOKEN, _ = users.issue_token(EVE.id, "test eve")
 
 
@@ -620,6 +670,7 @@ test_sharing_edit()
 test_links_and_tasks()
 test_media_processing()
 run(http_main(test_http))
+run(test_media_left_behind())
 test_unshare()
 test_delete_shared_project()
 
