@@ -5,8 +5,10 @@ A provider returns accounts in money's ingest format (docs/money.md, "Ingest
 format"): ``accountNumber``, ``balance`` and ``txns`` (the shape of
 ``israeli-bank-scrapers``, which any provider can produce). :func:`apply`
 stores them for one source in one transaction: accounts upserted by
-``(user, company, number)``, transactions by ``(account, ext_key)``, the
-account's ``pending`` rows not in this pull removed. Text is scrubbed before
+``(user, company, number)``, transactions by ``(account, ext_key)``; a row that
+comes back under another key (a ``pending`` one that settled, one a statement
+file brought first) keeps its id and everything the user said about it, and the
+account's other ``pending`` rows not in this pull are removed. Text is scrubbed before
 it is stored (card numbers, and the personal numbers providers register);
 amounts become signed agorot; dates (instants; a scraper's UTC instant of
 local midnight) become local dates. A category comes only from the user's
@@ -34,6 +36,8 @@ CURRENCIES = {"₪": "ILS", "$": "USD", "€": "EUR"}
 # Fields of a stored transaction a later pull may change (never category / merchant / flow / note).
 _SCRAPED = ("status", "occurred_at", "purchase_date", "charge_date", "amount", "orig_amount", "orig_currency",
             "description", "merchant_key", "memo", "installment_number", "installment_total")
+# A pending row settles with a purchase date at most this many days away.
+SETTLE_DAYS = 2
 
 # --- Scrubbing ------------------------------------------------------------------------------
 
@@ -243,6 +247,11 @@ def _assign_keys(company: providers.Company, rows: Sequence[Dict[str, Any]]) -> 
         row["ext_key"] = key
 
 
+def fingerprint(date: str, amount: int, description: str) -> Tuple[str, int, str]:
+    """What makes two statement rows the same: the date, the amount and the description's merchant key."""
+    return date, amount, merchant_key(description)
+
+
 # --- Storing --------------------------------------------------------------------------------
 
 def _upsert_account(conn, user: User, source_id: str, company: providers.Company, number: str,
@@ -323,13 +332,21 @@ def apply(user: User, source: Mapping[str, Any], accounts: Sequence[Mapping[str,
     return out
 
 
+def _rule(row: Mapping[str, Any], rules: Mapping[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    return rules.get(row["merchant_key"]) if row["merchant_key"] else None
+
+
+def _name(row: Mapping[str, Any], rule: Optional[Mapping[str, Any]]) -> str:
+    return (rule or {}).get("merchant") or clean_payee(row.get("payee") or "") or row["description"]
+
+
 def insert_row(conn, user: User, account_id: str, row: Mapping[str, Any], rules: Mapping[str, Dict[str, Any]],
                now: str) -> str:
     """Insert one statement row (the fields :func:`_row` gives, with its ``ext_key``) into ``account_id``,
     with the category and name of the user's rule for its merchant key when there is one; returns its id.
     The caller checked the account is the user's."""
     txn_id = uuid.uuid4().hex
-    rule = rules.get(row["merchant_key"]) if row["merchant_key"] else None
+    rule = _rule(row, rules)
     category = rule["category"] if rule and rule.get("category") else None
     conn.execute(
         "INSERT INTO money_transactions (id, user_id, account_id, ext_key, source, status, occurred_at, "
@@ -338,7 +355,7 @@ def insert_row(conn, user: User, account_id: str, row: Mapping[str, Any], rules:
         "updated_at) VALUES (?, ?, ?, ?, 'scrape', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (txn_id, user.id, account_id, row["ext_key"], row["status"], row["occurred_at"], row["purchase_date"],
          row["charge_date"], row["amount"], row["orig_amount"], row["orig_currency"], row["description"],
-         (rule or {}).get("merchant") or clean_payee(row.get("payee") or "") or row["description"], row["merchant_key"],
+         _name(row, rule), row["merchant_key"],
          row["memo"], category, "rule" if category else None, (rule or {}).get("flow"), row["installment_number"],
          row["installment_total"], row["raw"], now, now))
     return txn_id
@@ -350,13 +367,88 @@ def rules_of(conn, user: User) -> Dict[str, Dict[str, Any]]:
         "SELECT merchant_key, category, merchant, flow FROM money_rules WHERE user_id = ?", (user.id,))}
 
 
+def _changes(old: Mapping[str, Any], row: Mapping[str, Any]) -> Dict[str, Any]:
+    """The scraped fields that differ; the time a payment notification gave stays when the site has none."""
+    return {k: row[k] for k in _SCRAPED if old.get(k) != row[k] and not (k == "occurred_at" and row[k] is None)}
+
+
+def _settles(old: Mapping[str, Any], row: Mapping[str, Any]) -> Optional[Tuple[Any, ...]]:
+    """How well ``row`` of a pull is the pending row ``old`` under its final key (lower: better), None when it
+    is not. A site's pending line has the purchase's own amount, so a foreign purchase and one in payments
+    settle at another ``amount``: their original amount and currency say it then. The name must be the same
+    or cut short; a settled row of the very same time may have any name."""
+    same_amount = old["amount"] == row["amount"]
+    if not same_amount and (row["orig_amount"] is None or (old["orig_amount"], old["orig_currency"])
+                            != (row["orig_amount"], row["orig_currency"])):
+        return None
+    days = abs((datetime.date.fromisoformat(old["purchase_date"])
+                - datetime.date.fromisoformat(row["purchase_date"])).days)
+    if days > SETTLE_DAYS:
+        return None
+    a, b = old["merchant_key"] or "", row["merchant_key"] or ""
+    if a == b:
+        name = 0
+    elif min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)):
+        name = 1
+    elif row["status"] == "completed" and old["occurred_at"] and old["occurred_at"] == row["occurred_at"]:
+        name = 2
+    else:
+        return None
+    return name, (old["memo"] or "") != (row["memo"] or ""), not same_amount, days, row["installment_number"] or 0
+
+
+def _known(conn, user: User, account_id: str, rows: Sequence[Dict[str, Any]],
+           vanished: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The stored rows that ``rows`` (new keys in this pull) are, by their new ``ext_key``, each used once:
+    the ``vanished`` pending row that settled, else a row a statement file brought before the sync did."""
+    found: Dict[str, Dict[str, Any]] = {}
+    ranked = []
+    for i, old in enumerate(vanished):
+        for j, row in enumerate(rows):
+            rank = _settles(old, row)
+            if rank is not None:
+                ranked.append((rank, i, j))
+    used = set()
+    for _, i, j in sorted(ranked):
+        if i not in used and rows[j]["ext_key"] not in found:
+            used.add(i)
+            found[rows[j]["ext_key"]] = vanished[i]
+    from_files: Dict[Tuple[str, int, str], List[Dict[str, Any]]] = {}
+    if rows:
+        for r in conn.execute("SELECT * FROM money_transactions WHERE account_id = ? AND user_id = ? "
+                              "AND source = 'scrape' AND ext_key LIKE 'file:%' ORDER BY ext_key", (account_id, user.id)):
+            from_files.setdefault(fingerprint(r["purchase_date"], r["amount"], r["description"] or ""), []).append(dict(r))
+    for row in rows:
+        same = from_files.get(fingerprint(row["purchase_date"], row["amount"], row["description"]))
+        if same and row["ext_key"] not in found:
+            found[row["ext_key"]] = same.pop(0)
+    return found
+
+
+def _rekey(conn, user: User, old: Mapping[str, Any], row: Mapping[str, Any], rules: Mapping[str, Dict[str, Any]],
+           now: str) -> None:
+    """Make the stored row ``old`` the pull's ``row``: its key and scraped fields, the same id, and what the
+    user and the classification said of it. A name nobody gave yet, and another merchant's rule, follow the row."""
+    changes = {**_changes(old, row), "ext_key": row["ext_key"], "raw": row["raw"], "updated_at": now}
+    rule = _rule(row, rules)
+    if (old.get("merchant") or "") == (old.get("description") or ""):
+        changes["merchant"] = _name(row, rule)
+    if rule and old.get("merchant_key") != row["merchant_key"] and old.get("category_source") != "user":
+        if rule.get("category"):
+            changes.update(category=rule["category"], category_source="rule")
+        changes.update({k: rule[k] for k in ("merchant", "flow") if rule.get(k)})
+    conn.execute(f"UPDATE money_transactions SET {', '.join(f'{k} = ?' for k in changes)} WHERE id = ? AND user_id = ?",
+                 (*changes.values(), old["id"], user.id))
+
+
+def _told_as(user: User, old: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+    """``changed``; ``new`` for a pending foreign purchase whose amount in the user's currency came only now
+    (``event_types.announce`` left it out until then)."""
+    return "new" if store.unconverted(user, old) and not store.unconverted(user, row) else "changed"
+
+
 def _store_rows(conn, user: User, account_id: str, rows: Sequence[Dict[str, Any]], rules: Mapping[str, Dict[str, Any]],
                 now: str, out: Dict[str, List[str]]) -> None:
-    pending = [r["ext_key"] for r in rows if r["status"] == "pending"]
-    marks = ",".join("?" * len(pending))
-    conn.execute(f"DELETE FROM money_transactions WHERE account_id = ? AND user_id = ? AND source = 'scrape' "
-                 f"AND status = 'pending'" + (f" AND ext_key NOT IN ({marks})" if pending else ""),
-                 (account_id, user.id, *pending))
     keys = [r["ext_key"] for r in rows]
     existing: Dict[str, Dict[str, Any]] = {}
     for i in range(0, len(keys), 500):
@@ -364,18 +456,30 @@ def _store_rows(conn, user: User, account_id: str, rows: Sequence[Dict[str, Any]
         existing.update((r["ext_key"], dict(r)) for r in conn.execute(
             f"SELECT * FROM money_transactions WHERE account_id = ? AND user_id = ? "
             f"AND ext_key IN ({','.join('?' * len(chunk))})", (account_id, user.id, *chunk)))
+    vanished = [dict(r) for r in conn.execute(
+        "SELECT * FROM money_transactions WHERE account_id = ? AND user_id = ? AND source = 'scrape' "
+        "AND status = 'pending' ORDER BY id", (account_id, user.id)) if r["ext_key"] not in existing]
+    known = _known(conn, user, account_id, [r for r in rows if r["ext_key"] not in existing], vanished)
+    kept = {old["id"] for old in known.values()}
+    conn.executemany("DELETE FROM money_transactions WHERE id = ? AND user_id = ?",
+                     [(r["id"], user.id) for r in vanished if r["id"] not in kept])
     for row in rows:
+        if row["ext_key"] in known:
+            old = known[row["ext_key"]]
+            _rekey(conn, user, old, row, rules, now)
+            out[_told_as(user, old, row)].append(old["id"])
+            continue
         old = existing.get(row["ext_key"])
         if old is None:
             out["new"].append(insert_row(conn, user, account_id, row, rules, now))
             continue
-        changes = {k: row[k] for k in _SCRAPED if old.get(k) != row[k]}
+        changes = _changes(old, row)
         if changes:
             sets = ", ".join(f"{k} = ?" for k in changes)
             # scoped: rows read by account_id AND user_id above
             conn.execute(f"UPDATE money_transactions SET {sets}, raw = ?, updated_at = ? WHERE id = ?",
                          (*changes.values(), row["raw"], now, old["id"]))
-            out["changed"].append(old["id"])
+            out[_told_as(user, old, row)].append(old["id"])
         elif old.get("raw") != row["raw"]:
             # scoped: rows read by account_id AND user_id above
             conn.execute("UPDATE money_transactions SET raw = ? WHERE id = ?", (row["raw"], old["id"]))

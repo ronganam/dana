@@ -6,7 +6,8 @@ accounts a provider's bank and card hand over: the made-up provider of
 moneyfakes.py, its conventions resembling an Israeli bank's), every value made up.
 Covers: transaction keys (a card company's identifier + installment, a bank's hash with
 an occurrence count so identical rows stay two) and re-ingest idempotency;
-pending rows replaced on every pull (provisional ones left alone); changed
+pending rows replaced on every pull (provisional ones left alone), one that
+settles kept with its id, note, marks and answer; changed
 rows updated without touching a user's category / note; local dates and
 exact times from the scrapers' UTC instants; an installment's purchase
 date; currencies; bank balance and the card's next bill; scrubbing of ID,
@@ -47,7 +48,7 @@ import moneyfakes  # noqa: E402  (the made-up provider: moneyfakes.py)
 from core import clock, undo  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.addons import store as connections  # noqa: E402
-from addons.money import categories, config, ingest, rules, schedule, slots, sources, store  # noqa: E402
+from addons.money import categories, config, ingest, marks, rules, schedule, slots, sources, store  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -61,7 +62,7 @@ TZ = clock.get_timezone()
 TODAY = datetime.datetime(2026, 11, 18, 9, 30, tzinfo=TZ)
 ADMIN = users.first_admin()
 assert ADMIN is not None
-BOB = users.create("Bob")
+BOB = users.update(users.create("Bob").id, currency="ILS")
 connections.connect(ADMIN, "money")
 connections.connect(ADMIN, moneyfakes.PROVIDER)
 connections.connect(BOB, "money")
@@ -272,6 +273,59 @@ def test_pending_and_changes() -> None:
     check("changed: the user's category, note and merchant are never overwritten",
           after["category"] == "education" and after["category_source"] == "user" and after["note"] == "course for work"
           and after["merchant"] == "ONLINE COURSE CO", after)
+
+
+def test_settled() -> None:
+    """A pending charge that settles keeps its id, and with it all the user said about it."""
+    def pull(*txns: Dict[str, Any]) -> Dict[str, List[str]]:
+        return apply(BOB, BOB_CAL, [{"accountNumber": "5151", "balance": -1.0, "txns": list(txns)}])
+
+    day, later = "2026-11-16T22:00:00.000Z", "2026-12-14T22:00:00.000Z"
+    pull(cal_txn(None, day, day, -450, "GIFT HOUSE", status="pending"),
+         cal_txn(None, day, day, -450, "GIFT HOUSE TEL AVIV", status="pending"),
+         cal_txn(None, day, day, -120, "HOTEL ROMA", original=-120, currency="€", status="pending"),
+         cal_txn(None, day, day, -3000, "SOFA WORLD", original=-3000, status="pending",
+                 installments={"number": 1, "total": 3}),
+         cal_txn(None, day, day, -60, "DECLINED SHOP", status="pending"))
+    before = {r["description"]: r for r in rows(BOB, account(BOB, "5151")["id"])}
+    gift = before["GIFT HOUSE"]["id"]
+    with users.acting_as(BOB):
+        rules.set_category(BOB, gift, "groceries", for_merchant=False)
+        for r in before.values():
+            rules.set_note(BOB, r["id"], f"note of {r['description']}")
+        rules.set_mark(BOB, gift, "yearly", False)
+        rules.apply_mark(BOB, gift, "one_off", True)
+        marks.choose(BOB, gift, "expected")
+    with get_db_connection() as conn:  # the time a payment notification gave, which the site does not know
+        conn.execute("UPDATE money_transactions SET occurred_at = '2026-11-17T12:30:00+02:00' WHERE id = ?", (gift,))
+        conn.commit()
+    settled = (cal_txn("70000000002", day, later, -450, "GIFT HOUSE TEL AVIV"),
+               cal_txn("70000000001", "2026-11-17T22:00:00.000Z", later, -450, "GIFT HOUSE"),
+               cal_txn("70000000003", day, later, -497.3, "HOTEL ROMA", original=-120, currency="€"),
+               cal_txn("70000000004", day, later, -1000, "SOFA WORLD", original=-3000,
+                       installments={"number": 1, "total": 3}),
+               cal_txn("70000000005", day, later, -61, "DECLINED SHOP"))
+    with users.acting_as(BOB):
+        out = pull(*settled)
+    after = {r["description"]: r for r in rows(BOB, account(BOB, "5151")["id"])}
+    same = ("GIFT HOUSE", "GIFT HOUSE TEL AVIV", "HOTEL ROMA", "SOFA WORLD")
+    check("settled: each pending row becomes its settled one, the same id and note (foreign, in payments too)",
+          len(after) == 5 and all(after[d]["id"] == before[d]["id"] and after[d]["note"] == f"note of {d}"
+                                  and after[d]["status"] == "completed" for d in same), after)
+    check("settled: the settled amounts and the sites' own ids",
+          [(after[d]["amount"], after[d]["ext_key"]) for d in same]
+          == [(-45000, "sc:70000000001:0"), (-45000, "sc:70000000002:0"), (-49730, "sc:70000000003:0"),
+              (-100000, "sc:70000000004:1")], after)
+    check("settled: another amount is another charge, the pending one goes",
+          after["DECLINED SHOP"]["id"] != before["DECLINED SHOP"]["id"] and after["DECLINED SHOP"]["note"] is None)
+    check("settled: reported as changed; the foreign one, its amount known only now, as new",
+          sorted(out["changed"]) == sorted(before[d]["id"] for d in same if d != "HOTEL ROMA")
+          and sorted(out["new"]) == sorted([before["HOTEL ROMA"]["id"], after["DECLINED SHOP"]["id"]]), out)
+    pull(*settled)  # and the next day's pull
+    g = by_desc(BOB, "GIFT HOUSE")[0]
+    check("settled: category, one-off, yearly, the answer and the time stay, on later pulls too",
+          (g["category"], g["category_source"], g["one_off"], g["yearly"], g["occurred_at"])
+          == ("groceries", "user", 1, 0, "2026-11-17T12:30:00+02:00") and gift in marks.flags_off(BOB)[0], g)
 
 
 # --- 3. Scrub, merchant keys, rules at ingest, per user --------------------------------------------
@@ -523,6 +577,7 @@ def test_slots() -> None:
 async def main() -> None:
     test_keys_and_dates()
     test_pending_and_changes()
+    test_settled()
     test_scrub_and_rules()
     test_categories()
     await test_rules_and_undo()

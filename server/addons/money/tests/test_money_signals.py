@@ -56,7 +56,7 @@ from core import clock, events, llm  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.addons import store as connections  # noqa: E402
-from addons.money import api as money_api, after_sync, classify, ingest, schedule, signals, sources, store  # noqa: E402
+from addons.money import api as money_api, after_sync, classify, ingest, marks, rules, schedule, signals, sources, store  # noqa: E402
 from addons.phone.notifications import ingest as notification_ingest, processing  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
@@ -436,6 +436,21 @@ async def test_reconcile(wallet_nid: str) -> None:
           and done[0]["occurred_at"] == NOW.isoformat(timespec="seconds"), (pending, done, sig))
 
 
+async def test_reconcile_keeps_what_the_user_said() -> None:
+    nid = wallet(ADMIN, "GYM EXAMPLE", "₪91.00 with Mastercard ••8417", NOW, "w-9")
+    await asyncio.to_thread(signals.observe, ADMIN, nid)
+    said = by_amount(ADMIN, -9100)[0]["id"]
+    rules.set_flow(ADMIN, said, "own_transfer")
+    rules.set_mark(ADMIN, said, "yearly", True)
+    marks.choose(ADMIN, said, "expected")
+    with patch.object(llm, "configured", return_value=False):
+        await run_sync(ADMIN, CAL, pull("8417", [cal("90000000040", TODAY, -91.0, "GYM EXAMPLE", "")]))
+    got = by_amount(ADMIN, -9100)
+    check("reconcile: what it counts as, its marks and the answer about it move to the scraped row",
+          len(got) == 1 and (got[0]["source"], got[0]["flow"], got[0]["yearly"]) == ("scrape", "own_transfer", 1)
+          and got[0]["id"] in marks.flags_off(ADMIN)[0], got)
+
+
 async def test_unmatched_and_retention() -> None:
     later = TODAY + datetime.timedelta(days=signals.UNMATCHED_DAYS - 1)
     with patch.object(signals, "_today", return_value=later):
@@ -476,6 +491,7 @@ async def main() -> None:
         async with TestClient(TestServer(app)) as client:
             await test_api(client)
         await test_reconcile(wallet_nid)
+        await test_reconcile_keeps_what_the_user_said()
         await test_unmatched_and_retention()
 
 

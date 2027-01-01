@@ -349,6 +349,13 @@ def is_foreign(row: Mapping[str, Any]) -> bool:
     return bool(row.get("orig_currency")) and row["orig_currency"] != home_currency() and row.get("orig_amount") is not None
 
 
+def unconverted(user: User, row: Mapping[str, Any]) -> bool:
+    """Whether a row of ``user``'s is a pending foreign purchase whose ``amount`` is still the foreign one (a
+    card company gives the amount in the user's currency only once it settles)."""
+    return (row["status"] == "pending" and bool(row["orig_currency"]) and row["amount"] == row["orig_amount"]
+            and row["orig_currency"] != user_locale.currency(user))
+
+
 def account_label(company: Optional[str], kind: Optional[str], number: Optional[str],
                   label: Optional[str] = None) -> str:
     """What to call an account: its label, else ``Example Card 8417`` / ``Example Bank ••••901``."""
