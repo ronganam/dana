@@ -522,12 +522,12 @@ function renderChatMessage(msg) {
         card.querySelector(".btn-iter-extend")?.addEventListener("click", () => {
             msg.resolved = true;
             card.remove();
-            startIterationDecision("extend_iterations");
+            startIterationDecision(msg, "extend_iterations");
         });
         card.querySelector(".btn-iter-stop")?.addEventListener("click", () => {
             msg.resolved = true;
             card.remove();
-            startIterationDecision("decline_iterations");
+            startIterationDecision(msg, "decline_iterations");
         });
         chatMessagesEl.appendChild(card);
     } else {
@@ -864,6 +864,15 @@ function patchBubble(id) {
     return true;
 }
 
+/** A refused answer (the card was an old one: answered on another device): show the chat as it is now, and say why. */
+function reloadOnRefusal(ctx) {
+    const sid = currentSessionId;
+    ctx.onRefused = (status, body) => {
+        showAppToast(body.message || (status === 400 ? "That was already answered." : body.error) || "Couldn't send your answer");
+        if (currentSessionId === sid) loadSession(sid);
+    };
+}
+
 /**
  * Approve or deny a pending write tool, streaming whatever the agent does
  * next. Note the server expects `action`, not `approved`.
@@ -878,36 +887,26 @@ async function handleToolApproval(toolId, approved) {
 
     const ctx = newRunContext();
     if (tc) ctx.toolCardIds.set(tc.toolCallId || tc.id, tc.id);
+    reloadOnRefusal(ctx);
     startThinking(ctx, approved ? "Applying your change…" : "Cancelling…");
     flushRender();
 
-    await runAssistantStream("/api/assistant/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Only the card's yes calls this with approved, and it acts once the whole text shows (approvalHtml): `read`
-        // says so (a connected app's request is refused without it: server/docs/connector.md).
-        body: JSON.stringify({
-            session_id: currentSessionId,
-            device: "web",
-            action: approved ? "approve" : "deny",
-            ...(approved ? { read: true } : {})
-        })
-    }, ctx);
+    // Only the card's yes calls this with approved, and it acts once the whole text shows (approvalHtml): `read`
+    // says so (a connected app's request is refused without it: server/docs/connector.md).
+    await runAssistantStream("/api/assistant/approve", answerRequest(currentSessionId, approved ? "approve" : "deny",
+        tc?.toolCallId, approved ? { read: true } : {}), ctx);
 }
 
 /** Extend or end an over-budget run. */
-async function startIterationDecision(action) {
+async function startIterationDecision(card, action) {
     const ctx = newRunContext();
+    reloadOnRefusal(ctx);
     startThinking(ctx, action === "extend_iterations"
         ? "Continuing with more steps…"
         : "Wrapping up…");
     flushRender();
 
-    await runAssistantStream("/api/assistant/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: currentSessionId, device: "web", action })
-    }, ctx);
+    await runAssistantStream("/api/assistant/approve", answerRequest(currentSessionId, action, card.callId), ctx);
 }
 
 /**
@@ -920,16 +919,14 @@ async function sendSelectionChoice(card, indices) {
         chatMessages.push({ id: uid("msg"), role: "user", content: labels.join(", "), timestamp: new Date().toISOString() });
     }
     const ctx = newRunContext();
+    reloadOnRefusal(ctx);
     startThinking(ctx, "Continuing…");
     flushRender();
 
-    await runAssistantStream("/api/assistant/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // The card shows the whole prompt and every option: `read` says so (a connected app's pick needs it, as its
-        // approve does: server/docs/connector.md, "Approve only on the card").
-        body: JSON.stringify({ session_id: currentSessionId, device: "web", action: "select", selection: indices, read: true })
-    }, ctx);
+    // The card shows the whole prompt and every option: `read` says so (a connected app's pick needs it, as its
+    // approve does: server/docs/connector.md, "Approve only on the card").
+    await runAssistantStream("/api/assistant/approve",
+        answerRequest(currentSessionId, "select", card.callId, { selection: indices, read: true }), ctx);
 }
 
 // ── Chats sidebar: the shared conversation pinned on top, then recent chats ──

@@ -38,7 +38,7 @@ export interface SessionState {
   session_id: string;
   status: "idle" | "running" | "waiting_approval" | "awaiting_selection" | "iterations_exceeded" | "error" | string;
   title: string;
-  pending_approval: unknown;
+  pending_approval: { tool_call_id?: string | null } | null;
   selection_request: SelectionRequest | null;
   messages: FormattedMessage[];
   active_run: RunInfo | null;
@@ -82,8 +82,8 @@ export type RunEvent =
   | { type: "final"; content: string }
   | { type: "error"; message: string }
   | { type: "approval_required"; id: string; name: string; args: unknown }
-  | { type: "selection_required"; prompt: string; options: string[]; multiple: boolean }
-  | { type: "iterations_exceeded"; iteration: number; max_iterations: number; summary: string }
+  | { type: "selection_required"; id?: string; prompt: string; options: string[]; multiple: boolean }
+  | { type: "iterations_exceeded"; id?: string; iteration: number; max_iterations: number; summary: string }
   | { type: "cancelled" }
   | { type: "run_end"; status: string };
 

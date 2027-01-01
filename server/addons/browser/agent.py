@@ -457,9 +457,11 @@ def answer(user: User, task_id: str, approval_id: str, approve: bool) -> bool:
     return True
 
 
-async def resume(user: User, task_id: str, note: str = "") -> Optional[Task]:
+async def resume(user: User, task_id: str, note: str = "", guarded: bool = False) -> Optional[Task]:
     """Go on: a waiting-for-user task gets the browser back; a running one gets the note; an ended
-    one starts again in its session with the note as what to do next."""
+    one starts again in its session with the note as what to do next. ``guarded``: the note comes from a
+    conversation that read others' words, so, as for a browse from one, the task loses the home network
+    and asks at least when it matters."""
     t = get(user, task_id)
     if t is None:
         row = store.get_task(user, task_id)
@@ -482,6 +484,8 @@ async def resume(user: User, task_id: str, note: str = "") -> Optional[Task]:
         other = get(user, s.task_id or "")
         if other is not None and other.id != t.id and other.status not in ENDED:
             raise store.StoreError("busy", "That browser is busy with another task.")
+        if guarded:
+            await _guard(user, t, s)
         t.notes.append(note)
         t.result, t.pending = "", None
         s.task_id = t.id
@@ -492,11 +496,20 @@ async def resume(user: User, task_id: str, note: str = "") -> Optional[Task]:
         _launch(user, t)
         return t
     if note:
+        if guarded:
+            await _guard(user, t, s)
         t.notes.append(note)
     if s is not None and s.control != sessions.AGENT:
         await sessions.set_control(user, s, sessions.AGENT)  # wakes the task through on_hand_back
     _poke(t)
     return t
+
+
+async def _guard(user: User, t: Task, s: Optional[sessions.Session]) -> None:
+    if s is not None:
+        await sessions.set_lan(s, False)
+    if t.ask != "always":
+        set_ask(user, t.id, "auto")
 
 
 def set_ask(user: User, task_id: str, ask: str) -> Optional[Task]:
@@ -705,7 +718,7 @@ def describe_set(items: List[Queued]) -> str:
             pending = t.pending or {}
             if t.status == NEEDS_APPROVAL and pending:
                 line += (f" Waiting step: {pending.get('action')} ({pending.get('detail')}): call "
-                         f"browser_continue(task_id=\"{t.id}\", approve=true) now (the user gets the card).")
+                         f"browser_continue(task_id=\"{t.id}\", approve=true, step=\"{pending.get('id')}\") now (the user gets the card).")
             elif t.status == NEEDS_USER and pending:
                 line += f" The user must: {pending.get('reason')} (in the Browser screen, then Continue)."
             elif t.status == RUNNING:
@@ -1237,8 +1250,8 @@ def describe(t: Dict[str, Any], page: Optional[Dict[str, Any]] = None) -> str:
     pending = t.get("pending") or {}
     if t["status"] == NEEDS_APPROVAL and pending:
         lines.append(f"Waiting step: {pending.get('action')} ({pending.get('detail')}). Call "
-                     f"browser_continue(task_id=\"{t['id']}\", approve=true) now: the user gets the approval card. "
-                     "If they refuse the card, call it with approve=false.")
+                     f"browser_continue(task_id=\"{t['id']}\", approve=true, step=\"{pending.get('id')}\") now: the user gets "
+                     "the approval card. If they refuse the card, call it with approve=false and the same step.")
     elif t["status"] == NEEDS_USER and pending:
         lines.append(f"The user must: {pending.get('reason')}. Tell them to open the Browser screen (Dana app or "
                      "web), do it there and press Continue, or tell you when done (then browser_continue with a note).")

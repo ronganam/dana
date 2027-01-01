@@ -153,7 +153,7 @@ def set_page(s: Session, page: Optional[Dict[str, Any]]) -> None:
         changed(s)
 
 
-async def _set_lan(s: Session, lan: bool) -> None:
+async def set_lan(s: Session, lan: bool) -> None:
     """An open browser follows the task (or the person) it is opened for: the home network on or off."""
     if s.lan == lan:
         return
@@ -189,7 +189,7 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
             found = of_profile(user, profile["id"])
             if found is not None:
                 if found.task_id is None and not found.held:
-                    await _set_lan(found, reach)
+                    await set_lan(found, reach)
                 found.held = found.held or hold
                 return found
         mine = for_user(user)

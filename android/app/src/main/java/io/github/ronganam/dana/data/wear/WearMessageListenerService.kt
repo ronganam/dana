@@ -152,7 +152,7 @@ class WearMessageListenerService : WearableListenerService() {
      */
     private fun selectionFor(sel: SelectionRequest) =
         WearSelection(prompt = clamp(sel.prompt, MAX_OPTION_CHARS * 2), multiple = sel.multiple, options = clampOptions(sel.options),
-            asker = clamp(sel.asker, MAX_OPTION_CHARS))
+            asker = clamp(sel.asker, MAX_OPTION_CHARS), toolCallId = sel.toolCallId)
 
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
@@ -251,12 +251,12 @@ class WearMessageListenerService : WearableListenerService() {
                 }
                 "iterations_exceeded" -> {
                     status = "iterations_exceeded"
-                    extendSummary = WearExtension(event.summary)
+                    extendSummary = WearExtension(event.summary, event.id)
                 }
                 "state" -> event.state?.let { st ->
                     status = st.status
                     st.extendSummary.takeIf { it.isNotEmpty() }?.let {
-                        extendSummary = WearExtension(it)
+                        extendSummary = WearExtension(it, st.pendingApproval?.toolCallId.orEmpty())
                     }
                     // A prompt we missed on the event stream still reaches the watch.
                     st.pendingApproval?.let { pa ->
@@ -367,7 +367,7 @@ class WearMessageListenerService : WearableListenerService() {
             // Another device's request is still running in the shared thread.
             return WearReply(status = "completed", response = BUSY_TEXT)
         } catch (e: io.github.ronganam.dana.data.network.AnswerRefusedException) {
-            // A connected app's request answered from the watch (an older watch, a stale prompt): the server's sentence.
+            // A connected app's request answered from the watch (an older watch), or a prompt that no longer waits: the server's sentence.
             return WearReply(status = "completed", response = e.sentence.ifBlank { CARD_ONLY_TEXT })
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -541,7 +541,7 @@ class WearMessageListenerService : WearableListenerService() {
                         val pending = state.pendingApproval?.let { approvalFor(it.toolName ?: "Tool Execution", it.toolCallId, it.card) }
                         val detail = slimThread(
                             state.messages.takeLast(THREAD_TURNS), id, pending, state.selection?.let { selectionFor(it) },
-                            state.extendSummary.takeIf { it.isNotEmpty() && state.status == "iterations_exceeded" }?.let { WearExtension(it) },
+                            state.extendSummary.takeIf { it.isNotEmpty() && state.status == "iterations_exceeded" }?.let { WearExtension(it, state.pendingApproval?.toolCallId.orEmpty()) },
                         )
                         sendReply(nodeId, WearPaths.response(WearPaths.GET_SESSION_DETAIL), fitPayload(detail).encode().toByteArray())
                     }

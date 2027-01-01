@@ -202,7 +202,9 @@ data class SelectionRequest(
      * card, which shows it whole ([io.github.ronganam.dana.data.chat.ApprovalReading.Picked]),
      * never from the watch or the car (server docs/connector.md, "Picks and more steps").
      */
-    val asker: String = ""
+    val asker: String = "",
+    /** The call that asks, named by its answer ("" from an older server). */
+    val toolCallId: String = ""
 ) {
     val byApp: Boolean get() = asker.isNotBlank()
 }
@@ -212,7 +214,9 @@ data class SelectionRequest(
  * grant more steps or stop and refine the request.
  */
 data class PendingExtension(
-    val summary: String
+    val summary: String,
+    /** This step limit's id, named by its answer ("" from an older server). */
+    val toolCallId: String = ""
 )
 
 /** A calendar event from `GET /api/calendar/events` (start/end as the server sent them). */

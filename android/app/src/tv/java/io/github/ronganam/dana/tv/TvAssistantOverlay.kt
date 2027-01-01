@@ -214,8 +214,8 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
             approval?.let { a ->
                 ApprovalRow(
                     io.github.ronganam.dana.data.chat.approvalView(a.toolName, a.toolArgs, a.card, a.reason),
-                    onApprove = { read -> vm.chatController.approveAction(read) },
-                    onDeny = { vm.chatController.denyAction() }
+                    onApprove = { read -> vm.chatController.approveAction(read, a.toolCallId) },
+                    onDeny = { vm.chatController.denyAction(a.toolCallId) }
                 )
             }
             selection?.let { sel ->
