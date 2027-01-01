@@ -229,6 +229,7 @@ class FakeWAHA:
         self.contact_rows: Optional[List[Dict[str, Any]]] = None
         self.chat_rows: Optional[List[Dict[str, Any]]] = None
         self.numbers: Optional[List[str]] = None
+        self.lids: Dict[str, str] = {}  # linked id -> the chat id of the number behind it
         # A status a send is answered with after WAHA took it (0: no answer at all).
         self.after_sending: Optional[int] = None
         app = web.Application()
@@ -240,6 +241,7 @@ class FakeWAHA:
         r.add_post("/api/sendFile", self.send)
         r.add_post("/api/forwardMessage", self.forward)
         r.add_get("/api/files/{name}", self.file)
+        r.add_get("/api/{session}/lids/{lid}", self.lid)
         r.add_get("/api/{session}/chats/overview", self.chats)
         r.add_get("/api/{session}/chats", self.chats)
         r.add_get("/api/{session}/chats/{chat}/messages", self.messages)
@@ -281,6 +283,10 @@ class FakeWAHA:
         known = self.numbers is None or phone in self.numbers
         return await self._auth(request) or web.json_response(
             {"numberExists": known, **({"chatId": f"{phone}@c.us"} if known else {})})
+
+    async def lid(self, request):
+        lid = request.match_info["lid"]
+        return await self._auth(request) or web.json_response({"lid": lid, "pn": self.lids.get(lid)})
 
     def _taken(self, request, answer: Dict[str, Any]) -> web.Response:
         if self.after_sending == 0:

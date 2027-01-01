@@ -407,6 +407,30 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
     return value
 
 
+async def pin(user: Optional[User], name: str, arguments: Mapping[str, Any]) -> Dict[str, Any]:
+    """The arguments of a call that is about to ask, its loose target made exact (``@addon.tool(pin=)``; as they are
+    without one): what the card shows and the approved call runs with.
+
+    Raises:
+        ValueError: they name no one target, or it could not be looked up (the sentence says why).
+    """
+    tool, args = find_tool(name), dict(arguments)
+    if tool is None or tool.pin is None or user is None:
+        return args
+    blocked = get_addon(tool.addon).blocked
+    reason = blocked(store.require(user, tool.addon)) if blocked is not None else None
+    if reason:
+        raise ValueError(reason)
+    try:
+        pinned = tool.pin(user, args)
+        return dict(await pinned if inspect.isawaitable(pinned) else pinned)
+    except ValueError:
+        raise
+    except Exception as e:
+        logger.warning(f"The pin of {name} failed", exc_info=True)
+        raise ValueError("Dana could not tell exactly what this call is for. Nothing was done.") from e
+
+
 def prompt_section(user: Optional[User], name: str) -> str:
     """Addon ``name``'s section of the agent's system prompt for ``user``
     (``Addon(prompt_section=)``): "" without a user, when the addon is

@@ -1009,6 +1009,19 @@ class AgentOrchestrator:
                         "model_id": model_id,
                     }
 
+                # A target given by name becomes the one it means before the card is made; none, or several: no card.
+                try:
+                    tool_args = await registry.pin(users.current(), tool_name, tool_args)
+                except ValueError as e:
+                    refused = f"Error: {e}"
+                    tool_message = {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": refused}
+                    messages.append(tool_message)
+                    new_entries.append(tool_message)
+                    emit({"type": "tool_end", "id": tc_id, "name": tool_name, "ok": False,
+                          "error": tool_failure.sentence(tool_name, refused), "result": refused, "duration_ms": 0})
+                    tool_calls_to_process.pop(0)
+                    continue
+
                 # Sends to someone / destroys something (or acts outside Dana
                 # in a turn with untrusted content): suspend until the user
                 # approves or denies.

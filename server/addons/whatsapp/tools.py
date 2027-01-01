@@ -77,15 +77,10 @@ def _known_chat(user: Optional[User], value: str) -> Optional[str]:
     contacts, exactly as the send resolves it), or None."""
     if user is None or not value:
         return None
-    low = value.lower()
     try:
-        rows = saved_contacts.resolve_rows(user, low, low.replace(" ", "_").replace("-", "_"))
+        return resolve.saved_chat(user, value)
     except Exception:
-        rows = []
-    if rows:
-        exact = [r for r in rows if r["key"] == low.replace(" ", "_").replace("-", "_")]
-        return str((exact or rows)[0]["value"]).strip()
-    return saved_contacts.preferred(user, low)
+        return None
 
 
 def known_as(user: User, chat_id: str) -> str:
@@ -143,6 +138,13 @@ def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
     title = f"Send a WhatsApp message to {_who(user, a.get('chat_id'))}"
     return Approval(title, "WhatsApp message", "💬", title + "?", yes="Send", no="Don't send",
                     body_label="Message", body=a.get("text"), facts=[_by_name(user, a.get("chat_id")), ("In reply to", _replying_to(user, a.get("reply_to")))])
+
+
+async def _pin_chat(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """The arguments of a call in Dana's own chat with the chat's id in place of its name (``@addon.tool(pin=)``), so the
+    card shows where it goes; a name that fits several chats or none is refused with the candidates."""
+    chat_id, _ = await resolve.resolve_chat_id_and_name(store.require(user, "whatsapp"), str(args.get("chat_id") or ""))
+    return {**args, "chat_id": chat_id}
 
 
 async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -523,7 +525,7 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
     return "\n".join(lines) + "\n"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
+@addon.tool(is_write=True, confirm=True, describe=_describe_send, pin=_pin_chat, connector=Connector(
     "send_whatsapp_message", "Send a WhatsApp message", stores={"text": "", "reply_to": ""}, gives="sending WhatsApp messages as you", pin=_pin_send, others_text=True, model=True,
     description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
                  "(ends in @c.us for a person, @g.us for a group; a bare phone number is not one); a name must match "
@@ -550,9 +552,9 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
       1. First call check_whatsapp_number(phone) to validate it and get the chat ID.
       2. Then pass the returned chat ID (e.g. '15550100302@c.us') here.
 
-    The tool supports bilingual matching (Hebrew <-> English translations/transliterations, e.g. 'ענבל' matches 'Inbal Cohen'), nicknames, and partial searches.
-    When a name matches multiple contacts, the tool automatically prefers the most recently active one.
-    If the name query is still ambiguous after recency filtering, it returns all candidates so you can ask the user to clarify.
+    A name must be exactly one chat's: its whole name, else whole words of it ('Dan' is 'Dan Cohen', never 'Dana Levi').
+    When several chats match, or none does, nothing is sent and the candidates are returned (also those that only come close:
+    a nickname, another spelling or script): ask the user which one is meant, never choose yourself, then pass its chat ID.
 
     Args:
         chat_id: The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name.
@@ -596,7 +598,7 @@ async def check_whatsapp_number(conn: Connection, phone: str) -> str:
     return f"Phone number `{phone}` is NOT registered on WhatsApp."
 
 
-@addon.tool(stores={"caption": "", "filename": "", "file": "", "mimetype": ""}, is_write=True, confirm=True, describe=_describe_file)
+@addon.tool(stores={"caption": "", "filename": "", "file": "", "mimetype": ""}, is_write=True, confirm=True, describe=_describe_file, pin=_pin_chat)
 async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption: Optional[str] = None,
                              filename: Optional[str] = None, mimetype: Optional[str] = None) -> str:
     """Send a file to a WhatsApp chat: a file Dana holds (a call recording, a file on a project entry, an image sent in chat) or one at a public http(s) URL. The user approves it with the file's name and size shown.
@@ -649,7 +651,7 @@ async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption:
             f"Message ID: {msg_id or 'Unknown ID'}")
 
 
-@addon.tool(stores={"what": ""}, is_write=True, confirm=True, describe=_describe_forward)
+@addon.tool(stores={"what": ""}, is_write=True, confirm=True, describe=_describe_forward, pin=_pin_chat)
 async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
                                    what: Optional[str] = None) -> str:
     """Forward a WhatsApp message to another chat exactly as it is: a file (PDF, document),
@@ -688,7 +690,7 @@ async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: s
             f"Message ID: {msg_id or 'Unknown ID'}")
 
 
-@addon.tool(stores={"new_text": ""}, is_write=True, confirm=True, describe=_describe_edit)
+@addon.tool(stores={"new_text": ""}, is_write=True, confirm=True, describe=_describe_edit, pin=_pin_chat)
 async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str, new_text: str) -> str:
     """Edit a WhatsApp text message previously sent.
 
@@ -730,7 +732,7 @@ async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete, pin=_pin_chat)
 async def delete_whatsapp_message(conn: Connection, chat_id: str, message_id: str) -> str:
     """Delete (revoke) a sent message from a WhatsApp chat.
 

@@ -49,9 +49,12 @@ def own_words(tool_name: str, content: object) -> bool:
 
 
 def unframed(content: object) -> str:
-    """``content`` without core.text.untrusted's frame (the text inside it), stripped."""
+    """``content`` without core.text.untrusted's frame (the text inside it; an error that frames only what others wrote:
+    its own words before it), stripped."""
     s = str(content or "")
     m = _FRAMED.search(s)
+    if m and _PREFIX.match(s):
+        return s[:m.start()].strip()
     return (m.group(2) if m else s).strip()
 
 

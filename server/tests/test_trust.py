@@ -1001,7 +1001,13 @@ async def test_voice_sends() -> None:
         store.connect(ROBIN, "whatsapp", credentials={"url": "http://waha.invalid", "session": "default"})
     sent: List[Any] = []
     tool = registry.find_tool("send_whatsapp_message")
-    real = tool.func
+    real, real_pin = tool.func, tool.pin
+
+    def pin(user: Any, args: Dict[str, Any]) -> Dict[str, Any]:
+        if args["chat_id"] != "Gal":
+            raise ValueError("No WhatsApp chat is called that.")
+        return {**args, "chat_id": "15550100003@c.us"}
+    tool.pin = pin
 
     async def _fake_send(conn, **kw):
         sent.append(kw)
@@ -1020,8 +1026,15 @@ async def test_voice_sends() -> None:
                                                        {"chat_id": "Gal", "text": "I'm running late"})]))
         check("release review 3: in the chat that request is a pending approval (the card), and nothing was sent",
               asked(result, "send_whatsapp_message") and not sent, result)
+        check("the card is about the one chat the name means, and the approved call runs with it",
+              isinstance(result, dict) and result["tool_args"]["chat_id"] == "15550100003@c.us", result)
+        result = await turn(ask, [], Scripted(calls=[("w1", "send_whatsapp_message", {"chat_id": "Gali", "text": "hi"})]),
+                            Scripted("Who do you mean?"))
+        check("a name that means nobody makes no card: the model reads why and asks",
+              isinstance(result, tuple) and result[0] == "Who do you mean?" and not sent
+              and any(m.get("content") == "Error: No WhatsApp chat is called that." for m in result[1]), result)
     finally:
-        tool.func = real
+        tool.func, tool.pin = real, real_pin
     with users.acting_as(ROBIN):
         call = realtime.Call(ROBIN, "test")
         said = []

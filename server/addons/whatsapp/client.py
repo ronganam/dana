@@ -107,6 +107,19 @@ async def check_number(conn: Connection, phone: str) -> Optional[str]:
     return str(res.get("chatId") or res.get("id") or f"{phone}@c.us")
 
 
+async def number_behind(conn: Connection, lid: str) -> str:
+    """The digits of the phone number behind a linked id (``…@lid``), "" when WhatsApp does not say."""
+    _, hdrs, sess = config(conn)
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(api_url(conn, sess, "lids", lid), headers=hdrs, timeout=10.0)
+        r.raise_for_status()
+        return str(r.json().get("pn") or "").split("@")[0]
+    except Exception as e:
+        logger.info(f"No number known for a linked id: {type(e).__name__}")
+        return ""
+
+
 # ---------------------------------------------------------------------------
 # The session's own identifiers ("me")
 # ---------------------------------------------------------------------------

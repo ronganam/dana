@@ -284,11 +284,14 @@ async def post_send(conn: Connection, path: str, payload: Dict[str, Any], *, tim
         NoAnswer: WAHA did not answer in time, or failed on its side: it may have been sent.
     """
     _, headers, session = waha.config(conn)
+    try:
+        url = waha.api_url(conn, path)
+    except ValueError as e:
+        raise NotSent("WAHA's address is not valid. Nothing was sent.", f"{doing}: WAHA's address is not valid") from e
     logger.info(f"WhatsApp: {doing} to {payload.get('chatId')} via WAHA session {session}")
     try:
         async with httpx.AsyncClient() as client:
-            r = await client.post(waha.api_url(conn, path), headers=headers, json={"session": session, **payload},
-                                  timeout=timeout)
+            r = await client.post(url, headers=headers, json={"session": session, **payload}, timeout=timeout)
     except Exception as e:
         logger.error(f"Exception {doing} via WAHA: {e}", exc_info=True)
         detail = f"connecting to WAHA API: {str(e).strip() or type(e).__name__}"

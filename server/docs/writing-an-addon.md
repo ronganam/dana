@@ -237,7 +237,7 @@ def describe_delete(user: User, a: dict) -> Approval:
 @addon.tool(is_write=True, confirm=True, describe=describe_delete)
 ```
 
-Other flags: `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `available`, `shortcut` / `shortcut_prep` / `shortcut_describe` (learned phrases), `lookup`; each is described in `Addon.tool`'s docstring. An unknown flag is a `TypeError`.
+Other flags: `pin` (a target given by name made exact before the card), `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `available`, `shortcut` / `shortcut_prep` / `shortcut_describe` (learned phrases), `lookup`; each is described in `Addon.tool`'s docstring. An unknown flag is a `TypeError`.
 
 **Dana looks things up with your tools on her own.** When somebody asks the user something, she looks for the answer with every tool that only reads, yours too (`find-out.md`). A tool with no flag of a change or an act counts as reading, so set those flags truthfully, and `lookup=False` on one that reads but starts work or costs money. Nothing else to do: a clear first line of the docstring is what makes her find it.
 
