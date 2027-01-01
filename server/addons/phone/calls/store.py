@@ -97,7 +97,7 @@ def list_rows(user: Optional[User]) -> List[sqlite3.Row]:
 
 
 def find_duplicate(user: User, sha: str, source_filename: str) -> Optional[Dict[str, Any]]:
-    """``user``'s call with the same audio bytes or the same original file name."""
+    """``user``'s call with the same audio bytes, or the same original file name ('': not compared)."""
     with connection() as conn:
         row = conn.execute(
             "SELECT * FROM phone_calls WHERE user_id = ? AND (audio_sha256 = ? OR (source_filename = ? AND ? != '')) "
