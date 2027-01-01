@@ -55,8 +55,9 @@ per-device features (a tablet's or TV's dashboard) can't find it, and the phone'
 `GET /api/devices` lists them as `unpaired_tokens` (`devices.unpaired_tokens`) and the Devices page shows
 them as **Signed in without pairing**, with a hint: pair the device, then revoke its token. There is no
 reliable marker of what a token is for (a browser that signed in at `/login` with a token, not a code, uses
-that token too), so every token of no device is listed with its label. `DELETE /api/devices/tokens/{id}`
-revokes one (its user, or `manage_users`; a device's token, someone else's or an unknown id: 404).
+that token too), so every token of no device is listed with its label, except a connected app's: it is shown, and
+removed, as the app (`docs/connector.md`). `DELETE /api/devices/tokens/{id}`
+revokes one (its user, or `manage_users`; a device's or a connected app's token, someone else's or an unknown id: 404).
 
 ## Pairing
 

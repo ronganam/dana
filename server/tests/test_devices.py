@@ -35,6 +35,7 @@ from core import setup_api, users, webpush
 from core.auth import SESSION_COOKIE, request_device, setup_auth
 from core.db import get_db_connection
 from core.addons import store
+from core.connector import apps
 from core.paths import DATABASE_PATH
 
 db.migrate()
@@ -573,6 +574,15 @@ async def test_unpaired_tokens(client: TestClient, S: Dict[str, Any]) -> None:
     still = await client.get("/api/whoami", headers=bearer(maya_raw))
     check("revoke token isolation: another user's token id answers 404 like a missing one, and keeps working",
           r.status == 404 and r2.status == 404 and await r.json() == await r2.json() and still.status == 200)
+    store.connect(gal, "tasks")
+    _, app = apps.create(gal, "Claude on the laptop", ["tasks"])
+    with get_db_connection() as conn:
+        app_token = conn.execute("SELECT token_id FROM connected_apps WHERE id = ?", (app.id,)).fetchone()[0]
+    r = await client.get("/api/devices", headers=bearer(S["gal_token"]))
+    ids = {t["id"] for t in (await r.json())["unpaired_tokens"]}
+    r = await client.delete(f"/api/devices/tokens/{app_token}", headers=bearer(S["gal_token"]))
+    check("tokens: a connected app's is not one of them, and is not revoked here (404)",
+          app_token not in ids and gal_old.id in ids and r.status == 404, (ids, r.status))
     phone_tok, phone_dev = devices.create(gal, "phone", "Gal's new phone")
     SECRETS.append(phone_tok)
     r = await client.delete(f"/api/devices/tokens/{phone_dev.token_id}", headers=bearer(S["gal_token"]))
