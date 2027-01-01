@@ -582,11 +582,22 @@ def issue_token(user_id: str, label: str = "") -> Tuple[str, Token]:
     return result
 
 
+def end_push_answers(conn: sqlite3.Connection, user_id: str) -> None:
+    """Drop the unused action tokens of ``user_id``'s pushes (core/followup.py), on ``conn`` (no commit). Each lets
+    whoever holds the notification answer it with no sign-in, and does not say which device it went to, so all go when
+    one is removed; a device still signed in answers with its own credentials."""
+    conn.execute("DELETE FROM push_actions WHERE user_id = ? AND used_at IS NULL", (user_id,))
+
+
 def revoke_token(token_id: str) -> bool:
     """Delete a stored token (its Bearer header and web logins stop working;
-    a device paired with it goes with it: core/devices.py). Returns False
-    when there was no such token."""
+    a device paired with it goes with it: core/devices.py; a browser's pushes
+    end). Returns False when there was no such token."""
     with connection() as conn:
+        # scoped: the admin CLI revokes a token by its id (bin/dana)
+        owner = conn.execute("SELECT user_id FROM user_tokens WHERE id = ?", (token_id,)).fetchone()
+        if owner is not None:
+            end_push_answers(conn, owner["user_id"])
         # scoped: the admin CLI revokes a token by its id (bin/dana)
         cur = conn.execute("DELETE FROM user_tokens WHERE id = ?", (token_id,))
         conn.commit()

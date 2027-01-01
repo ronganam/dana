@@ -13,7 +13,9 @@ on (:func:`subscribe`, :func:`unsubscribe`); the push service's endpoint must
 be https (http only with ``DANA_INSECURE_DEV=1``) without a user name or
 password, and the browser's ``p256dh`` / ``auth`` keys must be a P-256 point
 and 16 bytes. An endpoint is held by one browser: subscribing it again (as
-anyone) replaces its row. A push service answering 404 / 410 drops it.
+anyone) replaces its row. It names the token the browser signed in with, so
+removing that device or revoking its token removes the subscription. A push
+service answering 404 / 410 drops it.
 
 **Sending** (:func:`send`): each message is encrypted for each of the user's
 subscriptions (RFC 8291, ``aes128gcm``: :func:`encrypt`) and POSTed with a
@@ -273,8 +275,10 @@ def _check_keys(p256dh: Any, auth: Any) -> Tuple[str, str]:
     return b64u(point), b64u(secret)
 
 
-def subscribe(user: User, subscription: Any, origin: str = "", browser: str = "") -> Dict[str, Any]:
-    """Store ``subscription`` (``PushSubscription.toJSON()``: ``{endpoint, keys: {p256dh, auth}}``) for ``user``.
+def subscribe(user: User, subscription: Any, origin: str = "", browser: str = "",
+              token_id: Optional[str] = None) -> Dict[str, Any]:
+    """Store ``subscription`` (``PushSubscription.toJSON()``: ``{endpoint, keys: {p256dh, auth}}``) for ``user``,
+    until the stored token ``token_id`` the browser signed in with is gone (None: it used no stored token).
 
     Raises:
         Refused: an endpoint or keys the server will not use.
@@ -288,8 +292,8 @@ def subscribe(user: User, subscription: Any, origin: str = "", browser: str = ""
         # scoped: one row per endpoint, whoever's: only the browser holding it can subscribe it
         conn.execute("DELETE FROM webpush_subscriptions WHERE endpoint = ?", (endpoint,))
         conn.execute("INSERT INTO webpush_subscriptions (id, user_id, endpoint, p256dh, auth, origin, browser, "
-                     "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     (sub_id, user.id, endpoint, p256dh, auth, origin[:200], browser[:80], _utc()))
+                     "created_at, token_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (sub_id, user.id, endpoint, p256dh, auth, origin[:200], browser[:80], _utc(), token_id))
         conn.commit()
     logger.info(f"Web push: user {user.id} subscribed a browser ({browser or '?'}, via {urlsplit(endpoint).hostname})")
     return {"id": sub_id, "browser": browser[:80]}

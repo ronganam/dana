@@ -4,7 +4,8 @@
   [{id, browser, created_at, last_ok_at, last_error}], phone: bool, telegram: bool, has_channel: bool}``
 - ``PUT /api/notify/prefs {webpush_kinds?, glance_kinds?}`` → the prefs
 - ``POST /api/notify/webpush {subscription}`` → ``{id, browser}``: this browser's ``PushSubscription.toJSON()``
-  (sent again whenever the page loads with one, so the server keeps it); 400 ``invalid_subscription``
+  (sent again whenever the page loads with one, so the server keeps it), until the browser's device is removed or its
+  token revoked; 400 ``invalid_subscription``
 - ``DELETE /api/notify/webpush {endpoint? , id?}`` → ``{ok}``
 - ``POST /api/notify/test`` → ``{ok}``: a test message on the caller's browsers
 
@@ -16,7 +17,7 @@ from typing import Any, Dict
 from aiohttp import web
 
 from core import devices, notify, public_url, webpush
-from core.auth import request_user
+from core.auth import request_token_id, request_user
 from core.same_origin import json_body
 
 
@@ -57,7 +58,8 @@ async def subscribe_api(request: web.Request) -> web.Response:
     body = await _json(request)
     try:
         out = webpush.subscribe(user, body.get("subscription"), origin=public_url.base_url(request),
-                                browser=devices.browser_name(request.headers.get("User-Agent", "")))
+                                browser=devices.browser_name(request.headers.get("User-Agent", "")),
+                                token_id=request_token_id(request))
     except webpush.Refused as e:
         return web.json_response({"error": "invalid_subscription", "message": str(e)}, status=400)
     return web.json_response(out)

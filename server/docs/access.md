@@ -373,7 +373,12 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   while there are no users, is checked in constant time and rate-limited the
   same way, and is spent by the first admin (`already_set_up` after). Each
   device has its own token and push registration, so removing a device ends
-  its sign-in and its pushes at once (docs/devices.md).
+  its sign-in and its pushes at once (docs/devices.md): a browser's web push
+  subscription names the token it was made with and goes with it, and the
+  unused answer tokens of pushes already shown stop working (every device
+  still signed in answers with its own credentials). A subscription made
+  before this is tied the next time that browser opens Dana; until then it is
+  listed, and removed, under Settings → Notifications → Other browsers.
 - **Debug export** (`GET /api/debug/sessions/{id}`, the Telegram debug file;
   `core/debug_env.py`). The `environment` section is filled only for a user
   with `manage_server`; everyone else gets `{}` (same payload shape). For an

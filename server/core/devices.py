@@ -315,11 +315,13 @@ def update(device: Device, *, name: Optional[str] = None, room: Optional[str] = 
 
 
 def remove(device: Device) -> None:
-    """Delete a device and its token: the next request made with it is refused."""
+    """Delete a device and its token: the next request made with it is refused, its pushes end, and what was pushed
+    to it can no longer be answered without signing in (:func:`core.users.end_push_answers`)."""
     with connection() as conn:
         conn.execute("DELETE FROM devices WHERE id = ? AND user_id = ?", (device.id, device.user_id))
         if device.token_id:
             conn.execute("DELETE FROM user_tokens WHERE id = ? AND user_id = ?", (device.token_id, device.user_id))
+        users.end_push_answers(conn, device.user_id)
         conn.commit()
     _touched.pop(device.id, None)
     _changed()

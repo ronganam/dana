@@ -3,20 +3,21 @@
  *
  *   GET    /api/notify                 {public_key, kinds, prefs: {webpush_kinds, glance_kinds}, browsers, phone, telegram}
  *   PUT    /api/notify/prefs           {webpush_kinds?, glance_kinds?}
- *   POST   /api/notify/webpush         {subscription}    DELETE /api/notify/webpush {endpoint}
+ *   POST   /api/notify/webpush         {subscription} → {id}    DELETE /api/notify/webpush {endpoint?, id?}
  *   POST   /api/notify/test
  *
  * "This browser" turns web push on (PushManager.subscribe with the server's key; the subscription is sent again on
  * every load so the server keeps it). On an iPhone or iPad, push works only in Dana added to the Home Screen, so a
  * Safari tab gets those steps instead of the button. Messages go to the browser when no phone reaches you, and for
- * the kinds ticked under "Also on this browser"; "On tablets and TVs" picks what room screens show.
+ * the kinds ticked under "Also on this browser"; "On tablets and TVs" picks what room screens show. "Other
+ * browsers" lists the rest that get them, each with Remove.
  *
  * Also: a click on a notification (static/sw.js posts {type: "dana-open"}) opens what it names here: a Dana path
  * (a `dana_reply`'s `open`: `/jobs/12` opens the job, `/chat/<id>` that chat), the briefing
  * (`/#briefing`) full screen, else the chat.
  *
- * DanaNotifyCore (pure, tested by tests/test_web_notifications.mjs): the browser's support, the key's bytes and the
- * Dana path a push opens.
+ * DanaNotifyCore (pure, tested by tests/test_web_notifications.mjs): the browser's support, the key's bytes, the
+ * Dana path a push opens and the other browsers' rows.
  */
 (() => {
   "use strict";
@@ -49,12 +50,26 @@
     return null;
   }
 
-  globalThis.DanaNotifyCore = { support, keyBytes, pushPath };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  /** The rows of the browsers (`GET /api/notify` `browsers`) that get Dana's messages besides this one (`mine`: its
+   *  id, or null), each with Remove; "" when there are none. */
+  function otherBrowsers(browsers, mine) {
+    const day = (iso) => { const t = Date.parse(iso || ""); return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : ""; };
+    const rows = (browsers || []).filter((b) => b.id !== mine).map((b) => {
+      const said = b.last_ok_at ? `Last message ${day(b.last_ok_at)}` : `Turned on ${day(b.created_at)}`;
+      return `<div class="dn-item nt-row"><span class="dn-item-lead"><i data-lucide="globe"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">${esc(b.browser || "Browser")}</span><span class="dn-item-sub">${esc(said)}</span></span>
+        <span class="dn-item-trail"><button type="button" class="btn-ghost-danger" data-forget="${esc(b.id)}" aria-label="Remove ${esc(b.browser || "browser")}">Remove</button></span></div>`;
+    });
+    return rows.length ? `<div class="dn-group">${rows.join("")}</div>` : "";
+  }
+
+  globalThis.DanaNotifyCore = { support, keyBytes, pushPath, otherBrowsers };
   if (typeof document === "undefined") return;
 
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  let info = null;
+  let info = null, mine = null;   // mine: this browser's id among info.browsers
 
   async function call(method, path, body) {
     const r = await fetch(path, { method, credentials: "same-origin", cache: "no-store",
@@ -93,6 +108,7 @@
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(info.public_key) });
       const r = await call("POST", "/api/notify/webpush", { subscription: sub.toJSON() });
       if (r.status !== 200) throw new Error((r.body && r.body.message) || `HTTP ${r.status}`);
+      mine = r.body.id;
       status("This browser gets Dana's messages now.");
     } catch (e) {
       status(`Could not turn it on: ${e.message || e}`);
@@ -106,6 +122,8 @@
       await call("DELETE", "/api/notify/webpush", { endpoint: sub.endpoint });
       try { await sub.unsubscribe(); } catch (_) { /* gone already */ }
     }
+    info.browsers = (info.browsers || []).filter((b) => b.id !== mine);
+    mine = null;
     status("This browser no longer gets Dana's messages.");
     draw();
   }
@@ -128,6 +146,7 @@
     const where = info.phone ? "your phone" : (info.telegram ? "Telegram" : "");
     const row = (icon, title, sub2, trail) => `<div class="dn-group"><div class="dn-item nt-row"><span class="dn-item-lead"><i data-lucide="${icon}"></i></span>
       <span class="dn-item-text"><span class="dn-item-title">${title}</span>${sub2 ? `<span class="dn-item-sub nt-wrap">${sub2}</span>` : ""}</span>${trail ? `<span class="dn-item-trail">${trail}</span>` : ""}</div></div>`;
+    const others = otherBrowsers(info.browsers, mine);
     let browser;
     if (can === "ios_home_screen") {
       browser = row("smartphone", "Add Dana to the Home Screen first", `On an iPhone or iPad, Dana can notify you once it is on your Home Screen: tap Share, then <strong>Add to Home Screen</strong>, open Dana from that icon and come back here.`);
@@ -145,6 +164,7 @@
     box.innerHTML = section("This browser", browser,
         where ? `Dana reaches you on ${esc(where)}${sub || can !== "ok" ? "" : "; this browser can get them too"}.` : "Nothing reaches you yet: turn this browser on, or pair your phone.")
       + (sub && info.phone ? section("Also on this browser", kindChecks("webpush_kinds", info.prefs.webpush_kinds), "Besides your phone, these come here too.") : "")
+      + (others ? section("Other browsers", others, "They get Dana's messages too. One that is still signed in turns itself on again when it opens Dana: remove it under Devices to sign it out.") : "")
       + section("On tablets and TVs", kindChecks("glance_kinds", info.prefs.glance_kinds), "What the room screens show, for everyone in the room to see.");
     try { window.lucide?.createIcons(); } catch (_) { /* ignore */ }
     $("notify-more")?.addEventListener("click", (e) => window.Dana.menu(e.currentTarget, [{ label: "Turn off for this browser", icon: "bell-off", onSelect: disable }], { label: "More for this browser" }));
@@ -153,6 +173,13 @@
       const r = await call("POST", "/api/notify/test");
       status(r.body && r.body.ok ? "Sent. It should show in a moment." : "The browser's push service did not take it.");
     });
+    box.querySelectorAll("[data-forget]").forEach((b) => b.addEventListener("click", async () => {
+      const r = await call("DELETE", "/api/notify/webpush", { id: b.dataset.forget });
+      if (r.status !== 200) return status("Could not remove that.");
+      info.browsers = info.browsers.filter((x) => x.id !== b.dataset.forget);
+      status("That browser no longer gets Dana's messages.");
+      draw();
+    }));
     box.querySelectorAll("[data-pref]").forEach((group) => group.addEventListener("change", async () => {
       const kinds = [...group.querySelectorAll("input:checked")].map((i) => i.value);
       const r = await call("PUT", "/api/notify/prefs", { [group.dataset.pref]: kinds });
@@ -162,11 +189,14 @@
 
   async function load() {
     if (!$("notify-box")) return;
+    const sub = state() === "ok" ? await current() : null;
+    if (sub) {   // keep the server in step, before the list names this browser
+      const kept = await call("POST", "/api/notify/webpush", { subscription: sub.toJSON() });
+      mine = kept.body && kept.body.id;
+    }
     const r = await call("GET", "/api/notify");
     if (r.status !== 200 || !r.body) return;
     info = r.body;
-    const sub = state() === "ok" ? await current() : null;
-    if (sub) call("POST", "/api/notify/webpush", { subscription: sub.toJSON() });   // keep the server in step
     draw();
   }
 

@@ -28,7 +28,8 @@ core migrations `m0005_devices`, `m0006_zones_wizard` (`user_wizard`). Tests: `b
 
 Revoking a device deletes its token in the same transaction: the next request made with it gets 401 (the
 in-memory token lookup is refreshed at once). Revoking the token itself (`bin/dana users tokens revoke`)
-removes the device too (`ON DELETE CASCADE`). Kinds and roles are checked in code, so adding one needs no
+removes the device too (`ON DELETE CASCADE`). Either way a browser's web push subscription goes with the token, and
+pushes already shown can no longer be answered without signing in (`docs/access.md`, "Pairing and setup"). Kinds and roles are checked in code, so adding one needs no
 migration.
 
 **How a request learns its device.** The auth middleware resolves the Bearer token or the session cookie to
