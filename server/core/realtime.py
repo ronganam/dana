@@ -89,6 +89,7 @@ class Call:
         if item is None:
             self._spoken = ""
         else:
+            item = item or self._spoken  # a server that does not say which turn: the last one
             self._texts[item] = text
             for waiting in [h for h in self.handoffs if h.item == item and not h.words]:
                 if any(h.words == text for h in self.handoffs):
