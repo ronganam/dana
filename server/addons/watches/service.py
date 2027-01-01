@@ -301,10 +301,12 @@ async def resume(user: User, row: Mapping[str, Any]) -> Dict[str, Any]:
     """Turn a paused (or ended) watch on again (:func:`set_status`), once what it follows was looked at.
 
     Raises:
-        Invalid: as :func:`set_status`; what it follows (a page) can not be followed.
+        Invalid: as :func:`set_status`; its time is over; what it follows (a page) can not be followed.
     """
     _may_resume(user, row)
     sp = dict(row["spec"])
+    if over(row):
+        raise Invalid([f"Its time is over (until {sp.get('window_end')}). Change until when, and it goes on."])
     if row["status"] != store.ACTIVE:
         await start(user, sp)
     return set_status(user, {**row, "spec": sp}, store.ACTIVE)
@@ -319,6 +321,12 @@ def stop(user: User, event_type: str, field: str, value: str, why: str) -> List[
             out.append(store.update(user, row["id"], status=store.PAUSED, spec={**row["spec"], S.PAUSED_WHY: why})
                        or row)
     return out
+
+
+def over(row: Mapping[str, Any]) -> bool:
+    """Whether the watch's window has ended: turned on, it would only end again."""
+    end = S.window(row["spec"])[1]
+    return end is not None and end <= clock.now()
 
 
 def zone_renamed(user: User, old: str, new: str) -> int:

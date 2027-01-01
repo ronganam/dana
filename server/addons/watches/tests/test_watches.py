@@ -659,6 +659,29 @@ async def test_repeating_skip() -> None:
     check("every week: what fired since the last time skips the next one only", got == [True, False, True], got)
 
 
+async def test_over() -> None:
+    clear(BOB)
+    SENT.clear()
+    w = await make(BOB, watch_spec([{"id": "pay", "kind": "event", "event_type": "money.transaction.added",
+                                     "where": [{"field": "amount", "op": "gt", "value": "5"}]}], window_end=at(60),
+                                   on_deadline=[notify_action("nothing came")]))
+    service.set_status(BOB, w, store.PAUSED)
+    await service.resume(BOB, store.get(BOB, w["id"]))
+    check("a paused watch in its window is turned on again", status(BOB, w["id"]) == "active")
+    end = now() + dt.timedelta(minutes=61)
+    with patch.object(clock, "now", lambda: end):
+        await tick(BOB, end)
+        try:
+            await service.resume(BOB, store.get(BOB, w["id"]))
+            said = ""
+        except service.Invalid as e:
+            said = str(e)
+        await tick(BOB, end + dt.timedelta(days=1))
+    check("a watch whose time is over is not turned on: words say so, its deadline is told once",
+          "time is over" in said and len(SENT) == 1 and status(BOB, w["id"]) == "expired", (said, len(SENT)))
+    clear(BOB)
+
+
 async def test_zone_renamed() -> None:
     clear(BOB)
     clear(ADMIN)
@@ -1896,6 +1919,7 @@ async def main() -> None:
     await test_due_together()
     await test_task_over()
     await test_repeating_skip()
+    await test_over()
     await test_zone_renamed()
     await test_repeat_and_migration()
     await test_compiler()
