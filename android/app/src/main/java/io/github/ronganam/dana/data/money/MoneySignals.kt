@@ -86,6 +86,8 @@ object MoneySignals {
         write(context, JsonArray(kept))
     }
 
+    fun clear(context: Context) = synchronized(lock) { write(context, EmptyJsonArray) }
+
     fun size(context: Context): Int = synchronized(lock) { read(context).size }
 
     /**

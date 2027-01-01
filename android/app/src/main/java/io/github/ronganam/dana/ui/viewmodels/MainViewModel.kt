@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -74,7 +75,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         remove = { config, id -> pairingClient.remove(config, id) },
         forget = { DevicePairing.unpair(appContext, pairingClient) },
         reload = { useServerConfig(ServerConfig.load(appContext)) },
-        notify = { userMessages.post(it) },
+        notify = {
+            if (viewModelScope.isActive) userMessages.post(it)
+        lasting = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
+            else android.widget.Toast.makeText(appContext, it, android.widget.Toast.LENGTH_LONG).show()
+        },
         // The widgets drop what they showed for the old pairing and read the new one.
         changed = { io.github.ronganam.dana.DanaWidgets.pairingChanged(appContext) },
     )
@@ -345,11 +350,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _paired.value = config.isConfigured
         apiService = serverConfig.api()
         ServerStatusMonitor.configure(appContext, serverConfig.url)
-        shoppingController.accountChanged()
         moneyController.forget()
         loopsController.forget()
         ideasController.forget()
         nowController.replies.forget()
+        if (config.isConfigured) {
+            // What waited for this phone to be paired again.
+            TaskActionQueue.flushAsync(appContext)
+            io.github.ronganam.dana.data.signals.SignalSync.flushAsync(appContext)
+            shoppingController.flush()
+            shoppingController.fetchMe()
+        }
         nowController.suggested.forget()
         projectsController.forget()
         addonScreensController.forget()

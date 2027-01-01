@@ -39,6 +39,8 @@ class PairingController(
     private val reload: () -> Unit,
     private val notify: (String) -> Unit,
     private val changed: () -> Unit = {},
+    /** Where the old device is removed: pairing as another user ends the screen's own scope. */
+    private val lasting: CoroutineScope = scope,
 ) {
     /** The form: server, code, servers found on this network, busy, error. */
     val flow = PairingFlow(scope, current().url, pair) { server, paired -> paired(server, paired) }
@@ -81,7 +83,7 @@ class PairingController(
         changed()
         _requested.value = false
         if (before.isConfigured && old != null && old.id.isNotBlank() && old.id != paired.device.id) {
-            scope.launch {
+            lasting.launch {
                 val gone = try {
                     remove(before, old.id)
                 } catch (e: CancellationException) {

@@ -44,10 +44,11 @@ object SignalSync {
 
     /**
      * Queue [events]. [now]: send them as soon as there is a network (a car or
-     * a place, an unlock in the wake window); otherwise the periodic run takes them.
+     * a place, an unlock in the wake window); otherwise the periodic run takes
+     * them. An unpaired phone has nobody to keep them for.
      */
     fun add(context: Context, events: List<SignalEvent>, now: Boolean) {
-        if (events.isEmpty()) return
+        if (events.isEmpty() || !ServerConfig.load(context).isConfigured) return
         queue(context).add(events)
         Log.i(TAG, "Queued ${events.joinToString { it.javaClass.simpleName }}${if (now) ", sending" else ""}")
         if (now) scheduleSend(context)

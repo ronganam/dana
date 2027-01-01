@@ -141,14 +141,6 @@ class ShoppingController(private val ctx: ControllerContext, private val appCont
         _linger.value = emptyMap()
     }
 
-    /** Settings changed the server or the token: start over for whoever that is. */
-    fun accountChanged() {
-        ctx.scope.launch {
-            forgetAccount()
-            fetchMe()
-        }
-    }
-
     private fun setEnabled(on: Boolean) {
         _enabled.value = on
         ShoppingShortcut.update(appContext, on)

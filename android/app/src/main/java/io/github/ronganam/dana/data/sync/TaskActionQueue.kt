@@ -250,6 +250,8 @@ object TaskActionQueue {
             return
         }
         val tmp = File(f.parentFile, "$FILE_NAME.tmp")
+    fun clear(context: Context) = synchronized(fileLock) { write(context, emptyList()) }
+
         tmp.writeText(encode(actions))
         if (!tmp.renameTo(f)) {
             f.writeText(tmp.readText())

@@ -84,6 +84,14 @@ object Me {
         live?.value = info.addons
     }
 
+    /** Another user is paired now: nothing is known of them yet. */
+    fun forget(context: Context) {
+        ServerConfig.prefs(context).edit(commit = true) {
+            listOf(KEY_ID, KEY_NAME, KEY_ADDONS, KEY_LANGUAGES, KEY_CURRENCY, KEY_LIVE_SPEECH, KEY_TRAIN).forEach { remove(it) }
+        }
+        live?.value = emptySet()
+    }
+
     /** The server said the user lacks [addon] (403 `not_connected`): forget it until the next `/api/me`. */
     fun drop(context: Context, addon: String) {
         val info = cached(context) ?: return

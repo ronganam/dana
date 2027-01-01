@@ -93,6 +93,7 @@ class ShoppingStore(
 
     private val sendLock = Mutex()
     private val fileLock = Any()
+    @Volatile private var closed = false
     /** Undo ids of waiting changes that were sent by [flush] (for an Undo pressed afterwards). */
     private val sentUndo = ConcurrentHashMap<String, String>()
 
@@ -146,8 +147,11 @@ class ShoppingStore(
     }
 
     private fun keep(screen: ShoppingScreen, raw: String?) {
-        _state.update { it.copy(server = screen) }
-        if (screen.isActive && raw != null) writeAtomically(cacheFile, raw)
+        synchronized(fileLock) {
+            if (closed) return
+            _state.update { it.copy(server = screen) }
+            if (screen.isActive && raw != null) writeAtomically(cacheFile, raw)
+        }
         onChanged()
     }
 
@@ -207,6 +211,7 @@ class ShoppingStore(
 
     /** Change the state; the changes the server doesn't have yet follow on disk, those being sent too. */
     private fun change(how: (State) -> State) = synchronized(fileLock) {
+        if (closed) return@synchronized
         _state.update(how)
         writeQueue(_state.value.pending)
     }
@@ -222,7 +227,7 @@ class ShoppingStore(
                 server = if (keepIt) screen else s.server
             )
         }
-        if (keepIt) writeAtomically(cacheFile, raw)
+        if (keepIt) synchronized(fileLock) { if (!closed) writeAtomically(cacheFile, raw) }
         onChanged()
     }
 
@@ -294,6 +299,18 @@ class ShoppingStore(
      */
     suspend fun forget() = sendLock.withLock {
         synchronized(fileLock) {
+            cacheFile.delete()
+            queueFile.delete()
+            sentUndo.clear()
+            _state.value = State(loaded = true)
+        }
+        onChanged()
+    }
+
+    /** Another user is paired: this store's files go, and what it was still doing leaves nothing behind. */
+    fun close() {
+        synchronized(fileLock) {
+            closed = true
             cacheFile.delete()
             queueFile.delete()
             sentUndo.clear()

@@ -387,6 +387,9 @@ object CallUploadStore {
         write(context, json)
     }
 
+    /** Forget every recording (another user is paired): the next scan records the folder's as seen. */
+    fun clear(context: Context) = synchronized(lock) { write(context, JSONObject()) }
+
     private fun entry(state: State, path: String?, contact: String?, timestamp: String?) = JSONObject().apply {
         put("state", state.name)
         path?.let { put("path", it) }

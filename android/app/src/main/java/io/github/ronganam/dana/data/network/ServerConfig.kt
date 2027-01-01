@@ -41,7 +41,7 @@ data class ServerConfig(val url: String, val token: String) {
         /** Save a server and token (a pairing's: [io.github.ronganam.dana.data.pairing.DevicePairing.store]); returns what was stored. */
         fun save(context: Context, url: String, token: String): ServerConfig {
             val config = ServerConfig(normalize(url), token.trim())
-            prefs(context).edit { putString(KEY_URL, config.url); putString(KEY_TOKEN, config.token) }
+            prefs(context).edit(commit = true) { putString(KEY_URL, config.url); putString(KEY_TOKEN, config.token) }
             return config
         }
 

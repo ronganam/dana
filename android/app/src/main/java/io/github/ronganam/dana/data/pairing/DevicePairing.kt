@@ -29,11 +29,16 @@ object DevicePairing {
             runCatching { ApiJson.decodeFromString(PairedDevice.serializer(), text) }.getOrNull()
         }
 
-    /** Keep a successful pairing: [serverUrl] + its token in [ServerConfig], the device here. */
+    /**
+     * Keep a successful pairing: [serverUrl] + its token in [ServerConfig], the
+     * device here. What was kept for another user goes first ([AccountData]).
+     */
     fun store(context: Context, serverUrl: String, paired: PairOutcome.Paired): ServerConfig {
+        val another = AccountData.pairing(context, serverUrl, paired.device.userName)
         val config = ServerConfig.save(context, serverUrl, paired.token)
         remember(context, paired.device)
         io.github.ronganam.dana.push.PairAgain.clear(context)
+        if (another) AccountData.announce()
         return config
     }
 
@@ -57,7 +62,8 @@ object DevicePairing {
     /**
      * Unpair: remove this device on the server with its own token (best effort:
      * an unreachable server still forgets it here), then drop the token and the
-     * device. The server address stays, so pairing again starts from it.
+     * device. The server address stays, so pairing again starts from it, and so
+     * does what is kept for the user ([AccountData]), for when they pair again.
      * Returns false when the server couldn't be told (the device stays listed
      * on its Devices page).
      */
@@ -69,6 +75,7 @@ object DevicePairing {
                 .onFailure { Log.w(TAG, "Couldn't remove this device on the server: ${it.message}") }
                 .getOrDefault(false)
         } else true
+        AccountData.remember(context)
         ServerConfig.save(context, config.url, "")
         ServerConfig.prefs(context).edit { remove(KEY_DEVICE) }
         return removed

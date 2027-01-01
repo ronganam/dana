@@ -11,6 +11,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import io.github.ronganam.dana.data.money.MoneySignals
+import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.money.string
 
 /**
@@ -50,7 +51,7 @@ class DanaNotificationListener : NotificationListenerService() {
         io.github.ronganam.dana.data.money.MoneyCodes.scanShade(this)
         // The app icons already saved, to the server (when a sync is due).
         AppIconSync.request(this)
-        if (!NotificationSettings.enabled(this)) return
+        if (!NotificationSettings.enabled(this) || !paired()) return
         // What is already in the shade (the server dedupes repeats).
         try {
             activeNotifications?.forEach { capture(it) }
@@ -71,13 +72,13 @@ class DanaNotificationListener : NotificationListenerService() {
         // A bank sign-in code Dana's server is waiting for: looked at before any
         // capture, redaction or skipping, and only while a request is armed.
         io.github.ronganam.dana.data.money.MoneyCodes.onPosted(this, sbn)
-        if (!NotificationSettings.enabled(this)) return
+        if (!NotificationSettings.enabled(this) || !paired()) return
         if (capture(sbn)) NotificationSyncWorker.schedule(this)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         sbn ?: return
-        if (!NotificationSettings.enabled(this)) return
+        if (!NotificationSettings.enabled(this) || !paired()) return
         val group = sbn.groupKey
         val now = System.currentTimeMillis()
         if (group != null && ((sbn.notification?.flags ?: 0) and Notification.FLAG_GROUP_SUMMARY) != 0) {
@@ -100,6 +101,9 @@ class DanaNotificationListener : NotificationListenerService() {
         NotificationOutbox.addRemoved(this, key, name, reason)
         NotificationSyncWorker.schedule(this)
     }
+
+    /** An unpaired phone has nobody to keep notifications for. */
+    private fun paired(): Boolean = ServerConfig.load(this).isConfigured
 
     /** Queue [sbn] when it is new content; true if something was queued. */
     private fun capture(sbn: StatusBarNotification): Boolean {
