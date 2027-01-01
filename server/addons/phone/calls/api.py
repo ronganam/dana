@@ -15,7 +15,7 @@ from typing import Any, Dict
 
 from aiohttp import web
 
-from core import authorship, budget, pages_api, paths
+from core import authorship, budget, pages_api, paths, served_files
 from core.same_origin import json_body
 from addons.knowledge import projects as knowledge_projects
 from addons.phone import suggestions as phone_suggestions
@@ -168,7 +168,7 @@ async def get_call_audio_api(request: web.Request) -> web.Response:
         ext = os.path.splitext(filename)[1].lower()
         audio_type = {".m4a": "audio/mp4", ".wav": "audio/wav", ".mp3": "audio/mpeg",
                       ".ogg": "audio/ogg", ".aac": "audio/aac"}.get(ext, "application/octet-stream")
-        return web.FileResponse(file_path, headers={"Content-Type": audio_type})
+        return web.FileResponse(file_path, headers=served_files.headers(audio_type))
     except Exception as e:
         logger.error(f"API Error fetching audio for call {call_id}: {e}", exc_info=True)
         return web.Response(text=str(e), status=500)

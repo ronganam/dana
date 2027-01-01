@@ -58,6 +58,10 @@ from core import llm
 READS: List[Tuple[str, int]] = []  # (mime, size) of every file the model was asked to read
 
 
+def pdf_reads() -> int:
+    return READS.count(("application/pdf", 14))
+
+
 async def fake_read_file(data: bytes, mime: str, **_: Any) -> str:
     READS.append((mime, len(data)))
     return f"text of {len(data)} bytes"
@@ -245,6 +249,24 @@ async def main() -> None:
         check("files: a read share opens it inline", r.status == 200 and await r.read() == b"%PDF-1.4 quote"
               and r.headers["Content-Type"].startswith("application/pdf")
               and r.headers["Content-Disposition"].startswith("inline"))
+        for name, mime, shown in (("page.html", "text/html", False), ("a.svg", "image/svg+xml", False),
+                                  ("a.xhtml", "application/xhtml+xml", False), ("a.xml", "text/xml", False),
+                                  ("a.mp3", "audio/x+xml", False), ("a.bin", "", False),
+                                  ("a.png", "image/png", True), ("a.txt", "text/plain; charset=utf-8", True),
+                                  ("a.m4a", "audio/mp4", True)):
+            form = FormData()
+            form.add_field("file", b"<script>1</script>", filename=name, content_type=mime or None)
+            r = await c.post(f"/api/entries/{ori}/files", headers=auth(BOB), data=form)
+            other = (await r.json())["file"]
+            r = await c.get(other["url"], headers=auth(ROBIN))
+            check(f"files: {name} ({mime}) is {'shown' if shown else 'a download, never a page of Dana'}",
+                  r.status == 200 and r.headers["Content-Disposition"].startswith("inline" if shown else "attachment")
+                  and r.headers.get("Content-Security-Policy") == "sandbox"
+                  and r.headers.get("X-Content-Type-Options") == "nosniff", dict(r.headers))
+            await c.delete(other["url"], headers=auth(ROBIN))
+        r = await c.get(f["url"], headers=auth(EVE))
+        check("files: a PDF carries no sandbox (the browser's viewer would not open it)",
+              "Content-Security-Policy" not in r.headers)
         r = await c.get(f["url"], headers={**auth(ROBIN), "Range": "bytes=0-3"})
         check("files: Range works (206)", r.status == 206 and await r.read() == b"%PDF")
         r = await c.get(f["url"], headers=auth(CARL))
@@ -287,7 +309,7 @@ async def main() -> None:
         check("tool: get_knowledge_item lists the section, decision and files with their text",
               "Section: צלמים" in out and "Decision: CHOSEN" in out and "הצעת מחיר.pdf" in out
               and "Text:\ntext of 14 bytes" in out, out)
-        check("files: an uploaded PDF is read once, in the background", sorted(READS) == [("application/pdf", 14)], READS)
+        check("files: an uploaded PDF is read once, in the background", pdf_reads() == 1, READS)
         with get_db_connection() as conn:
             conn.execute("UPDATE entry_files SET transcript = NULL WHERE id = ?", (f["id"],))
             conn.commit()
@@ -295,7 +317,7 @@ async def main() -> None:
         with get_db_connection() as conn:
             kept = conn.execute("SELECT transcript FROM entry_files WHERE id = ?", (f["id"],)).fetchone()["transcript"]
         check("files: a file without text is read when the entry is opened, and kept",
-              "text of 14 bytes" in out and kept == "text of 14 bytes" and len(READS) == 2, (out, READS))
+              "text of 14 bytes" in out and kept == "text of 14 bytes" and pdf_reads() == 2, (out, READS))
 
         out = await tool(EVE, "update_section", section_id=sid, summary="x")
         check("tool: a read share can't change a section", out.startswith("Error"), out)

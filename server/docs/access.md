@@ -313,6 +313,15 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   by a Bearer token (no page can make a browser add one), `/mcp` (a token
   only), inbound webhooks (they prove their sender). Tests:
   `bin/test test_same_origin`.
+- **Files people and other services give Dana** (a file of a project item, a
+  downloaded media file, a chat picture, a recording, a camera's picture) are
+  served from Dana's own address, so a browser must never run one as a page
+  of Dana, with the reader's sign-in. Every route that serves one takes its
+  headers from `core/served_files.py`: shown in the browser only for types
+  that carry no scripts (pictures but SVG, PDF, plain text, audio, video), a
+  download for the rest, `nosniff`, and `Content-Security-Policy: sandbox` on
+  all but a PDF (the browser's viewer does not open in a sandbox). Tests:
+  `bin/test test_knowledge_sections`.
 - **The tablet's and the TV's WebView sign-in.** The apps sign their
   dashboard's WebView in at `GET /login/device?next=<page>` with the device
   token as an `Authorization: Bearer` header (`WebView.loadUrl` with

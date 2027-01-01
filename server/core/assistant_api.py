@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Union
 import aiohttp
 from aiohttp import web
 
-from core import answer_ui, device_screen, followup, live_transcript, llm, spoken_answer
+from core import answer_ui, device_screen, followup, live_transcript, llm, served_files, spoken_answer
 from core.connector import scope as connector_scope
 from core.auth import request_user
 from core.images import get_image_path, save_image
@@ -614,7 +614,7 @@ async def serve_image_api(request: web.Request) -> web.Response:
     content_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                     ".webp": "image/webp", ".gif": "image/gif"}.get(ext, "application/octet-stream")
     # NOTE: web.FileResponse takes no content_type kwarg (TypeError on aiohttp 3.13+)
-    return web.FileResponse(path, headers={"Content-Type": content_type})
+    return web.FileResponse(path, headers=served_files.headers(content_type))
 
 
 async def assistant_message_with_image_api(request: web.Request) -> web.StreamResponse:

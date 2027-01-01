@@ -55,8 +55,10 @@ columns, files, budget, the tools, search, `save_whatsapp_file`, the web fixture
 - **Files** (`entry_files`): uploaded (`POST /api/entries/{id}/files`,
   multipart `file` + `note`; 413 over the limit) or saved from WhatsApp
   (`save_whatsapp_file`, docs/whatsapp.md). `GET
-  /api/entries/{id}/files/{file_id}` serves the file inline (`?download=1` as
-  an attachment) to whoever sees the entry; `PUT` changes its `name` / `note`
+  /api/entries/{id}/files/{file_id}` serves the file to whoever sees the entry: shown
+  in the browser when its type cannot carry scripts (a picture, PDF, plain
+  text, audio, video), a download for anything else (HTML, SVG, XML) and with
+  `?download=1` (`core/served_files.py`); `PUT` changes its `name` / `note`
   / `transcript`, `DELETE` removes it (both need write access). An entry's
   payload lists its `files` with their `url`. A file's `transcript` is the
   text read from it (a recording's transcript, a PDF written out, a photo

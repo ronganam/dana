@@ -25,12 +25,13 @@ connected (else 403 ``not_connected`` from the middleware).
 """
 
 import logging
+import mimetypes
 import urllib.parse
 from typing import Optional
 
 from aiohttp import web
 
-from core import outbound
+from core import outbound, served_files
 from core.auth import request_user
 from core.users import User
 from core.addons import sharing, store
@@ -353,21 +354,17 @@ async def upload_file_api(request: web.Request) -> web.Response:
 
 
 async def get_file_api(request: web.Request) -> web.StreamResponse:
-    """GET /api/entries/{id}/files/{file_id}[?download=1] — inline (Range works), 404 unless the entry is visible."""
+    """GET /api/entries/{id}/files/{file_id}[?download=1] — shown when its type is safe to show, else a download
+    (core/served_files.py); Range works; 404 unless the entry is visible."""
     user = _knowledge_user(request)
     entry_id, file_id = request.match_info.get("id", ""), request.match_info.get("file_id", "")
     path = knowledge_files.file_path(user, entry_id, file_id)
     row = knowledge_files.file_row(user, entry_id, file_id) if path else None
     if path is None or row is None:
         raise web.HTTPNotFound()
-    disposition = "attachment" if request.query.get("download") in ("1", "true") else "inline"
-    quoted = urllib.parse.quote(row["name"])
-    return web.FileResponse(path, headers={
-        "Content-Type": row["mime"],
-        "Content-Disposition": f"{disposition}; filename*=UTF-8''{quoted}",
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, max-age=3600",
-    })
+    download = request.query.get("download") in ("1", "true")
+    return web.FileResponse(path, headers={**served_files.headers(row["mime"], row["name"], download=download),
+                                           "Cache-Control": "private, max-age=3600"})
 
 
 async def update_file_api(request: web.Request) -> web.Response:
@@ -410,7 +407,7 @@ async def media_file_api(request: web.Request) -> web.StreamResponse:
     path = knowledge_entries.media_file(user, request.match_info.get("name", ""))
     if path is None:
         raise web.HTTPNotFound()
-    return web.FileResponse(path)
+    return web.FileResponse(path, headers=served_files.headers(mimetypes.guess_type(path.name)[0] or ""))
 
 
 async def _body(request: web.Request) -> dict:

@@ -20,6 +20,7 @@ from typing import Optional
 import httpx
 from aiohttp import web
 
+from core import served_files
 from core.auth import request_user
 from addons.cameras import client as cameras_client, config as cameras_config
 from core.addons import store
@@ -55,8 +56,8 @@ async def ha_camera_proxy_api(request: web.Request) -> web.Response:
             return web.json_response({"error": f"HA returned {r.status_code}"}, status=502)
         return web.Response(
             body=r.content,
-            content_type=r.headers.get("Content-Type", "image/jpeg"),
-            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+            headers={**served_files.headers(r.headers.get("Content-Type", "image/jpeg")),
+                     "Cache-Control": "no-cache, no-store, must-revalidate"},
         )
     except Exception as e:
         logger.error(f"Error proxying camera {entity_id}: {e}", exc_info=True)
