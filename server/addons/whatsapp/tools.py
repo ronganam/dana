@@ -580,37 +580,20 @@ async def check_whatsapp_number(conn: Connection, phone: str) -> str:
     Args:
         phone: The phone number to check (e.g. '+15550100301' or '15550100301').
     """
-    url, headers, session = waha.config(conn)
-    endpoint = waha.api_url(conn, "contacts", "check-exists")
-
-    # Normalize to international format (a leading 0 → DEFAULT_COUNTRY_CODE when set)
+    # International format (a leading 0 → DEFAULT_COUNTRY_CODE when set)
     cleaned_phone = waha.normalize_to_international(phone)
-
-    params = {
-        "phone": cleaned_phone,
-        "session": session
-    }
-
     logger.info(f"Checking if phone number exists on WhatsApp: {cleaned_phone}")
-    async with httpx.AsyncClient() as client:
-        try:
-            r = await client.get(endpoint, headers=headers, params=params, timeout=20.0)
-            if r.status_code != 200:
-                logger.error(f"Failed to check WhatsApp number: {r.status_code} - {r.text}")
-                return f"Error checking WhatsApp number via WAHA: {r.text}"
-
-            res = r.json()
-            # WAHA returns numberExists/chatId (v2+) or exists/id (v1)
-            exists = res.get("numberExists", res.get("exists", False))
-            chat_id = res.get("chatId", res.get("id")) or f"{cleaned_phone}@c.us"
-            if exists:
-                return f"Phone number `{phone}` is registered on WhatsApp. Chat ID: `{chat_id}`"
-            else:
-                return f"Phone number `{phone}` is NOT registered on WhatsApp."
-        except Exception as e:
-            logger.error(f"Exception checking WhatsApp number: {e}", exc_info=True)
-            err_msg = str(e).strip() or type(e).__name__
-            return f"Error connecting to WAHA API: {err_msg}"
+    try:
+        chat_id = await waha.check_number(conn, cleaned_phone)
+    except httpx.HTTPStatusError as e:
+        logger.error(f"Failed to check WhatsApp number: {e.response.status_code} - {e.response.text}")
+        return f"Error checking WhatsApp number via WAHA: {e.response.text}"
+    except Exception as e:
+        logger.error(f"Exception checking WhatsApp number: {e}", exc_info=True)
+        return f"Error connecting to WAHA API: {str(e).strip() or type(e).__name__}"
+    if chat_id:
+        return f"Phone number `{phone}` is registered on WhatsApp. Chat ID: `{chat_id}`"
+    return f"Phone number `{phone}` is NOT registered on WhatsApp."
 
 
 @addon.tool(stores={"caption": "", "filename": "", "file": "", "mimetype": ""}, is_write=True, confirm=True, describe=_describe_file)

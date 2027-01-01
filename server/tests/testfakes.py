@@ -225,6 +225,12 @@ class FakeWAHA:
         self.last_at = 1792271419  # when the contact's chat had its last message
         self.group_last: Optional[Dict[str, Any]] = None  # the groups' last message
         self.down = False
+        # What WAHA lists instead of its one contact and chat, when set; the numbers it knows (None: every one).
+        self.contact_rows: Optional[List[Dict[str, Any]]] = None
+        self.chat_rows: Optional[List[Dict[str, Any]]] = None
+        self.numbers: Optional[List[str]] = None
+        # A status a send is answered with after WAHA took it (0: no answer at all).
+        self.after_sending: Optional[int] = None
         app = web.Application()
         r = app.router
         r.add_get("/api/sessions", self.sessions_api)
@@ -267,18 +273,27 @@ class FakeWAHA:
             [{"name": n, "status": "WORKING", "me": me} for n, me in self.sessions.items()])
 
     async def contacts(self, request):
-        return await self._auth(request) or web.json_response([{"id": self.contact_id, "name": self.contact_name}])
+        return await self._auth(request) or web.json_response(
+            [{"id": self.contact_id, "name": self.contact_name}] if self.contact_rows is None else self.contact_rows)
 
     async def check_exists(self, request):
+        phone = request.query.get("phone")
+        known = self.numbers is None or phone in self.numbers
         return await self._auth(request) or web.json_response(
-            {"numberExists": True, "chatId": f"{request.query.get('phone')}@c.us"})
+            {"numberExists": known, **({"chatId": f"{phone}@c.us"} if known else {})})
+
+    def _taken(self, request, answer: Dict[str, Any]) -> web.Response:
+        if self.after_sending == 0:
+            request.transport.close()
+        return web.json_response(answer if not self.after_sending else {"message": "timeout"},
+                                 status=self.after_sending or 201)
 
     async def send(self, request):
         refused = await self._auth(request)
         if refused:
             return refused
         self.sent.append(await request.json())
-        return web.json_response({"id": f"true_{self.name}_MSG"}, status=201)
+        return self._taken(request, {"id": f"true_{self.name}_MSG"})
 
     async def forward(self, request):
         """Forwards a message it lists (422 for any other id, as WAHA's NOWEB store)."""
@@ -289,13 +304,15 @@ class FakeWAHA:
         if body.get("messageId") not in {f"false_{self.contact_id}_{m}" for m in ("m1", "m2", "m3")}:
             return web.json_response({"message": f"Message with id '{body.get('messageId')}' not found"}, status=422)
         self.forwarded.append(body)
-        return web.json_response({"id": f"true_{body.get('chatId')}_FWD"}, status=201)
+        return self._taken(request, {"id": f"true_{body.get('chatId')}_FWD"})
 
     async def file(self, request):
         return await self._auth(request) or web.Response(body=f"bytes of {self.name}".encode(),
                                                          content_type="image/jpeg")
 
     async def chats(self, request):
+        if self.chat_rows is not None:
+            return await self._auth(request) or web.json_response(self.chat_rows)
         return await self._auth(request) or web.json_response([{
             "id": self.contact_id, "name": self.chat_name,
             "lastMessage": {"body": f"hello from {self.name}", "fromMe": False, "ack": 3, "timestamp": self.last_at,

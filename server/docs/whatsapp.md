@@ -15,7 +15,7 @@ old env names.
 | `addon.py` | the declaration (`on_connect` / `on_credentials_change` learn the account, `blocked` refuses the tools of a connection in an account conflict) |
 | `config.py` | kind name, WAHA's default session name, the webhook's settings |
 | `client.py` | per connection: `config(conn)` → (base url, headers, session), `signature(conn)` (cache key), `fetch_me(conn)` / `get_my_identifiers(conn, client)`, the chat-id → name map (5 min, per connection), `get_message_sender_name`, `download_media_bytes(conn, url)` |
-| `resolve.py` | `resolve_chat_id_and_name(conn, name)`: saved contacts → chat id (a message id given as the chat → its chat, `chat_of`) → preferred contacts → WAHA chats / contacts (transliteration, recency, the chat model `purpose="whatsapp_match"`) → number check |
+| `resolve.py` | `resolve_chat_id_and_name(conn, name)`: saved contacts → chat id (a message id given as the chat → its chat, `chat_of`) → preferred contacts → WAHA chats / contacts (a whole name before a part of one, transliteration, the chat model `purpose="whatsapp_match"`; recency only among the chats that match) → for a phone number, the chat id WhatsApp has for it (`client.check_number`). Nothing matches: an error, never the newest chat |
 | `contacts.py` | the user's saved contacts (table `whatsapp_contacts`): `resolve_rows` / `search_rows` (nicknames whose value is a chat id), `preferred(user, name)` (category `preferred`), `known_people(user)` (contact rows for the call-analysis prompt; empty without the addon) |
 | `accounts.py` | the account of each connection (one connection per account), the routing of inbound events (below), `blocked(conn)` |
 | `events.py` | inbound events: `handle_webhook(data)` → `process_event(conn, data)` |
@@ -226,7 +226,8 @@ Docs/knowledge.md → Sections, decisions and files.
   history read through `messages.recent`) instead of the phone's WhatsApp
   notifications (docs/notifications.md, "WhatsApp through WAHA"). Names come from
   the connection's chat-id map (`client.get_chat_id_to_name_map`, cached 5
-  min). Redeliveries are deduped by message id per connection (the same set
+  min; WAHA did not answer: what was known stays and it is asked again after 15 s), where the name a sender chose
+  never stands for a saved contact's, a group's, or the chat of a message the user sent. Redeliveries are deduped by message id per connection (the same set
   as the voice notes', in memory). A watch gets the
   user's own messages only when its trigger names `from_me`. `whatsapp.message.reacted` `{message_id}`
   (inside Dana, not in the catalog): the user put a reaction on a message.

@@ -13,7 +13,8 @@ from core import clock, llm
 from core.addons import Connection
 from core.text import transliterate_he_to_en, untrusted
 from addons.whatsapp import contacts as saved_contacts
-from addons.whatsapp.client import api_url, config, get_chat_id_to_name_map, normalize_to_international
+from addons.whatsapp.client import (api_url, check_number, config, get_chat_id_to_name_map, normalize_to_international,
+                                    push_name_of)
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 _CHAT_ID = re.compile(r"^[0-9]+(?:-[0-9]+)?@(?:c\.us|g\.us|lid|s\.whatsapp\.net|newsletter)$")
 # A message id: <fromMe>_<chat id>_<message key>[_<participant>] (WAHA's serialized form).
 _MESSAGE_ID = re.compile(r"^(?:true|false)_([0-9]+(?:-[0-9]+)?@(?:c\.us|g\.us|lid|s\.whatsapp\.net|newsletter))_[A-Za-z0-9]+(?:_.*)?$")
+
+# A phone number as people write one, and nothing else.
+_PHONE = re.compile(r"^[\d\s+\-()]+$")
 
 
 def chat_of(value: str) -> Optional[str]:
@@ -72,18 +76,31 @@ def _display_name(candidate: dict) -> str:
 
 
 
-async def _resolve_name_with_llm(query: str, candidates: list[dict]) -> Optional[dict]:
+def _llm_answer(content: str, candidates: list[dict]) -> tuple[Optional[dict], list[dict]]:
+    """The model's answer as (the one candidate it picked, the several it could not choose between)."""
+    def at(index: str) -> Optional[dict]:
+        return candidates[int(index)] if len(index) < 6 and int(index) < len(candidates) else None
+
+    picked = re.findall(r"Index:[\s*`]*(\d+)\b", content)
+    if picked:
+        return at(picked[-1]), []
+    several = re.search(r"AMBIGUOUS:([^\n]*)", content)
+    found = [at(i) for i in re.findall(r"\d+", re.sub(r"\([^)]*\)", "", several.group(1)))] if several else []
+    return None, [c for c in found if c]
+
+
+async def _resolve_name_with_llm(query: str, candidates: list[dict]) -> tuple[Optional[dict], list[dict]]:
     """Uses the chat model to match Hebrew/English/nickname searches to actual contacts.
 
-    Returns the best matching candidate, or None if ambiguous/no match.
-    Never raises ValueError — ambiguity is handled by the caller.
+    Returns the best matching candidate (None if ambiguous / no match / no model), and the
+    candidates it found ambiguous. Never raises ValueError — ambiguity is handled by the caller.
     """
     if not candidates:
-        return None
+        return None, []
 
     if not llm.configured("chat"):
         logger.warning("No API key for the chat model; cannot run the LLM name matcher.")
-        return None
+        return None, []
 
     candidates_str = ""
     for idx, c in enumerate(candidates):
@@ -118,35 +135,11 @@ async def _resolve_name_with_llm(query: str, candidates: list[dict]) -> Optional
                                      purpose="whatsapp_match")
         logger.info(f"LLM name resolution response for query '{query}': {content}")
 
-        if "Index:" in content:
-            try:
-                idx_part = content.split("Index:")[-1].strip()
-                idx_digits = "".join(ch for ch in idx_part if ch.isdigit())
-                if idx_digits:
-                    idx = int(idx_digits)
-                    if 0 <= idx < len(candidates):
-                        return candidates[idx]
-            except Exception as e:
-                logger.warning(f"Error parsing index from LLM match: {e}")
-        elif "AMBIGUOUS:" in content:
-            indices_str = content.split("AMBIGUOUS:")[-1].strip().split(",")
-            ambiguous_matches = []
-            for idx_str in indices_str:
-                try:
-                    idx_digits = "".join(ch for ch in idx_str if ch.isdigit())
-                    if idx_digits:
-                        idx = int(idx_digits)
-                        if 0 <= idx < len(candidates):
-                            ambiguous_matches.append(candidates[idx])
-                except Exception:
-                    pass
-            if ambiguous_matches:
-                logger.info(f"LLM returned {len(ambiguous_matches)} ambiguous candidates for '{query}'; will use recency to pick best")
-                return None
+        return _llm_answer(content, candidates)
     except Exception as e:
         logger.warning(f"Error calling LLM for name resolution: {e}")
 
-    return None
+    return None, []
 
 
 async def _pick_best_by_recency(candidates: list[dict]) -> Optional[dict]:
@@ -195,18 +188,6 @@ async def _pick_best_by_recency(candidates: list[dict]) -> Optional[dict]:
         return newest
 
     return None
-
-
-def _pick_best_alphabetical(candidates: list[dict]) -> Optional[dict]:
-    """Pick the best candidate when no timestamp info is available.
-
-    Prefer exact name matches over substring matches.
-    """
-    if not candidates:
-        return None
-    # Already sorted by relevance from the caller — just return the first
-    return candidates[0]
-
 
 
 async def _candidates(conn: Connection) -> list[dict]:
@@ -272,8 +253,12 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
 
     Supports Hebrew <-> English phonetic matches, nickname resolution, and recency-based auto-resolution.
 
-    NEVER raises ValueError for ambiguous names — always picks the best available candidate.
-    Only raises ValueError for truly unresolvable cases (empty input, no candidates at all).
+    Recency only chooses between chats the name matches: a whole name before a part of one, then
+    those the model found close. A phone number is never a guess: a chat with that number, else the
+    number itself when WhatsApp knows it.
+
+    Raises:
+        ValueError: nothing matches, or several do and none is clearly the most recent (the sentence lists them).
     """
     chat_id_or_name = chat_id_or_name.strip()
     if not chat_id_or_name:
@@ -325,6 +310,7 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
     # 3. Retrieve candidates from chats overview + contacts
     candidates = []
     seen_ids = set()
+    unnamed: Dict[str, dict] = {}  # chats WAHA names nothing: the user's contact names them, before what they call themselves
 
     async with httpx.AsyncClient() as client:
         # Chats overview (ordered by recent activity)
@@ -336,18 +322,12 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
                     cid = chat.get("id")
                     cname = chat.get("name")
                     if cid and cid not in seen_ids:
-                        if not cname:
-                            last_msg = chat.get("lastMessage")
-                            if last_msg:
-                                _d = last_msg.get("_data") or {}
-                                push_name = _d.get("pushName")
-                                if push_name:
-                                    cname = push_name.lstrip("~")
-                                else:
-                                    cname = _d.get("verifiedBizName")
-                        cname = cname or cid
                         last_ts = (chat.get("lastMessage") or {}).get("timestamp")
-                        candidates.append({"id": cid, "name": cname, "last_message_ts": last_ts})
+                        candidates.append({"id": cid, "name": cname or cid, "last_message_ts": last_ts})
+                        if not cname:
+                            unnamed[cid] = candidates[-1]
+                            if not cid.endswith("@g.us"):
+                                candidates[-1]["name"] = push_name_of(chat) or cid
                         seen_ids.add(cid)
         except Exception as e:
             logger.warning(f"Error fetching chats overview in resolve: {e}")
@@ -360,6 +340,8 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
                 for contact in contacts:
                     cid = contact.get("id")
                     cname = contact.get("name")
+                    if cname and cid in unnamed:
+                        unnamed[cid]["name"] = cname
                     if cid and cid not in seen_ids:
                         cname = cname or cid
                         candidates.append({"id": cid, "name": cname})
@@ -391,13 +373,16 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
             matches.append(c)
             continue
 
-    # Also try matching as phone number against candidate IDs
-    if not matches and query_lower.isdigit():
-        normalized_phone = normalize_to_international(query_lower)
-        for c in candidates:
-            cid_clean = c["id"].split("@")[0]
-            if normalized_phone in cid_clean or cid_clean in normalized_phone:
-                matches.append(c)
+    # A phone number (written any way) against the numbers of the people's chats
+    phone = normalize_to_international(chat_id_or_name) if _PHONE.match(chat_id_or_name) else ""
+    phone = phone if len(phone) >= 7 else ""
+    if not matches and phone:
+        matches = [c for c in candidates if (number := saved_contacts.number_of(c["id"]))
+                   and (number.endswith(phone) or phone.endswith(number))]
+
+    # Who is called exactly that comes before those it is a part of (their linked id, @lid, is the same person)
+    whole = [c for c in matches if c["name"].lower() == query_lower]
+    matches = [c for c in whole if not c["id"].endswith("@lid")] or whole or matches
 
     # Single match — return immediately
     if len(matches) == 1:
@@ -411,56 +396,27 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
             logger.info(f"Auto-resolved '{chat_id_or_name}' to '{recency_pick['name']}' via recency (ID: {recency_pick['id']})")
             return recency_pick["id"], recency_pick["name"]
 
-    # 5. LLM fallback — never throws, returns None on ambiguity
-    llm_candidates = matches if matches else candidates
-    if llm_candidates:
-        try:
-            best_match = await _resolve_name_with_llm(chat_id_or_name, llm_candidates)
-            if best_match:
-                logger.info(f"LLM resolved '{chat_id_or_name}' to '{best_match['name']}' (ID: {best_match['id']})")
-                return best_match["id"], best_match["name"]
-        except Exception as e:
-            logger.warning(f"LLM resolution failed: {e}")
-
-    # 5b. After LLM returned None (ambiguous or no match), try recency on the FULL candidate set
-    #     This covers the case where local matching found no matches or LLM was uncertain
-    recency_pick = await _pick_best_by_recency(llm_candidates)
-    if recency_pick:
-        logger.info(f"Post-LLM recency resolved '{chat_id_or_name}' to '{recency_pick['name']}' (ID: {recency_pick['id']})")
-        return recency_pick["id"], recency_pick["name"]
-
-    # 5c. If still not resolved and we have multiple matches, try recency on ALL candidates
-    if len(matches) > 1:
-        recency_pick = await _pick_best_by_recency(candidates)
+    # 5. The chat model, among the matches or (a nickname, another script) every chat; a number is not a name to guess
+    if not phone:
+        best_match, close = await _resolve_name_with_llm(chat_id_or_name, matches or candidates)
+        if best_match:
+            logger.info(f"LLM resolved '{chat_id_or_name}' to '{best_match['name']}' (ID: {best_match['id']})")
+            return best_match["id"], best_match["name"]
+        recency_pick = await _pick_best_by_recency(close)
         if recency_pick:
-            logger.info(f"Full-candidate recency resolved '{chat_id_or_name}' to '{recency_pick['name']}' (ID: {recency_pick['id']})")
+            logger.info(f"Post-LLM recency resolved '{chat_id_or_name}' to '{recency_pick['name']}' (ID: {recency_pick['id']})")
             return recency_pick["id"], recency_pick["name"]
+        matches = close or matches
 
-    # 6. Phone number fallback: normalize to international and try check-exists API
-    phones_to_try = []
-    cleaned_raw = "".join(c for c in chat_id_or_name if c.isdigit())
-    if len(cleaned_raw) >= 7:
-        phones_to_try.append(cleaned_raw)
-        normalized = normalize_to_international(chat_id_or_name)
-        if normalized != cleaned_raw:
-            phones_to_try.append(normalized)
-    for phone in phones_to_try:
+    # 6. A number in none of the chats: the chat id WhatsApp has for it
+    if phone and not matches:
         try:
-            async with httpx.AsyncClient() as client:
-                r = await client.get(
-                    api_url(conn, "contacts", "check-exists"),
-                    headers=headers,
-                    params={"phone": phone, "session": session},
-                    timeout=10.0
-                )
-                if r.status_code == 200:
-                    res = r.json()
-                    if res.get("exists"):
-                        chat_id = res.get("id") or f"{phone}@c.us"
-                        logger.info(f"Phone number fallback resolved '{chat_id_or_name}' to '{chat_id}' (tried: {phone})")
-                        return chat_id, chat_id_or_name
+            chat_id = await check_number(conn, phone)
+            if chat_id:
+                logger.info(f"Phone number '{chat_id_or_name}' resolved to '{chat_id}'")
+                return chat_id, chat_id_or_name
         except Exception as e:
-            logger.warning(f"Phone number fallback check failed for '{phone}': {e}")
+            logger.warning(f"Phone number check failed for '{phone}': {e}")
 
     # 7. Final fallback: return a list of candidates with Hebrew + English names
     #    Never ask the user blindly — give them the full list to choose from

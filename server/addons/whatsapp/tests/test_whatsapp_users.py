@@ -26,6 +26,7 @@ localhost.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -459,6 +460,113 @@ async def test_pin_send() -> None:
           (stranger["title"], saved["title"]))
 
 
+def chat_row(cid: str, name: Optional[str], hours_ago: float, **last: Any) -> Dict[str, Any]:
+    return {"id": cid, "name": name, "lastMessage": {"body": "hi", "fromMe": False,
+                                                     "timestamp": int(time.time() - hours_ago * 3600), **last}}
+
+
+MAYA, DAN, DANA = "15550100001@c.us", "15550100002@c.us", "15550100003@c.us"
+
+
+@contextlib.contextmanager
+def listing(chats: List[Dict[str, Any]], contacts: List[Dict[str, Any]], numbers: List[str] = []):
+    """The admin's WAHA lists these chats and contacts and knows these numbers."""
+    wa_client._name_maps.clear()
+    WA_A.chat_rows, WA_A.contact_rows, WA_A.numbers = chats, contacts, numbers
+    WA_A.sent.clear(), WA_A.calls()
+    try:
+        yield
+    finally:
+        WA_A.chat_rows = WA_A.contact_rows = WA_A.numbers = None
+        WA_A.sent.clear(), WA_A.calls(), wa_client._name_maps.clear()
+
+
+async def sent_to(name: str, says: Optional[str] = None) -> Tuple[List[str], str]:
+    """Where a send to ``name`` went, and the tool's answer; ``says``: the chat model's answer (None: no model)."""
+    from addons.whatsapp import resolve
+    WA_A.sent.clear()
+    with patch.object(resolve.llm, "configured", lambda job: says is not None), \
+            patch.object(resolve.llm, "complete", AsyncMock(return_value=says or "")):
+        out = str(await registry.execute(ADMIN, "send_whatsapp_message", {"chat_id": name, "text": "hi"}))
+    return [m["chatId"] for m in WA_A.sent], out
+
+
+async def test_recipient() -> None:
+    """A send goes to who was named, or nowhere: never to the newest chat because nothing matched."""
+    people = [chat_row(MAYA, "Maya Cohen", 1), chat_row(DAN, "Dan", 3), chat_row("15550100004@c.us", "Noa Example", 90)]
+    with listing(people, []):
+        for name in ("Zoe", "Flat 15550109999", "+1 555 010 9999", "15550109999"):
+            for says in ("NO_MATCH", None):
+                went, out = await sent_to(name, says)
+                check(f"recipient: {name!r} matches nobody (model: {says}): nothing is sent", not went and out.startswith("Error"),
+                      (went, out))
+        went, out = await sent_to("Mayah", "Index: 0")
+        check("recipient: a name only the model can match still goes to who it picks", went == [MAYA], out)
+        went, out = await sent_to("The neighbour", "AMBIGUOUS: 1, 2")
+        check("recipient: of several the model finds close, the clearly most recent", went == [DAN], out)
+    with listing(people, [], ["15550109999"]):
+        for number in ("+1 555 010 9999", "15550109999"):
+            went, out = await sent_to(number, "NO_MATCH")
+            check(f"recipient: {number!r}, on WhatsApp but in no chat, gets it", went == ["15550109999@c.us"], out)
+        went, out = await sent_to("Flat 15550109999", "NO_MATCH")
+        check("recipient: a name with digits in it is not a phone number", not went, out)
+        went, out = await sent_to("+1 (555) 010-0002")
+        check("recipient: a number of a known chat is that chat", went == [DAN], out)
+    with listing([chat_row(DANA, "Dana Levi", 1), chat_row(DAN, "Dan", 3)], []):
+        went, out = await sent_to("dan")
+        check("recipient: a whole name wins over a newer chat it is a part of", went == [DAN], out)
+    with listing([chat_row(DANA, "Dana Levi", 1)], [{"id": DAN, "name": "Dan"}]):
+        went, out = await sent_to("Dan")
+        check("recipient: … also when that person is only a contact", went == [DAN], out)
+    with listing([chat_row(DANA, "Dana Levi", 1), chat_row(DAN, "Dan", 3), chat_row(MAYA, "Dan", 90)], []):
+        went, out = await sent_to("Dan")
+        check("recipient: of two with the same whole name, the recent one", went == [DAN], out)
+    with listing([chat_row(DANA, "Maya Cohen", 1), chat_row(DAN, "Dan Levi", 50), chat_row(MAYA, "Dan Example", 60)], []):
+        went, out = await sent_to("Dan", "AMBIGUOUS: 0, 1")
+        check("recipient: two that match equally are listed, never a third who is more recent",
+              not went and "Dan Levi" in out and "Dan Example" in out and "Maya" not in out, out)
+    with listing([chat_row(f"155501001{i:02d}@c.us", f"Person {i}", 10 + i / 10) for i in range(15)], []):
+        for says, want in (("Index: 1 (2 matches)", "15550100101@c.us"), ("Index: **12**", "15550100112@c.us")):
+            went, out = await sent_to("Somebody", says)
+            check(f"recipient: the model's {says!r} is read as its index alone", went == [want], out)
+
+
+async def test_names() -> None:
+    """A chat's name is its own: never the user's, nor a group's last sender's; a WAHA that was down for a moment
+    does not leave the names empty."""
+    from addons.whatsapp import resolve
+    group, gal = "120363000000000077@g.us", "15550100009@c.us"
+    mine = {"fromMe": True, "_data": {"pushName": "Robin", "key": {"fromMe": True, "remoteJid": MAYA}}}
+    theirs = {"_data": {"pushName": "~Gal", "key": {"remoteJid": group, "participant": gal}}}
+    chats = [chat_row(MAYA, None, 1, **mine), chat_row(group, None, 2, **theirs),
+             chat_row(DAN, None, 3, _data={"pushName": "danny", "key": {"remoteJid": DAN}}),
+             chat_row(DANA, None, 4, _data={"pushName": "Dana", "key": {"remoteJid": DANA}})]
+    conn = store.require(ADMIN, "whatsapp")
+    with listing(chats, [{"id": MAYA, "name": "Maya Cohen"}, {"id": DAN, "name": "Dan Levi"}]):
+        names = await wa_client.get_chat_id_to_name_map(conn)
+        check("names: a saved contact keeps their name, a stranger has the one they chose, a group is not its last sender",
+              [names.get(c) for c in (MAYA, DAN, DANA, gal, group)] == ["Maya Cohen", "Dan Levi", "Dana", "Gal", group], names)
+        for name, want in (("Robin", []), ("Gal", []), ("Maya Cohen", [MAYA]), ("Dan Levi", [DAN]), ("Dana", [DANA])):
+            went, out = await sent_to(name)
+            check(f"names: a send to {name!r} goes to {want or 'nobody'}", went == want, out)
+    with listing([chat_row(MAYA, "Maya Cohen", 1), chat_row(DAN, None, 2)], []):
+        known = await wa_client.get_chat_id_to_name_map(conn)
+        WA_A.down = True
+        wa_client._name_maps[wa_client.signature(conn)] = (wa_client.datetime.datetime.min, known)
+        try:
+            check("names: WAHA down: what was known stays", (await wa_client.get_chat_id_to_name_map(conn)).get(MAYA) == "Maya Cohen")
+            WA_A.calls()
+            await wa_client.get_chat_id_to_name_map(conn)
+            check("names: … and it is not asked for every message meanwhile", not WA_A.calls())
+            wa_client._name_maps.clear()
+            await wa_client.get_chat_id_to_name_map(conn)
+        finally:
+            WA_A.down = False
+        with patch.object(wa_client, "NAME_MAP_TTL_SECONDS", wa_client.NAME_MAP_TTL_SECONDS - wa_client.NAME_MAP_RETRY_SECONDS):
+            check("names: nothing known, then WAHA is back: read again within seconds",
+                  await resolve.exact_chat(conn, "Maya Cohen") == (MAYA, "Maya Cohen"))
+
+
 async def test_own_chat() -> None:
     """own_chat_id is a plain fact about the connection; no tool treats the user's own chat specially."""
     check("own chat: every send asks first, to the user's own chat id too, and 'me' is not special",
@@ -627,6 +735,8 @@ async def main() -> None:
     test_contacts()
     await test_saved_contacts_in_tools()
     await test_pin_send()
+    await test_recipient()
+    await test_names()
     await test_own_chat()
     await test_inbound()
     await WA_A.server.close()
