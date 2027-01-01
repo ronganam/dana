@@ -294,7 +294,7 @@ async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
             logger.error(f"Failed to transcribe web audio: {te}", exc_info=True)
             return web.json_response({"error": f"Transcription failed: {str(te)}"}, status=500)
 
-        logger.info(f"Transcribed web audio: '{transcript}'")
+        logger.info(f"Transcribed web audio ({len(transcript)} characters, session {session_id})")
         if not transcript:
             return web.json_response({"error": "No speech detected", "code": "no_speech"}, status=422)
 
@@ -446,7 +446,7 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
                 await send_state()
                 continue
 
-            logger.info(f"Stream transcribed: '{transcript}'")
+            logger.info(f"Stream transcribed ({len(transcript)} characters, session {session_id})")
             if not transcript:
                 await ws.send_json({"type": "no_speech"})
                 continue

@@ -271,7 +271,7 @@ class TelegramBot:
             return
         user_id = message.from_user.id
         text = message.text or ""
-        logger.info(f"User {user_id} triggered /memory with text: '{text}'")
+        logger.info(f"User {user_id} triggered /memory ({len(text or '')} characters)")
         
         # Clear any ongoing memory input state
         self.user_memory_states.pop(user_id, None)
@@ -444,7 +444,7 @@ class TelegramBot:
             
             try:
                 user_text = await self._transcribe_voice(message.voice)
-                logger.info(f"Transcribed voice message from user {user_id}: '{user_text}'")
+                logger.info(f"Transcribed voice message from user {user_id} ({len(user_text or '')} characters)")
                 if not user_text:
                     await status_msg.edit_text("⚠️ *No speech detected in the voice note.*", parse_mode="Markdown")
                     return
@@ -462,7 +462,7 @@ class TelegramBot:
             # Skip messages with no text content (images, stickers, etc.)
             return
 
-        logger.info(f"Received message from user {user_id}: '{user_text}'")
+        logger.info(f"Received message from user {user_id} ({len(user_text or '')} characters)")
         
         # Check if the user is in an interactive memory input state
         if user_id in self.user_memory_states:
