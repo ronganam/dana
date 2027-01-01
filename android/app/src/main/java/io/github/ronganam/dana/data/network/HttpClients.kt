@@ -62,11 +62,17 @@ object HttpClients {
 
     const val STREAM_SILENCE_TIMEOUT_S = 45L
 
-    /** Voice / realtime WebSockets (same timeouts the ViewModel used before). */
+    /**
+     * Voice / realtime WebSockets. The ping notices a connection that died
+     * without a word (the phone left the Wi-Fi). The server answers pings only
+     * while it reads the socket, not during a run, hence a minute: a run that
+     * takes longer goes on over SSE.
+     */
     val webSocket: OkHttpClient by lazy {
         base.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
+            .pingInterval(60, TimeUnit.SECONDS)
             .build()
     }
 

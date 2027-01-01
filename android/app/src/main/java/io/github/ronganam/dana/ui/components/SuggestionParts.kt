@@ -50,8 +50,6 @@ import androidx.compose.ui.platform.LocalContext
 // Formatting helpers
 // ---------------------------------------------------------------------------
 
-private fun isHebrewText(s: String) = s.any { it in '֐'..'׿' }
-
 /**
  * ISO timestamp → local wall-clock time. Ones with an offset ("…+00:00",
  * "…Z", e.g. notification posted_at) are converted to this phone's zone;

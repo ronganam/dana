@@ -157,4 +157,18 @@ class MicCaptureTest {
         val (mic, _) = capture(room)
         assertFalse(mic.heardSpeech)
     }
+
+    @Test
+    fun aMicrophoneStillOpeningWhenTheUserStoppedIsFreed() {
+        val calls = mutableListOf<String>()
+        lateinit var mic: MicCapture
+        mic = MicCapture(openMic = {
+            // The second tap comes while the microphone opens: there is nothing to free yet.
+            mic.release()
+            MicCapture.MicStream(read = { 0 }, stop = { calls += "stop"; error("never started") }, free = { calls += "free" })
+        })
+        runBlocking { mic.capture(keepGoing = { false }, onChunk = {}) }
+        mic.release()
+        assertEquals("once, also when it can't be stopped", listOf("stop", "free"), calls)
+    }
 }

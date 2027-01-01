@@ -11,6 +11,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import io.github.ronganam.dana.data.money.MoneySignals
+import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.money.string
 
 /**
@@ -50,7 +51,7 @@ class DanaNotificationListener : NotificationListenerService() {
         io.github.ronganam.dana.data.money.MoneyCodes.scanShade(this)
         // The app icons already saved, to the server (when a sync is due).
         AppIconSync.request(this)
-        if (!NotificationSettings.enabled(this)) return
+        if (!NotificationSettings.enabled(this) || !paired()) return
         // What is already in the shade (the server dedupes repeats).
         try {
             activeNotifications?.forEach { capture(it) }
@@ -71,13 +72,14 @@ class DanaNotificationListener : NotificationListenerService() {
         // A bank sign-in code Dana's server is waiting for: looked at before any
         // capture, redaction or skipping, and only while a request is armed.
         io.github.ronganam.dana.data.money.MoneyCodes.onPosted(this, sbn)
-        if (!NotificationSettings.enabled(this)) return
+        if (!NotificationSettings.enabled(this) || !paired()) return
         if (capture(sbn)) NotificationSyncWorker.schedule(this)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         sbn ?: return
-        if (!NotificationSettings.enabled(this)) return
+        sbn.key?.let { recent.removed(it, reason) }
+        if (!NotificationSettings.enabled(this) || !paired()) return
         val group = sbn.groupKey
         val now = System.currentTimeMillis()
         if (group != null && ((sbn.notification?.flags ?: 0) and Notification.FLAG_GROUP_SUMMARY) != 0) {
@@ -101,6 +103,9 @@ class DanaNotificationListener : NotificationListenerService() {
         NotificationSyncWorker.schedule(this)
     }
 
+    /** An unpaired phone has nobody to keep notifications for. */
+    private fun paired(): Boolean = ServerConfig.load(this).isConfigured
+
     /** Queue [sbn] when it is new content; true if something was queued. */
     private fun capture(sbn: StatusBarNotification): Boolean {
         // Bank / card apps go to the money addon instead, never to the Inbox
@@ -115,11 +120,7 @@ class DanaNotificationListener : NotificationListenerService() {
         AppIcons.remember(this, sbn)
         sbn.notification?.contentIntent?.let { pi -> synchronized(contentIntents) { contentIntents[sbn.key] = pi } }
         // With when its last message was written: the same word sent again is another message.
-        val fingerprint = "${sbn.key}\u0000${item.title}\u0000${item.text}\u0000${item.messages.lastOrNull()?.at ?: 0}"
-        synchronized(recent) {
-            if (recent.containsKey(fingerprint)) return false
-            recent[fingerprint] = System.currentTimeMillis()
-        }
+        if (!recent.isNew(sbn.key, "${item.title}\u0000${item.text}\u0000${item.messages.lastOrNull()?.at ?: 0}")) return false
         NotificationOutbox.addPosted(this, item)
         return true
     }
@@ -132,22 +133,16 @@ class DanaNotificationListener : NotificationListenerService() {
             Log.w(TAG, "Couldn't read a notification from ${sbn.packageName}", e)
             null
         } ?: return false
-        val fingerprint = "money\u0000${sbn.key}\u0000${item.string("title")}\u0000${item.string("text")}"
-        synchronized(recent) {
-            if (recent.containsKey(fingerprint)) return false
-            recent[fingerprint] = System.currentTimeMillis()
-        }
+        // Under a key of its own, which a removal does not forget: the money addon goes by key and text too.
+        if (!recent.isNew("money\u0000${sbn.key}", "${item.string("title")}\u0000${item.string("text")}")) return false
         MoneySignals.add(this, item)
         return true
     }
 
     companion object {
-        // Apps re-post identical content (progress pings, re-alerts); send each
-        // once. Process-wide: Android re-binds the listener now and then (a new
+        // Process-wide: Android re-binds the listener now and then (a new
         // service instance), and that shouldn't re-send the whole shade.
-        private val recent = object : LinkedHashMap<String, Long>(256, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 400
-        }
+        private val recent = RecentContent()
 
         private const val TAG = "DanaNotifListener"
 

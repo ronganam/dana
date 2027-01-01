@@ -156,20 +156,18 @@ class ShareAudioActivity : ComponentActivity() {
     /** Copy [uri] into the app and read what it says about itself. */
     private fun load(uri: Uri): SharedRecording? {
         var name: String? = null
-        var size = -1L
         var modified = 0L
         runCatching {
             contentResolver.query(uri, null, null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
                     c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) }
-                    c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
                     c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED).takeIf { it >= 0 && !c.isNull(it) }
                         ?.let { modified = c.getLong(it) }
                 }
             }
         }
         val fileName = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "recording.m4a"
-        val file = RecordingsFolder.copy(this, uri, fileName, size) ?: return null
+        val file = RecordingsFolder.copyShared(this, uri, fileName) ?: return null
         val rec = RecordingNames.parse(fileName)
         return SharedRecording(
             file, fileName, contentResolver.getType(uri), modified, rec,
@@ -209,7 +207,7 @@ private fun ShareFlow(
                     is ShareChoice.Call -> CallUploads.enqueue(context, RecordingInspector.describe(current.file, current.rec, choice.call, current.modifiedMs), replace = true)
                     ShareChoice.OtherCall -> CallUploads.enqueue(context, RecordingInspector.describe(current.file, current.rec, null, current.modifiedMs), replace = true)
                     is ShareChoice.Note -> SharedAudioNoteWorker.enqueue(
-                        context, current.file, current.mime, current.rec.name ?: current.file.nameWithoutExtension,
+                        context, current.file, current.mime, current.rec.name ?: current.name.substringBeforeLast('.'),
                         choice.project.id, choice.project.title
                     )
                 }

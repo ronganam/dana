@@ -47,7 +47,11 @@ class PeopleController(private val ctx: ControllerContext) {
         ctx.scope.launch {
             _loading.value = true
             try {
-                ctx.load("People") { ctx.api.people.people(_sort.value, _query.value) }?.let { _people.value = it }
+                val sort = _sort.value
+                val query = _query.value
+                val found = ctx.load("People") { ctx.api.people.people(sort, query) }
+                // An answer to earlier letters can come after the newer one's.
+                if (found != null && sort == _sort.value && query == _query.value) _people.value = found
             } finally {
                 _loading.value = false
             }

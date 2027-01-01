@@ -158,8 +158,8 @@ class CallsApi(private val http: ApiClient) {
      * Upload a recording. The server answers right away (202, `status:
      * processing`) and analyses it in the background; poll [detail]. A
      * re-upload of the same recording returns the existing call with
-     * `duplicate: true`. Throws [ApiException] on 5xx so callers can retry;
-     * returns null when the server rejected the file (4xx).
+     * `duplicate: true`. Throws [ApiException] on 5xx so callers can retry,
+     * and on 401 (this device must be paired again); returns null when the server rejected the file (4xx).
      */
     suspend fun upload(
         file: File,
@@ -181,7 +181,7 @@ class CallsApi(private val http: ApiClient) {
         if (!phoneNumber.isNullOrBlank()) builder.addFormDataPart("phone_number", phoneNumber)
         builder.addFormDataPart("audio", file.name, file.asRequestBody("audio/mp4".toMediaTypeOrNull()))
         val r = http.result(http.request("/api/calls/upload") { post(builder.build()) }, HttpClients.upload)
-        if (r.code >= 500) throw ApiException(r.code, "Server error ${r.code}")
+        if (r.code >= 500 || r.code == 401) throw ApiException(r.code, "Server error ${r.code}")
         if (!r.ok) return null
         return runCatching { http.decode(CallUploadResult.serializer(), r.body) }.getOrDefault(CallUploadResult())
     }

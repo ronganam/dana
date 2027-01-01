@@ -93,6 +93,7 @@ class ShoppingStore(
 
     private val sendLock = Mutex()
     private val fileLock = Any()
+    @Volatile private var closed = false
     /** Undo ids of waiting changes that were sent by [flush] (for an Undo pressed afterwards). */
     private val sentUndo = ConcurrentHashMap<String, String>()
 
@@ -146,8 +147,11 @@ class ShoppingStore(
     }
 
     private fun keep(screen: ShoppingScreen, raw: String?) {
-        _state.update { it.copy(server = screen) }
-        if (screen.isActive && raw != null) writeAtomically(cacheFile, raw)
+        synchronized(fileLock) {
+            if (closed) return
+            _state.update { it.copy(server = screen) }
+            if (screen.isActive && raw != null) writeAtomically(cacheFile, raw)
+        }
         onChanged()
     }
 
@@ -159,19 +163,36 @@ class ShoppingStore(
     // ---------- writing ----------
 
     /**
-     * Make [op]: shown at once, then sent (one at a time, in order). Waits at
-     * most [immediateTimeoutMs] for the server before queueing it.
+     * Make [op]: shown and kept on disk at once, then sent (one at a time, in
+     * order). Waits at most [immediateTimeoutMs] for the server before queueing
+     * it; the caller going away meanwhile (its screen closed) queues it too.
      */
     suspend fun submit(op: ShoppingOp): Outcome {
         load()
-        _state.update { it.copy(inflight = it.inflight + op) }
+        change { it.copy(inflight = it.inflight + op) }
         onChanged()
-        return sendLock.withLock {
+        return try {
+            send(op)
+        } catch (e: CancellationException) {
+            enqueue(op)
+            throw e
+        }
+    }
+
+    private suspend fun send(op: ShoppingOp): Outcome =
+        sendLock.withLock {
+            // Queued while it waited for its turn ([enqueue]), and maybe sent from there.
+            if (op !in _state.value.inflight) return@withLock if (op in _state.value.queued) Outcome.Queued else Outcome.Sent(null)
             if (_state.value.queued.isNotEmpty()) {
                 enqueue(op)
                 return@withLock Outcome.Queued
             }
-            val (code, text) = withTimeoutOrNull(immediateTimeoutMs) { attempt(op) } ?: (-1 to "")
+            val (code, text) = try {
+                withTimeoutOrNull(immediateTimeoutMs) { attempt(op) } ?: (-1 to "")
+            } catch (e: CancellationException) {
+                enqueue(op)  // before the next one gets its turn
+                throw e
+            }
             when {
                 code in 200..299 -> {
                     val answer = ShoppingJson.answer(text)
@@ -182,27 +203,38 @@ class ShoppingStore(
                     enqueue(op)
                     Outcome.Queued
                 }
+                // This phone must be paired again: the change waits for that.
+                code == UNAUTHORIZED -> {
+                    enqueue(op, retry = false)
+                    Outcome.Queued
+                }
                 else -> {
-                    _state.update { it.copy(inflight = it.inflight - op) }
+                    change { s -> s.copy(inflight = s.inflight - op, queued = s.queued - op) }
                     onChanged()
                     Outcome.Rejected(code, ShoppingJson.refusal(text))
                 }
             }
         }
+
+    /** Change the state; the changes the server doesn't have yet follow on disk, those being sent too. */
+    private fun change(how: (State) -> State) = synchronized(fileLock) {
+        if (closed) return@synchronized
+        _state.update(how)
+        writeQueue(_state.value.pending)
     }
 
     /** [op] reached the server: it leaves the list of changes and its answer becomes the server state. */
     private fun landed(op: ShoppingOp, answer: WriteAnswer?, raw: String) {
         val screen = answer?.screen
         val keepIt = screen != null && screen.isActive && ShoppingOps.accepts(_state.value.server, screen)
-        _state.update { s ->
+        change { s ->
             s.copy(
                 inflight = s.inflight - op,
                 queued = s.queued.filter { it.id != op.id },
                 server = if (keepIt) screen else s.server
             )
         }
-        if (keepIt) writeAtomically(cacheFile, raw)
+        if (keepIt) synchronized(fileLock) { if (!closed) writeAtomically(cacheFile, raw) }
         onChanged()
     }
 
@@ -216,32 +248,35 @@ class ShoppingStore(
         -1 to ""
     }
 
-    private fun enqueue(op: ShoppingOp) {
-        synchronized(fileLock) {
-            val queued = _state.value.queued + op
-            writeQueue(queued)
-            _state.update { it.copy(inflight = it.inflight - op, queued = queued) }
+    /** [op] waits for a later flush, after the changes made before it: one still being sent leaves the queue when it lands. */
+    private fun enqueue(op: ShoppingOp, retry: Boolean = true) {
+        if (op !in _state.value.inflight) return
+        change { s ->
+            val n = s.inflight.indexOf(op) + 1
+            s.copy(inflight = s.inflight.drop(n), queued = s.queued + s.inflight.take(n))
         }
-        scheduleRetry()
+        if (retry) scheduleRetry()
         onChanged()
     }
 
     /**
      * Send every waiting change, oldest first, until one can't be delivered.
-     * Returns how many still wait.
+     * Returns how many still wait for a server that couldn't take them; 0 when
+     * this phone must be paired again first (they stay, but trying again won't help).
      */
     suspend fun flush(): Int {
         load()
         if (_state.value.queued.isEmpty()) return 0
+        var unpaired = false
         return sendLock.withLock {
             while (true) {
                 val op = _state.value.queued.firstOrNull() ?: break
                 val (code, text) = attempt(op)
-                if (ShoppingOps.isRetryable(code)) break
+                unpaired = code == UNAUTHORIZED
+                if (unpaired || ShoppingOps.isRetryable(code)) break
                 if (code in 200..299) {
                     val answer = ShoppingJson.answer(text)
                     answer?.undo?.let { sentUndo[op.id] = it.id }
-                    synchronized(fileLock) { writeQueue(_state.value.queued.filter { it.id != op.id }) }
                     landed(op, answer, text)
                 } else {
                     if (code != 404) {
@@ -252,7 +287,7 @@ class ShoppingStore(
                     drop(op.id)
                 }
             }
-            _state.value.queued.size
+            if (unpaired) 0 else _state.value.queued.size
         }
     }
 
@@ -266,11 +301,7 @@ class ShoppingStore(
     }
 
     private fun drop(opId: String) {
-        synchronized(fileLock) {
-            val queued = _state.value.queued.filter { it.id != opId }
-            writeQueue(queued)
-            _state.update { it.copy(queued = queued) }
-        }
+        change { s -> s.copy(queued = s.queued.filter { it.id != opId }) }
         onChanged()
     }
 
@@ -280,6 +311,18 @@ class ShoppingStore(
      */
     suspend fun forget() = sendLock.withLock {
         synchronized(fileLock) {
+            cacheFile.delete()
+            queueFile.delete()
+            sentUndo.clear()
+            _state.value = State(loaded = true)
+        }
+        onChanged()
+    }
+
+    /** Another user is paired: this store's files go, and what it was still doing leaves nothing behind. */
+    fun close() {
+        synchronized(fileLock) {
+            closed = true
             cacheFile.delete()
             queueFile.delete()
             sentUndo.clear()
@@ -306,6 +349,7 @@ class ShoppingStore(
     companion object {
         private const val TAG = "ShoppingStore"
         const val CACHE = "shopping_screen.json"
+        private const val UNAUTHORIZED = 401
         const val QUEUE = "pending_shopping.json"
     }
 }

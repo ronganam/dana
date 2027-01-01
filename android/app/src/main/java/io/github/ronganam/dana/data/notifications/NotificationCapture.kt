@@ -9,6 +9,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import io.github.ronganam.dana.data.money.string
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.CapturedMessage
 import io.github.ronganam.dana.data.network.CapturedNotification
@@ -217,6 +218,28 @@ object NotificationExtractor {
 }
 
 /**
+ * What was queued of each shade entry. Apps re-post identical content (progress
+ * pings, re-alerts): each goes once, for as long as its entry stays in the shade.
+ */
+class RecentContent {
+    private val seen = object : LinkedHashMap<String, Unit>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 400
+    }
+
+    /** True the first time [key] says [content]. */
+    fun isNew(key: String, content: String): Boolean = synchronized(seen) { seen.put("$key\u0000$content", Unit) == null }
+
+    /**
+     * [key] left the shade: the same words under it again are a new event (a second missed call).
+     * Not when it was snoozed: Android posts that very entry again.
+     */
+    fun removed(key: String, reason: Int) {
+        if (NotificationExtractor.reasonName(reason) == "snoozed") return
+        synchronized(seen) { seen.keys.removeAll { it.startsWith("$key\u0000") } }
+    }
+}
+
+/**
  * Durable outbox for captured notifications and removals
  * (`filesDir/notification_outbox.json`): nothing is lost while the VPN is off
  * or the server is down — [NotificationSyncWorker] drains it.
@@ -278,6 +301,13 @@ object NotificationOutbox {
     }
 
     fun size(context: Context): Int = synchronized(lock) { read(context).size }
+
+    /** Of [keys], those with no posted entry waiting here: the server answered about the others before it knew of it. */
+    fun withoutWaiting(context: Context, keys: List<String>): List<String> {
+        if (keys.isEmpty()) return keys
+        val waiting = synchronized(lock) { read(context) }.filter { it.type == "posted" }.mapNotNull { it.data?.string("key") }.toSet()
+        return keys.filter { it !in waiting }
+    }
 
     fun clear(context: Context) = synchronized(lock) { write(context, emptyList()) }
 

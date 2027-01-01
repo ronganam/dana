@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import io.github.ronganam.dana.data.network.ServerConfig
 import java.util.concurrent.TimeUnit
 
 /**
@@ -63,11 +64,12 @@ class RecordingScanWorker(appContext: Context, params: WorkerParameters) : Corou
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        if (!CallUploadSettings.canWatch(ctx)) return Result.success()
+        // A call recorded while nobody is paired waits for the pairing.
+        if (!CallUploadSettings.canWatch(ctx) || !ServerConfig.load(ctx).isConfigured) return Result.success()
         val folder = RecordingsFolder.tree(ctx)?.toString() ?: return Result.success()
         val now = System.currentTimeMillis()
         val plan = FolderScan.plan(RecordingsFolder.list(ctx), CallUploadStore.isSeeded(ctx, folder), { CallUploadStore.state(ctx, it) }, now)
-        if (!CallUploadStore.isSeeded(ctx, folder)) CallUploadStore.seed(ctx, folder, plan.seed)
+        if (plan.seed != null && !CallUploadStore.isSeeded(ctx, folder)) CallUploadStore.seed(ctx, folder, plan.seed)
         plan.handle.forEach { (doc, retry) ->
             try {
                 handle(ctx, doc, retry)

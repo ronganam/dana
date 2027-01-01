@@ -32,6 +32,8 @@ data class PairedDevice(
     val room: String = "",
     val role: String = "",
     val userName: String = "",
+    /** "" in a pairing kept by an app from before 2027. */
+    val userId: String = "",
 ) {
     /** "Wall tablet · Upstairs · Kitchen": name, room and role that are set (a role the room already says is left out). */
     val summary: String get() = listOf(name, room, roleLabel(role)).filter { it.isNotBlank() }
@@ -90,7 +92,7 @@ class PairingClient(private val client: OkHttpClient = HttpClients.base) {
                         val answer = PairAnswer.decode(text)
                         if (answer == null) PairOutcome.Failed(PairError.Http(response.code))
                         else PairOutcome.Paired(answer.token, answer.device.let {
-                            PairedDevice(it.id, it.name, it.kind, it.room, it.role, answer.user.name)
+                            PairedDevice(it.id, it.name, it.kind, it.room, it.role, answer.user.name, answer.user.id)
                         }, answer.server.version)
                     } else {
                         PairOutcome.Failed(PairError.from(response.code, text, response.header("Retry-After")))
@@ -103,12 +105,12 @@ class PairingClient(private val client: OkHttpClient = HttpClients.base) {
     }
 
     /** This device as the server sees it now (`GET /api/devices`, the `current` one), or null. */
-    suspend fun current(config: ServerConfig, userName: String): PairedDevice? = withContext(Dispatchers.IO) {
+    suspend fun current(config: ServerConfig, known: PairedDevice?): PairedDevice? = withContext(Dispatchers.IO) {
         val request = Request.Builder().url("${config.url}/api/devices").bearerAuth(config.token).build()
         client.newCall(request).await().use { response ->
             if (!response.isSuccessful) return@use null
             ApiJson.decodeFromString(DevicesWire.serializer(), response.body.string().ifBlank { "{}" })
-                .devices.firstOrNull { it.current }?.toModel(userName)
+                .devices.firstOrNull { it.current }?.toModel(known)
         }
     }
 
@@ -136,7 +138,8 @@ class PairingClient(private val client: OkHttpClient = HttpClients.base) {
         }
     }
 
-    private fun DeviceWire.toModel(userName: String) = PairedDevice(id, name, kind, room, role, userName)
+    private fun DeviceWire.toModel(known: PairedDevice?) =
+        PairedDevice(id, name, kind, room, role, known?.userName.orEmpty(), known?.userId.orEmpty())
 
     private companion object {
         val JSON = "application/json".toMediaType()

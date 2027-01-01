@@ -9,6 +9,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import io.github.ronganam.dana.data.network.ServerConfig
 import java.io.File
+import java.util.UUID
 
 /**
  * The folder the phone's call recorder writes to, picked by the user with the
@@ -65,9 +66,9 @@ object RecordingsFolder {
         }.getOrNull() ?: DocumentsContract.getTreeDocumentId(tree).substringAfter(':').ifBlank { null }
     }
 
-    /** The files directly in the folder (empty when none is picked or it can't be read). */
-    fun list(context: Context): List<RecordingDoc> {
-        val tree = tree(context) ?: return emptyList()
+    /** The files directly in the folder; null when none is picked or it can't be read now. */
+    fun list(context: Context): List<RecordingDoc>? {
+        val tree = tree(context) ?: return null
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val columns = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -86,10 +87,10 @@ object RecordingsFolder {
                         add(RecordingDoc(uri.toString(), c.getString(1) ?: continue, mime, c.getLong(3), c.getLong(4)))
                     }
                 }
-            }.orEmpty()
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't list the recordings folder", e)
-            emptyList()
+            null
         }
     }
 
@@ -111,6 +112,51 @@ object RecordingsFolder {
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't copy $name", e)
             null
+        }
+    }
+
+    /**
+     * A local copy of a shared [uri]. Files of other apps are often called the
+     * same ("recording.m4a"), and the upload goes by the name: one still
+     * waiting here keeps its own, and this one becomes "recording (2).m4a".
+     */
+    fun copyShared(context: Context, uri: Uri, name: String): File? {
+        val dir = File(context.filesDir, COPIES).apply { mkdirs() }
+        val tmp = File(dir, "${UUID.randomUUID()}.part")
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } } ?: return null
+            if (tmp.length() > 0) place(tmp, File(name).name.ifBlank { "recording.m4a" }) else null
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't copy $name", e)
+            null
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** Move [tmp] to [name] beside it, or to the first "name (2)" that is free; the same recording already there is used as it is. */
+    internal fun place(tmp: File, name: String): File? {
+        val base = name.substringBeforeLast('.')
+        val ext = name.substring(base.length)
+        for (n in 1..99) {
+            val out = File(tmp.parentFile, if (n == 1) name else "$base ($n)$ext")
+            if (!out.exists()) return out.takeIf { tmp.renameTo(it) }
+            if (sameContent(out, tmp)) return out
+        }
+        return null
+    }
+
+    /** Compared in pieces: a long recording is large. */
+    private fun sameContent(a: File, b: File): Boolean {
+        if (a.length() != b.length()) return false
+        a.inputStream().buffered().use { x ->
+            b.inputStream().buffered().use { y ->
+                while (true) {
+                    val c = x.read()
+                    if (c != y.read()) return false
+                    if (c < 0) return true
+                }
+            }
         }
     }
 

@@ -36,6 +36,8 @@ class SignalQueue(
         synchronized(fileLock) { write(prune(read() + events)) }
     }
 
+    fun clear() = synchronized(fileLock) { write(emptyList()) }
+
     /** The events waiting, oldest first. */
     fun pending(): List<SignalEvent> = synchronized(fileLock) { read() }
 

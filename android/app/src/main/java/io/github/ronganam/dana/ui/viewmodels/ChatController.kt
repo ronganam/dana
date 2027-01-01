@@ -268,8 +268,6 @@ class ChatController(
 
     private fun assistantLine(text: String) = appendMessage(ChatTranscript.ASSISTANT, text, false)
 
-    fun toggleToolCallCollapse(messageId: String) = transcript.toggleCollapse(messageId)
-
     // --- Sessions ---
 
     fun fetchSessions() {

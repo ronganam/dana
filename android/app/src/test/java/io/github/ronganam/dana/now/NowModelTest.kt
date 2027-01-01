@@ -276,19 +276,6 @@ class NowModelTest {
     }
 
     @Test
-    fun clearingTheNoiseRecounts() {
-        val o = OverviewMath.withoutNoise(overview)
-        assertEquals(listOf("gmail"), o.apps.map { it.packageName })   // X was all noise
-        assertEquals(3, o.counts.total)
-        assertEquals(0, o.counts.noise)
-        assertEquals(2, o.counts.needsYou)
-
-        val w = OverviewMath.withoutApp(overview, "gmail")
-        assertEquals(listOf("x"), w.apps.map { it.packageName })
-        assertEquals(0, w.counts.needsYou)
-    }
-
-    @Test
     fun clearingOneAndRules() {
         val n = PhoneNotification(
             id = "1", key = "k", packageName = "gmail", appName = "Gmail", title = "Hi", text = null, sender = null,

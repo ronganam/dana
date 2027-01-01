@@ -102,6 +102,9 @@ internal fun answerTo(callId: String?, session: String, action: String, selectio
     session, action, toolCallId = callId?.ifEmpty { null }, selection = selection, conversation = WatchConversationRules.wire(session)
 )
 
+/** What waits for the user after an answer to [answered] did not get to the phone: a newer card stays, else the same one again. */
+internal fun <T> unsentCard(now: T?, answered: T?): T? = now ?: answered
+
 class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnMessageReceivedListener {
     private fun str(@StringRes id: Int): String = getApplication<Application>().getString(id)
 
@@ -273,19 +276,23 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         _statusText.value = str(R.string.status_ready)
     }
 
-    private fun getPhoneNodeId(action: (String) -> Unit) {
+    private fun getPhoneNodeId(onNone: () -> Unit = {}, action: (String) -> Unit) {
         PhoneNode.get(appContext) { nodeId ->
-            if (nodeId != null) action(nodeId) else _statusText.value = str(R.string.phone_not_found)
+            if (nodeId != null) action(nodeId) else {
+                _statusText.value = str(R.string.phone_not_found)
+                onNone()
+            }
         }
     }
 
-    /** Sends [path] to the phone; a failed send drops the cached node id. */
-    private fun sendToPhone(path: String, data: ByteArray?) {
-        getPhoneNodeId { phoneId ->
+    /** Sends [path] to the phone; a failed send drops the cached node id and calls [onFailed]. */
+    private fun sendToPhone(path: String, data: ByteArray?, onFailed: () -> Unit = {}) {
+        getPhoneNodeId(onFailed) { phoneId ->
             Wearable.getMessageClient(appContext).sendMessage(phoneId, path, data)
                 .addOnFailureListener {
                     Log.w("WearViewModel", "Send $path failed", it)
                     PhoneNode.invalidate()
+                    onFailed()
                 }
         }
     }
@@ -669,14 +676,14 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     fun approveAction(approved: Boolean) {
         // A connected app's request (or cut words) is approved only on its card on the phone: never send that yes.
         if (approved && _pendingApproval.value?.phoneOnly == true) return
-        val callId = _pendingApproval.value?.toolCallId
         ApprovalAlert.answeredInChat(appContext, sessionId)
         _statusText.value = if (approved) str(R.string.status_executing) else str(R.string.status_denying)
+        val card = _pendingApproval.value
         _pendingApproval.value = null
         awaitingReply = true
         markActivity()
 
-        sendAction(answerTo(callId, sessionId, if (approved) "approve" else "deny"))
+        sendAction(answerTo(card?.toolCallId, sessionId, if (approved) "approve" else "deny"), _pendingApproval, card)
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) =
@@ -869,8 +876,20 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         )
     }
 
-    private fun sendAction(action: WearRunAction) {
-        sendToPhone(WearPaths.APPROVE_ACTION, action.encode().toByteArray())
+    /**
+     * Send the answer to [card], which already left [pending]. When it does not
+     * get to the phone the card comes back to be answered again; it is never
+     * sent again by itself (an approval that did arrive must not run twice).
+     */
+    private fun <T> sendAction(action: WearRunAction, pending: MutableStateFlow<T?>, card: T?) {
+        armReplyWatchdog()
+        sendToPhone(WearPaths.APPROVE_ACTION, action.encode().toByteArray()) {
+            if (action.sessionId != sessionId) return@sendToPhone
+            pending.value = unsentCard(pending.value, card)
+            awaitingReply = false
+            replyWatchdog?.cancel()
+            _statusText.value = str(R.string.phone_not_reachable)
+        }
     }
 
     /**
@@ -878,24 +897,24 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
      * the phone bridge like every other assistant action.
      */
     fun extendIterations() {
-        val callId = _pendingExtension.value?.toolCallId
+        val card = _pendingExtension.value
         _pendingExtension.value = null
         awaitingReply = true
         markActivity()
         _statusText.value = str(R.string.status_continuing)
 
-        sendAction(answerTo(callId, sessionId, "extend_iterations"))
+        sendAction(answerTo(card?.toolCallId, sessionId, "extend_iterations"), _pendingExtension, card)
     }
 
     /** Stop an over-budget run and settle the session. */
     fun declineIterations() {
-        val callId = _pendingExtension.value?.toolCallId
+        val card = _pendingExtension.value
         _pendingExtension.value = null
         awaitingReply = true
         markActivity()
         _statusText.value = str(R.string.status_wrapping_up)
 
-        sendAction(answerTo(callId, sessionId, "decline_iterations"))
+        sendAction(answerTo(card?.toolCallId, sessionId, "decline_iterations"), _pendingExtension, card)
     }
 
     /** A pick ([indices]); an empty one cancels, which works for any pick. A connected app's is picked only on the phone. */
@@ -907,7 +926,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         awaitingReply = true
         markActivity()
 
-        sendAction(answerTo(request.toolCallId, sessionId, "select", indices))
+        sendAction(answerTo(request.toolCallId, sessionId, "select", indices), _pendingSelection, request)
     }
 
     /** Grows (or starts) the reply bubble while the answer streams in. */

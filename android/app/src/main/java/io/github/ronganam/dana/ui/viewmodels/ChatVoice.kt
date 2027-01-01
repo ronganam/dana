@@ -105,6 +105,9 @@ internal class ChatVoice(
     /** Whatever plays on the phone pauses while the mic is open: it would be transcribed too. */
     private val quiet = QuietWhileListening(appContext)
 
+    /** The utterance went to the server and its turn has not ended yet. */
+    @Volatile private var turnSent = false
+
     /** The screen taken for the utterance on the voice socket, until its transcription arrives. */
     private var sentScreen: OutgoingScreen? = null
 
@@ -321,6 +324,7 @@ internal class ChatVoice(
         _heard.value = ""
         liveBubbleId = null
         wordsAt = 0L
+        turnSent = false
         quiet.begin()
 
         socket.open(host.voiceRequest())
@@ -364,10 +368,16 @@ internal class ChatVoice(
         }
     }
 
-    /** The voice socket failed (it is already closed). */
+    /** The voice socket failed, or the server closed it. */
     private fun onSocketFailure(t: Throwable) {
-        // The run started on the server; keep following it over SSE.
-        if (host.followDroppedRun()) return
+        // The turn was over already, or the user talks again on another socket.
+        if (socket.isOpen || !(_isRecording.value || turnSent)) return
+        // The run started on the server; keep following it over SSE. While the user
+        // still talks there is none of this utterance: the last run is another's.
+        if (turnSent && host.followDroppedRun()) {
+            turnSent = false
+            return
+        }
         // An exception's own message is not for people: only the plain reasons.
         val reason = if (t is IOException) texts.reason(t) else texts.get(R.string.voice_connection_lost)
         abort(texts.get(R.string.voice_failed, reason))
@@ -411,6 +421,7 @@ internal class ChatVoice(
         val outgoing = host.screens()?.take()?.let { OutgoingScreen(it.screen, null, it.label) }
         val frame = host.startVoiceRun(outgoing)
         sentScreen = outgoing
+        turnSent = true
         socket.send(frame)
     }
 
@@ -427,6 +438,7 @@ internal class ChatVoice(
      */
     fun abort(statusText: String) {
         putBackScreen()
+        turnSent = false
         gateJob?.cancel()
         gateJob = null
         verifyJob?.cancel()
@@ -454,6 +466,7 @@ internal class ChatVoice(
             "transcription_partial" -> onWords(event.text)
             "no_speech" -> {
                 // Nothing was sent: the screen goes with the next try.
+                turnSent = false
                 putBackScreen()
                 removeLiveTranscript()
                 host.voiceIdle()
@@ -461,12 +474,14 @@ internal class ChatVoice(
                 closeSocket("No speech")
             }
             "state" -> {
+                turnSent = false
                 removeLiveTranscript()  // still there only when the words never became a message
                 host.onVoiceEvent(event)
                 host.voiceRunEnded()
                 closeSocket("Response received")
             }
             "error" -> if (event.code == "session_busy" && host.inThread()) {
+                turnSent = false
                 putBackScreen()
                 removeLiveTranscript()
                 host.voiceRefusedBusy()

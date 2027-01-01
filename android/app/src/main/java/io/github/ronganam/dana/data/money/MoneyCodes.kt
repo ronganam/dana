@@ -270,6 +270,9 @@ object MoneyCodes {
         return alive
     }
 
+    /** Another user is paired now: no request of the last one is armed any more. */
+    fun clear(context: Context) = synchronized(lock) { save(context, emptyList()) }
+
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
 
     /** Requests kept on disk; one whose regex doesn't compile is not armed. */
