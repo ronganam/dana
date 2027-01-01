@@ -21,7 +21,7 @@ import re
 import sqlite3
 import datetime
 import uuid
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from core import clock, wake
 from core.db import connection
@@ -30,7 +30,7 @@ from core.users import User
 from addons.phone import event_types
 from addons.phone.notifications import messages, voice
 from addons.phone.notifications.whatsapp import PACKAGES as WHATSAPP_PACKAGES
-from addons.phone.notifications.values import ESCALATION_PREFIX, MAX_BATCH, posted_iso, s
+from addons.phone.notifications.values import ESCALATION_PREFIX, MAX_BATCH, clean_ids, posted_iso, s
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +110,47 @@ def _written_again(n: Dict[str, Any], earlier: List[sqlite3.Row]) -> bool:
     return datetime.datetime.fromisoformat(n["posted_at"]) > datetime.datetime.fromisoformat(posted_iso(earlier[0]["removed_at"]))
 
 
-def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[str, Any]] = ()) -> Dict[str, Any]:
-    """Store ``user``'s new notifications and apply their shade's removals. Returns ids to triage."""
+# What the user closed is over at once. Apps cancel an entry and post the very same one again right away: it is a new
+# event only this long after one the app closed.
+_USER_CLOSED = ("opened", "swiped", "dana")
+APP_REPOST = datetime.timedelta(minutes=5)
+
+
+def _when(value: Any) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(posted_iso(value))
+
+
+def _last_same(conn: sqlite3.Connection, user: User, n: Dict[str, Any]) -> Optional[sqlite3.Row]:
+    """The newest row with the very content of ``n`` (not a chat)."""
+    return conn.execute("SELECT id, device_key, status, removed_reason, removed_at, posted_at FROM notifications "
+                        "WHERE user_id = ? AND source = 'phone' AND package = ? AND title = ? AND text = ? "
+                        "AND COALESCE(sender, '') = '' AND COALESCE(conversation, '') = ? ORDER BY rowid DESC LIMIT 1",
+                        (user.id, n["package"], n["title"], n["text"], n["conversation"])).fetchone()
+
+
+def _happened_again(n: Dict[str, Any], last: sqlite3.Row, removed: List[Dict[str, Any]]) -> bool:
+    """Whether ``n``, no chat's, tells of a new event (a second missed call) in the words of ``last``: it was posted
+    after that one was closed, in Dana or by a removal of this batch. While ``last`` is active, it is the same one
+    posted again."""
+    if last["status"] != "active":
+        closed = [(last["removed_reason"], _when(last["removed_at"]))] if last["removed_at"] else []
+    else:
+        closed = [(_REASONS.get(s(r.get("reason"), 30).lower()), _when(r["at"])) for r in removed
+                  if r.get("at") and s(r["key"], 500) == last["device_key"] and _when(r["at"]) >= _when(last["posted_at"])]
+        closed = [(reason, at) for reason, at in closed if reason in (*_USER_CLOSED, "app")]  # the others leave it active
+    return any(_when(n["posted_at"]) > at + (datetime.timedelta() if reason in _USER_CLOSED else APP_REPOST)
+               for reason, at in closed)
+
+
+def _with_time(n: Dict[str, Any]) -> str:
+    return hashlib.sha256(f"{n['content_hash']}\x1f{n['posted_at']}".encode()).hexdigest()
+
+
+def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[str, Any]] = (),
+           active_keys: Iterable[str] = ()) -> Dict[str, Any]:
+    """Store ``user``'s new notifications and apply their shade's removals (``active_keys``: what is in the shade
+    now). Returns ids to triage."""
+    gone = [r for r in list(removed or [])[:MAX_BATCH] if isinstance(r, dict) and r.get("key")]
     new_ids: List[str] = []
     new_rows: List[Dict[str, Any]] = []
     duplicates = dropped = 0
@@ -131,12 +170,19 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
             earlier = _earlier(conn, user, n) if n["sender"] else []
             again = _written_again(n, earlier)
             if again:
-                n["content_hash"] = hashlib.sha256(f"{n['content_hash']}\x1f{n['posted_at']}".encode()).hexdigest()
-            existing = conn.execute("SELECT id, device_key FROM notifications WHERE content_hash = ? AND user_id = ?",
-                                    (n["content_hash"], user.id)).fetchone()
+                n["content_hash"] = _with_time(n)
+            same_hash = "SELECT id, device_key, status FROM notifications WHERE content_hash = ? AND user_id = ?"
+            existing = conn.execute(same_hash, (n["content_hash"], user.id)).fetchone()
+            last = _last_same(conn, user, n) if existing and not n["sender"] else None
+            if last and _happened_again(n, last, gone):
+                n["content_hash"] = _with_time(n)
+                existing = conn.execute(same_hash, (n["content_hash"], user.id)).fetchone()
+            elif last:
+                existing = last
             if existing:
                 duplicates += 1
-                if n["device_key"] and existing["device_key"] != n["device_key"]:
+                # Only an active row: a closed one would take the new entry out of the shade (shade.keys_to_cancel).
+                if n["device_key"] and existing["device_key"] != n["device_key"] and existing["status"] == "active":
                     # scoped: the row found by content_hash AND user_id above
                     conn.execute("UPDATE notifications SET device_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                                  (n["device_key"], existing["id"]))
@@ -166,7 +212,7 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
             )
             new_ids.append(nid)
             new_rows.append({**n, "id": nid})
-        cleared = _apply_removals(conn, user, removed or [])
+        cleared = _apply_removals(conn, user, gone, set(clean_ids(active_keys, 500)))
         conn.commit()
     # A chat's notification posted again with nothing new in it (a reply from the shade, an edit) is no news.
     event_types.announce_notifications(user, [r for r in new_rows if r["messages"] != "[]"])
@@ -180,11 +226,11 @@ _REASONS = {"click": "opened", "cancel": "swiped", "cancel_all": "swiped", "app"
             "timeout": "timeout", "snoozed": "snoozed", "other": "other"}
 
 
-def _apply_removals(conn: sqlite3.Connection, user: User, removed: Iterable[Dict[str, Any]]) -> int:
+def _apply_removals(conn: sqlite3.Connection, user: User, removed: List[Dict[str, Any]], in_shade: Set[str]) -> int:
+    """Close what left the shade. A removal that says when (``at``) is of what was there then: never of an entry posted
+    later under the same key, nor of a key that is in the shade now (cancelled and posted anew in the same second)."""
     n = 0
-    for r in list(removed)[:MAX_BATCH]:
-        if not isinstance(r, dict) or not r.get("key"):
-            continue
+    for r in removed:
         reason = _REASONS.get(s(r.get("reason"), 30).lower(), "other")
         if reason == "snoozed":
             continue  # the user snoozed it; it comes back to the shade by itself
@@ -193,11 +239,15 @@ def _apply_removals(conn: sqlite3.Connection, user: User, removed: Iterable[Dict
         when = posted_iso(r.get("at")) if r.get("at") else clock.now().isoformat(timespec="seconds")
         if reason in ("opened", "swiped"):
             wake.note_active(user, datetime.datetime.fromisoformat(when).astimezone(datetime.timezone.utc))
-        if reason in ("opened", "swiped", "dana"):
+        if r.get("at") and s(r["key"], 500) in in_shade:
+            continue
+        # What a removal without a time closes: whatever the key has now.
+        until = when if r.get("at") else "9999-12-31T00:00:00"
+        if reason in _USER_CLOSED:
             cur = conn.execute(
                 "UPDATE notifications SET status = 'dismissed', removed_reason = ?, removed_at = ?, "
-                "updated_at = CURRENT_TIMESTAMP WHERE device_key = ? AND status = 'active' AND user_id = ?",
-                (reason, when, s(r["key"], 500), user.id))
+                "updated_at = CURRENT_TIMESTAMP WHERE device_key = ? AND status = 'active' AND user_id = ? "
+                "AND datetime(posted_at) <= datetime(?)", (reason, when, s(r["key"], 500), user.id, until))
         elif reason == "app":
             # The app cleared it: nearly always because the user read it there
             # (on this phone or another device), and chat apps often cancel
@@ -205,14 +255,14 @@ def _apply_removals(conn: sqlite3.Connection, user: User, removed: Iterable[Dict
             # Out of the Inbox, kept (archived, searchable, restorable).
             cur = conn.execute(
                 "UPDATE notifications SET status = 'archived', removed_reason = 'app', removed_at = ?, "
-                "updated_at = CURRENT_TIMESTAMP WHERE device_key = ? AND status = 'active' AND user_id = ?",
-                (when, s(r["key"], 500), user.id))
+                "updated_at = CURRENT_TIMESTAMP WHERE device_key = ? AND status = 'active' AND user_id = ? "
+                "AND datetime(posted_at) <= datetime(?)", (when, s(r["key"], 500), user.id, until))
         else:
             # Timed out (or unknown): gone from the shade but still unread in
             # the Inbox — only remember why.
             cur = conn.execute(
                 "UPDATE notifications SET removed_reason = COALESCE(removed_reason, ?), removed_at = COALESCE(removed_at, ?), "
-                "updated_at = CURRENT_TIMESTAMP WHERE device_key = ? AND status = 'active' AND user_id = ?",
-                (reason, when, s(r["key"], 500), user.id))
+                "updated_at = CURRENT_TIMESTAMP WHERE device_key = ? AND status = 'active' AND user_id = ? "
+                "AND datetime(posted_at) <= datetime(?)", (reason, when, s(r["key"], 500), user.id, until))
         n += cur.rowcount
     return n

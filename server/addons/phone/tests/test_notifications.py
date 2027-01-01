@@ -268,6 +268,65 @@ def test_chat_messages():
         conn.commit()
 
 
+def test_told_again() -> None:
+    """The same words of something that is no chat: a new event once the first was closed, else the same entry again."""
+    t0 = clock.now() - datetime.timedelta(hours=6)
+
+    def at(minutes):
+        return int((t0 + datetime.timedelta(minutes=minutes)).timestamp() * 1000)
+
+    def sync(posted=(), removed=(), active=()):
+        out = ingest.ingest(OWNER, list(posted), list(removed), list(active))
+        return out["accepted"], out["duplicates"], shade.keys_to_cancel(OWNER, active)
+
+    def call(key, minutes, who="Gal"):
+        return {**note(key, who, title="Missed call", package="com.example.dialer", category="missed_call"), "posted_at": at(minutes)}
+
+    def gone(key, minutes, reason):
+        return {"key": key, "reason": reason, "at": at(minutes)}
+
+    def dismiss(key, minutes):
+        shade.set_status(OWNER, [row_by_key(key)["id"]], "dismissed")
+        with get_db_connection() as conn:
+            conn.execute("UPDATE notifications SET removed_at = ? WHERE device_key = ?", (values.posted_iso(at(minutes)), key))
+            conn.commit()
+
+    sync([call("d1", 0)])
+    dismiss("d1", 5)
+    got = sync([call("d2", 60)], active=["d2"])
+    check("again: a second missed call after the first was dismissed in Dana is new, and stays on the phone", got == (1, 0, []), got)
+    got = sync([call("d2", 60)], active=["d2"])
+    check("again: the same entry sent once more is none", got == (0, 1, []), got)
+    got = sync([call("d3", 90)], active=["d3"])
+    check("again: posted once more while the last is in the Inbox is none", got == (0, 1, []) and row_by_key("d3")["status"] == "active", got)
+    dismiss("d3", 95)
+    got = sync([call("d4", 90)], active=["d4"])
+    check("again: an old entry never puts its key on a dismissed row", got == (0, 1, []) and row_by_key("d3")["status"] == "dismissed", got)
+    got = sync([call("e1", 0, "Maya"), call("e2", 60, "Maya")], [gone("e1", 30, "cancel")], ["e2"])
+    check("again: two calls and the swipe between them in one batch", got == (2, 0, [])
+          and (row_by_key("e1")["status"], row_by_key("e2")["status"]) == ("dismissed", "active"), got)
+    sync([call("f1", 0, "Noa")], [gone("f1", 10, "app")])
+    got = sync([call("f2", 11, "Noa")]), sync([call("f3", 40, "Noa")])
+    check("again: closed by its app: only some minutes later", got == ((0, 1, []), (1, 0, [])), got)
+
+    def alarm(text, minutes):
+        return {**note("a", text, title="Alarm", package="com.example.alarm"), "posted_at": at(minutes)}
+
+    def active():
+        with get_db_connection() as conn:
+            return [r["text"] for r in conn.execute("SELECT text FROM notifications WHERE package = 'com.example.alarm' AND status = 'active'")]
+
+    sync([alarm("Gate open", 0), alarm("Water leak", 60)], [gone("a", 1, "cancel")])
+    check("removal: a swipe from before a newer entry of the same key leaves that one", active() == ["Water leak"], active())
+    sync([alarm("Smoke", 70)], [gone("a", 70, "app")], ["a"])
+    check("removal: cancelled and posted anew in the same second, and in the shade: it stays", active() == ["Smoke"], active())
+    sync(removed=[gone("a", 80, "cancel")])
+    check("removal: a plain swipe dismisses", active() == [], active())
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM notifications WHERE package IN ('com.example.alarm', 'com.example.dialer')")
+        conn.commit()
+
+
 async def main():
     test_chat_messages()
     # --- truth table (no network) ---
@@ -882,6 +941,8 @@ async def main():
         check("push: a device silent for 60 days loses its push registration (the device stays)",
               [d["device_id"] for d in phone_push.devices(OWNER)] == [new_phone.id]
               and devices.get(old_phone.id) is not None, phone_push.devices(OWNER))
+
+    test_told_again()
 
     passed = sum(1 for _, ok in results if ok)
     print(f"\n{passed}/{len(results)} passed")
