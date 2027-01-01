@@ -1099,8 +1099,8 @@ async function loadSession(sid) {
 
     try {
         const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}`);
-        if (res.ok && currentSessionId === sid) {
-            const sessionData = await res.json();
+        const sessionData = res.ok ? await res.json() : null;
+        if (sessionData && currentSessionId === sid) {  // another chat may have been opened while this one arrived
             applyThreadInfo(sessionData, { page: true });
             takeChatCost(sessionData.cost, sid);
             if (sessionData.title && sessionData.title !== "New Chat") { openChatTitle = sessionData.title; updateSessionBadge(); }
@@ -1139,8 +1139,9 @@ async function loadEarlierThreadMessages() {
     const before = threadInfo.before;
     try {
         const res = await fetch(`/api/sessions/${THREAD_ID}?before=${encodeURIComponent(before)}&limit=60`);
-        if (!res.ok || currentSessionId !== THREAD_ID) return;
+        if (!res.ok) return;
         const data = await res.json();
+        if (currentSessionId !== THREAD_ID) return;
         const older = mapServerMessages(data.messages);
         const known = new Set(chatMessages.map(m => m.id));
         const height = chatMessagesEl ? chatMessagesEl.scrollHeight : 0;

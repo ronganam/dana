@@ -391,6 +391,31 @@ const chatFn = (name) => new RegExp(`\\n(async )?function ${name}\\([^]*?\\n}\\n
         s.chatMessages[0] === ignored && said(s).length === 1 && /^Not sent/.test(notes(s)), JSON.stringify(s.chatMessages));
 }
 
+// ── Opening another chat while one is still arriving ─────────────────────
+{
+    const s = makeSandbox();
+    let arrive;
+    const late = new Promise((done) => { arrive = done; });
+    Object.assign(s, {
+        localStorage: { setItem() {} }, threadInfo: null, openChatTitle: "", openChatContext: null, drawQuietOnce: false,
+        THREAD_ID: "main", encodeURIComponent, detachChatStream() {}, forgetChatCost() {}, updateSessionBadge() {},
+        applyThreadInfo() {}, takeChatCost() {}, attachUndos() {},
+        fetch: async (url) => ({ ok: true, json: () => /\/(a|main)(\?|$)/.test(url) ? late
+            : Promise.resolve({ messages: [{ id: "b1", message: "Of B", isUser: false }] }) }),
+    });
+    vm.runInContext(chatFn("loadSession") + chatFn("loadEarlierThreadMessages"), s);
+    const first = s.loadSession("a");
+    s.currentSessionId = "main";
+    s.threadInfo = { before: 5 };
+    const older = s.loadEarlierThreadMessages();
+    await new Promise((done) => setImmediate(done));
+    await s.loadSession("b");
+    arrive({ messages: [{ id: "a1", message: "Of A", isUser: false }] });
+    await Promise.all([first, older]);
+    check("switching chats: a chat (or its older page) that arrives late is not drawn in the one open now",
+        s.chatMessages.map((m) => m.content).join() === "Of B", JSON.stringify(s.chatMessages));
+}
+
 // ── A multiple-choice question: the box itself and its words choose ─────
 {
     const handlers = /const optRows = card[^]*?\n        \}\);\n\n/.exec(chatSrc)[0];
