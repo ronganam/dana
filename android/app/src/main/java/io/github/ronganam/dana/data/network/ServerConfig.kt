@@ -1,7 +1,12 @@
 package io.github.ronganam.dana.data.network
 
+import android.app.ActivityManager
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import android.os.Process
+import android.util.Log
 import androidx.core.content.edit
 
 /**
@@ -28,9 +33,31 @@ data class ServerConfig(val url: String, val token: String) {
         private const val KEY_URL = "server_url"
         private const val KEY_TOKEN = "api_token"
 
-        /** The app's preferences file. */
-        fun prefs(context: Context): SharedPreferences =
-            context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        /** The assistant sheet's own process (`android:process=":session"`). */
+        private const val SHEET_PROCESS = ":session"
+        @Volatile private var sheet: SheetPrefs? = null
+
+        /** The app's preferences file; the assistant sheet's process only reads it ([SheetPrefs]). */
+        fun prefs(context: Context): SharedPreferences {
+            // Before Android 9 a process can't simply ask its name: the sheet shares the file there.
+            val inSheet = Build.VERSION.SDK_INT >= 28 && Application.getProcessName().endsWith(SHEET_PROCESS)
+            if (!inSheet) return context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            val app = context.applicationContext
+            return sheet ?: synchronized(this) {
+                // Opened anew, the file is read again when another process changed it.
+                @Suppress("DEPRECATION")
+                sheet ?: SheetPrefs { app.getSharedPreferences(PREFS_FILE, Context.MODE_MULTI_PROCESS) }.also { sheet = it }
+            }
+        }
+
+        /** The pairing changed: the sheet's process ends, and starts again with the new one the next time it opens. */
+        fun endSheet(context: Context) {
+            runCatching {
+                context.getSystemService(ActivityManager::class.java)?.runningAppProcesses.orEmpty()
+                    .filter { it.processName == context.packageName + SHEET_PROCESS && it.pid != Process.myPid() }
+                    .forEach { Process.killProcess(it.pid) }
+            }.onFailure { Log.w("ServerConfig", "Couldn't end the assistant sheet's process", it) }
+        }
 
         /** The saved server and token ("" when this app isn't paired). */
         fun load(context: Context): ServerConfig {

@@ -39,6 +39,7 @@ object DevicePairing {
         remember(context, paired.device)
         io.github.ronganam.dana.push.PairAgain.clear(context)
         if (another) AccountData.announce()
+        ServerConfig.endSheet(context)
         return config
     }
 
@@ -78,6 +79,7 @@ object DevicePairing {
         AccountData.remember(context)
         ServerConfig.save(context, config.url, "")
         ServerConfig.prefs(context).edit { remove(KEY_DEVICE) }
+        ServerConfig.endSheet(context)
         return removed
     }
 }
