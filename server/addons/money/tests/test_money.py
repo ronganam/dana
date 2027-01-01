@@ -7,7 +7,8 @@ moneyfakes.py, its conventions resembling an Israeli bank's), every value made u
 Covers: transaction keys (a card company's identifier + installment, a bank's hash with
 an occurrence count so identical rows stay two) and re-ingest idempotency;
 pending rows replaced on every pull (provisional ones left alone), one that
-settles kept with its id, note, marks and answer; changed
+settles kept with its id, note, marks and answer, and never taken for
+another charge of its amount and merchant; changed
 rows updated without touching a user's category / note; local dates and
 exact times from the scrapers' UTC instants; an installment's purchase
 date; currencies; bank balance and the card's next bill; scrubbing of ID,
@@ -328,6 +329,91 @@ def test_settled() -> None:
           == ("groceries", "user", 1, 0, "2026-11-17T12:30:00+02:00") and gift in marks.flags_off(BOB)[0], g)
 
 
+def test_alike() -> None:
+    """Charges of one amount at one merchant are never taken for each other."""
+    DONE = "2026-12-14T22:00:00.000Z"
+    numbers = iter(range(6100, 6900))
+
+    def ride(at: str, settled: int = 0, charged: float = -8, **kw: Any) -> Dict[str, Any]:
+        return cal_txn(settled or None, at, DONE if settled else at, charged, "CITY RIDES",
+                       status="completed" if settled else "pending", **kw)
+
+    def case(first: List[Dict[str, Any]], *pulls: List[Dict[str, Any]]) -> Any:
+        """Each row's note is the ``date`` it had in the first pull. Returns ``(date, orig_amount) → note`` after the
+        last pull, the ids before, and the last pull's answer."""
+        number = str(next(numbers))
+
+        def pull(txns: List[Dict[str, Any]]) -> Dict[str, List[str]]:
+            return apply(BOB, BOB_CAL, [{"accountNumber": number, "balance": -1.0, "txns": txns}])
+
+        pull(first)
+        aid = account(BOB, number)["id"]
+        ids = {}
+        for r in rows(BOB, aid):
+            raw = json.loads(r["raw"])
+            ids[(raw["date"], r["orig_amount"])] = r["id"]
+            rules.set_note(BOB, r["id"], raw["date"])
+        for p in pulls:
+            out = pull(p)
+        got = {(json.loads(r["raw"])["date"], r["orig_amount"]): r for r in rows(BOB, aid)}
+        return got, ids, out
+
+    M8, E6, NEXT = "2026-11-16T06:00:00.000Z", "2026-11-16T16:00:00.000Z", "2026-11-17T06:00:00.000Z"
+    DAY, DAY2 = "2026-11-15T22:00:00.000Z", "2026-11-16T22:00:00.000Z"  # local midnights: no time known
+
+    def notes(got: Any) -> Dict[str, Any]:
+        return {k[0]: r["note"] for k, r in got.items()}
+
+    one, both, trade, refund = [], [], [], []
+    for _ in range(6):  # the row ids are random: nothing may depend on their order
+        got, ids, _out = case([ride(M8), ride(E6)], [ride(M8, 801), ride(E6)])
+        one.append((notes(got), {k: r["id"] for k, r in got.items()} == ids))
+        got, ids, _out = case([ride(M8), ride(E6)], [ride(E6, 802), ride(M8, 801)], [ride(M8, 801), ride(E6, 802)])
+        both.append((notes(got), {k: r["id"] for k, r in got.items()} == ids, _out["new"], _out["changed"]))
+        got, ids, _out = case([ride(M8), ride(E6)], [ride(E6), ride(M8)])
+        trade.append((notes(got), _out["new"]))
+        got, ids, _out = case([ride(DAY, charged=-50, original=-50), ride(DAY, charged=-50, original=50)],
+                              [ride(DAY, 803, charged=-50, original=-50), ride(DAY, 804, charged=50, original=50)])
+        refund.append(({k: r["id"] for k, r in got.items()} == ids, _out["new"]))
+    check("alike: of two the same day one settles: each keeps its own id and note",
+          all(n == {M8: M8, E6: E6} and same for n, same in one), one)
+    check("alike: both settle, and a second sync is stable",
+          all(b == ({M8: M8, E6: E6}, True, [], []) for b in both), both)
+    check("alike: the site lists them the other way round", all(t == ({M8: M8, E6: E6}, []) for t in trade), trade)
+    check("alike: a refund and its purchase keep to their own", all(r == (True, []) for r in refund), refund)
+
+    got, ids, out = case([ride(M8)], [ride(NEXT)])
+    check("alike: another day's pending ride, with the first missing from the pull, is a new charge",
+          notes(got) == {NEXT: None} and out["new"] == [got[(NEXT, -800)]["id"]] and not out["changed"], (notes(got), out))
+    got, ids, out = case([ride(DAY)], [ride(DAY2)])
+    check("alike: so without times", notes(got) == {DAY2: None} and len(out["new"]) == 1, (notes(got), out))
+    got, ids, out = case([ride(DAY)], [{**ride(DAY, 805), "memo": "approved"}, ride(DAY2, 806)])
+    check("alike: the day outweighs a memo that came only when it settled",
+          notes(got) == {DAY: DAY, DAY2: None} and out["new"] == [got[(DAY2, -800)]["id"]], (notes(got), out))
+    got, ids, out = case([ride(M8)], [ride(M8, 807)], [ride(M8, 807), ride(E6)])
+    check("alike: a new charge after the first settled is new, and the first keeps its note",
+          notes(got) == {M8: M8, E6: None} and out["new"] == [got[(E6, -800)]["id"]], (notes(got), out))
+
+    def twins(*second: Dict[str, Any]) -> Any:
+        number = str(next(numbers))
+        pull = lambda t: apply(BOB, BOB_CAL, [{"accountNumber": number, "balance": -1.0, "txns": t}])  # noqa: E731
+        pull([ride(DAY), ride(DAY)])
+        aid = account(BOB, number)["id"]
+        for n, r in enumerate(rows(BOB, aid)):
+            rules.set_note(BOB, r["id"], f"ride {n}")
+        out = pull(list(second))
+        return sorted((r["status"], r["note"]) for r in rows(BOB, aid)), len(out["new"])
+
+    check("alike: two nothing tells apart, one or both settled: no note on what may be the other, and no news twice",
+          twins(ride(DAY, 808), ride(DAY)) == ([("completed", None), ("pending", None)], 0)
+          and twins(ride(DAY, 808), ride(DAY, 809)) == ([("completed", None)] * 2, 0))
+    check("alike: two nothing tells apart keep their notes while both are still pending",
+          twins(ride(DAY), ride(DAY)) == ([("pending", "ride 0"), ("pending", "ride 1")], 0))
+    got, ids, out = case([ride(DAY)], [ride(DAY2, 810)])
+    check("alike: the only charge that fits takes the note, a day later too",
+          notes(got) == {DAY2: DAY} and out["changed"] == list(ids.values()), (notes(got), out))
+
+
 # --- 3. Scrub, merchant keys, rules at ingest, per user --------------------------------------------
 
 def test_scrub_and_rules() -> None:
@@ -578,6 +664,8 @@ async def main() -> None:
     test_keys_and_dates()
     test_pending_and_changes()
     test_settled()
+    with users.acting_as(BOB):
+        test_alike()
     test_scrub_and_rules()
     test_categories()
     await test_rules_and_undo()

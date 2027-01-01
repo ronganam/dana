@@ -38,6 +38,10 @@ _SCRAPED = ("status", "occurred_at", "purchase_date", "charge_date", "amount", "
             "description", "merchant_key", "memo", "installment_number", "installment_total")
 # A pending row settles with a purchase date at most this many days away.
 SETTLE_DAYS = 2
+# ... and this many hours, when both times are known (as signals.SCRAPED_HOURS).
+SETTLE_HOURS = 12
+# A payment notification's time is this close to the site's.
+SAME_TIME_MINUTES = 10
 
 # --- Scrubbing ------------------------------------------------------------------------------
 
@@ -227,17 +231,20 @@ def _hash(row: Mapping[str, Any]) -> str:
 
 def _assign_keys(company: providers.Company, rows: Sequence[Dict[str, Any]]) -> None:
     """Give each row of one account's pull its ``ext_key`` (unique within the pull): from the site's
-    ``identifier`` when the company's are stable (``id_key``), else from a hash of the row."""
+    ``identifier`` when the company's are stable (``id_key``), else from a hash of the row and a number
+    (``twins``: the hash, None with an identifier)."""
     occurrences: Counter = Counter()
     used = set()
-    for row in rows:
+    for row in sorted(rows, key=lambda r: r["status"] == "pending"):  # settled ones keep the first numbers
         identifier = row.pop("_identifier", None)
+        row["twins"] = None
         if company.id_key and identifier not in (None, ""):
             key = f"{company.id_key}:{identifier}:{row['installment_number'] or 0}"
         else:
             base = f"{company.hash_key}:{_hash(row)}"
             key = f"{base}:{occurrences[base]}"
             occurrences[base] += 1
+            row["twins"] = base
         if key in used:  # a site repeating an id within one pull: keep both rows
             n = 1
             while f"{key}#{n}" in used:
@@ -372,55 +379,105 @@ def _changes(old: Mapping[str, Any], row: Mapping[str, Any]) -> Dict[str, Any]:
     return {k: row[k] for k in _SCRAPED if old.get(k) != row[k] and not (k == "occurred_at" and row[k] is None)}
 
 
-def _settles(old: Mapping[str, Any], row: Mapping[str, Any]) -> Optional[Tuple[Any, ...]]:
-    """How well ``row`` of a pull is the pending row ``old`` under its final key (lower: better), None when it
-    is not. A site's pending line has the purchase's own amount, so a foreign purchase and one in payments
-    settle at another ``amount``: their original amount and currency say it then. The name must be the same
-    or cut short; a settled row of the very same time may have any name."""
-    same_amount = old["amount"] == row["amount"]
-    if not same_amount and (row["orig_amount"] is None or (old["orig_amount"], old["orig_currency"])
-                            != (row["orig_amount"], row["orig_currency"])):
+def _moments_apart(old: Mapping[str, Any], row: Mapping[str, Any]) -> Optional[float]:
+    """Seconds between the exact times of two rows, None when one has none."""
+    a, b = store.parse(old["occurred_at"]), store.parse(row["occurred_at"])
+    return abs((a - b).total_seconds()) if a and b else None
+
+
+def _settles(old: Mapping[str, Any], row: Mapping[str, Any]) -> Optional[Tuple[int, ...]]:
+    """How well ``row`` of a pull fits the pending row ``old`` under another key (lower: better), None when it
+    cannot be it. ``(not the same time, name, when, other payments, payment number, other memo)``; ``when``:
+    0 the same time, 1 a few minutes apart (a notification's time), 2 the same day with a time missing, 3 further.
+
+    The original amount and currency decide (a pending foreign purchase has its foreign ``amount``, one in
+    payments its whole price, a pending refund a purchase's sign), else the amount. The name must be the same
+    or cut short; a settled row of the very same time may have any name. Further apart than
+    :data:`SETTLE_DAYS`, or :data:`SETTLE_HOURS` when both times are known, it is another charge; so is a row
+    still pending on another day or at another time."""
+    if None in (old["orig_amount"], row["orig_amount"]):
+        if old["amount"] != row["amount"]:
+            return None
+    elif (old["orig_amount"], old["orig_currency"]) != (row["orig_amount"], row["orig_currency"]):
         return None
     days = abs((datetime.date.fromisoformat(old["purchase_date"])
                 - datetime.date.fromisoformat(row["purchase_date"])).days)
-    if days > SETTLE_DAYS:
+    apart = _moments_apart(old, row)
+    if days > SETTLE_DAYS or (apart is not None and apart > SETTLE_HOURS * 3600):
+        return None
+    if apart is not None:
+        when = 0 if apart == 0 else 1 if apart <= SAME_TIME_MINUTES * 60 else 3
+    else:
+        when = 2 if days == 0 else 3
+    if when == 3 and row["status"] == "pending":
         return None
     a, b = old["merchant_key"] or "", row["merchant_key"] or ""
     if a == b:
         name = 0
     elif min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)):
         name = 1
-    elif row["status"] == "completed" and old["occurred_at"] and old["occurred_at"] == row["occurred_at"]:
+    elif row["status"] == "completed" and when == 0:
         name = 2
     else:
         return None
-    return name, (old["memo"] or "") != (row["memo"] or ""), not same_amount, days, row["installment_number"] or 0
+    return (int(when != 0), name, when, int((old["installment_total"] or 0) != (row["installment_total"] or 0)),
+            row["installment_number"] or 0, int((old["memo"] or "") != (row["memo"] or "")))
 
 
-def _known(conn, user: User, account_id: str, rows: Sequence[Dict[str, Any]],
-           vanished: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """The stored rows that ``rows`` (new keys in this pull) are, by their new ``ext_key``, each used once:
-    the ``vanished`` pending row that settled, else a row a statement file brought before the sync did."""
-    found: Dict[str, Dict[str, Any]] = {}
-    ranked = []
-    for i, old in enumerate(vanished):
-        for j, row in enumerate(rows):
-            rank = _settles(old, row)
-            if rank is not None:
-                ranked.append((rank, i, j))
+def _pair(olds: Sequence[Dict[str, Any]], rows: Sequence[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, Any]],
+                                                                                 Dict[str, Dict[str, Any]]]:
+    """``(certain, unsure)``: the pending row each of ``rows`` is, by the row's ``ext_key``, each used once.
+    Certain: the two fit each other better than either fits any other still open. Unsure: a charge the account
+    had, but which of several that fit equally cannot be told (the same day, amount and name)."""
+    open_ = {(i, j): rank for i, old in enumerate(olds) for j, row in enumerate(rows)
+             if (rank := _settles(old, row)) is not None}
+    certain: Dict[str, Dict[str, Any]] = {}
+    while True:
+        best = [(i, j) for (i, j), rank in open_.items()
+                if all(rank < other for (a, b), other in open_.items() if (a == i) != (b == j))]
+        if not best:
+            break
+        for i, j in best:
+            certain[rows[j]["ext_key"]] = olds[i]
+            open_ = {(a, b): r for (a, b), r in open_.items() if a != i and b != j}
+    unsure: Dict[str, Dict[str, Any]] = {}
     used = set()
-    for _, i, j in sorted(ranked):
-        if i not in used and rows[j]["ext_key"] not in found:
+    for rank, i, j in sorted((rank, i, j) for (i, j), rank in open_.items()):
+        if rank[2] < 3 and i not in used and rows[j]["ext_key"] not in unsure:
             used.add(i)
-            found[rows[j]["ext_key"]] = vanished[i]
-    from_files: Dict[Tuple[str, int, str], List[Dict[str, Any]]] = {}
-    if rows:
-        for r in conn.execute("SELECT * FROM money_transactions WHERE account_id = ? AND user_id = ? "
-                              "AND source = 'scrape' AND ext_key LIKE 'file:%' ORDER BY ext_key", (account_id, user.id)):
-            from_files.setdefault(fingerprint(r["purchase_date"], r["amount"], r["description"] or ""), []).append(dict(r))
+            unsure[rows[j]["ext_key"]] = olds[i]
+    return certain, unsure
+
+
+def _by_key(existing: Mapping[str, Dict[str, Any]], pending: Sequence[Dict[str, Any]],
+            rows: Sequence[Dict[str, Any]]) -> set:
+    """The keys of ``rows`` that do say which stored row it is. Of several pending charges that read the same
+    (one hash, numbered), the number says nothing once one is gone or settled, or the times differ."""
+    stored = Counter(r["ext_key"].rpartition(":")[0] for r in pending)
+    groups: Dict[str, List[Dict[str, Any]]] = {}
     for row in rows:
-        same = from_files.get(fingerprint(row["purchase_date"], row["amount"], row["description"]))
-        if same and row["ext_key"] not in found:
+        old = existing.get(row["ext_key"])
+        if row["twins"] in stored and (old is None or old["status"] == "pending"):
+            groups.setdefault(row["twins"], []).append(row)
+    doubtful = {base for base, group in groups.items()
+                if (stored[base] > 1 and (len(group) < stored[base] or len({r["status"] for r in group}) > 1))
+                or any(_moments_apart(existing[r["ext_key"]], r) for r in group if r["ext_key"] in existing)}
+    return {r["ext_key"] for r in rows if r["ext_key"] in existing
+            and (existing[r["ext_key"]]["status"] != "pending" or r["twins"] not in doubtful)}
+
+
+def _from_files(conn, user: User, account_id: str, rows: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The rows a statement file brought before the sync did, by the ``ext_key`` of the one of ``rows`` each is."""
+    if not rows:
+        return {}
+    files: Dict[Tuple[str, int, str], List[Dict[str, Any]]] = {}
+    for r in conn.execute("SELECT * FROM money_transactions WHERE account_id = ? AND user_id = ? "
+                          "AND source = 'scrape' AND ext_key LIKE 'file:%' ORDER BY ext_key", (account_id, user.id)):
+        files.setdefault(fingerprint(r["purchase_date"], r["amount"], r["description"] or ""), []).append(dict(r))
+    found = {}
+    for row in rows:
+        same = files.get(fingerprint(row["purchase_date"], row["amount"], row["description"]))
+        if same:
             found[row["ext_key"]] = same.pop(0)
     return found
 
@@ -456,18 +513,32 @@ def _store_rows(conn, user: User, account_id: str, rows: Sequence[Dict[str, Any]
         existing.update((r["ext_key"], dict(r)) for r in conn.execute(
             f"SELECT * FROM money_transactions WHERE account_id = ? AND user_id = ? "
             f"AND ext_key IN ({','.join('?' * len(chunk))})", (account_id, user.id, *chunk)))
-    vanished = [dict(r) for r in conn.execute(
+    pending = [dict(r) for r in conn.execute(
         "SELECT * FROM money_transactions WHERE account_id = ? AND user_id = ? AND source = 'scrape' "
-        "AND status = 'pending' ORDER BY id", (account_id, user.id)) if r["ext_key"] not in existing]
-    known = _known(conn, user, account_id, [r for r in rows if r["ext_key"] not in existing], vanished)
+        "AND status = 'pending' ORDER BY ext_key", (account_id, user.id))]
+    told = _by_key(existing, pending, rows)
+    vanished = [r for r in pending if r["ext_key"] not in told]
+    unknown = [r for r in rows if r["ext_key"] not in told]
+    known, unsure = _pair(vanished, unknown)
+    known.update(_from_files(conn, user, account_id, [r for r in unknown if r["ext_key"] not in known]))
     kept = {old["id"] for old in known.values()}
     conn.executemany("DELETE FROM money_transactions WHERE id = ? AND user_id = ?",
                      [(r["id"], user.id) for r in vanished if r["id"] not in kept])
+    # Two of them may trade keys: out of the way first.
+    conn.executemany("UPDATE money_transactions SET ext_key = 'moving:' || id WHERE id = ? AND user_id = ?",
+                     [(i, user.id) for i in kept])
+    unsaid = sum(1 for r in vanished if r["id"] not in kept and r["note"])
+    if unsaid:
+        logger.warning(f"Money ingest: {unsaid} pending row(s) with a note of account {account_id} are gone, or "
+                       "settled as one of several alike")
     for row in rows:
         if row["ext_key"] in known:
             old = known[row["ext_key"]]
             _rekey(conn, user, old, row, rules, now)
             out[_told_as(user, old, row)].append(old["id"])
+            continue
+        if row["ext_key"] in unsure:  # the account had it: stored afresh, with nothing said of it, and no news
+            out[_told_as(user, unsure[row["ext_key"]], row)].append(insert_row(conn, user, account_id, row, rules, now))
             continue
         old = existing.get(row["ext_key"])
         if old is None:
