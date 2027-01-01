@@ -131,27 +131,50 @@ async def browse(conn: Connection, task: str = "", tasks: Optional[List[str]] = 
     return agent.describe(t.to_json(), t.page) + note
 
 
+def _named_step(user: Optional[User], args: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The waiting step the call names (``step``), None when another one, or none, waits."""
+    pending = agent.pending_approval(user, str(args.get("task_id") or "")) if user else None
+    return pending if pending and pending["id"] == str(args.get("step") or "").strip() else None
+
+
 def _confirm(args: Dict[str, Any]) -> bool:
-    """browser_continue asks (the approval card) only when it allows a step that waits."""
-    user = users.current()
-    return bool(args.get("approve")) and user is not None and \
-        agent.pending_approval(user, str(args.get("task_id") or "")) is not None
+    """browser_continue asks (the approval card) only when it allows the step that waits; naming another one it
+    does nothing."""
+    return bool(args.get("approve")) and _named_step(users.current(), args) is not None
 
 
 def _describe(user: Optional[User], args: Dict[str, Any]) -> Approval:
-    pending = agent.pending_approval(user, str(args.get("task_id") or "")) if user else None
-    action = (pending or {}).get("action") or "a step"
-    return Approval(title=f"Dana: {action}", heading="Browser", emoji="🌐", question=f"{action}?",
-                    body_label="On", body=(pending or {}).get("detail") or "", yes="Allow", no="Don't")
+    """The step it allows, or the whole note it gives the browser and where that will run."""
+    note = str(args.get("note") or "").strip()
+    if args.get("approve") is None and note:
+        task_id = str(args.get("task_id") or "")
+        t = agent.wire(user, task_id) if user else None
+        facts = []
+        if user is not None and t:
+            row = store.get_task(user, task_id) or {}
+            profile = store.get_profile(user, row["profile_id"]) if row.get("profile_id") else None
+            s = sessions.get(user, t.get("session_id") or "")
+            facts = [("Task", str(t["text"])), ("In", f"{profile['name']}, signed in to your sites" if profile
+                                                else "A sandbox"),
+                     *([("On", str(s.page["url"]))] if s is not None and s.page.get("url") else [])]
+        return Approval(title="Dana: more to do in the browser", heading="Browser", emoji="🌐",
+                        question="Go on with this in the browser?", body_label="To do", body=note, facts=tuple(facts),
+                        yes="Go on", no="Don't")
+    pending = _named_step(user, args)
+    if pending is None:
+        return Approval(title="Dana: a browser step that no longer waits", heading="Browser", emoji="🌐",
+                        question="This step was already answered", yes="Allow", no="Don't")
+    return Approval(title=f"Dana: {pending['action']}", heading="Browser", emoji="🌐", question=f"{pending['action']}?",
+                    body_label="On", body=pending.get("detail") or "", yes="Allow", no="Don't")
 
 
 # wary: more to do in an open browser (maybe signed in) asks in a conversation that read others' words (A4).
 @addon.tool(stores={"note": "", "ask": ""}, confirm=_confirm, describe=_describe, untrusted_result=True,
             wary=lambda a: bool(str(a.get("note") or "").strip()))
-async def browser_continue(conn: Connection, task_id: str, approve: Optional[bool] = None, note: str = "",
-                           ask: str = "") -> str:
+async def browser_continue(conn: Connection, task_id: str, approve: Optional[bool] = None, step: str = "",
+                           note: str = "", ask: str = "") -> str:
     """Answer or continue a browser task, then wait for it like browse. approve=true allows the
-    step it waits on (the user gets an approval card), approve=false refuses it; note resumes a
+    step it waits on (the user gets an approval card), approve=false refuses it, step names it; note resumes a
     task that waits for the user, or gives a running or finished task more to do in the same
     browser ("now open the second result"); ask changes when it asks first. Not for waiting: a
     running task goes on by itself and the user is told when it ends.
@@ -159,6 +182,7 @@ async def browser_continue(conn: Connection, task_id: str, approve: Optional[boo
     Args:
         task_id: The task's id (from browse or browser_tasks).
         approve: True to allow the waiting step, False to refuse it; leave out otherwise.
+        step: With approve: the id of the waiting step, as the task's state gives it.
         note: New instructions for the browsing agent, or what to do next in the same browser.
         ask: "never", "auto" or "always" when the user asks to change it in their own words; else "".
     """
@@ -171,12 +195,16 @@ async def browser_continue(conn: Connection, task_id: str, approve: Optional[boo
     try:
         if _ask(ask) and t is not None and not _guarded():  # the model never loosens it in such a conversation
             agent.set_ask(user, task_id, _ask(ask))
-        if approve is not None and t is not None and t.status == agent.NEEDS_APPROVAL and t.pending:
-            acted = agent.answer(user, task_id, t.pending["id"], bool(approve))
+        if approve is not None and t is not None and (step.strip() or t.status == agent.NEEDS_APPROVAL):
+            # Only the step the card showed: by now it may be answered elsewhere, and a later one waits.
+            acted = agent.answer(user, task_id, step.strip(), bool(approve))
+            if not acted:
+                return ("Nothing was answered: the step named is not the one that waits now (it was answered already, "
+                        "or none was named).\n" + agent.describe(t.to_json(), t.page))
         elif note or (t is not None and t.status == agent.NEEDS_USER):
-            t = await agent.resume(user, task_id, note)
+            t = await agent.resume(user, task_id, note, guarded=_guarded())
             acted = t is not None
-    except store.StoreError as e:
+    except (store.StoreError, worker.WorkerError) as e:
         return f"Error: {e}"
     t = agent.get(user, task_id)
     if t is None:
