@@ -56,6 +56,7 @@ object SignalSync {
 
     /** Send what is waiting, in the background (the server just came back online). */
     fun flushAsync(context: Context) {
+        if (ServerConfig.inSheet()) return
         val app = context.applicationContext
         scope.launch { if (queue(app).pending().isNotEmpty()) queue(app).flush() }
     }

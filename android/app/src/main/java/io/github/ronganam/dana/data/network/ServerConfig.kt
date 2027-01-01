@@ -37,11 +37,18 @@ data class ServerConfig(val url: String, val token: String) {
         private const val SHEET_PROCESS = ":session"
         @Volatile private var sheet: SheetPrefs? = null
 
+        /** Set by a test, which has one process. */
+        @Volatile internal var inSheetForTest = false
+
+        /**
+         * This is the assistant sheet's process: it leaves the offline queues to the app's process and its workers, which
+         * have the same files. Before Android 9 a process can't simply ask its name, and the sheet does as the app there.
+         */
+        fun inSheet(): Boolean = inSheetForTest || Build.VERSION.SDK_INT >= 28 && Application.getProcessName().endsWith(SHEET_PROCESS)
+
         /** The app's preferences file; the assistant sheet's process only reads it ([SheetPrefs]). */
         fun prefs(context: Context): SharedPreferences {
-            // Before Android 9 a process can't simply ask its name: the sheet shares the file there.
-            val inSheet = Build.VERSION.SDK_INT >= 28 && Application.getProcessName().endsWith(SHEET_PROCESS)
-            if (!inSheet) return context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+            if (!inSheet()) return context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val app = context.applicationContext
             return sheet ?: synchronized(this) {
                 // Opened anew, the file is read again when another process changed it.

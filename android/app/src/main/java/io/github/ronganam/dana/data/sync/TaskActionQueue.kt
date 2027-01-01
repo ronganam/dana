@@ -99,23 +99,28 @@ object TaskActionQueue {
         Action(UUID.randomUUID().toString(), taskId, kind, payload, System.currentTimeMillis())
 
     suspend fun submit(context: Context, action: Action): SubmitResult = withContext(Dispatchers.IO) {
-        lockOf(action.taskId).withLock { submitNow(context.applicationContext, action) }
+        val app = context.applicationContext
+        // Saved before it is tried, or waits for an earlier one: the screen may close, or the process die, in the middle.
+        synchronized(fileLock) { write(app, merge(read(app), action)) }
+        try {
+            lockOf(action.taskId).withLock { submitNow(app, action) }
+        } catch (e: CancellationException) {
+            retryLater(app)
+            throw e
+        }
     }
 
     private fun lockOf(taskId: String): Mutex = taskLocks.getOrPut(taskId) { Mutex() }
 
     private suspend fun submitNow(app: Context, action: Action): SubmitResult {
-        // Saved before it is tried: the screen may close, or the process die, in the middle.
-        val before = synchronized(fileLock) { read(app).also { write(app, merge(it, action)) } }
-        val code = try {
-            withTimeoutOrNull(IMMEDIATE_TIMEOUT_MS) { attempt(app, action) } ?: -1
-        } catch (e: CancellationException) {
-            retryLater(app)
-            throw e
-        }
+        val queue = synchronized(fileLock) { read(app) }.filter { it.taskId == action.taskId }
+        val older = queue.map { it.id }.takeWhile { it != action.id }
+        // Sent by a flush while it waited for its turn, or a newer one took its place: nothing left to do here.
+        if (older.size == queue.size) return SubmitResult.SENT
+        val code = withTimeoutOrNull(IMMEDIATE_TIMEOUT_MS) { attempt(app, action) } ?: -1
         return when {
             code in 200..299 -> {
-                synchronized(fileLock) { write(app, overtaken(read(app), action)) }
+                settle(app, action, older + action.id)
                 SubmitResult.SENT
             }
             code == UNAUTHORIZED -> SubmitResult.QUEUED
@@ -124,14 +129,19 @@ object TaskActionQueue {
                 SubmitResult.QUEUED
             }
             else -> {
-                // What waited for this task before it still does.
-                synchronized(fileLock) {
-                    write(app, before.filter { it.taskId == action.taskId } + read(app).filter { it.taskId != action.taskId })
-                }
+                settle(app, action, listOf(action.id))
                 Log.w(TAG, "Server rejected ${action.kind} for task ${action.taskId}: HTTP $code")
                 SubmitResult.REJECTED
             }
         }
+    }
+
+    /** The server answered [action]: take what that settles out of the queued [ids]. An older edit's other fields stay, as does what came after. */
+    private fun settle(app: Context, action: Action, ids: List<String>) {
+        val left = synchronized(fileLock) {
+            read(app).flatMap { if (it.id in ids) overtaken(listOf(it), action) else listOf(it) }.also { write(app, it) }
+        }
+        if (left.any { it.id == action.id }) retryLater(app)
     }
 
     private fun retryLater(app: Context) {
@@ -151,9 +161,10 @@ object TaskActionQueue {
     /**
      * Send every queued action, oldest first. Returns how many still wait for
      * a server that couldn't take them (unreachable / server error), so that
-     * trying again later helps; 0 when this phone must be paired again first.
+     * trying again later helps; 0 when this phone must be paired again first,
+     * and in the assistant sheet's process ([ServerConfig.inSheet]).
      */
-    suspend fun flush(context: Context): Int = flushMutex.withLock {
+    suspend fun flush(context: Context): Int = if (ServerConfig.inSheet()) 0 else flushMutex.withLock {
         val app = context.applicationContext
         val pending = synchronized(fileLock) { read(app) }
         if (pending.isEmpty()) return@withLock 0
@@ -234,18 +245,20 @@ object TaskActionQueue {
     /**
      * The queue once the server took [action] directly: nothing older about the
      * same thing may come after it, neither a done or snooze of the same task
-     * nor the fields it set (a snooze sets the triggers).
+     * nor the fields it set (a snooze sets the triggers, and an edit of the
+     * triggers replaces a snooze).
      */
     internal fun overtaken(queue: List<Action>, action: Action): List<Action> {
         val fields = when (action.kind) {
             KIND_UPDATE -> action.payload.keys
             KIND_SNOOZE -> setOf("triggers")
+            KIND_STATUS -> setOf("status")
             else -> emptySet()
         }
         return queue.mapNotNull { queued ->
             if (queued.taskId != action.taskId) queued
             else if (action.kind == KIND_DELETE) null
-            else if (queued.kind != KIND_UPDATE) queued.takeIf { action.kind == KIND_UPDATE }
+            else if (queued.kind != KIND_UPDATE) queued.takeIf { action.kind == KIND_UPDATE && (if (queued.kind == KIND_SNOOZE) "triggers" else "status") !in fields }
             else queued.copy(payload = JsonObject(queued.payload - fields)).takeIf { it.payload.isNotEmpty() }
         }
     }

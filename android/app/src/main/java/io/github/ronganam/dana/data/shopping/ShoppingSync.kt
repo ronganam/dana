@@ -59,6 +59,7 @@ object ShoppingSync {
 
     /** Fire-and-forget [ShoppingStore.flush] (the server came back, the app came to the front). */
     fun flushAsync(context: Context) {
+        if (ServerConfig.inSheet()) return
         val s = get(context)
         scope.launch {
             s.load()
