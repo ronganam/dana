@@ -330,7 +330,7 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dana:$VERSION"
           {
-            echo "Server image: \`$image\` (also \`:latest\`). Quick start: \`compose.yaml\` at the repository root."
+            echo "Server image: \`$image\`${{ needs.version.outputs.latest == 'true' && ' (also \`:latest\`)' || '' }}. Quick start: \`compose.yaml\` at the repository root."
             echo
             echo "Browser worker (the browser add-on's sidecar): \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dana-browser-worker:$VERSION\`."
             echo
