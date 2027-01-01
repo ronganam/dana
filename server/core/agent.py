@@ -758,9 +758,6 @@ class AgentOrchestrator:
         content += "".join(f"\n{ds.note}" for ds in offered)
         return {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": content}
 
-    # Kept for callers/tests written against the old name.
-    _execute_read_tool = _execute_tool
-
     # --- Loop ---------------------------------------------------------------
 
     async def _run_loop(
