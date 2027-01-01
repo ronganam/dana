@@ -157,11 +157,13 @@ async def test_stop() -> None:
                 raise
         return {"result": "ok"}
 
-    async def stopped_after(code: str, seconds: float) -> float:
-        """Run ``code``, stop it after ``seconds``; how long until its place is free."""
+    async def stopped_after(code: str, n: int) -> float:
+        """Run ``code``, stop it once it made ``n`` calls; how long until its place is free."""
         calls.clear()
         task = asyncio.create_task(sandbox.run(code, user_id=ROBIN.id, call_tool=tool, timeout=20))
-        await asyncio.sleep(seconds)
+        waited = time.monotonic()
+        while len(calls) < n and time.monotonic() - waited < 15:
+            await asyncio.sleep(0.01)
         task.cancel()
         started = time.monotonic()
         try:
@@ -174,14 +176,14 @@ async def test_stop() -> None:
         return time.monotonic() - started
 
     many = "import time\nfor i in range(100):\n    try:\n        tools.add(n=i)\n    except ToolError:\n        pass\n    time.sleep(0.05)"
-    took = await stopped_after(many, 1.0)
+    took = await stopped_after(many, 3)
     at_stop = len(calls)
     await asyncio.sleep(0.5)
     check("no tool call runs after Stop, also when the script goes on after an error", 0 < at_stop == len(calls) < 60
           and took < 3, (at_stop, len(calls), took))
-    took = await stopped_after("tools.slow()", 1.0)
+    took = await stopped_after("tools.slow()", 1)
     check("the call under way is ended", ended == ["slow"] and took < 3, (ended, took))
-    took = await stopped_after("while True:\n    pass", 1.0)
+    took = await stopped_after("tools.go()\nwhile True:\n    pass", 1.0)
     check("a script that only computes ends too", took < 3, took)
     out = await sandbox.run("print('next')", user_id=ROBIN.id, call_tool=tool)
     check("the next script runs", out.stdout == "next\n", out)
