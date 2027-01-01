@@ -757,10 +757,7 @@ function isNearBottom() {
 }
 
 function renderMarkdown(text) {
-    if (window.marked && window.DOMPurify) {
-        return `<div class="markdown-body">${DOMPurify.sanitize(marked.parse(text || ""))}</div>`;
-    }
-    return `<p>${escapeHtml(text || "")}</p>`;
+    return `<div class="markdown-body">${window.Dana.markdown(text)}</div>`;
 }
 
 /** (Re)build one chat bubble's contents from its message. */

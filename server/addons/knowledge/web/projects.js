@@ -30,11 +30,7 @@
     get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (_) { return d; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } },
   };
-  const md = (text) => {
-    const src = String(text || "");
-    if (window.marked && window.DOMPurify) return DOMPurify.sanitize(marked.parse(src));
-    return `<p>${esc(src).replace(/\n/g, "<br>")}</p>`;
-  };
+  const md = (text) => A.markdown(text);
   const bdi = (s) => `<bdi>${esc(s)}</bdi>`;
 
   const S = {

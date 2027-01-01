@@ -16,7 +16,7 @@
  *   });
  *
  * `api` is the same object every time: { addon, page, me, base, fetch, json, call, stream, toast, open,
- * openSession, badge, visible, piece, icons, esc, text, bdi, store, motion, menu, draft } (each described where it is built, `makeApi`;
+ * openSession, badge, visible, piece, icons, esc, text, bdi, markdown, store, motion, menu, draft } (each described where it is built, `makeApi`;
  * `motion` is `Dana.motion`, below).
  * Nothing else of the shell is a page's business: no globals, no other page's elements.
  *
@@ -47,6 +47,26 @@
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const bare = (url) => String(url || "").split(/[?#]/)[0];
+
+  /* Markdown (an answer, a call's summary, a note) as safe HTML. Its words may come from someone who wants a page
+   * opened to tell them something (a picture's address can carry what Dana read), so showing it asks nobody but
+   * Dana's own server: no picture, video or sound from another address (the alt text shows in its place), no styles,
+   * which load addresses too. Links stay: they open when pressed. */
+  const SAFE_HTML = { USE_PROFILES: { html: true }, FORBID_TAGS: ["style"], FORBID_ATTR: ["style", "srcset", "poster", "background"] };
+  function ownAddress(value) {
+    try {
+      const page = new URL(root.location.href), url = new URL(value, page);
+      return url.protocol === "data:" || url.protocol === "blob:" || url.origin === page.origin;
+    } catch (_) { return false; }
+  }
+  function markdown(text) {
+    const src = String(text || ""), purify = root.DOMPurify;
+    if (!root.marked || !purify) return `<p>${esc(src).replace(/\n/g, "<br>")}</p>`;
+    purify.addHook("uponSanitizeAttribute", (_node, attr) => {
+      if (attr.attrName === "src" && !ownAddress(attr.attrValue)) attr.keepAttr = false;
+    });
+    try { return purify.sanitize(root.marked.parse(src), SAFE_HTML); } finally { purify.removeHook("uponSanitizeAttribute"); }
+  }
 
   /** localStorage that never throws: get(key, fallback), set(key, value), remove(key). Pages get it as
    *  api.store; the shell keeps its own per-browser choices with it too (the navigation's places). */
@@ -314,6 +334,8 @@
       text,
       /** Escaped text isolated for a template: `<bdi>…</bdi>` (a name or a title inside a sentence). */
       bdi,
+      /** Markdown as safe HTML for a template: nothing in it loads from another address. */
+      markdown,
       /** localStorage that never throws: get(key, fallback), set(key, value), remove(key). */
       store,
       /** Shared motion: arrive(el), flash(el), complete(el) → Promise, number(el, text), reduced(). */
@@ -394,5 +416,6 @@
     esc,
     text,
     bdi,
+    markdown,
   };
 })();
