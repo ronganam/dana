@@ -138,7 +138,16 @@ def test_subscriptions() -> None:
             refused = True
         check(f"subscribe: refused ({why})", refused)
     webpush.subscribe(GAL, b.subscription("https://push.example.com/shared"))
-    webpush.subscribe(MAYA, b.subscription("https://push.example.com/shared"))
+    first = webpush.subscribe(MAYA, b.subscription("https://push.example.com/shared"))["id"]
+    with db.connection() as conn:
+        conn.execute("UPDATE webpush_subscriptions SET last_ok_at = '2026-12-20T10:00:00+00:00', "
+                     "created_at = '2026-12-01T10:00:00+00:00' WHERE id = ?", (first,))
+        conn.commit()
+    again = webpush.subscribe(MAYA, b.subscription("https://push.example.com/shared"), browser="Firefox")["id"]
+    row = webpush.subscriptions(MAYA)[0]
+    check("subscribe: sent again on a load, it is the same browser: its id and dates stay", again == first == row["id"]
+          and row["last_ok_at"][:10] == "2026-12-20" and row["created_at"][:10] == "2026-12-01"
+          and row["browser"] == "Firefox", (first, again, row))
     check("subscribe: an endpoint is one browser's: subscribing it as Maya moves it",
           not webpush.has_subscription(GAL) and webpush.has_subscription(MAYA))
     check("unsubscribe: Gal cannot remove Maya's", not webpush.unsubscribe(GAL, "https://push.example.com/shared")

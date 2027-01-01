@@ -290,13 +290,18 @@ def subscribe(user: User, subscription: Any, origin: str = "", browser: str = ""
     if not _insecure_dev():
         _check_resolves_public(endpoint)
     p256dh, auth = _check_keys(subscription["keys"].get("p256dh"), subscription["keys"].get("auth"))
-    sub_id = uuid.uuid4().hex[:16]
     with connection() as conn:
-        # scoped: one row per endpoint, whoever's: only the browser holding it can subscribe it
-        conn.execute("DELETE FROM webpush_subscriptions WHERE endpoint = ?", (endpoint,))
-        conn.execute("INSERT INTO webpush_subscriptions (id, user_id, endpoint, p256dh, auth, origin, browser, "
-                     "created_at, token_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (sub_id, user.id, endpoint, p256dh, auth, origin[:200], browser[:80], _utc(), token_id))
+        # A browser sends its subscription on every load: the same row, so its id and dates stay.
+        kept = conn.execute("UPDATE webpush_subscriptions SET p256dh = ?, auth = ?, origin = ?, browser = ?, token_id = ? "
+                            "WHERE endpoint = ? AND user_id = ? RETURNING id",
+                            (p256dh, auth, origin[:200], browser[:80], token_id, endpoint, user.id)).fetchone()
+        sub_id = kept["id"] if kept else uuid.uuid4().hex[:16]
+        if kept is None:
+            # scoped: one row per endpoint, whoever's: only the browser holding it can subscribe it
+            conn.execute("DELETE FROM webpush_subscriptions WHERE endpoint = ?", (endpoint,))
+            conn.execute("INSERT INTO webpush_subscriptions (id, user_id, endpoint, p256dh, auth, origin, browser, "
+                         "created_at, token_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (sub_id, user.id, endpoint, p256dh, auth, origin[:200], browser[:80], _utc(), token_id))
         conn.commit()
     logger.info(f"Web push: user {user.id} subscribed a browser ({browser or '?'}, via {urlsplit(endpoint).hostname})")
     return {"id": sub_id, "browser": browser[:80]}

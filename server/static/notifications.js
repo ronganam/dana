@@ -176,6 +176,10 @@
     box.querySelectorAll("[data-forget]").forEach((b) => b.addEventListener("click", async () => {
       const r = await call("DELETE", "/api/notify/webpush", { id: b.dataset.forget });
       if (r.status !== 200) return status("Could not remove that.");
+      if (!r.body || !r.body.ok) {   // the list was old: the server has no such browser any more
+        await load();
+        return status("Nothing was removed: the list had changed. This is how it is now.");
+      }
       info.browsers = info.browsers.filter((x) => x.id !== b.dataset.forget);
       status("That browser no longer gets Dana's messages.");
       draw();
