@@ -557,7 +557,9 @@ async def test_tools() -> None:
           and found(await tool(ADMIN, "search_contacts", query="0529990001")) == ["people/r1"], (gal, out))
     out = await tool(ADMIN, "update_contact", contact_id="people/r1", name="Gal Cohen-Levi", remove_phone="03-5550001",
                      remove_email="GAL@example.com", organisation="", birthday="")
-    reqs = requests()
+    asked = requests()
+    check("update: the organisations are read from Google before one is changed", [r["method"] for r in asked] == ["get", "updateContact"], asked)
+    reqs = asked[1:]
     gal = contacts_store.get(ADMIN, "people/r1")
     check("update: a new name, a number and an email removed, the birthday and the organisation cleared",
           reqs[0]["body"]["etag"] == google["etag"] and reqs[0]["body"]["names"] == [{"unstructuredName": "Gal Cohen-Levi"}]
@@ -576,6 +578,23 @@ async def test_tools() -> None:
     check("update: another user's contact is unknown to the caller (no Google call, nothing changed)",
           theirs.startswith("Error: no contact") and not requests()
           and ACCOUNTS["robin-refresh"].people["people/r2"]["names"][0]["displayName"] == "Rachel Levi-Cohen", theirs)
+
+    # Google replaces the organisations as a whole, and the copy has only the first one's name and title.
+    club = {"name": "Chess club", "title": "Member"}
+    at_work = {"name": "Acme", "title": "Engineer", "department": "R&D", "type": "work"}
+    work = ACCOUNTS["robin-refresh"]
+    work.put({**work.people["people/r11"], "organizations": [{**at_work, "metadata": {"primary": True}}, club]})
+    with users.acting_as(ADMIN):
+        await sync.sync_user(ADMIN)
+    out = await tool(ADMIN, "update_contact", contact_id="people/r11", organisation="NewCo")
+    check("update: a new organisation takes the first one's place; its department and the other one stay",
+          work.people["people/r11"]["organizations"] == [{**at_work, "name": "NewCo"}, club]
+          and contacts_store.get(ADMIN, "people/r11")["organisation"] == "NewCo", (out, work.people["people/r11"]))
+    work.put({**work.people["people/r11"], "organizations": [{"name": "Elsewhere"}]})
+    out = await tool(ADMIN, "update_contact", contact_id="people/r11", organisation="Third")
+    check("update: an organisation changed in Google meanwhile is not overwritten",
+          out.startswith("Error: this contact was changed") and work.people["people/r11"]["organizations"] == [{"name": "Elsewhere"}], out)
+    requests()
 
     # Changed in Google since the last sync: refused, read again, nothing overwritten.
     robin = ACCOUNTS["robin-refresh"]
@@ -815,6 +834,26 @@ async def test_people() -> None:
 
 # --- 5. The caller's name -----------------------------------------------------------------------------
 
+async def test_shared_number() -> None:
+    """A landline two contacts have is nobody's; two cards of one person are one person."""
+    robin = ACCOUNTS["robin-refresh"]
+    for p in (person("h1", "Alice Roe", phones=("+972501110021", "+97235550021")), person("h2", "Bob Roe", phones=("+972501110022", "+97235550021")),
+              person("h3", "Cleo Roe", phones=("+972501110023", "+97235550023")), person("h4", "cleo roe", phones=("+97235550023",))):
+        robin.put(p)
+    alice, cleo = (people_store.create_person(ADMIN, n, phones=[p])["id"] for n, p in (("Alice Roe", "0501110021"), ("Cleo Roe", "0501110023")))
+    with users.acting_as(ADMIN):
+        await sync.sync_user(ADMIN)
+    check("people: a number contacts of two names have is given to neither", phones_of(alice) == ["972501110021"], phones_of(alice))
+    check("people: one on two cards of the same name is theirs", phones_of(cleo) == ["97235550023", "972501110023"], phones_of(cleo))
+    for pid in (alice, cleo):
+        people_store.delete_person(ADMIN, pid)
+    for r in ("h1", "h2", "h3", "h4"):
+        robin.delete(f"people/{r}")
+    with users.acting_as(ADMIN):
+        await sync.sync_user(ADMIN)
+    requests()
+
+
 async def test_caller_name() -> None:
     check("caller name: from the user's own contacts, in any format of the number",
           contacts_store.caller_name(ADMIN, "050-111-0010") == "Yael New-Caller"
@@ -956,6 +995,7 @@ async def main() -> None:
     await test_sync()
     await test_tools()
     await test_people()
+    await test_shared_number()
     await test_caller_name()
     await test_connection_changes()
 

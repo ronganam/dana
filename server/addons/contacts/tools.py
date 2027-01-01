@@ -123,6 +123,27 @@ def _organisation_field(name: str, title: str) -> List[Dict[str, Any]]:
     return [entry] if entry else []
 
 
+def _organisations(person: Dict[str, Any], name: str) -> List[Dict[str, Any]]:
+    """Google's ``person``'s organisations with the one the copy shows (the first with a name or a title:
+    ``store.parse``) called ``name`` ('' removes its name, and it when it has no title); the others as they are."""
+    out = [{k: v for k, v in org.items() if k not in ("metadata", "formattedType")} for org in person.get("organizations") or []]
+    shown = next((org for org in out if org.get("name") or org.get("title")), None)
+    if shown is None:
+        return out + _organisation_field(name, "")
+    shown.pop("name", None)
+    if name:
+        shown["name"] = name
+    return [org for org in out if org is not shown or name or org.get("title")]
+
+
+def _write(conn: Connection, contact: store.Contact, fields: Dict[str, Any], organisation: str) -> Dict[str, Any]:
+    """Send ``fields`` to Google (blocking). It replaces the organisations as a whole and the copy has only the first,
+    so they are read from there first; a contact changed there meanwhile is still refused by the stored etag."""
+    if "organizations" in fields:
+        fields = {**fields, "organizations": _organisations(client.get(conn, contact["id"]), organisation)}
+    return client.update(conn, contact["id"], contact["etag"], fields)
+
+
 def _typed(value: str, kind: str) -> Dict[str, Any]:
     return {"value": value, "type": kind} if kind else {"value": value}
 
@@ -230,7 +251,7 @@ async def update_contact(conn: Connection, contact_id: str, name: Optional[str] 
     if not fields:
         return f"Nothing to change: {contact['name'] or contact['id']} already has that."
     try:
-        person = await asyncio.to_thread(client.update, conn, contact["id"], contact["etag"], fields)
+        person = await asyncio.to_thread(_write, conn, contact, fields, (organisation or "").strip())
     except client.ContactChanged:
         # Someone changed it in Google since the last sync: read it again, change nothing.
         try:
