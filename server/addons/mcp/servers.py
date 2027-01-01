@@ -127,8 +127,8 @@ def _free_key(name: str) -> str:
     return f"{base}{n}"
 
 
-def _member_host_ok(url: str, *, require_resolve: bool = False) -> bool:
-    """A member's URL: https to a public host name (no address of the server's own network)."""
+def _member_host_ok(url: str) -> bool:
+    """A member's URL by its host's name: a public one (no address of the server's own network)."""
     parts = urlsplit(url)
     host = (parts.hostname or "").lower().rstrip(".")
     if not host or "." not in host or host == "localhost" or host.endswith(_INTERNAL_SUFFIXES):
@@ -140,12 +140,16 @@ def _member_host_ok(url: str, *, require_resolve: bool = False) -> bool:
             return False
     else:
         return ip.is_global
+    return True
+
+
+def _leads_outside(url: str) -> bool:
+    """Whether the host's addresses are public ones (True when it does not resolve now: connecting looks again)."""
+    parts = urlsplit(url)
     try:
-        infos = socket.getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(parts.hostname or "", parts.port or 443, type=socket.SOCK_STREAM)
     except OSError:
-        return not require_resolve
-    if not infos:
-        return not require_resolve
+        return True
     return all(ipaddress.ip_address(info[4][0]).is_global for info in infos)
 
 
@@ -153,6 +157,7 @@ def check_url(user: User, url: str) -> str:
     """``url`` normalised when ``user`` may use it: anyone an https address
     of a public host or an origin listed for ``mcp`` in
     ``MEMBER_ALLOWED_ORIGINS``; an admin (``manage_users``) any http(s) address.
+    Looks the host up: call it in a thread.
 
     Raises:
         Refused: not an address, or not one this user may use.
@@ -165,7 +170,7 @@ def check_url(user: User, url: str) -> str:
         return normal
     if addresses.origin(normal) in store.allowed_origins("mcp", "url"):
         return normal
-    if not normal.startswith("https://") or not _member_host_ok(normal):
+    if not normal.startswith("https://") or not _member_host_ok(normal) or not _leads_outside(normal):
         raise Refused("url", "Use an https address of a public server (an admin can add servers on the "
                              "server's own network).")
     return normal
@@ -191,6 +196,7 @@ def add(user: User, name: str, *, url: str = "", headers: Optional[Mapping[str, 
     """Store a new server of ``user``: a streamable HTTP ``url`` (with
     ``headers`` / a bearer ``token``) or, for an admin, a ``command`` (argv)
     with ``env``. Its tools are read by the caller (``tools.refresh``).
+    Looks the URL's host up: call it in a thread.
 
     Raises:
         Refused: a bad or missing value, a command from a non-admin, too many servers.

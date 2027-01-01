@@ -87,7 +87,7 @@ async def _check_connect_url(server: Server) -> None:
         return
     parts = urlsplit(server.url)
     host = (parts.hostname or "").lower().rstrip(".")
-    if not server.url.startswith("https://") or not _member_host_ok(server.url, require_resolve=False):
+    if not server.url.startswith("https://") or not _member_host_ok(server.url):
         raise McpError("Only public https MCP servers are allowed.")
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)

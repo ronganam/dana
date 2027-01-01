@@ -10,9 +10,12 @@ Run: bin/test test_mcp
 
 import asyncio
 import os
+import socket
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("mcp_test")
@@ -79,6 +82,21 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "ShortIP", "url": "https://127.1/mcp"})
     check("Gal (member) may not bypass IP checks with non-canonical IPv4 (400 url)",
           r.status == 400 and (await r.json())["field"] == "url")
+    # Where a member's host leads is looked up away from the event loop: a slow DNS holds nobody up.
+    real, lookups = socket.getaddrinfo, []
+
+    def lookup(host: Any, *args: Any, **kw: Any) -> Any:
+        if host != "tools.example.com":
+            return real(host, *args, **kw)
+        lookups.append(threading.current_thread() is threading.main_thread())
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 443))]
+
+    with patch.object(socket, "getaddrinfo", new=lookup):
+        r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN),
+                              json={"name": "Inside", "url": "https://tools.example.com/mcp"})
+    check("Gal (member): a public name that leads to the server's own network is refused (400 url)",
+          r.status == 400 and (await r.json())["field"] == "url")
+    check("…and was never looked up on the event loop", lookups and not any(lookups), lookups)
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "X", "command": ["true"]})
     check("Gal (member) may not run a command (400 command)", r.status == 400 and (await r.json())["field"] == "command")
 
