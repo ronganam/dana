@@ -93,6 +93,9 @@ data class WearPendingExtension(
     val summary: String
 )
 
+/** What waits for the user after an answer to [answered] did not get to the phone: a newer card stays, else the same one again. */
+internal fun <T> unsentCard(now: T?, answered: T?): T? = now ?: answered
+
 class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnMessageReceivedListener {
     private fun str(@StringRes id: Int): String = getApplication<Application>().getString(id)
 
@@ -264,19 +267,23 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         _statusText.value = str(R.string.status_ready)
     }
 
-    private fun getPhoneNodeId(action: (String) -> Unit) {
+    private fun getPhoneNodeId(onNone: () -> Unit = {}, action: (String) -> Unit) {
         PhoneNode.get(appContext) { nodeId ->
-            if (nodeId != null) action(nodeId) else _statusText.value = str(R.string.phone_not_found)
+            if (nodeId != null) action(nodeId) else {
+                _statusText.value = str(R.string.phone_not_found)
+                onNone()
+            }
         }
     }
 
-    /** Sends [path] to the phone; a failed send drops the cached node id. */
-    private fun sendToPhone(path: String, data: ByteArray?) {
-        getPhoneNodeId { phoneId ->
+    /** Sends [path] to the phone; a failed send drops the cached node id and calls [onFailed]. */
+    private fun sendToPhone(path: String, data: ByteArray?, onFailed: () -> Unit = {}) {
+        getPhoneNodeId(onFailed) { phoneId ->
             Wearable.getMessageClient(appContext).sendMessage(phoneId, path, data)
                 .addOnFailureListener {
                     Log.w("WearViewModel", "Send $path failed", it)
                     PhoneNode.invalidate()
+                    onFailed()
                 }
         }
     }
@@ -662,11 +669,12 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         if (approved && _pendingApproval.value?.phoneOnly == true) return
         ApprovalAlert.answeredInChat(appContext, sessionId)
         _statusText.value = if (approved) str(R.string.status_executing) else str(R.string.status_denying)
+        val card = _pendingApproval.value
         _pendingApproval.value = null
         awaitingReply = true
         markActivity()
 
-        sendAction(WearRunAction(sessionId, if (approved) "approve" else "deny", conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(WearRunAction(sessionId, if (approved) "approve" else "deny", conversation = WatchConversationRules.wire(sessionId)), _pendingApproval, card)
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) =
@@ -858,8 +866,20 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         )
     }
 
-    private fun sendAction(action: WearRunAction) {
-        sendToPhone(WearPaths.APPROVE_ACTION, action.encode().toByteArray())
+    /**
+     * Send the answer to [card], which already left [pending]. When it does not
+     * get to the phone the card comes back to be answered again; it is never
+     * sent again by itself (an approval that did arrive must not run twice).
+     */
+    private fun <T> sendAction(action: WearRunAction, pending: MutableStateFlow<T?>, card: T?) {
+        armReplyWatchdog()
+        sendToPhone(WearPaths.APPROVE_ACTION, action.encode().toByteArray()) {
+            if (action.sessionId != sessionId) return@sendToPhone
+            pending.value = unsentCard(pending.value, card)
+            awaitingReply = false
+            replyWatchdog?.cancel()
+            _statusText.value = str(R.string.phone_not_reachable)
+        }
     }
 
     /**
@@ -867,22 +887,24 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
      * the phone bridge like every other assistant action.
      */
     fun extendIterations() {
+        val card = _pendingExtension.value
         _pendingExtension.value = null
         awaitingReply = true
         markActivity()
         _statusText.value = str(R.string.status_continuing)
 
-        sendAction(WearRunAction(sessionId, "extend_iterations", conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(WearRunAction(sessionId, "extend_iterations", conversation = WatchConversationRules.wire(sessionId)), _pendingExtension, card)
     }
 
     /** Stop an over-budget run and settle the session. */
     fun declineIterations() {
+        val card = _pendingExtension.value
         _pendingExtension.value = null
         awaitingReply = true
         markActivity()
         _statusText.value = str(R.string.status_wrapping_up)
 
-        sendAction(WearRunAction(sessionId, "decline_iterations", conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(WearRunAction(sessionId, "decline_iterations", conversation = WatchConversationRules.wire(sessionId)), _pendingExtension, card)
     }
 
     /** A pick ([indices]); an empty one cancels, which works for any pick. A connected app's is picked only on the phone. */
@@ -894,7 +916,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         awaitingReply = true
         markActivity()
 
-        sendAction(WearRunAction(sessionId, "select", selection = indices, conversation = WatchConversationRules.wire(sessionId)))
+        sendAction(WearRunAction(sessionId, "select", selection = indices, conversation = WatchConversationRules.wire(sessionId)), _pendingSelection, request)
     }
 
     /** Grows (or starts) the reply bubble while the answer streams in. */
