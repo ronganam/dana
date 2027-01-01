@@ -12,6 +12,7 @@ import json
 import re
 import os
 import sys
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
@@ -48,7 +49,7 @@ from addons.tasks import service as tasks_service
 from core.db import get_db_connection
 from core.addons import registry, store
 from addons.phone import notification_tools as phone_tools, push as phone_push
-from addons.phone.notifications import digest, escalation, ingest, processing, retention, rules, shade
+from addons.phone.notifications import buckets, digest, escalation, ingest, processing, retention, rules, shade
 from addons.phone.notifications import judges, summary as ns, triage, values
 
 results = []
@@ -325,6 +326,27 @@ def test_told_again() -> None:
     with get_db_connection() as conn:
         conn.execute("DELETE FROM notifications WHERE package IN ('com.example.alarm', 'com.example.dialer')")
         conn.commit()
+
+
+async def test_sorted_by_hand() -> None:
+    """Judged once more (a voice note's transcript came), a notification stays where the user put it, and is silent."""
+    nid = ingest.ingest(OWNER, [note("hand", "Courier at the door again", title="Courier", package="com.example.courier")])["ids"][0]
+    buckets.move(OWNER, [nid], "dismiss")
+    escalated = []
+
+    async def saw(user, n):
+        escalated.append(n["id"])
+
+    with patch.object(escalation, "escalate", saw):
+        for text in ("Courier at the door again", "BROKEN", "Courier at the door again"):
+            with get_db_connection() as conn:
+                conn.execute("UPDATE notifications SET text = ? WHERE id = ?", (text, nid))
+                conn.commit()
+            await processing.process_batch(OWNER, [nid])
+            got = row(nid)
+            check(f"by hand: judged again ({text}), it stays where the user put it",
+                  (got["bucket"], got["priority"], json.loads(got["triage"]).get("user_bucket")) == ("dismiss", "normal", "dismiss"), got)
+    check("by hand: and is not announced", escalated == [] and row(nid)["category"] == "delivery", escalated)
 
 
 async def main():
@@ -943,6 +965,7 @@ async def main():
               and devices.get(old_phone.id) is not None, phone_push.devices(OWNER))
 
     test_told_again()
+    await test_sorted_by_hand()
 
     passed = sum(1 for _, ok in results if ok)
     print(f"\n{passed}/{len(results)} passed")

@@ -26,6 +26,7 @@ import asyncio
 import datetime
 import json
 import logging
+import sqlite3
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
 from core import budget, clock, events, user_profile, users
@@ -34,7 +35,7 @@ from core.users import User
 from addons.phone import draft_block, found_chat, loops, tracked
 from addons.phone.notifications import escalation, judges, rules, triage
 from addons.phone.notifications import whatsapp as notif_whatsapp
-from addons.phone.notifications.values import CONCURRENCY, ESCALATE_MAX_AGE_SECONDS, age_seconds, row
+from addons.phone.notifications.values import BUCKETS, CONCURRENCY, ESCALATE_MAX_AGE_SECONDS, age_seconds, row, triage_of
 
 logger = logging.getLogger(__name__)
 
@@ -231,16 +232,28 @@ def _source_rules(n: Dict[str, Any], decision: Dict[str, Any]) -> Dict[str, Any]
 
 
 def _store(user: User, n: Dict[str, Any], decision: Dict[str, Any], status: str, model: str) -> Dict[str, Any]:
-    """Write ``decision`` on ``user``'s notification ``n``."""
+    """Write ``decision`` on ``user``'s notification ``n``. Where the user sorted it by hand (``buckets.move``) it
+    stays, and is not announced. Returns the decision as it is now."""
     with connection() as conn:
+        mine = _by_hand(conn, user, n["id"])
+        if mine:
+            need, high = mine["user_bucket"] == "needs_you", decision["priority"] in ("important", "urgent")
+            priority = decision["priority"] if need == high else "important" if need else "normal"  # as move() does
+            decision = {**decision, "bucket": mine["user_bucket"], "priority": priority, "escalate": False}
         conn.execute(
             "UPDATE notifications SET triage_status = ?, category = ?, priority = ?, priority_score = ?, bucket = ?, "
             "triage = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
             (status, decision["category"], decision["priority"], decision["priority_score"], decision["bucket"],
-             json.dumps({"model": model, "low_engagement": n["_low"], "rule": n["_rule"], **decision["signals"]},
+             json.dumps({"model": model, "low_engagement": n["_low"], "rule": n["_rule"], **decision["signals"], **mine},
                         ensure_ascii=False), n["id"], user.id))
         conn.commit()
     return decision
+
+
+def _by_hand(conn: sqlite3.Connection, user: User, nid: str) -> Dict[str, str]:
+    """Where the user put the notification by hand, as ``triage`` keeps it (``{}``: they did not)."""
+    bucket = triage_of(row(conn, user, nid) or {}).get("user_bucket")
+    return {"user_bucket": bucket} if bucket in BUCKETS else {}
 
 
 def _attempts(n: Dict[str, Any]) -> int:
@@ -260,7 +273,8 @@ def _not_judged(user: User, n: Dict[str, Any], error: str) -> None:
         conn.execute("UPDATE notifications SET triage_status = ?, triage = ?, updated_at = CURRENT_TIMESTAMP "
                      "WHERE id = ? AND user_id = ?",
                      ("failed" if attempts >= MAX_ATTEMPTS else "pending",
-                      json.dumps({"error": error[:300], "attempts": attempts}), n["id"], user.id))
+                      json.dumps({"error": error[:300], "attempts": attempts, **_by_hand(conn, user, n["id"])}),
+                      n["id"], user.id))
         conn.commit()
 
 
