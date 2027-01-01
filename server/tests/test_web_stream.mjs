@@ -391,6 +391,39 @@ const chatFn = (name) => new RegExp(`\\n(async )?function ${name}\\([^]*?\\n}\\n
         s.chatMessages[0] === ignored && said(s).length === 1 && /^Not sent/.test(notes(s)), JSON.stringify(s.chatMessages));
 }
 
+// ── A multiple-choice question: the box itself and its words choose ─────
+{
+    const handlers = /const optRows = card[^]*?\n        \}\);\n\n/.exec(chatSrc)[0];
+    const row = (i) => {
+        const box = { checked: false };
+        const r = { box, getAttribute: () => String(i), querySelector: () => box,
+            classList: { on: false, toggle(_, v) { this.on = v; }, add() { this.on = true; }, remove() { this.on = false; } },
+            addEventListener: (_, fn) => { r.click = fn; } };
+        return r;
+    };
+    const question = (multiple) => {
+        const rows = [row(0), row(1)];
+        const chosen = new Function("card", "msg", `let selectedIdxs = [];${handlers}; return () => selectedIdxs;`)(
+            { querySelectorAll: () => rows }, { multiple });
+        return { rows, chosen,
+            clickBox: (r) => { r.box.checked = multiple ? !r.box.checked : true; r.click({ target: r.box }); },  // the browser ticks first
+            clickWords: (r) => r.click({ target: {} }) };
+    };
+    const q = question(true);
+    q.clickBox(q.rows[0]);
+    q.clickWords(q.rows[1]);
+    check("multiple choice: the box and the words both choose", q.chosen().join() === "0,1" && q.rows.every((r) => r.box.checked && r.classList.on),
+        JSON.stringify(q.chosen()));
+    q.clickWords(q.rows[0]);
+    q.clickBox(q.rows[1]);
+    check("multiple choice: and both take it back", q.chosen().length === 0 && q.rows.every((r) => !r.box.checked && !r.classList.on),
+        JSON.stringify(q.chosen()));
+    const one = question(false);
+    one.clickBox(one.rows[0]);
+    one.clickWords(one.rows[1]);
+    check("single choice: the last one clicked", one.chosen().join() === "1" && !one.rows[0].box.checked && one.rows[1].box.checked);
+}
+
 // ── Parser edge cases ────────────────────────────────────────────────────
 {
     const s = makeSandbox();

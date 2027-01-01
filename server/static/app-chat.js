@@ -495,11 +495,11 @@ function renderChatMessage(msg) {
 
         const optRows = card.querySelectorAll(".selection-option-row");
         optRows.forEach(row => {
-            row.addEventListener("click", () => {
+            row.addEventListener("click", (e) => {
                 const idx = parseInt(row.getAttribute("data-idx"));
                 const inp = row.querySelector("input");
                 if (msg.multiple) {
-                    inp.checked = !inp.checked;
+                    if (e.target !== inp) inp.checked = !inp.checked;  // the browser ticked the box itself already
                     row.classList.toggle("selected", inp.checked);
                     if (inp.checked) selectedIdxs.push(idx);
                     else selectedIdxs = selectedIdxs.filter(i => i !== idx);
