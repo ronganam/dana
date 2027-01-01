@@ -5,7 +5,6 @@ source on. And :func:`thread`, the latest conversation with an address (or the o
 from __future__ import annotations
 
 import datetime
-import logging
 import re
 import time
 from collections import Counter
@@ -17,8 +16,6 @@ from core.users import User
 from addons.gmail import client, compose, content, seen
 from addons.gmail.client import ME
 from addons.gmail.config import ADDON
-
-logger = logging.getLogger(__name__)
 
 SOURCE = "gmail"
 QUERY = "in:sent newer_than:1y"
@@ -284,14 +281,7 @@ def _send(conn: Connection, message_id: str, text: str) -> Tuple[str, content.Re
     if to is None:
         raise compose.Refused(NOBODY)
     message = compose.reply(headers, me, text, to=to[1])
-    try:
-        sent = svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute()
-    except Exception as e:
-        status = client.status_of(e)
-        if status is not None and 400 <= int(status) < 500:
-            raise       # Gmail said no
-        logger.warning(f"Mail of user {conn.user.id}: no word of it: {type(e).__name__}: {e}")
-        raise MaybeSent("It may have been sent. Look in your sent mail first.") from e
+    sent = client.send(svc, compose.body_for(message))
     return str(sent.get("id") or ""), to
 
 

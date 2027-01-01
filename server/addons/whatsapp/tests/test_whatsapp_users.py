@@ -567,6 +567,23 @@ async def test_names() -> None:
                   await resolve.exact_chat(conn, "Maya Cohen") == (MAYA, "Maya Cohen"))
 
 
+async def test_maybe_sent() -> None:
+    """A send WAHA took and did not confirm is reported as maybe sent, a refused one as not sent."""
+    WA_A.sent.clear(), WA_A.forwarded.clear()
+    sends = (("send_whatsapp_message", {"text": "hi"}), ("send_whatsapp_file", {"file": "https://example.invalid/f.pdf"}),
+             ("forward_whatsapp_message", {"message_id": f"false_{WA_A.contact_id}_m3"}))
+    try:
+        for name, args in sends:
+            for status, maybe in ((504, True), (0, True), (400, False), (503, False)):
+                WA_A.after_sending = status
+                out = str(await registry.execute(ADMIN, name, {"chat_id": WA_A.contact_id, **args}))
+                check(f"{name}: WAHA answers {status or 'nothing'}: {'maybe' if maybe else 'not'} sent",
+                      out.startswith("Error") and ("may have been sent" in out) == maybe, out)
+    finally:
+        WA_A.after_sending = None
+    WA_A.sent.clear(), WA_A.forwarded.clear(), WA_A.calls()
+
+
 async def test_own_chat() -> None:
     """own_chat_id is a plain fact about the connection; no tool treats the user's own chat specially."""
     check("own chat: every send asks first, to the user's own chat id too, and 'me' is not special",
@@ -737,6 +754,7 @@ async def main() -> None:
     await test_pin_send()
     await test_recipient()
     await test_names()
+    await test_maybe_sent()
     await test_own_chat()
     await test_inbound()
     await WA_A.server.close()

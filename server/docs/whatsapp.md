@@ -262,7 +262,7 @@ downloaded (`history(media=False)`), four chats are read at once, each for at mo
 fails is skipped. It also gives `chat_thread`: the latest messages of the one chat a name or an id means, for a draft,
 `chat_contact`: the user's own name for a chat and its number (an `@lid` chat shows none), and `send_text`: a text to the chat with
 that id, that the user sent with a tap (docs/style.md, "Sending"). No answer after the request left, or a 5xx (not a 503), is
-"It may have been sent" (`messages.NoAnswer`); a refusal, a 503 or no connection is "Nothing was sent" (`messages.NotSent`).
+"It may have been sent" (`messages.NoAnswer`; the same for the tools that send a text, a file or a forward: `messages.post_send`); a refusal, a 503 or no connection is "Nothing was sent" (`messages.NotSent`).
 
 ## Connected apps
 

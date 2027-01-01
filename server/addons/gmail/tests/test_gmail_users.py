@@ -119,6 +119,8 @@ class FakeAccount:
         self.drafts: Dict[str, Dict[str, Any]] = {}
         self.sent: List[Dict[str, Any]] = []
         self.fail = False
+        self.after_sending: Optional[Exception] = None  # raised once Gmail took a mail
+        self.before: Dict[str, Exception] = {}  # method -> raised before anything happens
         self.seq = 0
 
     def message(self, mid: str) -> Dict[str, Any]:
@@ -142,6 +144,8 @@ class _Call:
         REQUESTS.append((self.acct.name, self.method, self.detail))
         if self.acct.fail:
             raise HttpError(401)
+        if self.method in self.acct.before:
+            raise self.acct.before[self.method]
         return self.fn()
 
 
@@ -193,6 +197,8 @@ class FakeMessages:
             sent = {"id": f"{self.a.name}-sent{self.a.seq}", "threadId": body.get("threadId") or f"{self.a.name}-t{self.a.seq}",
                     "raw": body["raw"]}
             self.a.sent.append(sent)
+            if self.a.after_sending is not None:
+                raise self.a.after_sending
             return {"id": sent["id"], "threadId": sent["threadId"], "labelIds": ["SENT"]}
         return _Call(self.a, "messages.send", {"threadId": body.get("threadId")}, run)
 
@@ -800,6 +806,32 @@ async def test_reply() -> None:
     requests()
 
 
+async def test_maybe_sent() -> None:
+    """A mail that may have left is never reported as one that did not."""
+    from google.auth.exceptions import RefreshError
+    robin = ACCOUNTS["robin-mail"]
+    sends = (("send_email", {"to": "gal@example.test", "subject": "Hi", "body": "Hello"}),
+             ("reply_to_email", {"message_id": "r3", "body": "See you."}))
+    for name, args in sends:
+        for error in (TimeoutError(), HttpError(502)):
+            robin.before, robin.after_sending, n = {}, error, len(robin.sent)
+            out, _ = await run_tool(ADMIN, name, **args)
+            check(f"{name}: no word after it left ({error!r}): it may have been sent", len(robin.sent) == n + 1
+                  and out.startswith("Error") and "may have been sent" in out, out)
+        robin.after_sending = None
+        for error in (HttpError(429), ConnectionRefusedError(), RefreshError("invalid_grant")):
+            robin.before = {"messages.send": error}
+            out, _ = await run_tool(ADMIN, name, **args)
+            check(f"{name}: it never left ({type(error).__name__}): a plain error", out.startswith("Error")
+                  and "may have" not in out, out)
+        store.reconnected(ADMIN, "gmail")
+    robin.before = {"messages.get": TimeoutError()}
+    out, _ = await run_tool(ADMIN, *sends[1][:1], **sends[1][1])
+    check("reply: the original could not be read: a plain error", out.startswith("Error") and "may have" not in out, out)
+    robin.before = {}
+    requests()
+
+
 async def test_refusals() -> None:
     robin = ACCOUNTS["robin-mail"]
     before = len(robin.sent)
@@ -1192,6 +1224,7 @@ async def main() -> int:
     await test_sizes()
     await test_send()
     await test_reply()
+    await test_maybe_sent()
     await test_refusals()
     await test_draft()
     await test_archive()
