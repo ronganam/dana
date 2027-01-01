@@ -136,7 +136,7 @@ def should_skip_refire(user: User, uid: str, trigger_type: str, target: str) -> 
     - same event twice in a row (double-posted webhook) -> skip
     - leave + return inside the flap window (GPS jitter, never really left) -> skip
     - genuine leave + return, even minutes later -> fire
-    Non-toggle triggers (time, wake) keep the plain cooldown window.
+    A wake trigger keeps the plain cooldown window; a time is told apart by itself (:func:`_rang_already`).
     """
     now = datetime.datetime.now(datetime.timezone.utc)
     last_fire = _mark_get(user, _fire_key(trigger_type, uid))
@@ -151,6 +151,13 @@ def should_skip_refire(user: User, uid: str, trigger_type: str, target: str) -> 
         return True
     gap_min = (now - last_opp).total_seconds() / 60
     return gap_min < _flap_minutes()
+
+
+def _rang_already(user: User, item: Dict[str, Any]) -> bool:
+    """Whether the task's time already rang: it is not after its last ring by time (an old copy of the task, sent
+    back by a client, brings a fired time again). A later one, a snooze of any length, is the user's own choice."""
+    last, due = _mark_get(user, _fire_key("time", str(item["id"]))), _due_time(item)
+    return last is not None and due is not None and due <= last
 
 
 def record_transition(user: User, trigger_type: str, action: str = "", target: str = "") -> None:
@@ -243,13 +250,17 @@ def parse_trigger_time(time_str: str) -> Optional[datetime.datetime]:
 def _rings(user: User, item: Dict[str, Any], trigger_type: str, target: str,
            fired: Dict[str, Tuple[datetime.datetime, str]]) -> bool:
     """Whether ``item``'s reminder rings now: not an accidental repeat (a transition seen twice, GPS zone
-    flapping; a genuine leave + come back rings), and for a place / car trigger not within the ring floor of
-    the task's last ring (``fired``: :func:`last_fired`)."""
+    flapping; a genuine leave + come back rings; a time that rang already), and for a place / car trigger not
+    within the ring floor of the task's last ring (``fired``: :func:`last_fired`)."""
     uid, title = str(item["id"]), item.get("title") or "Untitled Task"
+    if trigger_type == "time":
+        if not _rang_already(user, item):
+            return True
+        logger.info(f"Skipping reminder for '{title}': that time already rang.")
+        _strip_time_trigger(item)  # else the 30 s check would skip it again forever
+        return False
     if should_skip_refire(user, uid, trigger_type, target):
         logger.info(f"Skipping reminder for '{title}' ({trigger_type}): accidental refire, no genuine retrigger.")
-        if trigger_type == "time":
-            _strip_time_trigger(uid, title)  # else the 30 s check would skip it again forever
         return False
     last = fired.get(uid)
     if trigger_type in _OPPOSITE_TRIGGER and last is not None:
@@ -303,19 +314,21 @@ async def send_reminders(user: User, items: List[Dict[str, Any]], trigger_type: 
     for item in ringing:
         _mark_set_now(user, _fire_key(trigger_type, str(item["id"])))
         if trigger_type == "time":
-            _strip_time_trigger(str(item["id"]), item.get("title") or "")
+            _strip_time_trigger(item)
     return len(ringing)
 
 
-def _strip_time_trigger(uid: str, summary: str) -> None:
-    """Remove a task's time trigger once it fired (or was skipped as a refire), so the 30 s check stops seeing it."""
-    logger.info(f"Removing time trigger from task '{summary}' (UID: {uid}) in local DB...")
+def _strip_time_trigger(item: Dict[str, Any]) -> None:
+    """Remove the time of ``item`` (as it was read) from its task once it fired or was skipped, so the 30 s check
+    stops seeing it; another time set since (a snooze while the reminder was being sent) stays."""
+    uid, fired = str(item["id"]), (_triggers_of(item) or {}).get("time")
+    logger.info(f"Removing time trigger from task '{item.get('title')}' (UID: {uid}) in local DB...")
     try:
         with connection() as conn:
             # scoped: the trigger engine's task, firing for its creator
             row = conn.execute("SELECT triggers FROM tasks WHERE id = ?", (uid,)).fetchone()
-            if row:
-                trig = json.loads(row["triggers"] or '{}')
+            trig = json.loads(row["triggers"] or '{}') if row else {}
+            if trig.get("time") == fired:
                 trig.pop("time", None)
                 # scoped: the trigger engine's task, firing for its creator
                 conn.execute("UPDATE tasks SET triggers = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -340,6 +353,19 @@ def _triggers_of(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
     return trig if isinstance(trig, dict) else None
+
+
+def _due_time(item: Dict[str, Any]) -> Optional[datetime.datetime]:
+    """When ``item``'s time trigger is due (None: it has none, or one nobody can read)."""
+    time_str = (_triggers_of(item) or {}).get("time")
+    if not time_str:
+        return None
+    due = parse_trigger_time(str(time_str))
+    if due is None:
+        logger.warning(f"Could not parse trigger time '{time_str}' for task: '{item.get('title')}'")
+    return due
+
+
 
 
 def _matches(trig: Dict[str, Any], trigger_type: str, action: str, target: str) -> bool:
@@ -392,15 +418,8 @@ async def check_time_triggers(user: User) -> int:
     now = clock.now()
     due: List[Dict[str, Any]] = []
     for item in _open_tasks_of(user):
-        trig = _triggers_of(item)
-        time_str = trig.get("time") if trig else None
-        if not time_str:
-            continue
-        trigger_dt = parse_trigger_time(str(time_str))
-        if not trigger_dt:
-            logger.warning(f"Could not parse trigger time '{time_str}' for task: '{item.get('title')}'")
-            continue
-        if now >= trigger_dt:
+        trigger_dt = _due_time(item)
+        if trigger_dt is not None and now >= trigger_dt:
             logger.info(f"Time reminder due for task '{item.get('title')}' (due: {trigger_dt}, now: {now})")
             due.append(item)
     return await send_reminders(user, due, "time") if due else 0

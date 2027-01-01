@@ -393,6 +393,45 @@ def test_reminders_ring_together(fake_notify, sent: List[Tuple[str, str]]) -> No
     store.disconnect(BOB, "phone")
 
 
+def test_time_rings_again() -> None:
+    """A time the user set after the last ring rings; the time that rang already does not."""
+    from core import events
+    rang: List[str] = []
+    during: List[Any] = []
+
+    async def fake_notify(user, text, **kw):
+        rang.append(text)
+        for act in during:
+            act()
+
+    def check_times(minutes: float = 0) -> int:
+        now = clock.now() + datetime.timedelta(minutes=minutes)
+        with patch.object(core_notify, "notify", fake_notify), patch.object(clock, "now", lambda: now):
+            return run(triggers.check_time_triggers(BOB))
+
+    def at(minutes: float) -> str:
+        return json.dumps({"time": (clock.now() + datetime.timedelta(minutes=minutes)).isoformat()})
+
+    def left() -> Dict[str, Any]:
+        return json.loads(service.get_task(BOB, tid)["triggers"])
+
+    fired = at(-1)
+    tid = service.create_task(BOB, title="Call the dentist", triggers=fired)
+    check("a time reminder rings", check_times() == 1)
+    service.save_task(BOB, tid, {"triggers": fired})
+    check("the time that rang, sent back by an old copy of the task: not rung again, and taken off",
+          check_times() == 0 and left() == {}, str(left()))
+    service.snooze_task(BOB, tid, at(15))
+    check("snoozed 15 minutes: nothing yet after 5", check_times(5) == 0 and "time" in left())
+    check("snoozed 15 minutes: it rings again", check_times(16) == 1 and left() == {}, str(left()))
+    service.save_task(BOB, tid, {"triggers": at(20)})
+    later = at(45)
+    during.append(lambda: service.snooze_task(BOB, tid, later))
+    check("a time set while the reminder is being sent stays", check_times(21) == 1 and left() == json.loads(later), str(left()))
+    service.delete_task(BOB, tid)
+    during.clear()
+
+
 # --- 4b. The tools: lookups by title, partial updates, bounded lists ---------------------------
 
 def test_task_tools() -> None:
@@ -655,6 +694,7 @@ async def http_main() -> None:
 test_lists_per_user()
 test_tasks_per_user()
 test_triggers_per_user()
+test_time_rings_again()
 test_task_tools()
 test_share_tool()
 test_sharing_read_edit()
