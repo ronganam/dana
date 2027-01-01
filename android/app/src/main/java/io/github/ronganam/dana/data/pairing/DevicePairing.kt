@@ -34,7 +34,7 @@ object DevicePairing {
      * device here. What was kept for another user goes first ([AccountData]).
      */
     fun store(context: Context, serverUrl: String, paired: PairOutcome.Paired): ServerConfig {
-        val another = AccountData.pairing(context, serverUrl, paired.device.userName)
+        val another = AccountData.pairing(context, serverUrl, paired.device)
         val config = ServerConfig.save(context, serverUrl, paired.token)
         remember(context, paired.device)
         io.github.ronganam.dana.push.PairAgain.clear(context)
@@ -53,7 +53,7 @@ object DevicePairing {
         val config = ServerConfig.load(context)
         if (!config.isConfigured) return null
         val known = device(context)
-        val fresh = runCatching { client.current(config, known?.userName.orEmpty()) }
+        val fresh = runCatching { client.current(config, known) }
             .onFailure { Log.w(TAG, "Couldn't read this device back: ${it.message}") }
             .getOrNull() ?: return null
         remember(context, fresh)

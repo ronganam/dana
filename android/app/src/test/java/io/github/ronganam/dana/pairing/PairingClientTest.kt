@@ -36,7 +36,7 @@ class PairingClientTest {
 
         val paired = outcome as PairOutcome.Paired
         assertEquals("tok-123", paired.token)
-        assertEquals(PairedDevice("9f8e7d6c5b4a", "Lenovo Tab", "tablet", "Kitchen", "kitchen", "Gal"), paired.device)
+        assertEquals(PairedDevice("9f8e7d6c5b4a", "Lenovo Tab", "tablet", "Kitchen", "kitchen", "Gal", "a1"), paired.device)
         assertEquals("10.1.0", paired.serverVersion)
         assertEquals("Lenovo Tab · Kitchen", paired.device.summary)
         assertEquals("Hall TV · Upstairs · Living room", PairedDevice(name = "Hall TV", room = "Upstairs", role = "living_room").summary)
@@ -96,7 +96,7 @@ class PairingClientTest {
         val config = ServerConfig(ServerConfig.normalize(base), "tok-123")
         server.enqueue(MockResponse().setBody("""{"devices":[{"id":"aaa","name":"Phone","kind":"phone","current":false},
             {"id":"bbb","name":"Hall TV","kind":"tv","room":"Hall","role":"hall","current":true}]}"""))
-        assertEquals(PairedDevice("bbb", "Hall TV", "tv", "Hall", "hall", "Robin"), client.current(config, "Robin"))
+        assertEquals(PairedDevice("bbb", "Hall TV", "tv", "Hall", "hall", "Robin", "u1"), client.current(config, PairedDevice(userName = "Robin", userId = "u1")))
         assertEquals("Bearer tok-123", server.takeRequest().getHeader("Authorization"))
 
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
@@ -109,7 +109,7 @@ class PairingClientTest {
         server.enqueue(MockResponse().setResponseCode(401))
         assertFalse(client.remove(config, "bbb"))
         server.enqueue(MockResponse().setResponseCode(401))
-        assertNull(client.current(config, "Robin"))
+        assertNull(client.current(config, null))
     }
 
     @Test fun codesAreNormalizedAndChecked() {

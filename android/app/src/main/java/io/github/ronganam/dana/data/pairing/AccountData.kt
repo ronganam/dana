@@ -64,14 +64,21 @@ object AccountData {
     /** Run [write] unless the data it belongs to ([generation] when it was read) was deleted meanwhile. */
     fun keep(generation: Int, write: () -> Unit) = synchronized(lock) { if (generation == this.generation) write() }
 
-    private fun key(url: String, user: String): String? =
-        if (url.isBlank() || user.isBlank()) null else "$url\n$user"
+    /** A user of a server by their id; by the name only when there is no id (names are not unique, and can change). */
+    private fun key(url: String, id: String, name: String): String? = when {
+        url.isBlank() -> null
+        id.isNotBlank() -> "$url\nid\n$id"
+        name.isNotBlank() -> "$url\nname\n$name"
+        else -> null
+    }
 
-    /** The user paired now, else the last one; null when not known. */
+    /** The user paired now, else the last one; null when not known. An older app kept no id with the pairing, nor whose it was after Unpair: [Me] knows. */
     private fun last(context: Context): String? {
         val config = ServerConfig.load(context)
-        if (!config.isConfigured) return ServerConfig.prefs(context).getString(KEY_LAST, null)
-        return key(config.url, DevicePairing.device(context)?.userName?.ifBlank { null } ?: Me.cached(context)?.name.orEmpty())
+        if (!config.isConfigured) ServerConfig.prefs(context).getString(KEY_LAST, null)?.let { return it }
+        val device = DevicePairing.device(context)
+        val me = Me.cached(context)
+        return key(config.url, device?.userId.orEmpty().ifBlank { me?.id.orEmpty() }, device?.userName.orEmpty().ifBlank { me?.name.orEmpty() })
     }
 
     /** Unpaired: note whose data stays here. */
@@ -80,10 +87,10 @@ object AccountData {
         ServerConfig.prefs(context).edit(commit = true) { putString(KEY_LAST, account) }
     }
 
-    /** Pairing as [user] on [serverUrl]: delete what is kept unless it is theirs. True when it was deleted. */
-    internal fun pairing(context: Context, serverUrl: String, user: String): Boolean {
+    /** Pairing as the user of [device] on [serverUrl]: delete what is kept unless it is theirs. True when it was deleted. */
+    internal fun pairing(context: Context, serverUrl: String, device: PairedDevice): Boolean {
         val before = ServerConfig.load(context)
-        val same = last(context).let { it != null && it == key(ServerConfig.normalize(serverUrl), user) }
+        val same = last(context).let { it != null && it == key(ServerConfig.normalize(serverUrl), device.userId, device.userName) }
         // An app that never had a server keeps nothing of anyone.
         if (same || before.url.isBlank()) return false
         // No token while it goes, so nothing queued for the one user is sent as the other.

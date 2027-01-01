@@ -11,6 +11,7 @@ import io.github.ronganam.dana.data.pairing.AccountData
 import io.github.ronganam.dana.data.pairing.DevicePairing
 import io.github.ronganam.dana.data.pairing.PairOutcome
 import io.github.ronganam.dana.data.pairing.PairedDevice
+import io.github.ronganam.dana.data.pairing.PairingClient
 import io.github.ronganam.dana.data.signals.SignalEvent
 import io.github.ronganam.dana.data.signals.SignalSync
 import io.github.ronganam.dana.data.sync.CallUploadStore
@@ -43,7 +44,7 @@ class AccountDataTest {
     }
 
     private fun pair(user: String, token: String, url: String = server.url) =
-        DevicePairing.store(context, url, PairOutcome.Paired(token, PairedDevice(id = "d-$token", name = "Phone", userName = user), serverVersion = ""))
+        DevicePairing.store(context, url, PairOutcome.Paired(token, PairedDevice(id = "d-$token", name = "Phone", userName = user, userId = if (user == "Robin") "u1" else "u2"), serverVersion = ""))
 
     private fun file(name: String) = File(files.root, name)
 
@@ -102,6 +103,35 @@ class AccountDataTest {
         assertEquals(listOf(1, 1, 1, 1, 4), waiting())
         assertEquals(times, AccountData.changed.value)
         assertEquals("robin3", ServerConfig.load(context).token)
+    }
+
+    /** Pair with a code: the server answers with the user's [id] and [name]. */
+    private fun pairAs(id: String, name: String) = runBlocking {
+        server.answer = { path ->
+            if (path == "/api/pair") LocalServer.status(200).setBody("""{"token":"tok-$id","device":{"id":"d-$id","name":"Phone"},"user":{"id":"$id","name":"$name"}}""")
+            else LocalServer.status(401)
+        }
+        DevicePairing.store(context, server.url, PairingClient().pair(server.url, "ABCD-EFGH", "phone", "Phone") as PairOutcome.Paired)
+    }
+
+    @Test fun whoseItIsGoesByTheUsersIdNotTheName() {
+        pairAs("u1", "Robin")
+        fill()
+        pairAs("u1", "Robin K.")
+        assertEquals("renamed on the server", listOf(1, 1, 1, 1, 4), waiting())
+        runBlocking { DevicePairing.unpair(context) }
+        pairAs("u1", "Robin")
+        assertEquals("and after Unpair", listOf(1, 1, 1, 1, 4), waiting())
+        pairAs("u2", "Robin")
+        assertEquals("another Robin", listOf(0, 0, 0, 0, 0), waiting())
+    }
+
+    @Test fun aPhoneUnpairedByTheOldVersionKnowsItsUserToo() {
+        fill()  // what it knew of its user is the cached answer of /api/me
+        ServerConfig.save(context, server.url, "")
+        ServerConfig.prefs(context).edit().remove("paired_device").apply()
+        pairAs("u1", "Robin")
+        assertEquals(listOf(1, 1, 1, 1, 4), waiting())
     }
 
     @Test fun aConversationWrittenLateDoesNotComeBack() {
