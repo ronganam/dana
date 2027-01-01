@@ -641,7 +641,8 @@ next (core/addons/scheduler.py). Exactly one of `every` (an interval:
 `minutes(5)`; a restart waits out what is left of it), `daily`
 ("HH:MM", local time; once a day, also on the day the server starts after
 that time, never twice on one day across restarts) or `at_start` (once,
-when the server starts). `delay`: seconds after the start before its
+when the server starts, or once the addon is enabled when it was
+disabled then). `delay`: seconds after the start before its
 first pass. `timeout`: seconds one user's run may take before it is
 cancelled. Each pass writes a heartbeat (`last_run`).
 

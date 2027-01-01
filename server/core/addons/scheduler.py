@@ -15,10 +15,11 @@ per job and per service of the loaded addons:
   ``daily="HH:MM"``: one pass a day from that local time on (also on the day
   the server starts after it), the local date of the last pass kept in
   ``system_marks['job-day:<addon>.<name>']`` so a restart never runs it twice
-  on one day; ``at_start``: one pass when the server starts (``delay``:
-  seconds to wait before the first pass of any job). A pass is marked before
-  it runs (a restart in the middle does not run it again). Every pass writes
-  the job's heartbeat (``system_marks['job:<addon>.<name>']``), read with
+  on one day; ``at_start``: one pass when the server starts, or once its
+  addon is enabled when it was disabled then (``delay``: seconds to wait
+  before the first pass of any job). A pass is marked before it runs (a
+  restart in the middle does not run it again). Every pass writes the job's
+  heartbeat (``system_marks['job:<addon>.<name>']``), read with
   :func:`last_run` (the ``tasks`` addon's "Reminder checks" self-check).
 - a service runs ``func(app)`` once; when it returns or raises it is started
   again after a backoff (1 s doubling to 5 min, back to 1 s after it ran for
@@ -209,7 +210,8 @@ async def _run_job(job: Job) -> None:
     if job.delay:
         await _sleep(job.delay)
     if job.at_start:
-        await _pass(job)
+        while not await _pass(job):  # disabled now: its one pass comes once the addon is enabled
+            await _sleep(STATE_POLL_SECONDS)
         return
     while True:
         try:
