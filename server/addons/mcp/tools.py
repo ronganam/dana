@@ -83,7 +83,7 @@ def _owner_rule(user_id: str):
 
 
 def _caller(server_id: str, tool: str):
-    async def call(conn: Connection, **arguments: Any) -> str:
+    async def call(conn: Connection, /, **arguments: Any) -> str:
         server = servers.get(conn.user, server_id)
         if server is None:
             return "Error: this MCP server was removed."
