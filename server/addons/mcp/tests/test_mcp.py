@@ -193,7 +193,13 @@ async def test_broken_and_queued(client: TestClient) -> None:
     def send(title: str, **arguments: Any) -> "asyncio.Task[str]":
         return asyncio.create_task(registry.execute(ROBIN, "mcp_letters_send_note", {"title": title, **arguments}))
 
-    before = starts()
+    before = starts()  # a server's own errors may carry the code the client library uses for a closed connection
+    text = await send("to nobody")
+    check("a write the server refused says the server's reason, not that it may have run",
+          "Recipient unknown" in text and "may have run" not in text, text)
+    text = await registry.execute(ROBIN, "mcp_letters_find_note", {"query": "too much"})
+    check("…and a refused read-only call its own, asked once, on the same session",
+          "Rate limit" in text and NOTES_LOG.read_text().count("refused find") == 1 and starts() == before, text)
     text = await send("crash", crash=True)
     check("the server died during a call that changes something: an error, and the call is not made again",
           "may have run" in text and sent("crash") == 1, f"{text} {sent('crash')}")

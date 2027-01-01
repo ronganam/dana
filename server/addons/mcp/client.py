@@ -140,6 +140,13 @@ async def _run_link(link: _Link) -> None:
                 job[1].set_exception(_NotSent("The MCP session closed."))
 
 
+def _connection_closed(error: Exception) -> bool:
+    """The client library says the connection closed under a request. Told by its words too: servers use the same
+    code for errors of their own."""
+    return (isinstance(error, MCPError) and error.code == mcp_types.CONNECTION_CLOSED
+            and (error.message == "Connection closed" or error.message.startswith("SSE stream")))
+
+
 async def _serve(link: _Link, client: Client) -> None:
     if not link.ready.done():
         link.ready.set_result(True)
@@ -156,7 +163,7 @@ async def _serve(link: _Link, client: Client) -> None:
         try:
             result = await work(client)
         except Exception as e:
-            broken = isinstance(e, MCPError) and e.code == mcp_types.CONNECTION_CLOSED
+            broken = _connection_closed(e)
             if not done.done():
                 done.set_exception(_Broken(MAY_HAVE_RUN) if broken else e)
             if broken:
