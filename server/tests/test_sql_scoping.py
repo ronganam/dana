@@ -69,13 +69,14 @@ def sources() -> Iterator[Tuple[str, str]]:
 
 
 def scope_helpers(trees: Dict[str, Tuple[ast.Module, str]]) -> Set[str]:
-    """Names of the functions that build a user scope clause."""
-    found = set()
-    for tree, text in trees.values():
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and HELPER.fullmatch(node.name):
-                if "user_id" in (ast.get_source_segment(text, node) or ""):
-                    found.add(node.name)
+    """Names of the functions that build a user scope clause: with ``user_id`` in it, or out of another one's."""
+    builders = [(node, ast.get_source_segment(text, node) or "") for tree, text in trees.values() for node in ast.walk(tree)
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and HELPER.fullmatch(node.name)]
+    found = {node.name for node, text in builders if "user_id" in text}
+    while more := {node.name for node, _ in builders if node.name not in found
+                   and any(isinstance(r, ast.Return) and r.value is not None
+                           and _uses_scope([r.value], _scope_names(node, found), found) for r in ast.walk(node))}:
+        found |= more
     return found
 
 
