@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import signal
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
@@ -35,6 +36,9 @@ logger = logging.getLogger(__name__)
 MEDIA_DIR = str(paths.MEDIA_DIR)
 # The URL prefix stored in entries.media_path.
 URL_PREFIX = "/media/"
+
+# A file no entry names is removed once it is this old, in seconds (a download may still be making a newer one).
+SWEEP_AFTER = 24 * 3600
 
 # Background tasks still running (a reference keeps each one alive).
 _tasks: Set["asyncio.Task[None]"] = set()
@@ -241,14 +245,16 @@ async def download_and_process_media(url: str, restricted: bool) -> dict:
         return {"error": str(e)}
 
 
-def apply_media_result(entry_id: str, result: Dict[str, Any]) -> None:
-    """Store the output of the media/download pipeline on an entry."""
+def apply_media_result(entry_id: str, url: str, result: Dict[str, Any]) -> bool:
+    """Store what the media/download pipeline made of ``url`` on an entry. False, and nothing stored, when the
+    entry is gone or has another link by now."""
     with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")  # the link does not change between the look and the write
         # scoped: the media pipeline's own entry, processed as its owner (process_knowledge_media)
         row = conn.execute("SELECT title, tags, url, app_text, written_by_app FROM entries WHERE id = ?",
                            (entry_id,)).fetchone()
-        if row is None:
-            return
+        if row is None or (row["url"] or "") != (url or ""):
+            return False
         # What the link brings in is the words of whoever chose the link: an app's, when it set it.
         found = authorship.marks(row, TEXT_COLUMNS)
         app = found.get("url", "")
@@ -288,6 +294,7 @@ def apply_media_result(entry_id: str, result: Dict[str, Any]) -> None:
             conn.execute("UPDATE entries SET app_text = ?, written_by_app = ? WHERE id = ?",
                          (stored[authorship.MARKS], stored[authorship.SUMMARY], entry_id))
         conn.commit()
+    return True
 
 
 def owner_of_entry(entry_id: str) -> Optional[User]:
@@ -322,7 +329,8 @@ async def process_knowledge_media(entry_id: str, url: str, requester: User) -> N
     set the entry's URL (``url_set_by``; unknown counts as restricted) or
     ``requester`` (who saved or retried it) lacks ``manage_server``: whoever
     presses Retry, a link a member chose is never fetched unrestricted. A URL
-    that is no longer the entry's is not processed (a newer change replaced it)."""
+    that is no longer the entry's is not processed, and what it brought is dropped
+    when the link changed while it was downloading (a newer change replaced it)."""
     owner = owner_of_entry(entry_id)
     link = _link_of_entry(entry_id)
     if owner is None or link is None:
@@ -343,7 +351,10 @@ async def process_knowledge_media(entry_id: str, url: str, requester: User) -> N
                     entry_id, url, result.get("details", result["error"]),
                 )
                 return
-            apply_media_result(entry_id, result)
+            if not apply_media_result(entry_id, url, result):
+                logger.info("Media of entry %s dropped: its URL changed, or it went, during the download", entry_id)
+                if result.get("media_path"):
+                    (Path(MEDIA_DIR) / os.path.basename(result["media_path"])).unlink(missing_ok=True)
         except Exception as e:
             logger.error("Error in process_knowledge_media for %s: %s", entry_id, e, exc_info=True)
 
@@ -355,6 +366,27 @@ def start_processing(entry_id: str, url: str, requester: User) -> "asyncio.Task[
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return task
+
+
+def sweep() -> int:
+    """Remove the files in :data:`MEDIA_DIR` that no entry of anyone names any more (the entry was deleted, its link
+    changed or processed again, a download failed) and that are older than :data:`SWEEP_AFTER`. Returns how many."""
+    with connection() as conn:
+        rows = conn.execute(
+            # scoped: every user's entries, as the files are the server's; only the files' names are read
+            "SELECT media_path FROM entries WHERE COALESCE(media_path, '') != ''").fetchall()
+    named = {os.path.basename(r["media_path"]).split(".")[0] for r in rows}
+    folder, gone = Path(MEDIA_DIR), 0
+    for path in folder.iterdir() if folder.is_dir() else ():
+        try:
+            if path.is_file() and path.name.split(".")[0] not in named and time.time() - path.stat().st_mtime > SWEEP_AFTER:
+                path.unlink()
+                gone += 1
+        except OSError as e:
+            logger.warning(f"Could not remove the media file {path.name}: {e}")
+    if gone:
+        logger.info(f"Removed {gone} media file(s) no entry has")
+    return gone
 
 
 def file_for(visible_where: str, args: list, name: str) -> Optional[Path]:

@@ -3,21 +3,36 @@ entries; the project keeper's proposals from a call (``call_suggestions``) and a
 (``suggestion_kind:entry_update``), both read by the phone addon's suggestions; the
 ``money_evidence`` provider (an entry's field naming a charge's amount, such as an option's price:
 docs/money.md, "Explaining a charge"); the files on entries other addons send (``@addon.provide("file")``)
-and the projects' titles as words the user says (``spoken_words``: core/spoken_words.py)."""
+and the projects' titles as words the user says (``spoken_words``: core/spoken_words.py);
+daily at 04:50 the media files no entry has are removed (``media.sweep``)."""
 
+import asyncio
 import datetime
 from typing import Any, Dict, List, Optional
 
-from core import authorship
+from core import authorship, clock
 from core.addons import Hit, helpers
 from core.db import connection
 from core.text import mentions_amount
 from core.users import User
-from addons.knowledge import entries, files, keeper, projects, values
+from addons.knowledge import entries, files, keeper, media, projects, values
 from addons.knowledge.addon import addon
 
 # An option's price is quoted well before it is paid: entries changed this long before the window count.
 EVIDENCE_LEAD_DAYS = 120
+
+
+_swept: Optional[datetime.date] = None  # the day of the last sweep
+
+
+@addon.job(daily="04:50")
+async def sweep_media(user: User) -> int:
+    """Remove the media files no entry has: once a day, by the first user's run (the files are the server's)."""
+    global _swept
+    if _swept == clock.now().date():
+        return 0
+    _swept = clock.now().date()
+    return await asyncio.to_thread(media.sweep)
 
 
 @addon.search
