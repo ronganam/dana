@@ -3,7 +3,9 @@
 The script sees only the standard library, its own scratch folder as ``/work``
 and nothing else of the server: no network, no environment, no other files.
 Time (``timeout``) and memory (``MEMORY_BYTES``) are capped by wasmtime itself
-(epoch interruption, store limits), so a runaway script cannot hold the server.
+(epoch interruption, store limits); of what it prints only the part that is
+returned is kept, and one that fills ``/work`` is stopped, so a runaway script
+cannot hold the server.
 
 The script reaches Dana's tools through one channel: a line it writes to stdout
 starting with :data:`CALL_MARK` asks for a tool call, and the host's answer comes
@@ -18,16 +20,19 @@ user, undo collection and budget, through the context variables).
 
 import asyncio
 import atexit
+import codecs
 import concurrent.futures
 import contextvars
+import ctypes
 import json
 import logging
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
 from core import paths
 
@@ -37,9 +42,12 @@ RUNTIME_DIR = Path(os.getenv("PYTHON_WASI_DIR") or Path(__file__).resolve().pare
 SCRATCH_DIR = paths.DATA_DIR / "sandbox"
 SCRATCH_TTL_SECONDS = 24 * 3600
 SCRATCH_MAX_BYTES = 50 * 1024 * 1024
+# /work may pass its limit while a script runs (a file it replaces), up to this; then the script is stopped.
+SCRATCH_RUN_BYTES = 100_000_000
 MEMORY_BYTES = 256 * 1024 * 1024
 MAX_OUTPUT_CHARS = 10_000
 MAX_TOOL_CALLS = 200
+MAX_CALL_BYTES = 5 * 1024 * 1024  # one tool call's line: its name and arguments
 MAX_RUNNING = 2
 TICK_SECONDS = 0.25
 CALL_MARK = "\x00DANA "
@@ -182,26 +190,74 @@ def _trim_scratch(folder: Path) -> None:
         total -= size
 
 
-def _cut(text: str, keep_end: bool = False) -> str:
-    if len(text) <= MAX_OUTPUT_CHARS:
-        return text
-    note = f"[cut: {len(text):,} characters, showing the {'last' if keep_end else 'first'} {MAX_OUTPUT_CHARS:,}]"
-    return f"{note}\n{text[-MAX_OUTPUT_CHARS:]}" if keep_end else f"{text[:MAX_OUTPUT_CHARS]}\n{note}"
+class _Kept:
+    """Printed text as it comes: only the start (or the end) that is returned is kept, the rest counted."""
+
+    def __init__(self, keep_end: bool = False) -> None:
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self._end, self._text, self._count = keep_end, "", 0
+
+    def add(self, data: bytes, final: bool = False) -> None:
+        text = self._decoder.decode(data, final)
+        self._count += len(text)
+        if not self._end:
+            self._text += text[:max(0, MAX_OUTPUT_CHARS - len(self._text))]
+        else:
+            self._text += text
+            if len(self._text) > 2 * MAX_OUTPUT_CHARS:
+                self._text = self._text[-MAX_OUTPUT_CHARS:]
+
+    def text(self) -> str:
+        self.add(b"", final=True)
+        if self._count <= MAX_OUTPUT_CHARS:
+            return self._text
+        note = f"[cut: {self._count:,} characters, showing the {'last' if self._end else 'first'} {MAX_OUTPUT_CHARS:,}]"
+        return f"{note}\n{self._text[-MAX_OUTPUT_CHARS:]}" if self._end else f"{self._text}\n{note}"
 
 
-def _run_sync(code: str, workdir: Path, timeout: float, call_tool: Callable[[str, Dict[str, Any], float], Dict[str, Any]]) -> Result:
+def _watch(store: Any, why_stop: Callable[[], str]) -> Any:
+    """Ask ``why_stop`` at every tick of the epoch, in the script's own thread, and end the script when it gives a
+    reason. wasmtime-py has no method for this part of wasmtime's C API. Keep what it returns while ``store`` runs."""
+    from wasmtime import _bindings as ffi
+    _, callback, _, finalizer = ffi._wasmtime_store_epoch_deadline_callback.argtypes
+
+    def on_tick(_context: Any, _data: Any, delta: Any, kind: Any) -> int:
+        try:
+            why = why_stop()
+        except Exception as e:  # e.g. a file of /work went away while it was measured: asked again at the next tick
+            logger.warning(f"Sandbox: a running script was not looked at: {e!r}")
+            why = ""
+        if why:
+            return ctypes.cast(ffi.wasmtime_error_new(why.encode()), ctypes.c_void_p).value or 0
+        delta[0], kind[0] = 1, 0  # go on, and ask again at the next tick
+        return 0
+
+    kept = callback(on_tick)
+    ffi.wasmtime_store_epoch_deadline_callback(store.ptr(), kept, None, finalizer(0))
+    store.set_epoch_deadline(1)
+    return kept
+
+
+def _run_sync(code: str, workdir: Path, timeout: float, call_tool: Callable[[str, Dict[str, Any], float], Dict[str, Any]],
+              stop: threading.Event) -> Result:
+    """One run, in its own thread. ``stop``: set by :func:`run` when the run was cancelled, and here when it ended."""
     import wasmtime
     engine, module = _compiled()
     result = Result()
     deadline = time.monotonic() + timeout
-    out_lines: List[str] = []
-    err_parts: List[bytes] = []
-    pending = bytearray()
+    out, err = _Kept(), _Kept(keep_end=True)
+    mark = CALL_MARK.encode()
+    pending = bytearray()  # the start of a line, until it is known to be text; a whole tool call
+    in_text = too_long = False
+    stopped = ""
     read_fd, write_fd = os.pipe()
     closed = threading.Event()
+    closing = threading.Lock()
 
     def close_input() -> None:
-        if not closed.is_set():
+        with closing:
+            if closed.is_set():
+                return
             closed.set()
             try:
                 os.close(write_fd)
@@ -223,13 +279,16 @@ def _run_sync(code: str, workdir: Path, timeout: float, call_tool: Callable[[str
 
         threading.Thread(target=send, daemon=True).start()
 
-    def handle(line: str) -> None:
-        if not line.startswith(CALL_MARK):
-            out_lines.append(line)
+    def handle(line: bytes) -> None:
+        if stop.is_set():
+            reply({"error": "the run was stopped"})
             return
         result.tool_calls += 1
+        if too_long:
+            reply({"error": f"too long: a tool call's arguments are at most {MAX_CALL_BYTES:,} bytes"})
+            return
         try:
-            request = json.loads(line[len(CALL_MARK):])
+            request = json.loads(line[len(mark):])
             name, arguments = str(request["tool"]), request.get("arguments") or {}
         except (ValueError, KeyError, TypeError):
             reply({"error": "malformed tool call"})
@@ -244,14 +303,41 @@ def _run_sync(code: str, workdir: Path, timeout: float, call_tool: Callable[[str
         reply(call_tool(name, arguments if isinstance(arguments, dict) else {}, remaining))
 
     def on_stdout(chunk: bytes) -> None:
-        pending.extend(chunk)
-        while True:
-            at = pending.find(b"\n")
-            if at < 0:
-                break
-            line = pending[:at + 1].decode("utf-8", "replace")
-            del pending[:at + 1]
-            handle(line)
+        nonlocal in_text, too_long
+        for piece in re.findall(rb"[^\n]*\n|[^\n]+", chunk):
+            ends = piece.endswith(b"\n")
+            if in_text:
+                out.add(piece)
+            else:
+                pending.extend(piece)
+                if pending.startswith(mark):
+                    if len(pending) > MAX_CALL_BYTES:
+                        too_long = True
+                        del pending[len(mark):]
+                    if ends:
+                        handle(bytes(pending))
+                        pending.clear()
+                elif ends or not mark.startswith(pending):
+                    out.add(bytes(pending))
+                    pending.clear()
+                    in_text = True
+            if ends:
+                in_text = too_long = False
+
+    def why_stop() -> str:
+        nonlocal stopped
+        if stop.is_set():
+            stopped = "stopped"
+        elif time.monotonic() >= deadline:
+            stopped = "the time is up"
+            result.timed_out = True
+        elif sum(size for _, size in _files(workdir)) > SCRATCH_RUN_BYTES:
+            stopped = f"stopped: /work holds at most {SCRATCH_RUN_BYTES // 1_000_000} MB while a script runs"
+        return stopped
+
+    def end_input() -> None:  # a script blocked reading stdin gets EOF when its time is up or it is stopped
+        stop.wait(timeout)
+        close_input()
 
     wasi = wasmtime.WasiConfig()
     wasi.argv = ["python", "-I", "-S", "-c", PRELUDE, code]
@@ -260,33 +346,32 @@ def _run_sync(code: str, workdir: Path, timeout: float, call_tool: Callable[[str
     wasi.preopen_dir(str(workdir), "/work")
     wasi.stdin_file = f"/proc/self/fd/{read_fd}"
     wasi.stdout_custom = on_stdout
-    wasi.stderr_custom = err_parts.append
+    wasi.stderr_custom = err.add
     store = wasmtime.Store(engine)
     store.set_wasi(wasi)
     store.set_limits(memory_size=MEMORY_BYTES)
-    store.set_epoch_deadline(max(1, int(timeout / TICK_SECONDS) + 1))
-    timer = threading.Timer(timeout, close_input)  # a script blocked reading stdin gets EOF
-    timer.start()
+    watching = _watch(store, why_stop)
+    threading.Thread(target=end_input, name="sandbox-input", daemon=True).start()
     try:
         instance = wasmtime.Linker(engine)
         instance.define_wasi()
         instance.instantiate(store, module).exports(store)["_start"](store)
     except wasmtime.ExitTrap as e:
         result.exit_code = e.code
-    except wasmtime.Trap as e:
+    except (wasmtime.Trap, wasmtime.WasmtimeError) as e:
+        if not stopped and not isinstance(e, wasmtime.Trap):
+            raise  # not the script's doing
         result.exit_code = 1
-        if time.monotonic() >= deadline - TICK_SECONDS:
-            result.timed_out = True
-        else:
-            err_parts.append(f"\n{str(e).splitlines()[0]}".encode())
+        if not result.timed_out:
+            err.add(f"\n{stopped or str(e).splitlines()[0]}".encode())
     finally:
-        timer.cancel()
+        stop.set()
         close_input()
         os.close(read_fd)
-    if pending:
-        handle(pending.decode("utf-8", "replace"))
-    result.stdout = _cut("".join(out_lines))
-    result.stderr = _cut(b"".join(err_parts).decode("utf-8", "replace"), keep_end=True)
+        del watching
+    if not pending.startswith(mark):  # a last line without its end
+        out.add(bytes(pending))
+    result.stdout, result.stderr = out.text(), err.text()
     _trim_scratch(workdir)
     result.files = _files(workdir)
     return result
@@ -297,7 +382,9 @@ async def run(code: str, *, user_id: str, call_tool: ToolCaller, timeout: float 
 
     ``call_tool(name, arguments)`` answers each tool call from the script, on the
     event loop: ``{"result": text}`` or ``{"error": why}`` (raised in the script as
-    ``ToolError``). At most :data:`MAX_RUNNING` runs at once; the rest wait.
+    ``ToolError``). At most :data:`MAX_RUNNING` runs at once; the rest wait. Cancelled, it
+    ends at once: no further tool call runs, those under way are cancelled, and the
+    script ends within a tick (its place is taken until then).
 
     Raises:
         RuntimeError: the runtime is not installed (:func:`available`).
@@ -311,34 +398,58 @@ async def run(code: str, *, user_id: str, call_tool: ToolCaller, timeout: float 
 
     # The caller's context (user, undo collection, budget): wasmtime's callback does not carry it.
     context = contextvars.copy_context()
+    stop = threading.Event()
+    under_way: Set["asyncio.Task[Dict[str, Any]]"] = set()
 
     def call_from_thread(name: str, arguments: Dict[str, Any], remaining: float) -> Dict[str, Any]:
         answer: "concurrent.futures.Future[Dict[str, Any]]" = concurrent.futures.Future()
-        tasks: List["asyncio.Task[Dict[str, Any]]"] = []
 
         def done(task: "asyncio.Task[Dict[str, Any]]") -> None:
+            under_way.discard(task)
             if task.cancelled():
-                answer.cancel()
+                answer.set_result({"error": f"{name} was stopped"})
             elif task.exception() is not None:
                 answer.set_exception(task.exception())
             else:
                 answer.set_result(task.result())
 
         def start() -> None:
+            if stop.is_set():
+                answer.set_result({"error": "the run was stopped"})
+                return
             task = loop.create_task(call_tool(name, arguments), context=context)
             task.add_done_callback(done)
-            tasks.append(task)
+            under_way.add(task)
 
         loop.call_soon_threadsafe(start)
         try:
             return answer.result(timeout=remaining)
         except concurrent.futures.TimeoutError:
-            loop.call_soon_threadsafe(lambda: [t.cancel() for t in tasks])
+            loop.call_soon_threadsafe(lambda: [t.cancel() for t in under_way])  # a script makes one call at a time
             return {"error": f"{name} did not answer before the time was up"}
         except BaseException as e:  # call_tool should answer every call itself
             logger.warning(f"sandbox tool call {name} failed: {e!r}", exc_info=True)
             return {"error": f"{name} failed: {e}"}
 
-    async with _slots:
-        workdir = scratch_dir(user_id)
-        return await asyncio.to_thread(_run_sync, code, workdir, timeout, call_from_thread)
+    slots = _slots
+    await slots.acquire()
+    try:
+        running = loop.run_in_executor(None, contextvars.copy_context().run, _run_sync, code, scratch_dir(user_id), timeout,
+                                       call_from_thread, stop)
+    except BaseException:
+        slots.release()
+        raise
+
+    def done_running(finished: "asyncio.Future[Result]") -> None:
+        slots.release()
+        if not finished.cancelled():
+            finished.exception()  # seen here when the run was stopped and nobody waits for it
+
+    running.add_done_callback(done_running)
+    try:
+        return await asyncio.shield(running)
+    except asyncio.CancelledError:
+        stop.set()
+        for task in list(under_way):
+            task.cancel()
+        raise
