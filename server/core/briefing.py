@@ -47,7 +47,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from core import authorship, budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
 from core.addons import BriefingContext, Section, Unread, marks, registry, store
@@ -81,6 +81,7 @@ CORE_KEYS = frozenset({"date", "weekday", "for_date", "calendar_ok", "section_po
 
 # user id → the lock that keeps one build of their briefing at a time.
 _build_locks: Dict[str, asyncio.Lock] = {}
+_delivering: Set[str] = set()  # the users whose briefing is on its way
 # "<user id>:<event id>@<start>" → the local date the card was sent.
 _sent_meeting_cards: Dict[str, str] = {}
 # user id → monotonic time before which their meeting cards are not checked again (after a failure).
@@ -511,9 +512,9 @@ async def build_and_store(user: User, trigger: str) -> Dict[str, Any]:
 
 
 def composing(user: User) -> bool:
-    """Whether a briefing of ``user`` is being written right now."""
+    """Whether a briefing of ``user`` is being written or sent right now."""
     lock = _build_locks.get(user.id)
-    return lock is not None and lock.locked()
+    return user.id in _delivering or (lock is not None and lock.locked())
 
 
 async def ensure_today(user: User, trigger: str) -> Dict[str, Any]:
@@ -548,7 +549,15 @@ def _mark_delivered(b: Dict[str, Any], user: User, at: Optional[str]) -> None:
 async def deliver(b: Dict[str, Any], user: User) -> bool:
     """Push the briefing to ``user``'s channels and, with ``BRIEFING_TELEGRAM``, to them on Telegram, with what Dana
     suggests now. Marked delivered before it is sent (what it says is then told: core/speak.py), and not delivered after
-    all when it reached nobody."""
+    all when it reached nobody: until that is known nothing takes it as said (:func:`composing`)."""
+    _delivering.add(user.id)
+    try:
+        return await _deliver(b, user)
+    finally:
+        _delivering.discard(user.id)
+
+
+async def _deliver(b: Dict[str, Any], user: User) -> bool:
     _mark_delivered(b, user, _now_iso())
     payload = push_payload(await with_ideas(user, b), await asyncio.to_thread(counts, user))
     res = await notify_mod.send(user, notify_mod.Message(kind="briefing", data=payload, about="briefing",
