@@ -132,7 +132,9 @@ def build(rows: Iterable[Dict[str, Any]], today: datetime.date) -> Book:
     """A :class:`Book` from rows of ``store.TXN_SELECT`` (any order)."""
     countable = sorted((r for r in rows if r["status"] != "unmatched" and r["amount"]),
                        key=lambda r: (r["purchase_date"], r.get("occurred_at") or "", r["id"]))
-    found = insights.detect_recurring(countable, today)
+    since = _history_start(today).isoformat()
+    recent = [r for r in countable if r["purchase_date"] >= since]
+    found = insights.detect_recurring(recent, today)
     charges = [i for i in found if i["direction"] == "out"]
     fixed = insights.fixed_keys({"items": charges})
     yearly = insights.detect_yearly([r for r in countable if r["amount"] < 0], today, fixed)
@@ -141,16 +143,32 @@ def build(rows: Iterable[Dict[str, Any]], today: datetime.date) -> Book:
     return Book(today, countable, found, yearly, spend_kinds(countable, fixed, yearly_ids), first)
 
 
-def load(user: User, today: Optional[datetime.date] = None) -> Book:
-    """The user's :class:`Book` (rows of the last ``insights.HISTORY_DAYS``)."""
+def _history_start(today: datetime.date) -> datetime.date:
+    return today - datetime.timedelta(days=insights.HISTORY_DAYS)
+
+
+def load(user: User, today: Optional[datetime.date] = None, since: Optional[datetime.date] = None) -> Book:
+    """The user's :class:`Book` (rows of the last ``insights.HISTORY_DAYS``, and back to ``since`` when older)."""
     today = today or periods.today()
-    since = (today - datetime.timedelta(days=insights.HISTORY_DAYS)).isoformat()
+    start = _history_start(today)
+    since = (min(start, since) if since else start).isoformat()
     rows = store.txn_rows(user, "t.purchase_date >= ? AND t.status != 'unmatched' AND t.amount != 0", (since,),
                           order="t.purchase_date, t.id")
     return build(rows, today)
 
 
 # --- Months ---------------------------------------------------------------------------------
+def reaching(user: User, book: Book, start: datetime.date) -> Book:
+    """``book``, loaded again back to ``start`` when that is before the days it holds."""
+    return load(user, book.today, start) if start < _history_start(book.today) else book
+
+
+def load_months(user: User, last: Optional[str], n: int) -> Book:
+    """The user's :class:`Book` holding the ``n`` months up to ``last`` (``YYYY-MM``; None: this month)."""
+    end = _date(last + "-01") if last else periods.month_start(periods.today())
+    return load(user, since=periods.add_months(end, -(n - 1)))
+
+
 
 def _month_key(d: datetime.date) -> str:
     return d.strftime("%Y-%m")

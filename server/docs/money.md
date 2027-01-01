@@ -320,7 +320,7 @@ Price checks come from the user's registered `PriceChecks` provider (`providers.
 
 ## Dashboards
 
-`dashboard.py` turns the rows into the numbers of the Money tab's four views, Dana's `money_overview` (its "Stands out this month" lines) / `money_forecast` and the insight cards. Every function reads one `Book` (`dashboard.load(user)`: the user's rows of the last 800 days with their effective flow, their recurring and yearly charges and each spending row's kind), built once per request; `build(rows, today)` is pure, for the tests and backtests.
+`dashboard.py` turns the rows into the numbers of the Money tab's four views, Dana's `money_overview` (its "Stands out this month" lines) / `money_forecast` and the insight cards. Every function reads one `Book` (`dashboard.load(user)`: the user's rows of the last 800 days, and back to `since` for an older period (`reaching`, `load_months`: the Flow chart, cash flow, explore, trends, pace and merchants), with their effective flow, their recurring and yearly charges and each spending row's kind; recurring and yearly charges are always found in the last 800 days), built once per request; `build(rows, today)` is pure, for the tests and backtests.
 
 **Kinds** (`spend_kinds`): each spending row is one of
 
