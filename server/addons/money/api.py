@@ -293,7 +293,8 @@ async def get_pace(request: web.Request) -> web.Response:
     """GET /api/money/pace?month=YYYY-MM → everyday spending day by day against typical (``dashboard.everyday_pace``)."""
     user = _money_user(request)
     month = _month_arg(request)
-    return web.json_response(await asyncio.to_thread(lambda: dashboard.everyday_pace(dashboard.load(user), month)))
+    return web.json_response(await asyncio.to_thread(lambda: dashboard.everyday_pace(
+        dashboard.load_months(user, month, 1 + dashboard.TYPICAL_MONTHS), month)))
 
 
 async def get_cashflow(request: web.Request) -> web.Response:
@@ -302,7 +303,8 @@ async def get_cashflow(request: web.Request) -> web.Response:
     n = _number_arg(request, "n")
     end = _month_arg(request, "end")
     count = int(n) if n is not None else 12
-    return web.json_response(await asyncio.to_thread(lambda: dashboard.cashflow(dashboard.load(user), count, end)))
+    return web.json_response(await asyncio.to_thread(lambda: dashboard.cashflow(
+        dashboard.load_months(user, end, max(1, min(count, 36))), count, end)))
 
 
 async def get_balance(request: web.Request) -> web.Response:
@@ -317,7 +319,8 @@ async def get_trends(request: web.Request) -> web.Response:
     """GET /api/money/trends?month=YYYY-MM → spending by group and category against typical (``dashboard.trends``)."""
     user = _money_user(request)
     month = _month_arg(request)
-    return web.json_response(await asyncio.to_thread(lambda: dashboard.trends(dashboard.load(user), month)))
+    return web.json_response(await asyncio.to_thread(lambda: dashboard.trends(
+        dashboard.load_months(user, month, 12), month)))
 
 
 async def get_explore(request: web.Request) -> web.Response:
@@ -329,7 +332,7 @@ async def get_explore(request: web.Request) -> web.Response:
 
     def build() -> Dict[str, Any]:
         try:
-            return explore.explore(dashboard.load(user), month, mode=q.get("mode") or "everyday",
+            return explore.explore(dashboard.load_months(user, month, 12), month, mode=q.get("mode") or "everyday",
                                    group=q.get("group") or None, category=q.get("category") or None,
                                    merchant=q.get("merchant") or None)
         except ValueError as e:
@@ -343,7 +346,7 @@ async def get_merchants(request: web.Request) -> web.Response:
     p = _period_arg(request, user)
     limit = _number_arg(request, "limit")
     top = max(1, min(int(limit), 50)) if limit is not None else 15
-    items = await asyncio.to_thread(lambda: dashboard.merchants(dashboard.load(user), p.start, p.end_exclusive, top))
+    items = await asyncio.to_thread(lambda: dashboard.merchants(dashboard.load(user, since=p.start), p.start, p.end_exclusive, top))
     return web.json_response({"period": p.payload(), "merchants": items})
 
 
@@ -493,7 +496,7 @@ async def get_flow(request: web.Request) -> web.Response:
                                     end=q.get("end") or None, book=book)
         except ValueError as e:
             raise _bad("period", str(e)) from None
-        return plan.flow_chart(book, p, by, store.list_accounts(user))
+        return plan.flow_chart(dashboard.reaching(user, book, p.start), p, by, store.list_accounts(user))
     return web.json_response(await asyncio.to_thread(build))
 
 
@@ -511,7 +514,7 @@ async def get_flow_slice(request: web.Request) -> web.Response:
         except ValueError as e:
             raise _bad("period", str(e)) from None
         try:
-            return flow_slice.flow_slice(book, p, q.get("by") or "kind", q.get("part") or "", group=q.get("group") or None,
+            return flow_slice.flow_slice(dashboard.reaching(user, book, p.start), p, q.get("by") or "kind", q.get("part") or "", group=q.get("group") or None,
                                          category=q.get("category") or None, merchant=q.get("merchant") or None,
                                          accounts=store.list_accounts(user))
         except ValueError as e:

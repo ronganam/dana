@@ -321,12 +321,12 @@ async def test_sync_tool() -> None:
 
 def test_flags_and_access() -> None:
     names = ["money_summary", "search_transactions", "money_overview", "recurring_charges", "categorize_transaction",
-             "sync_money", "money_forecast", "money_over_time"]
+             "sync_money", "money_forecast", "investment_portfolio", "money_over_time"]
     check("flags: only categorize_transaction writes; none asks; every result that names merchants is untrusted "
           "(money_over_time names only the user's own accounts)",
-          [registry.is_write_tool(n) for n in names] == [False, False, False, False, True, False, False, False]
+          [registry.is_write_tool(n) for n in names] == [False, False, False, False, True] + [False] * 4
           and not any(registry.needs_confirmation(n, {}) for n in names)
-          and [registry.returns_untrusted(n) for n in names] == [True] * 7 + [False],
+          and [registry.returns_untrusted(n) for n in names] == [True] * 8 + [False],
           [registry.returns_untrusted(n) for n in names])
     check("tools: can_i_afford and money_insights are folded into money_forecast and money_overview",
           not any(registry.has_tool(ROBIN, n) for n in ("can_i_afford", "money_insights")))

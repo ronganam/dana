@@ -38,7 +38,7 @@ TRANSFER_FLOWS = frozenset({"transfer_in", "transfer_out"})
 _COMPANY = re.compile(r"בע[\"״']?מ|(?<![A-Za-z])(?:ltd|inc)(?![A-Za-z])", re.IGNORECASE)
 
 _SELECT = ("SELECT t.id, t.amount, t.merchant, t.description, t.flow, t.category, t.status, t.purchase_date, "
-           "t.created_at, EXISTS (SELECT 1 FROM money_signals s WHERE s.user_id = t.user_id "
+           "t.orig_amount, t.orig_currency, t.created_at, EXISTS (SELECT 1 FROM money_signals s WHERE s.user_id = t.user_id "
            "AND s.transaction_id = t.id) AS signalled, a.company, a.kind, a.number, a.label "
            "FROM money_transactions t JOIN money_accounts a ON a.id = t.account_id WHERE t.user_id = ? ")
 
@@ -80,7 +80,8 @@ def _fresh(row: Mapping[str, Any]) -> bool:
 def announce(user: User, ids: Iterable[str], *, synced: bool = True) -> int:
     """Emit ``money.transaction.added`` for ``user``'s new transactions ``ids``
     (those still there and fresh; ``synced``: leave out those a payment signal
-    points at, announced already as the provisional row). Returns how many."""
+    points at, announced already as the provisional row, and pending foreign ones,
+    announced once their amount in the user's currency is known). Returns how many."""
     wanted = list(dict.fromkeys(ids))
     rows: List[Any] = []
     with store.db() as conn:
@@ -90,7 +91,7 @@ def announce(user: User, ids: Iterable[str], *, synced: bool = True) -> int:
                                  (user.id, *chunk)).fetchall()
     n = 0
     for row in sorted(rows, key=lambda r: (r["purchase_date"], r["id"])):
-        if not _fresh(row) or (synced and row["signalled"]):
+        if not _fresh(row) or (synced and row["signalled"]) or store.unconverted(user, row):
             continue
         events.emit("money.transaction.added", user, **transaction_data(row))
         n += 1
@@ -105,7 +106,7 @@ def history(user: User, since: datetime.datetime) -> List[PastEvent]:
     out: List[PastEvent] = []
     for row in rows:
         when = store.parse(row["created_at"])
-        if when is not None and _fresh(row):
+        if when is not None and _fresh(row) and not store.unconverted(user, row):
             out.append((when, transaction_data(row)))
     return out
 

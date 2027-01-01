@@ -18,7 +18,7 @@ Rows go into one of the user's bank or card accounts, or a new **manual**
 account (company :data:`MANUAL`, no source: nothing syncs it). They are
 statement rows like a provider's (``source = 'scrape'``, keyed ``file:…``),
 de-duplicated against the account's rows by date, amount and description
-(:func:`fingerprint`, counted, so two equal coffees on one day stay two and
+(``ingest.fingerprint``, counted, so two equal coffees on one day stay two and
 importing the same file again adds nothing), text scrubbed, the user's rules
 applied, then classified by the after-sync hooks like a sync's rows."""
 
@@ -521,7 +521,8 @@ def parse_ofx(text: str) -> Parsed:
     ledger = re.search(r"<LEDGERBAL>(.*?)(?:</LEDGERBAL>|<AVAILBAL>|$)", body, re.S | re.I)
     balance = None
     if ledger:
-        amount = parse_amount(_fields(ledger.group(1)).get("BALAMT", ""))
+        text_amount = _fields(ledger.group(1)).get("BALAMT", "")
+        amount = parse_amount(text_amount, decimal_mark([text_amount]))
         balance = cents(amount) if amount is not None else None
     number = re.sub(r"\D", "", account.get("ACCTID", ""))[-4:]
     return Parsed("ofx", rows, skipped, kind=kind, balance=balance, number=number)
@@ -658,17 +659,12 @@ def new_account(conn: Any, user: User, label: str, kind: str, now: str) -> Dict[
 
 # --- De-duplicating and storing ------------------------------------------------------------------
 
-def fingerprint(date: str, amount: int, description: str) -> Tuple[str, int, str]:
-    """What makes two statement rows the same: the date, the amount and the description's merchant key."""
-    return date, amount, ingest.merchant_key(description)
-
-
 def _existing(conn: Any, user: User, account_id: str) -> Tuple[Counter, set]:
     counts: Counter = Counter()
     keys = set()
     for r in conn.execute("SELECT purchase_date, amount, description, ext_key FROM money_transactions "
                           "WHERE user_id = ? AND account_id = ? AND source = 'scrape'", (user.id, account_id)):
-        counts[fingerprint(r["purchase_date"], r["amount"], r["description"] or "")] += 1
+        counts[ingest.fingerprint(r["purchase_date"], r["amount"], r["description"] or "")] += 1
         keys.add(r["ext_key"])
     return counts, keys
 
@@ -679,7 +675,7 @@ def _plan(parsed: Parsed, counts: Counter, keys: set) -> Tuple[List[Tuple[Row, s
     add: List[Tuple[Row, str]] = []
     duplicates = 0
     for row in parsed.rows:
-        fp = fingerprint(row.date.isoformat(), row.amount, ingest.scrub(row.description).strip())
+        fp = ingest.fingerprint(row.date.isoformat(), row.amount, ingest.scrub(row.description).strip())
         n = seen[fp]
         seen[fp] += 1
         if n < counts[fp]:
@@ -762,6 +758,19 @@ def preview(user: User, data: bytes, account_id: Optional[str] = None,
             "mapping": parsed.mapping.to_json() if parsed.mapping else None}
 
 
+def last_balance(rows: Sequence[Row]) -> Optional[int]:
+    """The running balance after the file's last transaction, whichever way the file is ordered: each balance
+    follows from the row before it or after it, else the dates say (oldest first when nothing does)."""
+    day = max(r.date for r in rows)
+    pairs = list(zip(rows, rows[1:]))
+    known = [(a, b) for a, b in pairs if a.balance is not None and b.balance is not None]
+    newest_first = (sum(a.balance == b.balance + a.amount for a, b in known)
+                    - sum(b.balance == a.balance + b.amount for a, b in known)
+                    or sum(a.date > b.date for a, b in pairs) - sum(a.date < b.date for a, b in pairs)) > 0
+    of_day = [r for r in rows if r.date == day]
+    return of_day[0 if newest_first else -1].balance
+
+
 async def run(user: User, data: bytes, *, account_id: Optional[str] = None, new_label: str = "",
               new_kind: str = "", mapping: Optional[ColumnMap] = None) -> Dict[str, Any]:
     """Import ``data`` into the user's account ``account_id``, or into a new manual account named
@@ -794,13 +803,15 @@ def _store(user: User, data: bytes, account_id: Optional[str], new_label: str, n
         company = providers.company(account["company"])
         counts, keys = _existing(conn, user, account["id"])
         add, duplicates = _plan(parsed, counts, keys)
+        newest = conn.execute("SELECT MAX(purchase_date) FROM money_transactions WHERE user_id = ? AND account_id = ?",
+                              (user.id, account["id"])).fetchone()[0]
         rules = ingest.rules_of(conn, user)
         new_ids = [ingest.insert_row(conn, user, account["id"], _stored(row, key, company, parsed.format), rules, now)
                    for row, key in add]
         if account["company"] == MANUAL and account["kind"] == "bank":
-            latest = max(parsed.rows, key=lambda r: r.date)
-            balance = parsed.balance if parsed.balance is not None else latest.balance
-            if balance is not None:
+            balance = parsed.balance if parsed.balance is not None else last_balance(parsed.rows)
+            # An older statement adds history; its balance is not today's.
+            if balance is not None and max(r.date for r in parsed.rows).isoformat() >= (newest or ""):
                 conn.execute("UPDATE money_accounts SET balance = ?, balance_at = ?, updated_at = ? "
                              "WHERE id = ? AND user_id = ?", (balance, now, now, account["id"], user.id))
         if parsed.format == "csv" and parsed.mapping is not None:

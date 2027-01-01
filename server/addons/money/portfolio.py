@@ -148,6 +148,25 @@ def investment_accounts(user: User) -> List[Dict[str, Any]]:
     return out
 
 
+def _together(accounts: List[Dict[str, Any]], series: Mapping[str, List[Dict[str, Any]]],
+              since: str) -> List[Dict[str, Any]]:
+    """The accounts' total on each day from ``since`` on that one of them has a value (``series``: each
+    account's values, oldest first, the last one before ``since`` too): every account at its last value, so a
+    missing day is no dip, and an own account at its first one before it was added, so adding it is no gain."""
+    now: Dict[str, int] = {a["id"]: series[a["id"]][0]["value"] for a in accounts
+                           if a["company"] == store.MANUAL and series[a["id"]]}
+    by_day: Dict[str, Dict[str, int]] = {}
+    for a in accounts:
+        for p in series[a["id"]]:
+            by_day.setdefault(p["date"], {})[a["id"]] = p["value"]
+    out = []
+    for d, values in sorted(by_day.items()):
+        now.update(values)
+        if d >= since and len(now) == len(accounts):
+            out.append({"date": d, "value": sum(now.values())})
+    return out
+
+
 def portfolio(user: User, days: int = 365, trades: int = 50) -> Dict[str, Any]:
     """Everything the Investments view shows.
 
@@ -155,7 +174,9 @@ def portfolio(user: User, days: int = 365, trades: int = 50) -> Dict[str, Any]:
         ``{total {value, cash, day_change, profit, cost, as_of}, accounts: [{id, label, number, company_name,
         value, value_at, cash, day_change, profit, profit_pct, holdings: [{security, name, quantity, price,
         currency, value, cost, profit, profit_pct, weight}] (largest first), history: [{date, value}]}],
-        history: [{date, value}] (all accounts, days with every account known), trades: [{id, account_id,
+        history: [{date, value}] (all accounts together, each at its last value, from the first day every
+        account was known; an own account, whose value starts the day it was added, counts at its first
+        value before it), trades: [{id, account_id,
         date, action, kind, security, name, quantity, price, currency, amount, commission, tax}] (newest
         first), flows: [{date, amount}] (deposits +, withdrawals −, within ``days``, oldest first),
         allocation: [{name, value, share}] (the largest holdings, the rest as one)}``; amounts in agorot.
@@ -173,8 +194,10 @@ def portfolio(user: User, days: int = 365, trades: int = 50) -> Dict[str, Any]:
             for r in conn.execute(f"SELECT * FROM money_holdings WHERE user_id = ? AND account_id IN ({marks}) "
                                   "ORDER BY COALESCE(value, 0) DESC, security", (user.id, *ids)):
                 holdings[r["account_id"]].append({k: r[k] for k in _HOLDING_FIELDS})
-            for r in conn.execute(f"SELECT account_id, date, value FROM money_account_values WHERE user_id = ? "
-                                  f"AND account_id IN ({marks}) AND date >= ? ORDER BY date", (user.id, *ids, since)):
+            for r in conn.execute(f"SELECT account_id, date, value FROM money_account_values v WHERE user_id = ? "
+                                  f"AND account_id IN ({marks}) AND date >= COALESCE((SELECT MAX(b.date) FROM "
+                                  "money_account_values b WHERE b.account_id = v.account_id AND b.date < ?), ?) "
+                                  "ORDER BY date", (user.id, *ids, since, since)):
                 series[r["account_id"]].append({"date": r["date"], "value": r["value"]})
             for r in conn.execute(f"SELECT * FROM money_trades WHERE user_id = ? AND account_id IN ({marks}) "
                                   "ORDER BY date DESC, created_at DESC LIMIT ?", (user.id, *ids, max(1, int(trades)))):
@@ -186,13 +209,8 @@ def portfolio(user: User, days: int = 365, trades: int = 50) -> Dict[str, Any]:
                 flows.append({"date": r["date"], "amount": r["amount"]})
     for a in accounts:
         a["holdings"] = holdings[a["id"]]
-        a["history"] = series[a["id"]]
-    # The total per day: only days on which every account has a value (no dips where one is missing).
-    by_day: Dict[str, Dict[str, int]] = {}
-    for a in accounts:
-        for p in a["history"]:
-            by_day.setdefault(p["date"], {})[a["id"]] = p["value"]
-    history = [{"date": d, "value": sum(v.values())} for d, v in sorted(by_day.items()) if len(v) == len(accounts)]
+        a["history"] = [p for p in series[a["id"]] if p["date"] >= since]
+    history = _together(accounts, series, since)
 
     def total(key: str) -> Optional[int]:
         values = [a.get(key) for a in accounts if a.get(key) is not None]

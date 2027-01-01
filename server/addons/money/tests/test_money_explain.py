@@ -9,7 +9,9 @@ user's own; an explained charge is not flagged as unusual, an unexplained one is
 ``alerts`` setting into default-watch rows; the default watches made through the watches add-on (paused when
 the setting had the kind off, never made twice, not again after deletion), their spec matching the money
 events' history (dry runs) and the notify text filled from the event; tracked money (an investment account's
-values, card bills not paid yet, a projection range) and own accounts per user; global search by merchant,
+values, card bills not paid yet, a projection range) and own accounts per user; banks read on different days, a bank
+not read today, an imported card's bills, the low-balance alert from today on, an own account in the
+investments' history, what is due today, periods older than the usual history; global search by merchant,
 note and amount; the briefing section.
 """
 
@@ -44,8 +46,8 @@ from core import clock, events, notify, search as global_search, speak, speak_st
 from core.addons import BriefingContext, registry, store as connections  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.text import mentions_amount  # noqa: E402
-from addons.money import (alerts, dashboard, event_types, explain, hooks as money_hooks, ingest, insights, marks,  # noqa: E402
-                          over_time, store)
+from addons.money import (alerts, dashboard, event_types, explain, explore, hooks as money_hooks, ingest,  # noqa: E402
+                          insights, marks, over_time, periods, plan, portfolio, queries, store)
 from addons.money.migrations import m0005_events_marks as m0005  # noqa: E402
 from addons.watches import actions as watch_actions, engine as watch_engine, spec as watch_spec, store as watch_store  # noqa: E402
 
@@ -343,6 +345,142 @@ def test_over_time() -> None:
     over_time.remove_account(ROBIN, own["id"])
 
 
+def person(name: str):
+    user = users.create(name)
+    connections.connect(user, "money")
+    return user
+
+
+def values(user, aid: str, points: Dict[str, int]) -> None:
+    with store.db() as conn:
+        for day, value in points.items():
+            conn.execute("INSERT OR REPLACE INTO money_account_values (user_id, account_id, date, value) "
+                         "VALUES (?, ?, ?, ?)", (user.id, aid, day, value))
+
+
+def test_banks_read_on_other_days() -> None:
+    """One bank read today, one twenty days ago (its login fails): one balance, of today."""
+    gal = person("Gal")
+    fresh = account(gal, "samplebank", "bank", "1", balance=500_000, balance_at="2026-11-21T08:00:00+00:00")
+    stale = account(gal, "samplebank", "bank", "2", balance=100_000, balance_at="2026-11-01T08:00:00+00:00")
+    txn(gal, fresh, "2026-11-10", -150_000, "Rent Example", flow="transfer_out")
+    txn(gal, stale, "2026-11-01", -20_000, "Water Example")
+    txn(gal, stale, "2026-11-15", -5_000, "Imported since")
+    book, accounts = dashboard.load(gal), dashboard.labelled_accounts(gal)
+    check("balance: two banks together on the day the newest was read, the older one with its rows since",
+          dashboard.balance_at(book, accounts) == (595_000, datetime.date(2026, 11, 21)),
+          dashboard.balance_at(book, accounts))
+    by = {p["date"]: p["balance"] for p in dashboard.balance_history(book, accounts)}
+    check("balance history: each bank walked back from its own day",
+          (by["2026-11-21"], by["2026-11-14"], by["2026-11-09"], by["2026-10-31"]) == (595_000, 600_000, 750_000, 770_000), by)
+
+
+def test_bank_not_read_today() -> None:
+    dan = person("Dan")
+    account(dan, "samplebank", "bank", "1", balance=5_000_000, balance_at="2026-11-20T08:00:00+00:00")
+    values(dan, account(dan, "sampleinvest", "investment", "9"), {"2026-11-20": 1_000_000})
+    now = over_time.over_time(dan, 1)["now"]
+    check("over time: before the day's first sync the bank counts as last read, marked partial",
+          (now["bank"], now["total"], now["partial"]) == (5_000_000, 6_000_000, True), now)
+
+
+def test_bill_since_the_bank_was_read() -> None:
+    eli = person("Eli")
+    account(eli, "samplebank", "bank", "1", balance=1_000_000, balance_at="2026-11-20T08:00:00+00:00")
+    card = account(eli, "samplecard", "card", "7002")
+    txn(eli, card, "2026-10-25", -300_000, "Shop", charge="2026-11-21")
+    now = over_time.over_time(eli, 1, datetime.date(2026, 11, 20))
+    check("over time: a bill charged since the bank was read is still owed: its balance does not have it yet",
+          (now["at"]["total"], now["now"]["total"], now["now"]["card_bills"]) == (700_000, 700_000, 300_000), now["now"])
+
+
+def test_imported_card_bills() -> None:
+    """Card rows without a charge date (a statement file's) are owed until their bill, not for good."""
+    maya = person("Maya")
+    account(maya, "samplebank", "bank", "1", balance=5_000_000, balance_at="2026-11-21T08:00:00+00:00")
+    card = account(maya, "manual", "card", "manual:c")
+    for month in range(1, 12):
+        txn(maya, card, f"2026-{month:02d}-15", -100_000, f"Shop {month}")
+    got = over_time.over_time(maya, 2)
+    check("over time: of an imported card only the purchases of the bill ahead are owed",
+          got["now"]["card_bills"] == 100_000 and got["series"][0]["card_bills"] == 100_000, got["series"])
+
+
+def test_low_from_today() -> None:
+    days = [datetime.date(2026, 11, 7) + datetime.timedelta(days=i) for i in range(40)]
+    fc = {"events": [], "series": [{"date": d.isoformat(), "balance": 50_000} for d in days]}
+    empty = dashboard.build([], NOW.date())
+    low = alerts.candidates(empty, NOW.date(), forecast=fc, unusual=[], saving_items=[])
+    check("low balance: with a bank read two weeks ago, the days from today on; today's helps until the day ends",
+          [n.key for n in low] == ["low_balance:2026-11-21"] and low[0].data["days"] == 0
+          and low[0].by.date() == datetime.date(2026, 11, 22), low)
+    fc["series"] = [{**p, "balance": 50_000 if p["date"] >= "2026-12-06" else 900_000} for p in fc["series"]]
+    check("low balance: nothing beyond two weeks from today",
+          alerts.candidates(empty, NOW.date(), forecast=fc, unusual=[], saving_items=[]) == [])
+
+
+def test_own_account_in_portfolio() -> None:
+    noa = person("Noa")
+    broker = account(noa, "sampleinvest", "investment", "9", balance=1_290_000)
+    first = NOW.date() - datetime.timedelta(days=29)
+    values(noa, broker, {(first + datetime.timedelta(days=i)).isoformat(): 1_000_000 + 10_000 * i for i in range(30)})
+    over_time.add_account(noa, "Pension", 7_000_000)
+    history = portfolio.portfolio(noa)["history"]
+    check("investments: an own account added today keeps the line's length, and adding it is no gain",
+          len(history) == 30 and history[0]["value"] == 8_000_000 and history[-1]["value"] == 8_290_000, history)
+
+
+def test_due_today() -> None:
+    ido = person("Ido")
+    bank = account(ido, "samplebank", "bank", "1", balance=5_000_000, balance_at="2026-11-21T05:00:00+00:00")
+    card = account(ido, "samplecard", "card", "7001")
+    for month in ("08", "09", "10"):
+        txn(ido, bank, f"2026-{month}-22", -90_000, "Rent Example", flow="transfer_out")
+    txn(ido, card, "2026-11-02", -40_000, "Shop", charge="2026-11-22")
+    sunday = NOW + datetime.timedelta(days=1)
+    with store.db() as conn:
+        conn.execute("UPDATE money_accounts SET balance_at = '2026-11-22T05:00:00+00:00' WHERE id = ?", (bank,))
+
+    def points() -> Any:
+        section = money_hooks.briefing_money(ido, BriefingContext(sunday))
+        return [(d["kind"], d["amount"]) for d in section.data["due"]] if section else None
+
+    with patch.object(clock, "now", lambda: sunday), patch.object(clock, "week_start_day", lambda: 6):
+        before = points()
+        txn(ido, bank, "2026-11-22", -90_000, "Rent Example", flow="transfer_out")
+        txn(ido, bank, "2026-11-22", -40_000, "Sample Card", flow="card_bill")
+        after = points()
+    check("briefing: what is due today is said after this morning's sync too, until it has arrived",
+          before == [("fixed", 90_000), ("card_bill", 40_000)] and after is None, (before, after))
+
+
+def test_old_periods() -> None:
+    lia = person("Lia")
+    bank = account(lia, "samplebank", "bank", "1")
+    txn(lia, bank, "2024-02-10", -60_000, "Old Shop", "groceries")
+    txn(lia, bank, "2024-11-10", -40_000, "New Shop", "groceries")
+    period = periods.resolve(None, start="2024-01-01", end="2024-12-31")
+    book = dashboard.load(lia)
+    flow = plan.flow_chart(dashboard.reaching(lia, book, period.start), period)
+    check("flow: a period older than the usual history has all its rows, like the summary",
+          len(book.rows) == 1 and flow["spent"] == queries.summary(lia, period)["total"] == 100_000, flow)
+    check("cash flow and explore: old months too",
+          dashboard.cashflow(dashboard.load_months(lia, "2024-02", 12), 12, "2024-02")["totals"]["spent"] == 60_000
+          and explore.explore(dashboard.load_months(lia, "2024-02", 12), "2024-02")["total"] == 60_000)
+
+
+def test_old_year_is_whole() -> None:
+    tal = person("Tal")
+    bank = account(tal, "samplebank", "bank", "1")
+    for year in (2022, 2023):
+        for month in range(1, 13):
+            txn(tal, bank, f"{year}-{month:02d}-02", -10_000, f"Shop {year}-{month}", "groceries")
+    months = dashboard.cashflow(dashboard.load_months(tal, "2023-12", 12), 12, "2023-12")["months"]
+    pace = dashboard.everyday_pace(dashboard.load_months(tal, "2023-12", 1 + dashboard.TYPICAL_MONTHS), "2023-12")
+    check("old periods: the first month counts as whole when there are rows before it",
+          all(m["complete"] for m in months) and pace["months"] == dashboard.TYPICAL_MONTHS, (months[0], pace["months"]))
+
+
 def test_search_briefing() -> None:
     by_name = [h for h in global_search.search(ROBIN, "Sofa", 10) if h["kind"] == "transaction"]
     by_note = [h for h in global_search.search(ROBIN, "den", 10) if h["kind"] == "transaction"]
@@ -367,6 +505,15 @@ async def main() -> None:
     test_upgrade_of_the_setting()
     await test_default_watches()
     test_over_time()
+    test_banks_read_on_other_days()
+    test_bank_not_read_today()
+    test_bill_since_the_bank_was_read()
+    test_imported_card_bills()
+    test_low_from_today()
+    test_own_account_in_portfolio()
+    test_due_today()
+    test_old_periods()
+    test_old_year_is_whole()
     test_search_briefing()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

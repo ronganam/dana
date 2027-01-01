@@ -130,7 +130,9 @@ def submit(user: User, request_id: str, code: str, via: str) -> bool:
 def telegram_reply(user: User, text: str) -> Optional[str]:
     """For a Telegram message: when it is only 4–8 digits and the user has a
     pending code request, submit it and return the reply to send (the
-    message must then not reach the agent); None for any other message."""
+    message must then not reach the agent); None for any other message. With
+    two sign-ins waiting the digits do not say whose they are: neither gets
+    them, and the reply says where to type them."""
     code = (text or "").strip()
     if not CODE_RE.match(code):
         return None
@@ -146,7 +148,11 @@ def telegram_reply(user: User, text: str) -> Optional[str]:
         if recent[0]["status"] == "done":
             return f"Thanks — Dana already has the code for {name}."
         return f"That code came too late: the sign-in to {name} isn't waiting for it any more."
-    request = pending[0]
+    waiting = [r for r in pending if r["id"] in _waiters] or pending[:1]
+    if len(waiting) > 1:
+        names = " and ".join(dict.fromkeys(providers.name_of(r["company"]) for r in waiting))
+        return f"Two sign-ins are waiting for a code ({names}), so Dana can't tell whose this is. Type it on the Money page."
+    request = waiting[0]
     name = providers.name_of(request["company"])
     if submit(user, request["id"], code, "telegram"):
         return f"Thanks, signing in to {name}…"

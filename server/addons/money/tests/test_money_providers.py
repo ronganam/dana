@@ -323,6 +323,22 @@ async def test_bank(client: TestClient) -> None:
         conn.commit()
 
 
+async def test_two_codes() -> None:
+    """Two sign-ins waiting at once: digits sent in Telegram go to neither."""
+    waiting = [{"id": "src-a", "company": "testbank"}, {"id": "src-b", "company": "testinvest"}]
+    asked = [asyncio.create_task(otp.ask(BOB, s, "")) for s in waiting]
+    await until(lambda: len(store.code_requests(BOB, status="pending")) == 2)
+    reply = otp.telegram_reply(BOB, "123456") or ""
+    left = store.code_requests(BOB, status="pending")
+    check("two codes: digits in Telegram answer neither sign-in, the reply names both",
+          len(left) == 2 and "Test Bank" in reply and "Test Invest" in reply, (reply, left))
+    first = next(r for r in left if r["company"] == "testbank")
+    otp.submit(BOB, first["id"], "111111", "web")
+    one = await asked[0]
+    otp.telegram_reply(BOB, "222222")
+    check("two codes: with one left waiting, the digits are its code", (one, await asked[1]) == ("111111", "222222"))
+
+
 # --- 4. Investments and the device key; the meal card -------------------------------------------
 
 async def test_invest_and_meal(client: TestClient) -> None:
@@ -424,6 +440,7 @@ async def main() -> None:
         async with TestClient(TestServer(app)) as client:
             await test_per_user(client)
             await test_bank(client)
+            await test_two_codes()
             await test_invest_and_meal(client)
             await test_gone_and_off(client)
     test_secrets()
