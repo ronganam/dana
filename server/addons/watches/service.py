@@ -1,6 +1,7 @@
 """Creating, changing and describing a user's watches — what the tools and
 the HTTP routes share (docs/watches.md)."""
 
+import copy
 import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -318,6 +319,20 @@ def stop(user: User, event_type: str, field: str, value: str, why: str) -> List[
             out.append(store.update(user, row["id"], status=store.PAUSED, spec={**row["spec"], S.PAUSED_WHY: why})
                        or row)
     return out
+
+
+def zone_renamed(user: User, old: str, new: str) -> int:
+    """``user`` renamed a zone: their watches that wait for it by name follow. Returns how many changed."""
+    n = 0
+    for row in store.list_for(user):
+        sp = copy.deepcopy(row["spec"])
+        for c in (c for t in sp.get("triggers") or [] if t.get("event_type") == "core.signal.location"
+                  for c in t.get("where") or [] if c.get("field") in ("zone", "target")):
+            c["value"] = "|".join(new if S.norm(v) == S.norm(old) else v for v in str(c.get("value") or "").split("|"))
+        if sp != row["spec"]:
+            store.update(user, row["id"], spec=sp)
+            n += 1
+    return n
 
 
 def _may_resume(user: User, row: Mapping[str, Any]) -> None:

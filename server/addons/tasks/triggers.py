@@ -366,6 +366,28 @@ def _due_time(item: Dict[str, Any]) -> Optional[datetime.datetime]:
     return due
 
 
+def zone_renamed(user: User, old: str, new: str) -> int:
+    """``user`` renamed a zone: the tasks they created that wait there, and what was seen there (the refire marks),
+    take the new name. Returns how many tasks."""
+    was, now = old.strip().lower(), new.strip().lower()
+    n = 0
+    with connection() as conn:
+        # scoped: the user's own zone, so only the tasks they created
+        for row in conn.execute("SELECT id, triggers FROM tasks WHERE created_by = ? AND triggers LIKE '%location%'",
+                                (user.id,)).fetchall():
+            trig = _triggers_of(dict(row)) or {}
+            loc = trig.get("location")
+            if isinstance(loc, dict) and str(loc.get("location") or "").strip().lower() == was:
+                loc["location"] = new
+                # scoped: the user's own zone, so only the tasks they created
+                conn.execute("UPDATE tasks SET triggers = ? WHERE id = ? AND created_by = ?",
+                             (json.dumps(trig), row["id"], user.id))
+                n += 1
+        for kind in ("location", "location_arrive", "location_leave") if was != now else ():
+            conn.execute("UPDATE OR REPLACE task_trigger_marks SET key = ? WHERE user_id = ? AND key = ?",
+                         (_event_key(kind, now), user.id, _event_key(kind, was)))
+        conn.commit()
+    return n
 
 
 def _matches(trig: Dict[str, Any], trigger_type: str, action: str, target: str) -> bool:

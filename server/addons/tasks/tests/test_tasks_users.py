@@ -394,7 +394,8 @@ def test_reminders_ring_together(fake_notify, sent: List[Tuple[str, str]]) -> No
 
 
 def test_time_rings_again() -> None:
-    """A time the user set after the last ring rings; the time that rang already does not."""
+    """A time the user set after the last ring rings; the time that rang already does not; a zone renamed keeps its
+    reminders."""
     from core import events
     rang: List[str] = []
     during: List[Any] = []
@@ -430,6 +431,37 @@ def test_time_rings_again() -> None:
     check("a time set while the reminder is being sent stays", check_times(21) == 1 and left() == json.loads(later), str(left()))
     service.delete_task(BOB, tid)
     during.clear()
+
+    # A zone renamed: its reminders follow, and what was seen there counts.
+    place = json.dumps({"location": {"location": "studio", "event": "arrive"}})
+    mine, his = zones.create(ADMIN, "Studio", 40.5, -74.5), zones.create(BOB, "Studio", 40.6, -74.6)
+    a = service.create_task(ADMIN, title="Water the plants", triggers=place)
+    b = service.create_task(BOB, title="Bring the drill", triggers=place)
+
+    async def go(user, action: str, target: str) -> int:
+        with patch.object(core_notify, "notify", fake_notify), \
+                patch.object(phone_push, "send", AsyncMock(return_value=True)), \
+                patch.object(triggers, "_flap_minutes", lambda: 0), patch.object(triggers, "_min_gap_minutes", lambda: 0):
+            n = await triggers.fire(user, "location", action=action, target=target)
+            await asyncio.sleep(0.05)
+        return n
+
+    async def rename() -> None:
+        zones.update(ADMIN, mine.id, {"name": "Atelier"})
+        await events.drain()
+
+    run(go(ADMIN, "arrive", "Studio"))
+    run(go(ADMIN, "leave", "Studio"))
+    run(rename())
+    rang.clear()
+    run(go(ADMIN, "arrive", "Atelier"))
+    check("a zone renamed: arriving there still rings", len(rang) == 1 and "Water the plants" in rang[0], str(rang))
+    check("… and another user's zone of that name keeps its own reminders",
+          json.loads(service.get_task(BOB, b)["triggers"])["location"]["location"] == "studio")
+    service.delete_task(ADMIN, a)
+    service.delete_task(BOB, b)
+    zones.delete(ADMIN, mine.id)
+    zones.delete(BOB, his.id)
 
 
 # --- 4b. The tools: lookups by title, partial updates, bounded lists ---------------------------

@@ -55,7 +55,7 @@ sys.path.insert(0, str(testenv.SERVER))
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from core import approval_text, clock, db, events, llm, notify, runs, session_runner, speak_choices, speak_store, undo, users, wake
+from core import approval_text, clock, db, events, llm, notify, runs, session_runner, speak_choices, speak_store, undo, users, wake, zones
 from core.text import carries_untrusted
 
 db.migrate()
@@ -647,6 +647,25 @@ async def test_repeating_skip() -> None:
           got == [True, False, True, True], got)
     got = await reminded("weekly", [0, 7, 14], [day + dt.timedelta(days=4)])
     check("every week: what fired since the last time skips the next one only", got == [True, False, True], got)
+
+
+async def test_zone_renamed() -> None:
+    clear(BOB)
+    clear(ADMIN)
+    zone = zones.create(BOB, "Studio", 40.1, -74.1)
+    where = [{"field": "zone", "op": "in", "value": "home|studio"}, {"field": "action", "op": "eq", "value": "arrive"}]
+    specs = watch_spec([{"id": "s", "kind": "event", "event_type": "core.signal.location", "where": where}], repeat="each")
+    mine, other = await make(BOB, specs), await make(ADMIN, specs)
+    zones.update(BOB, zone.id, {"name": "Atelier"})
+    await events.drain()
+    await emit(BOB, "core.signal.location", zone="Atelier", action="arrive", target="atelier", source="phone")
+    check("a zone renamed: a watch on it still fires", len(fires(BOB, mine["id"])) == 1,
+          store.get(BOB, mine["id"])["spec"]["triggers"])
+    check("… another user's watch is as it was",
+          store.get(ADMIN, other["id"])["spec"]["triggers"][0]["where"][0]["value"] == "home|studio")
+    zones.delete(BOB, zone.id)
+    clear(BOB)
+    clear(ADMIN)
 
 
 # --- 4. The same message again; the old evidence keys ----------------------------------------
@@ -1867,6 +1886,7 @@ async def main() -> None:
     await test_due_together()
     await test_task_over()
     await test_repeating_skip()
+    await test_zone_renamed()
     await test_repeat_and_migration()
     await test_compiler()
     await test_actions()
