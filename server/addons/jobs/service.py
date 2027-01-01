@@ -71,7 +71,8 @@ def get(user: User, job_id: Any) -> Dict[str, Any]:
 
 
 def find(user: User, ref: Any) -> Dict[str, Any]:
-    """A job by id or title (exact, else the only active one whose title contains it).
+    """A job by id or title (exact, else one whose title contains it), the active one before closed ones; of closed
+    ones with exactly that title, the last closed.
 
     Raises:
         JobError: none, or several match.
@@ -84,11 +85,9 @@ def find(user: User, ref: Any) -> Dict[str, Any]:
     jobs = store.list_for(user)
     low = text.casefold()
     exact = [j for j in jobs if j["title"].casefold() == low]
-    if exact:
-        return exact[0]
-    near = [j for j in jobs if low in j["title"].casefold()]
+    near = exact or [j for j in jobs if low in j["title"].casefold()]
     active = [j for j in near if j["status"] == store.ACTIVE]
-    pick = active if active else near
+    pick = active or exact[:1] or near
     if len(pick) == 1:
         return pick[0]
     if not pick:

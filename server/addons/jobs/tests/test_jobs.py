@@ -623,6 +623,24 @@ async def test_restart() -> None:
     service.close(ROBIN, job["id"], store.DONE, "Paid")
 
 
+def test_find() -> None:
+    old = fresh(title="Car test", goal="The yearly test.")
+    service.close(ROBIN, old["id"], store.DONE, "Passed")
+    check("a title only a closed job has: that one", service.find(ROBIN, "car test")["id"] == old["id"])
+    new = fresh(title="Car test", goal="The yearly test.")
+    store.update(ROBIN, old["id"], closed_at=store.utc(clock.now() + dt.timedelta(minutes=5)))  # changed last
+    check("one title, one closed and one active job: the active one", service.find(ROBIN, "Car test")["id"] == new["id"])
+    newer = fresh(title="Car test", goal="The other car.")
+    try:
+        service.find(ROBIN, "Car test")
+        said = ""
+    except service.JobError as e:
+        said = str(e)
+    check("two active jobs of one title: asked for the id", str(new["id"]) in said and str(newer["id"]) in said, said)
+    for j in (new, newer):
+        service.close(ROBIN, j["id"], store.STOPPED, "test over")
+
+
 # --- Waits ----------------------------------------------------------------------------------------------
 
 def car_spec(**kw: Any) -> str:
@@ -1184,6 +1202,7 @@ async def main() -> None:
                      test_waits_paused):
             await test()
             await idle()
+        test_find()
 
 
 asyncio.run(main())
