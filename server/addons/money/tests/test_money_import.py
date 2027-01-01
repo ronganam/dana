@@ -368,6 +368,38 @@ def test_import_then_sync() -> None:
         conn.execute("DELETE FROM money_accounts WHERE id = ?", (bank,))
 
 
+def test_import_over_a_pending_foreign_charge() -> None:
+    """Pending at 10 dollars, imported from a file at 37.00, then settled at 37.00: one charge."""
+    card = synced_account(ROBIN, moneyfakes.CARD, "card", "8801")
+    with store.db() as conn:
+        source = dict(conn.execute("SELECT s.* FROM money_sources s JOIN money_accounts a ON a.source_id = s.id "
+                                   "WHERE a.id = ?", (card,)).fetchone())
+
+    def pull(status: str, amount: float, identifier: Any) -> Dict[str, List[str]]:
+        return ingest.apply(ROBIN, source, [{"accountNumber": "8801", "balance": -1.0, "txns": [
+            {"type": "normal", "identifier": identifier, "date": "2026-11-05", "processedDate": "2026-11-05",
+             "originalAmount": -10, "originalCurrency": "GBP", "chargedAmount": amount, "description": "Music Example",
+             "status": status, "memo": ""}]}])
+
+    pull("pending", -10, None)
+    with store.db() as conn:
+        conn.execute("UPDATE money_transactions SET note = 'asked Gal' WHERE account_id = ?", (card,))
+    with patch.object(imports.after_sync, "run", new=_nothing):
+        asyncio.run(imports.run(ROBIN, b"Date,Description,Amount\n11/05/2026,Music Example,-37.00\n11/20/2026,Tea,-2.00\n",
+                                account_id=card))
+    with store.db() as conn:
+        conn.execute("UPDATE money_transactions SET note = 'for work', one_off = 1 WHERE account_id = ? AND amount = -3700",
+                     (card,))
+    pull("completed", -37, "901")
+    got = [(r["description"], r["amount"], r["ext_key"], r["note"], r["one_off"]) for r in rows_of(ROBIN, card)
+           if r["description"] != "Tea"]
+    check("a pending foreign charge a file brought too is one charge once it settles, with both notes",
+          got == [("Music Example", -3700, "sc:901:0", "asked Gal · for work", 1)], got)
+    with store.db() as conn:
+        conn.execute("DELETE FROM money_sources WHERE id = ?", (source["id"],))
+        conn.execute("DELETE FROM money_accounts WHERE id = ?", (card,))
+
+
 async def _nothing(*args: Any) -> None:
     pass
 
@@ -590,6 +622,7 @@ async def main() -> None:
 
 
 test_import_then_sync()
+test_import_over_a_pending_foreign_charge()
 asyncio.run(main())
 
 passed = sum(1 for _, ok in results if ok)

@@ -23,11 +23,14 @@ the API are in test_money_providers.py.
 
 import asyncio
 import datetime
+import itertools
 import json
 import os
+import random
 import sys
 import uuid
-from typing import Any, Dict, List, Tuple
+from collections import Counter
+from typing import Any, Dict, Iterable, List, Tuple
 from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
@@ -394,6 +397,16 @@ def test_alike() -> None:
     check("alike: a new charge after the first settled is new, and the first keeps its note",
           notes(got) == {M8: M8, E6: None} and out["new"] == [got[(E6, -800)]["id"]], (notes(got), out))
 
+    for name, second, want, new in (
+            ("18:00 and 08:00 pending", [ride(E6), ride(M8)], {M8: M8, E6: None}, 1),
+            ("08:00 settled, 18:00 pending", [ride(M8, 811), ride(E6)], {M8: M8, E6: None}, 1),
+            ("only 18:00 pending", [ride(E6)], {E6: None}, 1)):
+        got, ids, out = case([ride(M8)], second)
+        _got, _ids, again = case([ride(M8)], second, second)
+        check(f"alike: a second ride that day takes nobody's place ({name})",
+              notes(got) == want and len(out["new"]) == new and not again["new"] and not again["changed"],
+              (notes(got), out, again))
+
     def twins(*second: Dict[str, Any]) -> Any:
         number = str(next(numbers))
         pull = lambda t: apply(BOB, BOB_CAL, [{"accountNumber": number, "balance": -1.0, "txns": t}])  # noqa: E731
@@ -412,6 +425,77 @@ def test_alike() -> None:
     got, ids, out = case([ride(DAY)], [ride(DAY2, 810)])
     check("alike: the only charge that fits takes the note, a day later too",
           notes(got) == {DAY2: DAY} and out["changed"] == list(ids.values()), (notes(got), out))
+
+
+def test_any_pull(seeds: Iterable[int] = (6, 21, 22, 26, 31, 61)) -> None:
+    """Made-up charges of one merchant and amount, pulled over and over as they settle, in any order: each is
+    stored once at its amount, the same pull again changes nothing, a note stays off the charge beside its own."""
+    bank = sources.add(BOB, "samplebank", {"userCode": "BB12345", "password": "pw-bank-bob"})
+    wrong: Dict[str, List[Any]] = {"stored": [], "again": [], "note": []}
+    for seed in seeds:
+        rnd = random.Random(seed)
+        source, number = (BOB_CAL, f"{7000 + seed}") if rnd.random() < 0.7 else (bank, f"12-777-{seed:05d}")
+        timed, drops = rnd.random() < 0.6, rnd.random() < 0.25
+        charges = []
+        for n, minute in enumerate(rnd.sample(range(0, 3 * 24 * 60), rnd.randint(2, 4))):
+            at = datetime.datetime(2026, 11, 9, 22, tzinfo=datetime.timezone.utc)
+            minute += minute % (24 * 60) == 0  # local midnight is how a site says it has no time
+            at += datetime.timedelta(minutes=minute) if timed else datetime.timedelta(days=rnd.choice((0, 0, 1)))
+            kind = rnd.choice(("plain", "plain", "refund", "foreign", "payments")) if source is BOB_CAL else "plain"
+            charges.append({"n": n, "at": at.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "kind": kind, "seen": rnd.randint(0, 3),
+                            "settles": rnd.randint(1, 7)})
+
+        def txn(c: Dict[str, Any], step: int) -> Dict[str, Any]:
+            done, kind = step >= c["settles"], c["kind"]
+            amount = {"refund": 8, "foreign": -29.6, "payments": -4}.get(kind, -8) if done else -8
+            t = cal_txn(f"{number}{c['n']}" if done and source is BOB_CAL else None, c["at"],
+                        "2026-12-14T22:00:00.000Z" if done else c["at"], amount, "CITY RIDES", original=8 if kind == "refund" else -8,
+                        currency="$" if kind == "foreign" else "₪", status="completed" if done else "pending",
+                        installments={"number": 1, "total": 2} if kind == "payments" else None)
+            return {**t, "charge": c["n"]}
+
+        aid, alike = "", {c["n"]: {c["n"]} for c in charges}
+        last: Dict[int, Dict[str, Any]] = {}  # the charges of this pull, and every settled one seen
+        settled: Counter = Counter()
+
+        def face(n: int) -> str:  # what the site says of a charge: not which one of ours it is
+            return json.dumps({k: v for k, v in last[n].items() if k != "charge"}, sort_keys=True)
+
+        for step in range(8):
+            shown = {c["n"]: txn(c, step) for c in charges if step >= c["seen"] and not (drops and rnd.random() < 0.25)}
+            last = {**{n: t for n, t in last.items() if t["status"] == "completed"}, **shown}
+            pulled = rnd.sample(list(shown.values()), len(shown))
+            accounts = [{"accountNumber": number, "balance": -1.0, "txns": pulled}]
+            apply(BOB, source, accounts)
+            aid = aid or account(BOB, number)["id"]
+            stored = rows(BOB, aid)
+            of = lambda r: json.loads(r["raw"])["charge"]  # noqa: E731
+            # Once each: of charges the site says the very same of, as many as it has shown side by side.
+            want = Counter((face(n), round(t["chargedAmount"] * 100), t["status"]) for n, t in shown.items())
+            settled |= Counter({k: count for k, count in want.items() if k[2] == "completed"})
+            got = Counter((face(of(r)) if of(r) in last else "gone", r["amount"], r["status"]) for r in stored)
+            if got != want | settled:
+                wrong["stored"].append((seed, step, sorted((of(r), r["amount"], r["status"]) for r in stored)))
+            again = apply(BOB, source, accounts)
+            if again["new"] or again["changed"] or rows(BOB, aid) != stored:
+                wrong["again"].append((seed, step))
+
+            for a, b in itertools.combinations(last, 2):  # the site says the same of both: nobody can tell which is which
+                if face(a) == face(b):
+                    alike[a] |= alike[b]
+                    alike.update(dict.fromkeys(alike[a], alike[a]))
+            for r in stored:
+                mine, said = of(r), r["note"]
+                # With rows missing from a pull the one charge left may take a note: documented, not checked here.
+                if said and not drops and mine in shown and int(said) in shown and int(said) not in alike[mine]:
+                    wrong["note"].append((seed, step, said, mine))
+            with get_db_connection() as conn:  # what the user says of each new charge: which one it is
+                conn.executemany("UPDATE money_transactions SET note = ? WHERE id = ? AND note IS NULL",
+                                 [(str(of(r)), r["id"]) for r in stored if r["status"] == "pending"])
+                conn.commit()
+    check("any pull: each charge the site reports is stored once, at its amount", not wrong["stored"], wrong["stored"][:3])
+    check("any pull: the same one again changes nothing", not wrong["again"], wrong["again"][:5])
+    check("any pull: no note on a charge shown beside the one it is of", not wrong["note"], wrong["note"][:5])
 
 
 # --- 3. Scrub, merchant keys, rules at ingest, per user --------------------------------------------
@@ -666,6 +750,7 @@ async def main() -> None:
     test_settled()
     with users.acting_as(BOB):
         test_alike()
+        test_any_pull()
     test_scrub_and_rules()
     test_categories()
     await test_rules_and_undo()
