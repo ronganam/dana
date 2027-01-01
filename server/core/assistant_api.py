@@ -509,7 +509,8 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
     ``action``: approve | deny | extend_iterations | decline_iterations | select
     | cancel (aliases: stop, interrupt — returns JSON, not a stream). ``tool_call_id``: what the user
     answered (the prompt's own id: a step limit has one too), optional for clients built before. 409 ``answered``
-    when another one waits by now (the card on the screen was an old one), or one this action does not answer.
+    when it no longer waits (answered elsewhere, or the card on the screen was an old one), or this action does not
+    answer it.
     """
     request_user(request)
     try:
@@ -529,15 +530,14 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
         if action not in ("approve", "deny", "extend_iterations", "decline_iterations", "select"):
             return web.json_response({"error": "Action must be 'approve', 'deny', 'extend_iterations', 'decline_iterations', 'select', 'cancel', 'stop', or 'interrupt'"}, status=400)
 
-        pending = get_pending(user.id, session_id)
-        if pending is None:
-            return web.json_response({"error": "No pending actions found or expired"}, status=400)
-
         answered = str(data.get("tool_call_id") or "")
         try:
             refuse_other(user, session_id, action, answered)
         except PromptChanged as changed:
             return _gone_response(changed)
+        pending = get_pending(user.id, session_id)
+        if pending is None:
+            return web.json_response({"error": "No pending actions found or expired"}, status=400)
 
         device = data.get("device") or ""
         by_app = connector_scope.asking_app(session_id, pending) is not None

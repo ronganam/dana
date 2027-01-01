@@ -192,7 +192,11 @@ def _thinking_for(messages: List[Dict[str, Any]], tools_key: Tuple[str, ...]) ->
     return out
 
 
-UNANSWERED_CALL = "Not done: this call never ran (the turn stopped before it). Do it again only if it is still needed."
+# A call with no result: cut off while it ran, or by a crash. Nobody knows whether it was done.
+UNANSWERED_CALL = ("Error: the turn stopped before this call had a result, so it may or may not have been done. "
+                   "Check before doing it again.")
+# A call the stopped turn had not come to yet.
+NOT_RUN = "Not done: this call never ran (the turn stopped before it). Do it again only if it is still needed."
 
 NOT_RUN_DENIED = ("Not done: the user denied another call made together with this one, so it never ran. "
                   "Ask for it again only if it is still wanted.")
@@ -245,9 +249,15 @@ def paired(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def unanswered(calls: List[Any], content: str) -> List[Dict[str, Any]]:
+    """Each of ``calls`` answered with ``content`` in place of a result."""
+    return [{"role": "tool", "tool_call_id": _call_id(tc), "name": _call_name(tc), "content": content}
+            for tc in calls if _call_id(tc)]
+
+
 def finished(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """What of a stopped turn's new ``entries`` is stored: everything but the calls that have no result
-    (they never ran, or were cut off), so the next turn knows what was already done."""
+    (reads that were cut off), so the next turn knows what was already done."""
     done = {m.get("tool_call_id") for m in entries if m.get("role") == "tool"}
     out = []
     for m in entries:
@@ -517,8 +527,7 @@ class AgentOrchestrator:
         results = [{"role": "tool", "tool_call_id": tool_call_id, "name": tool_name,
                     "content": content if content.startswith("Error") else for_model(tool_name, content)}]
         if tool_result_str.startswith("Error: User denied"):
-            results += [{"role": "tool", "tool_call_id": _call_id(tc), "name": _call_name(tc), "content": NOT_RUN_DENIED}
-                        for tc in rest if not isinstance(tc, str) and _call_id(tc)]
+            results += unanswered([tc for tc in rest if not isinstance(tc, str)], NOT_RUN_DENIED)
             rest = []
         return results, rest
 
@@ -963,10 +972,17 @@ class AgentOrchestrator:
                     for tc_id, tool_name, tool_args in batch:
                         emit({"type": "tool_start", "id": tc_id, "name": tool_name,
                               "args": tool_args, "iteration": iteration})
-                    results = await asyncio.gather(*(
-                        self._execute_tool(tc_id, tool_name, tool_args)
-                        for tc_id, tool_name, tool_args in batch
-                    ))
+                    try:
+                        results = await asyncio.gather(*(
+                            self._execute_tool(tc_id, tool_name, tool_args)
+                            for tc_id, tool_name, tool_args in batch
+                        ))
+                    except asyncio.CancelledError:  # Stop: what may have been done is kept with the turn
+                        started, later = tool_calls_to_process[:len(batch)], tool_calls_to_process[len(batch):]
+                        new_entries += unanswered([tc for tc in started if registry.is_write_tool(_call_name(tc))
+                                                   or registry.acts_outside(_call_name(tc))], UNANSWERED_CALL)
+                        new_entries += unanswered(later, NOT_RUN)
+                        raise
                     for tool_message in results:
                         messages.append(tool_message)
                         new_entries.append(tool_message)

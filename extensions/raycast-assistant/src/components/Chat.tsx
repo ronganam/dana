@@ -117,7 +117,11 @@ export function Chat({ sessionId: fixedSessionId, title, initialPrompt }: ChatPr
 
   /** Pipe a stream into the live turn until the closing `state` frame. */
   const stream = useCallback(
-    async (run: LiveRun, start: (opts: api.StreamOptions) => Promise<void>, onBusy?: () => void): Promise<void> => {
+    async (
+      run: LiveRun,
+      start: (opts: api.StreamOptions) => Promise<void>,
+      onBusy?: (refused: api.ApiError) => void,
+    ): Promise<void> => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -147,7 +151,7 @@ export function Chat({ sessionId: fixedSessionId, title, initialPrompt }: ChatPr
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof api.ApiError && error.status === 409 && onBusy) {
-          onBusy();
+          onBusy(error);
           return;
         }
         const failed = liveRef.current;
@@ -253,9 +257,14 @@ export function Chat({ sessionId: fixedSessionId, title, initialPrompt }: ChatPr
       void stream(
         run,
         (opts) => api.resume(sessionRef.current, action, callId, opts),
-        async () => {
-          // Answered on another device meanwhile (or still busy): show what is there now.
-          await showToast({ style: Toast.Style.Failure, title: "That was already answered" });
+        async (refused) => {
+          // Answered on another device meanwhile, or refused for now: say why and show what is there.
+          const why = refused.body?.message ?? refused.body?.error;
+          await showToast({
+            style: Toast.Style.Failure,
+            title: refused.body?.error === "answered" ? "That was already answered" : "Your answer wasn't taken",
+            message: typeof why === "string" && why !== "answered" ? why : undefined,
+          });
           const state = await api.getSession(sessionRef.current);
           if (state) applyState(state, { follow: true });
         },

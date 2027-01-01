@@ -59,11 +59,11 @@ A refused undo returns `500 {"ok": false, "error": "Undo failed: It was changed 
 
 Every prompt has an id: the tool call that asks, or `steps_…` for a step limit. It is the `id` of `approval_required`, `selection_required` and `iterations_exceeded`, and `pending_approval.tool_call_id` in the state. `POST /api/assistant/approve {session_id, action, tool_call_id?, …}` names it, whatever the action (`approve`, `deny`, `select`, `extend_iterations`, `decline_iterations`); `cancel` stops the run and names nothing.
 
-- **Something else waits by now** (`session_runner.refuse_other`): 409 `{"error": "answered", "message", "detail"}`. Nothing runs and what waits still waits; the client shows the sentence and reads the chat again.
+- **It no longer waits** (answered on another device, or something else waits by now; `session_runner.refuse_other`): 409 `{"error": "answered", "message", "detail"}`. Nothing runs and what waits still waits; the client shows the sentence and reads the chat again.
 - **The action must fit the prompt** even without an id: an approve never answers a choice, nor more steps an approval. The same 409.
-- **Without an id** (clients built before) the answer goes to whatever of its kind waits. Every client here sends the id of the card that was pressed.
+- **Without an id** (clients built before) the answer goes to whatever of its kind waits; 400 when nothing does. Every client here sends the id of the card that was pressed.
 - **Only the call that waits has a card**: `toolCall.requiresApproval` is true for the pending call alone. Calls made together wait their turn; denying one answers those after it too ("not run"), and the model decides again.
-- **What ran is kept**: a tool's result is stored as soon as it ran, so a run stopped or broken afterwards (Stop, an error) still knows the message was sent and does not offer it again.
+- **What ran is kept**: a tool's result is stored with the turn even when it is stopped or breaks (Stop, an error), so the next turn knows the message was sent and does not offer it again. A change cut off while it ran, or a call left without a result by a crash, is told as "may or may not have been done" (`agent.UNANSWERED_CALL`), a call the turn had not come to as never run (`agent.NOT_RUN`).
 
 ## The approval card
 

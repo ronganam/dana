@@ -20,7 +20,8 @@ import traceback
 import json
 import uuid
 from typing import Any, Callable, Dict, Iterator, List, Optional
-from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, finished, limit_tool_output
+from core.agent import (NOT_RUN, UNANSWERED_CALL, UNTRUSTED_CONTEXT, AgentOrchestrator, finished, limit_tool_output,
+                        unanswered)
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
 from core import action_log, aloud, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage, user_locale
@@ -361,10 +362,6 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
         raise e
 
 
-INTERRUPTED = ("Error: the run was stopped while this was running, so it may or may not have been done. "
-               "Check before doing it again.")
-
-
 async def resume_agent_background(user: User, session_id: str, action: str, device: str = "", purpose: str = "chat"):
     entries: List[Dict[str, Any]] = []  # the turn's messages until they are stored
     try:
@@ -404,7 +401,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                     tool_result_str = str(tool_result)
                     ok = True
                 except asyncio.CancelledError as e:  # Stop while it runs: recorded below, then the run ends
-                    stopped, tool_result_str, ok = e, INTERRUPTED, False
+                    stopped, tool_result_str, ok = e, UNANSWERED_CALL, False
                 except registry.ToolNotAvailable as e:
                     # Checked again at resume: the addon was disconnected
                     # since the card was shown. The model gets the same refusal
@@ -421,8 +418,8 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                 tool_result_str = "Error: User denied/cancelled this action. Do not attempt this action again."
                 ok = False
         # Stored now, not with the reply: a run stopped from here on did this.
-        append_history(user.id, session_id, AgentOrchestrator.answered(
-            pending["pending_tool_calls"], tool_call_id, tool_name, tool_result_str)[0], device)
+        results, later = AgentOrchestrator.answered(pending["pending_tool_calls"], tool_call_id, tool_name, tool_result_str)
+        append_history(user.id, session_id, results + (unanswered(later, NOT_RUN) if stopped else []), device)
         add_undos(undos)
         if app_id:  # the run's prompt in the app's record: approved (a send counts) or denied
             connector_policy.answered_in_run(user, app_id, tool_name,
