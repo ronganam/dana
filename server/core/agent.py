@@ -249,6 +249,11 @@ def paired(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def may_change(tool_name: str) -> bool:
+    """A call cut off while it ran may have changed something, here or outside Dana."""
+    return registry.is_write_tool(tool_name) or registry.acts_outside(tool_name)
+
+
 def unanswered(calls: List[Any], content: str) -> List[Dict[str, Any]]:
     """Each of ``calls`` answered with ``content`` in place of a result."""
     return [{"role": "tool", "tool_call_id": _call_id(tc), "name": _call_name(tc), "content": content}
@@ -979,8 +984,7 @@ class AgentOrchestrator:
                         ))
                     except asyncio.CancelledError:  # Stop: what may have been done is kept with the turn
                         started, later = tool_calls_to_process[:len(batch)], tool_calls_to_process[len(batch):]
-                        new_entries += unanswered([tc for tc in started if registry.is_write_tool(_call_name(tc))
-                                                   or registry.acts_outside(_call_name(tc))], UNANSWERED_CALL)
+                        new_entries += unanswered([tc for tc in started if may_change(_call_name(tc))], UNANSWERED_CALL)
                         new_entries += unanswered(later, NOT_RUN)
                         raise
                     for tool_message in results:

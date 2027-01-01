@@ -355,7 +355,8 @@ async def test_old_card(client: TestClient) -> None:
         check(f"approve={approve} on the old card: the payment still waits, and the model is told so",
               t.status == agent.NEEDS_APPROVAL and [b.get("ref") for _, b in FAKE.acts] == ["e1"] and t.pending["id"] in out,
               (FAKE.acts, out))
-    await tool(ADMIN, "browser_continue", task_id=t.id, approve=False, step=t.pending["id"])
+    out = await tool(ADMIN, "browser_continue", task_id=t.id, approve=False, step=t.pending["id"], note="the cheap one")
+    check("a note sent with an answer is said not to have been given", out.startswith("The note was not given"), out)
     check("the later step is refused by its own id", t.status == agent.DONE
           and [b.get("ref") for _, b in FAKE.acts] == ["e1"], t.steps)
 

@@ -74,11 +74,12 @@ task_titles.get_fitting_emoji_ai = _emoji
 task_titles.get_fitting_group_ai = _group
 
 HA_CALLS = []
-HA_RESULT = {"text": "Done: called cover.open_cover on 'cover.gate'."}
+HA_RESULT = {"text": "Done: called cover.open_cover on 'cover.gate'.", "delay": 0.0}
 
 
 async def fake_call_ha_service(conn, domain: str, service: str, entity_id: str, service_data=None) -> str:
     HA_CALLS.append({"domain": domain, "service": service, "entity_id": entity_id})
+    await asyncio.sleep(HA_RESULT["delay"])
     return HA_RESULT["text"]
 
 
@@ -605,6 +606,19 @@ async def test_shortcuts(client):
     check("shortcuts: GET /api/shortcuts lists phrase, words, uses, active",
           item["active"] and item["times_used"] == 1 and item["last_used"] and "cover.gate" in item["does"]
           and listing["enabled"] is True, json.dumps(item, ensure_ascii=False))
+
+    # Stop after the gate was told to open, before it answered.
+    HA_RESULT["delay"], n_ha = 10.0, len(HA_CALLS)
+    going = asyncio.ensure_future(send(client, "main", "פתחי את השער", device="phone"))
+    while len(HA_CALLS) == n_ha:
+        await asyncio.sleep(0.02)
+    await client.post("/api/assistant/approve", json={"session_id": "main", "action": "cancel"})
+    await going
+    HA_RESULT["delay"] = 0.0
+    fake.load(answer("Let me check."))
+    await send(client, "main", "go on", device="phone")
+    told = [m["content"] for m in fake.calls[-1]["messages"] if m["role"] == "tool"][-1]
+    check("shortcuts: stopped while it ran, the next turn is told it may have been done", "may or may not" in told, told)
 
     # A different outcome resets.
     other = {"domain": "cover", "service": "close_cover", "entity_id": "cover.gate"}
