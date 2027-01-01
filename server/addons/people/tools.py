@@ -167,8 +167,12 @@ def _changes_who(user: User, args: Dict[str, Any]) -> bool:
     return any(args.get(k) not in (None, "") for k in ("add_phone", "add_alias", "rename_to"))
 
 
-def _whom(user: User, person: str) -> Tuple[Optional[str], List[sqlite3.Row]]:
-    """(the one person ``person`` says, []), or (None, who it may mean: several with that name, or names much like it)."""
+def _whom(user: User, person: str, new: bool = False) -> Tuple[Optional[str], List[sqlite3.Row]]:
+    """(the one person ``person`` says, []), or (None, who it may mean: several with that name, or names much like it).
+    ``new``: somebody else with that name, so nobody; an id or a number somebody has is still them."""
+    if new:
+        somebody = store.known(user, person)
+        return (somebody["id"] if somebody else None), []
     found = store.matching(user, person)
     return (found[0]["id"], []) if len(found) == 1 else (None, found or store.near(user, person))
 
@@ -185,9 +189,7 @@ def _pin_person(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     Raises:
         ValueError: the name may mean somebody the user has, and not surely one of them.
     """
-    if args.get("new"):
-        return args
-    pid, found = _whom(user, str(args.get("person") or ""))
+    pid, found = _whom(user, str(args.get("person") or ""), bool(args.get("new")))
     if found:
         raise ValueError("That name may mean somebody already in People. Find them with list_people and pass the id, "
                          "or pass new=true for somebody else.")
@@ -227,10 +229,10 @@ async def update_person(conn: Connection, person: str, relation: Optional[str] =
         add_phone: Another phone number for them.
         pinned: Pin (true) or unpin (false) them in the People list and the home-screen widget.
         rename_to: A new display name (the old one stays as an alias).
-        new: True only when they are somebody new although a person with that name or one like it is known.
+        new: True only when they are somebody new although a person with that name or one like it is known; pass their name, not an id.
     """
     user = conn.user
-    pid, found = (None, []) if new else _whom(user, person)
+    pid, found = _whom(user, person, new)
     if found:
         return _which(person, found) + ("" if rename_to else " If it is somebody else, pass new=true.")
     try:

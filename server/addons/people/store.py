@@ -394,19 +394,29 @@ def find_by_phone(user: Optional[User], phone: str) -> Optional[str]:
         return found[0]["person_id"] if len(found) == 1 else None
 
 
+def known(user: Optional[User], query: str) -> Optional[sqlite3.Row]:
+    """``user``'s person with this id or phone number (however it is written: "050-111-2233"); None for a name."""
+    q = (query or "").strip()
+    with connection() as conn:
+        found = row(conn, user, q) if q else None
+        if found is None and (looks_like_number(q) or re.search(r"\d{5}", q)):
+            pid = find_by_phone(user, q)
+            found = row(conn, user, pid) if pid else None
+    return found
+
+
 def matching(user: Optional[User], query: str) -> List[sqlite3.Row]:
-    """``user``'s people ``query`` says exactly: the one with this id or phone number; else everyone with this name (a
-    Hebrew and an English spelling are one name); else everyone with it as a whole word of theirs ("Noa")."""
+    """``user``'s people ``query`` says exactly: the one with this id or phone number (:func:`known`); else everyone with
+    this name; else everyone with it as a whole word of theirs ("Noa"). Of a Hebrew name, the letter-by-letter English
+    spelling (:func:`translit`) counts too, the usual one ("Noa") only as an alias. By name, a hidden person counts only
+    when nobody visible has it."""
     q = (query or "").strip()
     if not q:
         return []
+    found = known(user, q)
+    if found is not None:
+        return [found]
     with connection() as conn:
-        found = row(conn, user, q)
-        if found is None and re.search(r"\d{5}", q):
-            pid = find_by_phone(user, q)
-            found = row(conn, user, pid) if pid else None
-        if found is not None:
-            return [found]
         everyone = rows(conn, user)
     qn = norm_name(q)
     if not qn:
@@ -414,7 +424,8 @@ def matching(user: Optional[User], query: str) -> List[sqlite3.Row]:
     qt = norm_name(translit(q))
     exact = [r for r in everyone if qn in names_of(r) or qt in names_of(r)
              or not HEBREW.search(q) and qn in [norm_name(translit(n)) for n in names_of(r)]]
-    return exact or [r for r in everyone if any(f" {qn} " in f" {k} " for k in names_of(r))]
+    named = exact or [r for r in everyone if any(f" {qn} " in f" {k} " for k in names_of(r))]
+    return [r for r in named if not r["hidden"]] or named
 
 
 def only(user: Optional[User], query: str) -> Optional[str]:

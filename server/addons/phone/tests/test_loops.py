@@ -304,6 +304,10 @@ def test_whose_loop() -> None:
     check("party: a first name one person has is them", parties.party(ANN, "Shir").person_id == levi["id"])
     people_store.create_person(ANN, "Shir Kaplan")
     check("party: one two people have is nobody", parties.party(ANN, "Shir").person_id == "")
+    hidden, seen = (people_store.create_person(ANN, "Maya Cohen")["id"] for _ in range(2))
+    people_store.update_person(ANN, hidden, {"hidden": True})
+    check("party: a hidden person of the same name does not hide the visible one",
+          parties.party(ANN, "Maya Cohen").person_id == seen)
 
     other = people_store.create_person(ANN, "Shirley L", phones=["+972500000032"])
     moved = owes(parties.party(ANN, "Shirley L"), "merged")

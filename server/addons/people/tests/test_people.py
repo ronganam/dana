@@ -471,6 +471,26 @@ async def main():
           and shalev in out and person(lev)["relation"] == "cousin" and person(shalev)["relation"] == "", out)
     out = await registry.execute(OWNER, "link_task_to_person", {"task_id": "t-mom", "person": "Noam Levi"})
     check("link_task_to_person: nobody near is linked", out.startswith("Error:") and lev in out, out)
+    twins = [people_store.create_person(OWNER, "Maya Cohen")["id"] for _ in range(2)]
+    out = await update(person="Maya Cohen", relation="friend")
+    check("update_person: two visible people of one name are asked about", out.startswith("Error:") and all(t in out for t in twins), out)
+    people_store.update_person(OWNER, twins[0], {"hidden": True})
+    out = await update(person="Maya Cohen", relation="friend")
+    check("update_person: a hidden person of the same name does not stand in the way", person(twins[1])["relation"] == "friend"
+          and person(twins[0])["relation"] == "", out)
+    check("… and is still found by id", people_store.only(OWNER, twins[0]) == twins[0])
+    people_store.update_person(OWNER, twins[1], {"hidden": True, "add_phone": "0501112233"})
+    check("… and by name when nobody visible has it", len(people_store.matching(OWNER, "Maya Cohen")) == 2)
+    check("a number is one however it is written", [people_store.only(OWNER, n) for n in
+          ("0501112233", "050-111-2233", "050 111 2233", "+972 50-111-2233")] == [twins[1]] * 4)
+    with get_db_connection() as conn:
+        count = len(people_store.rows(conn, OWNER))
+    for who in (twins[1], "0501112233", "050-111-2233"):
+        out = await update(person=who, relation="neighbour", new=True)
+        with get_db_connection() as conn:
+            after = len(people_store.rows(conn, OWNER))
+        check(f"update_person: new with somebody's {'id' if who == twins[1] else 'number ' + who} changes them and makes nobody",
+              out.startswith("Updated Maya Cohen") and after == count, out)
     heb = people_store.create_person(OWNER, "דן רון")["id"]
     check("update_person: a Hebrew name by its English letters", people_store.only(OWNER, "dn rvn") == heb
           or people_store.only(OWNER, people_values.translit("דן רון")) == heb)
