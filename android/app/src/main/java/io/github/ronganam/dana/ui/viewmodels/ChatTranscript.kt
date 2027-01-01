@@ -129,17 +129,6 @@ internal class ChatTranscript(
     /** The newest card still asking for approval. */
     fun lastApprovalCard(): ToolCallEntry? = _messages.value.lastOrNull { it.toolCall?.requiresApproval == true }?.toolCall
 
-    fun toggleCollapse(messageId: String) {
-        val current = _messages.value.toMutableList()
-        val idx = current.indexOfFirst { it.id == messageId }
-        if (idx < 0) return
-        val msg = current[idx]
-        val tc = msg.toolCall ?: return
-        current[idx] = msg.copy(toolCall = tc.copy(isCollapsed = !tc.isCollapsed))
-        _messages.value = current
-        persist(current)
-    }
-
     fun anyToolBusy(): Boolean =
         _messages.value.any { it.toolCall?.let { tc -> tc.isRunning || tc.isPreparing } == true }
 

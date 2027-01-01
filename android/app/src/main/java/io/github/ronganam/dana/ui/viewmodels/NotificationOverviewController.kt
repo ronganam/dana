@@ -10,7 +10,6 @@ import io.github.ronganam.dana.data.models.OverviewApp
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.data.models.RuleSuggestion
 import io.github.ronganam.dana.data.network.UndoOutcome
-import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.notifications.DanaNotificationListener
 import io.github.ronganam.dana.data.notifications.NotificationSettings
 import io.github.ronganam.dana.data.notifications.NotificationSyncWorker
@@ -166,41 +165,6 @@ class NotificationOverviewController(
 
     // --- Clearing -------------------------------------------------------------------------
 
-    /** "Clear the noise": the dismiss bucket + everything from quiet apps. */
-    fun clearNoise() {
-        val o = _overview.value
-        if (o == null) {
-            // Not loaded yet (Now's "Clear noise" right after start): let the server count.
-            clear("Couldn't clear the noise", { "${it.message} · on the phone too" }) { ctx.api.notifications.clear(bucket = "dismiss") }
-            return
-        }
-        val n = o.counts.noise
-        if (n == 0) {
-            ctx.messages.post("No noise to clear")
-            return
-        }
-        val quietPkgs = o.quietApps.map { it.packageName }.toSet()
-        _overview.value = OverviewMath.withoutNoise(o)
-        _appItems.value = _appItems.value.mapValues { (pkg, list) -> if (pkg in quietPkgs) emptyList() else list.filterNot { it.bucket == "dismiss" } }
-        clear("Couldn't clear the noise", { "Cleared $n · on the phone too" }) { ctx.api.notifications.clear(bucket = "dismiss") }
-    }
-
-    /** "Clear" on an app: everything waiting from it. */
-    fun clearApp(app: OverviewApp) {
-        val o = _overview.value ?: return
-        if (app.count == 0) return
-        _overview.value = OverviewMath.withoutApp(o, app.packageName)
-        _appItems.value = _appItems.value + (app.packageName to emptyList())
-        clear("Couldn't clear ${app.app}", { "Cleared ${app.count} from ${app.app}" }) { ctx.api.notifications.clear(packageName = app.packageName) }
-    }
-
-    /** "Clear" on one notification. */
-    fun clearOne(n: PhoneNotification) {
-        dropLocally(n)
-        clear("Couldn't clear it", { "Cleared" }) { ctx.api.notifications.clear(ids = listOf(n.id)) }
-        cancelAlert(n.id)
-    }
-
     /** "In 1 h" on one notification (the old Inbox's snooze: server, Android's own snooze, return reminder). */
     fun snoozeOne(n: PhoneNotification, minutes: Long = 60) {
         dropLocally(n)
@@ -234,25 +198,6 @@ class NotificationOverviewController(
     private fun dropLocally(n: PhoneNotification) {
         _overview.value = _overview.value?.let { OverviewMath.withoutOne(it, n) }
         _appItems.value = _appItems.value.mapValues { (_, list) -> list.filterNot { it.id == n.id } }
-    }
-
-    private fun clear(failure: String, message: (ActResult) -> String, call: suspend () -> ActResult) {
-        ctx.scope.launch {
-            try {
-                val r = call()
-                DanaNotificationListener.cancel(r.cancelKeys)
-                val undoId = r.undoId
-                if (undoId != null) ctx.messages.postUndoable(message(r), onUndo = { undo(undoId) })
-                else ctx.messages.post(message(r))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ctx.messages.post("$failure: ${ctx.texts.reason(e)}")
-            }
-            onChanged()
-            fetch()
-            refetchOpenApps()
-        }
     }
 
     private fun undo(undoId: String) {
@@ -411,18 +356,6 @@ object OverviewMath {
             noise = (apps + quiet).sumOf { it.noise },
             needsYou = (apps + quiet).sumOf { it.needsYou }
         )
-    )
-
-    fun withoutNoise(o: NotificationsOverview): NotificationsOverview = recount(
-        o,
-        o.apps.map { it.copy(count = (it.count - it.noise).coerceAtLeast(0), noise = 0) }.filter { it.count > 0 },
-        o.quietApps.map { it.copy(count = 0, noise = 0, needsYou = 0) }
-    )
-
-    fun withoutApp(o: NotificationsOverview, pkg: String): NotificationsOverview = recount(
-        o,
-        o.apps.filterNot { it.packageName == pkg },
-        o.quietApps.map { if (it.packageName == pkg) it.copy(count = 0, noise = 0, needsYou = 0) else it }
     )
 
     fun withoutOne(o: NotificationsOverview, n: PhoneNotification): NotificationsOverview {

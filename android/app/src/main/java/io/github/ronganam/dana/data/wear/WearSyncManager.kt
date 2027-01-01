@@ -16,9 +16,7 @@ object WearSyncManager {
     fun syncConfigToWear(
         context: Context,
         serverUrl: String,
-        sessionId: String,
-        calendarEventsJson: String = "[]",
-        dueTasksJson: String = "[]"
+        sessionId: String
     ) {
         try {
             val phoneVersionCode = try {
@@ -26,7 +24,7 @@ object WearSyncManager {
             } catch (e: Exception) { 0 }
 
             val putDataMapReq = PutDataMapRequest.create(WearPaths.CONFIG).apply {
-                WearConfig(serverUrl, sessionId, calendarEventsJson, dueTasksJson, phoneVersionCode)
+                WearConfig(serverUrl, sessionId, phoneVersionCode = phoneVersionCode)
                     .writeTo(dataMap, System.currentTimeMillis())
             }
             val request = putDataMapReq.asPutDataRequest().setUrgent()

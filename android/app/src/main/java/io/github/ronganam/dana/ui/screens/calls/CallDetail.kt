@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
@@ -33,7 +31,6 @@ import io.github.ronganam.dana.data.models.PhoneCall
 import io.github.ronganam.dana.ui.components.LabelChips
 import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.OverflowMenu
-import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import androidx.compose.material.icons.outlined.Lock
 
 /**
@@ -219,42 +216,6 @@ internal fun CallDetailPane(
         items(chat.size, key = { "turn_$it" }) { i ->
             if (named) CallBubble(chat[i], turnTaken = i > 0 && chat[i - 1].side != chat[i].side) else CallWords(chat[i].text)
         }
-    }
-}
-
-/** Third pane (≥ ~900dp): playback, follow-ups and call facts. */
-@Composable
-internal fun CallActionsPane(call: PhoneCall, player: CallAudioPlayer, modifier: Modifier = Modifier) {
-    val keyPoints = remember(call.summary) { call.summary?.let(::extractKeyPoints).orEmpty() }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp)
-    ) {
-        SectionHeader("Recording")
-        CallPlayer(call, player)
-        if (call.keyFacts.isNotEmpty()) {
-            CallSection("Key facts")
-            JoinedRows(call.keyFacts.map { it.text }) { LineRow(it) }
-        } else {
-            CallSection("Follow-ups")
-            if (keyPoints.isNotEmpty()) FollowUpList(keyPoints)
-            else PendingNote("No action items in this summary.")
-        }
-        if (call.participants.isNotEmpty()) {
-            CallSection("People")
-            JoinedRows(call.participants) { p -> FactRow(p.role.ifBlank { "Participant" }, p.name) }
-        }
-        CallSection("Details")
-        JoinedRows(listOfNotNull(
-            "With" to call.contactName,
-            "Caller" to call.caller,
-            "Receiver" to call.receiver,
-            "Date" to call.fullDateLabel(),
-            if (call.durationSeconds > 0) "Length" to formatDuration(call.durationSeconds) else null,
-            "File" to call.filename
-        )) { (l, v) -> FactRow(l, v) }
     }
 }
 

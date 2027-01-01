@@ -53,11 +53,6 @@ class DayController(private val ctx: ControllerContext) {
         }
     }
 
-    fun closeEvent() {
-        opening?.cancel()
-        _opened.value = null
-    }
-
     /** Refetch when the date changed since the last load (the app stayed open past midnight). */
     fun refreshIfStale() {
         if (loadedFor != LocalDate.now()) fetch()

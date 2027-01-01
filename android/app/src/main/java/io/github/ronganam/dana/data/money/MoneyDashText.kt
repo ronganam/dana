@@ -99,28 +99,6 @@ object MoneyDashText {
 
     // ------------------------------------------------------------ Overview tiles
 
-    data class NetTile(val label: String, val value: Long, val tone: String, val rate: String, val sub: String, val typical: String)
-
-    /** The Net tile (overview, and cashflow for the typical month). */
-    fun netTile(ov: MoneyOverview, cf: MoneyCashflow?): NetTile {
-        val income = ov.incomeMonth
-        val net = ov.net
-        val rate = when {
-            income > 0 -> if (net >= 0) "Kept ${pct(net, income)}% of income" else "${MoneyFormat.whole(-net)} more out than in"
-            ov.inProgress -> "No income yet this month"
-            else -> "No income that month"
-        }
-        val typ = if (cf != null && cf.typicalIncome > 0) "typical ${MoneyFormat.whole(cf.typicalNet)}" else ""
-        return NetTile(
-            label = if (ov.inProgress) "Net so far" else "Net",
-            value = net,
-            tone = if (net < 0) "out" else "in",
-            rate = rate,
-            sub = "Earned ${MoneyFormat.whole(income)} · spent ${MoneyFormat.whole(income - net)}",
-            typical = typ
-        )
-    }
-
     /** Overview's headline: the month's net (one number) and the one line that explains it. */
     data class Headline(val value: Long, val line: String)
 
@@ -159,50 +137,6 @@ object MoneyDashText {
             restCount = rest.size,
             total = live.sumOf { it.total }
         )
-    }
-
-    data class EverydayTile(val value: Long, val track: String, val typical: String, val dir: String)
-
-    fun everydayTile(e: Everyday, inProgress: Boolean): EverydayTile {
-        val track = if (inProgress && e.onTrack != null) "On track for ${MoneyFormat.whole(e.onTrack)}" else ""
-        val typ = e.typical ?: 0
-        val typical = if (typ > 0) "typical ${MoneyFormat.whole(typ)}" else ""
-        val ref = if (inProgress) e.onTrack else e.total
-        val dir = if (typ > 0 && ref != null) when {
-            ref > typ * 1.05 -> "up"
-            ref < typ * 0.95 -> "down"
-            else -> ""
-        } else ""
-        return EverydayTile(e.total, track, typical, dir)
-    }
-
-    data class BalanceTile(val value: Long, val low: String, val end: String, val tone: String)
-
-    fun balanceTile(fc: ForecastTile?, today: LocalDate): BalanceTile? {
-        fc ?: return null
-        val sl = fc.soonLow
-        val days = sl?.days ?: 45
-        var low = ""
-        var tone = ""
-        if (sl != null && sl.balance < fc.balance) {
-            low = "Lowest in the next $days days: ${MoneyFormat.whole(sl.balance)} on ${shortDate(sl.date, today)}"
-            if (sl.balance < 0) tone = "bad"
-        } else if (sl != null) low = "Stays above ${MoneyFormat.whole(sl.balance)} for the next $days days"
-        val end = if (fc.endBalance != null && fc.end != null) "${MoneyFormat.whole(fc.endBalance)} by ${shortDate(fc.end, today)}" else ""
-        return BalanceTile(fc.balance, low, end, tone)
-    }
-
-    data class FixedTile(val value: Long, val share: String, val yearly: String)
-
-    fun fixedTile(ov: MoneyOverview): FixedTile {
-        val v = ov.fixedMonthly
-        val share = when {
-            (ov.incomeTypical ?: 0) > 0 -> "${pct(v, ov.incomeTypical!!)}% of a typical month's income"
-            ov.incomeMonth > 0 -> "${pct(v, ov.incomeMonth)}% of this month's income"
-            else -> ""
-        }
-        val yearly = if (ov.yearlyMonthly > 0) "incl. ${MoneyFormat.whole(ov.yearlyMonthly)} a month for yearly charges" else ""
-        return FixedTile(v, share, yearly)
     }
 
     // ------------------------------------------------------------ Spending words

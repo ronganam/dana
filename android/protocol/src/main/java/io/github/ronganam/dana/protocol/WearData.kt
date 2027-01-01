@@ -10,24 +10,7 @@ import kotlinx.serialization.builtins.ListSerializer
  * the default the reading side uses when it is missing.
  */
 
-/** A calendar event in the watch's config ([WearConfig.calendarEventsJson]). */
-@Serializable
-data class WearEvent(
-    val id: String = "",
-    val summary: String = "",
-    val start: String = "",
-    val end: String = "",
-    @SerialName("all_day") val allDay: Boolean = false,
-    val location: String? = null,
-) {
-    companion object {
-        fun encodeList(events: List<WearEvent>): String = WearJson.encodeToString(ListSerializer(serializer()), events)
-        /** The events in [text]; empty when it isn't a list of events. */
-        fun decodeList(text: String?): List<WearEvent> = ListSerializer(serializer()).decodeOrNull(text ?: "[]").orEmpty()
-    }
-}
-
-/** A task: the [WearPaths.GET_TASKS] answer and the due tasks in the config ([WearConfig.dueTasksJson]). */
+/** A task of the [WearPaths.GET_TASKS] answer. */
 @Serializable
 data class WearTaskItem(
     val id: String = "",

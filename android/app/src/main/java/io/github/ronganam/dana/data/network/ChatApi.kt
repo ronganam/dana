@@ -418,8 +418,6 @@ class ChatApi(private val http: ApiClient) {
     suspend fun createSession(sessionId: String, title: String): Boolean =
         http.send(http.request("/api/sessions") { post(jsonBody(NewSession.serializer(), NewSession(sessionId, title))) })
 
-    suspend fun deleteSession(sessionId: String): Boolean = http.send(http.request("/api/sessions/${enc(sessionId)}") { delete() })
-
     /**
      * The voice socket's request: PCM goes up it, the run's events come down
      * (`/api/assistant/voice_stream`, always `input: spoken`); [surface] says where it was said.
