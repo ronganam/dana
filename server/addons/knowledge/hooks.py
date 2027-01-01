@@ -2,10 +2,11 @@
 entries; the project keeper's proposals from a call (``call_suggestions``) and accepting them
 (``suggestion_kind:entry_update``), both read by the phone addon's suggestions; the
 ``money_evidence`` provider (an entry's field naming a charge's amount, such as an option's price:
-docs/money.md, "Explaining a charge"); what goes with a person removed from Dana (``removing_user``); the files on entries other addons send (``@addon.provide("file")``)
+docs/money.md, "Explaining a charge"); what goes with a person removed from Dana (``removing_user``, ``user_leaves``); the files on entries other addons send (``@addon.provide("file")``)
 and the projects' titles as words the user says (``spoken_words``: core/spoken_words.py)."""
 
 import datetime
+import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -39,11 +40,15 @@ def search_notes(user: User, q: str, limit: int) -> List[Hit]:
 
 @addon.removing_user
 def files_of_user(user: User) -> List[Path]:
-    """The files and media of the entries that go with ``user`` (theirs, and every entry of their projects); others'
-    tasks on their projects lose the link. What they added to somebody else's project stays: it is that project's."""
-    for project_id in projects.owned_ids(user):
-        tasks_service.forget_project(user, project_id)
+    """The files and media of the entries that go with ``user`` (theirs, and every entry of their projects).
+    What they added to somebody else's project stays: it is that project's."""
     return files.of_user(user) + media.of_user(user)
+
+
+@addon.user_leaves
+def unlink_tasks(user: User, conn: sqlite3.Connection) -> None:
+    """Others' tasks on the projects that go with ``user`` stay and lose the link."""
+    tasks_service.unlink_projects_of(user, conn)
 
 
 @addon.provide("spoken_words")

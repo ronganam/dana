@@ -6,6 +6,8 @@ after a Dana restart :func:`adopt` takes them back."""
 
 import asyncio
 import logging
+import shutil
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -297,11 +299,23 @@ def after_change(user: User) -> None:
 
 @addon.removing_user
 def profiles_of_user(user: User) -> List[Path]:
-    """The folder of the user's profiles (the sites they are signed in to); an open browser is closed first, which
-    may write to it once more."""
-    if for_user(user):
-        _forget(user)
+    """The folder of the user's profiles (the sites they are signed in to)."""
     return [store.user_dir(user)]
+
+
+@addon.user_leaves
+def close_browsers(user: User, conn: sqlite3.Connection) -> None:
+    """The user's open browsers close right after; one may write to its profile once more, so the folder goes again."""
+    async def end() -> None:
+        try:
+            for s in for_user(user):
+                await close(user, s.id, "The browser was turned off")
+        finally:
+            if users.get(user.id) is None:
+                shutil.rmtree(store.user_dir(user), ignore_errors=True)
+
+    if for_user(user):  # never outside the server, which has the loop
+        asyncio.get_running_loop().create_task(end())
 
 
 def _forget(user: User) -> None:

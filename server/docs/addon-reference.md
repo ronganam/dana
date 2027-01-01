@@ -1258,10 +1258,17 @@ acting, and answer the press (`press.answer`). One per addon.
 
 ### `@addon.removing_user`
 
-`def f(user) -> Iterable[Path]`: `user` is about to be removed from Dana. Name the files and folders this
-addon keeps for them in the data directory (a folder's name must hold their id): deleted once their rows are
-gone. Only what is theirs alone, never a file someone else still uses. Rows need nothing (``ON DELETE
-CASCADE``); clear here what points at theirs from others'. Asked of every addon, also one turned off.
+`def f(user) -> Iterable[Path]`: the files and folders this addon keeps for `user` in the data
+directory (a folder's name must hold their id), deleted once their rows are gone when they are removed from
+Dana. Only what is theirs alone, never a file someone else still uses. A question: it changes nothing, since
+it is also asked only to say what a removal would delete. Asked of every addon, also one turned off.
+
+### `@addon.user_leaves`
+
+`def f(user, conn) -> None`: `user` is being removed from Dana. On `conn`, the transaction that
+removes them (no commit, no other connection), clear what points at theirs from others' rows; their own go by
+themselves (`ON DELETE CASCADE`), their files with `@addon.removing_user`. Told to every addon, also one
+turned off.
 
 ## What hooks get and return
 

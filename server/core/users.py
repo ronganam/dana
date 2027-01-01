@@ -492,6 +492,7 @@ def remove(user_id: str) -> None:
     files = user_files.of(user)
     try:
         with connection() as conn:
+            user_files.leaving(user, conn)
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             # Marks have no user column: theirs are those with their id in the key ("speak:<id>:evening", "travel:<id>").
             conn.execute("DELETE FROM system_marks WHERE instr(':' || key || ':', ':' || ? || ':') > 0", (user_id,))

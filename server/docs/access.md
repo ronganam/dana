@@ -1315,7 +1315,7 @@ addons disconnect USER ADDON
   their files: recordings, chat pictures, app icons, browser profiles, the
   files and media of their entries and of every entry in their projects
   (`core/user_files.py`; an add-on that keeps files names the person's with
-  `@addon.removing_user`, asked before the rows go). The Household screen does
+  `@addon.removing_user`, which changes nothing). The Household screen does
   the same (`users.remove`). Kept: usage
   rows (the server's cost history; their `user_id` stays as it was) and what they added to other users' shared lists or
   projects, files included (it belongs to the list's / project's owner; `created_by` keeps

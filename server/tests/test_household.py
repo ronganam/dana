@@ -216,6 +216,21 @@ async def removing_files(c: TestClient) -> None:
     check("files: all there before", all(p.exists() for p in [*theirs.values(), *others.values()]),
           [k for k, p in {**theirs, **others}.items() if not p.exists()])
 
+    with db.connection() as conn:
+        conn.execute("CREATE TRIGGER keep_users BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'not now'); END")
+        conn.commit()
+    try:
+        users.remove(gone.id)
+        failed = False
+    except Exception:
+        failed = True
+    with db.connection() as conn:
+        conn.execute("DROP TRIGGER keep_users")
+        conn.commit()
+        link = conn.execute("SELECT project_id FROM tasks WHERE id = 't-tal'").fetchone()[0]
+    check("remove: one that fails changes nothing: the files are there, others' tasks still linked", failed
+          and link == mine and all(p.exists() for p in theirs.values()), (failed, link))
+
     st, b = await call(c, "DELETE", f"/api/household/members/{gone.id}", t_robin)
     left = [k for k, p in theirs.items() if p.exists()]
     lost = [k for k, p in others.items() if not p.exists()]

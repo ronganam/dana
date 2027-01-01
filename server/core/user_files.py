@@ -9,6 +9,7 @@ only paths inside the data directory are deleted, and a folder only when it is n
 
 import logging
 import shutil
+import sqlite3
 from pathlib import Path
 from typing import List
 
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 def of(user: User) -> List[Path]:
-    """Every file and folder that is only ``user``'s (an add-on that fails is logged and left out)."""
+    """Every file and folder that is only ``user``'s, changing nothing (an add-on that fails is logged and left out)."""
     from core.addons.addon import all_addons  # (imports core.users)
     with connection() as conn:
         images = [r["name"] for r in conn.execute("SELECT name FROM uploaded_images WHERE user_id = ?", (user.id,))]
@@ -31,6 +32,17 @@ def of(user: User) -> List[Path]:
         except Exception:
             logger.error(f"The {hook.addon} addon did not name the files of user {user.id}", exc_info=True)
     return found
+
+
+def leaving(user: User, conn: sqlite3.Connection) -> None:
+    """Every add-on clears what points at ``user``'s rows from others' (``@addon.user_leaves``), on ``conn``, the
+    transaction that removes them: nothing is changed when the removal fails."""
+    from core.addons.addon import all_addons  # (imports core.users)
+    for hook in (h for a in all_addons() for h in a.hooks if h.kind == "user_leaves"):
+        try:
+            hook.func(user, conn)
+        except Exception:
+            logger.error(f"The {hook.addon} addon failed as user {user.id} was removed", exc_info=True)
 
 
 def _may_delete(user: User, path: Path) -> bool:
