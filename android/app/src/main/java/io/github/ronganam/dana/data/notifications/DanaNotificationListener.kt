@@ -78,6 +78,7 @@ class DanaNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         sbn ?: return
+        sbn.key?.let { recent.removed(it, reason) }
         if (!NotificationSettings.enabled(this) || !paired()) return
         val group = sbn.groupKey
         val now = System.currentTimeMillis()
@@ -119,11 +120,7 @@ class DanaNotificationListener : NotificationListenerService() {
         AppIcons.remember(this, sbn)
         sbn.notification?.contentIntent?.let { pi -> synchronized(contentIntents) { contentIntents[sbn.key] = pi } }
         // With when its last message was written: the same word sent again is another message.
-        val fingerprint = "${sbn.key}\u0000${item.title}\u0000${item.text}\u0000${item.messages.lastOrNull()?.at ?: 0}"
-        synchronized(recent) {
-            if (recent.containsKey(fingerprint)) return false
-            recent[fingerprint] = System.currentTimeMillis()
-        }
+        if (!recent.isNew(sbn.key, "${item.title}\u0000${item.text}\u0000${item.messages.lastOrNull()?.at ?: 0}")) return false
         NotificationOutbox.addPosted(this, item)
         return true
     }
@@ -136,22 +133,16 @@ class DanaNotificationListener : NotificationListenerService() {
             Log.w(TAG, "Couldn't read a notification from ${sbn.packageName}", e)
             null
         } ?: return false
-        val fingerprint = "money\u0000${sbn.key}\u0000${item.string("title")}\u0000${item.string("text")}"
-        synchronized(recent) {
-            if (recent.containsKey(fingerprint)) return false
-            recent[fingerprint] = System.currentTimeMillis()
-        }
+        // Under a key of its own, which a removal does not forget: the money addon goes by key and text too.
+        if (!recent.isNew("money\u0000${sbn.key}", "${item.string("title")}\u0000${item.string("text")}")) return false
         MoneySignals.add(this, item)
         return true
     }
 
     companion object {
-        // Apps re-post identical content (progress pings, re-alerts); send each
-        // once. Process-wide: Android re-binds the listener now and then (a new
+        // Process-wide: Android re-binds the listener now and then (a new
         // service instance), and that shouldn't re-send the whole shade.
-        private val recent = object : LinkedHashMap<String, Long>(256, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 400
-        }
+        private val recent = RecentContent()
 
         private const val TAG = "DanaNotifListener"
 
