@@ -114,7 +114,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:taskAffinity="io.github.ronganam.dana.alert"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode" />
 
         <!-- A live activity's alert that must not be missed: board now, get off now -->
         <activity
@@ -126,7 +126,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:taskAffinity="io.github.ronganam.dana.alert"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode" />
 
         <!-- What Dana suggests and can't wait, when no watch shows it -->
         <activity
@@ -138,7 +138,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:taskAffinity="io.github.ronganam.dana.alert"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode" />
 
         <!-- New suggestions pop up for review (direct push) -->
         <activity

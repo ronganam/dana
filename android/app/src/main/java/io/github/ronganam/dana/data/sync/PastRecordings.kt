@@ -174,7 +174,7 @@ class PastRecordingsWorker(appContext: Context, params: WorkerParameters) : Coro
         val ctx = applicationContext
         val started = inputData.getLong(PastRecordings.KEY_STARTED, 0L)
         val since = inputData.getLong(PastRecordings.KEY_SINCE, 0L)
-        val docs = RecordingsFolder.list(ctx)
+        val docs = RecordingsFolder.list(ctx).orEmpty()
         val entryOf = { name: String -> CallUploadStore.entry(ctx, name) }
         val threshold = CallUploadSettings.thresholdSeconds(ctx)
         val queue = PastRecordings.candidates(docs, entryOf, started, since).mapNotNull { doc -> look(ctx, doc, threshold) }

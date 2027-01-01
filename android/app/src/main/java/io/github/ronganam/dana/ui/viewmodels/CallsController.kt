@@ -204,7 +204,7 @@ class CallsController(private val ctx: ControllerContext) {
 
     /** The recordings folder's newest audio files not uploaded from here yet (empty without a folder). */
     private fun scanRecordings(context: Context, uploadedFilenames: Set<String>): List<PendingRecordingFile> =
-        RecordingsFolder.list(context)
+        RecordingsFolder.list(context).orEmpty()
             .filter { FolderScan.isAudio(it.name, it.mime) && it.name !in uploadedFilenames }
             .filter { CallUploadStore.state(context, it.name) != CallUploadStore.State.UPLOADED }
             .sortedByDescending { it.modifiedMs }

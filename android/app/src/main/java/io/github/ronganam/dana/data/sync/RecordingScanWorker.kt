@@ -67,7 +67,7 @@ class RecordingScanWorker(appContext: Context, params: WorkerParameters) : Corou
         val folder = RecordingsFolder.tree(ctx)?.toString() ?: return Result.success()
         val now = System.currentTimeMillis()
         val plan = FolderScan.plan(RecordingsFolder.list(ctx), CallUploadStore.isSeeded(ctx, folder), { CallUploadStore.state(ctx, it) }, now)
-        if (!CallUploadStore.isSeeded(ctx, folder)) CallUploadStore.seed(ctx, folder, plan.seed)
+        if (plan.seed != null && !CallUploadStore.isSeeded(ctx, folder)) CallUploadStore.seed(ctx, folder, plan.seed)
         plan.handle.forEach { (doc, retry) ->
             try {
                 handle(ctx, doc, retry)

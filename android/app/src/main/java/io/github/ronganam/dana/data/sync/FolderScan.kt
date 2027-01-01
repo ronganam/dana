@@ -25,10 +25,13 @@ object FolderScan {
      * [seed]: names to record as already seen (the first scan of a folder:
      * its old recordings are not news). [handle]: files to inspect now, with
      * whether it is a retry. [settling]: a file was too fresh, scan again soon.
+     * [seed] is null when the folder couldn't be read: its first scan is still to come.
      */
-    data class Plan(val seed: List<String>, val handle: List<Pair<RecordingDoc, Boolean>>, val settling: Boolean)
+    data class Plan(val seed: List<String>?, val handle: List<Pair<RecordingDoc, Boolean>>, val settling: Boolean)
 
-    fun plan(docs: List<RecordingDoc>, seeded: Boolean, stateOf: (String) -> CallUploadStore.State?, nowMs: Long): Plan {
+    /** [docs]: what the folder holds, null when it couldn't be read. */
+    fun plan(docs: List<RecordingDoc>?, seeded: Boolean, stateOf: (String) -> CallUploadStore.State?, nowMs: Long): Plan {
+        if (docs == null) return Plan(seed = null, handle = emptyList(), settling = false)
         val audio = docs.filter { isAudio(it.name, it.mime) }.distinctBy { it.name }
         val (fresh, settled) = audio.partition { nowMs - it.modifiedMs < SETTLE_MS }
         if (!seeded) return Plan(seed = settled.map { it.name }, handle = emptyList(), settling = fresh.isNotEmpty())

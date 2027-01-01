@@ -111,4 +111,17 @@ class RingingRemindersTest {
         )
         assertEquals("Something new", triggerWords("something_new"))
     }
+
+    @Test
+    fun aHandledReminderDoesNotComeBackWhenTheScreenIsMadeAnew() {
+        val set = RingingSet()
+        val intent = listOf(r("t1"), r("t2"))
+        assertEquals(Ring.START, set.open(intent, again = false))
+        set.silence()
+        set.remove("t1")
+        assertEquals(Ring.NONE, set.open(intent, again = true))
+        assertEquals(listOf("t2"), set.reminders.value.map { it.taskId })
+        // The process died in between: the intent is all there is.
+        assertEquals(Ring.START, RingingSet().open(intent, again = true))
+    }
 }
