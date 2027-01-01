@@ -428,15 +428,18 @@ async def run_loop() -> None:
     while True:
         await asyncio.sleep(2)
         since += 2
-        if since >= TICK_SECONDS:
-            since = 0.0
-            _dirty.clear()
-            await tick()
-            continue
-        while _dirty:
-            user = users.get(_dirty.pop())
-            if user is not None:
-                touch(user)
+        try:
+            if since >= TICK_SECONDS:
+                since = 0.0
+                _dirty.clear()
+                await tick()
+                continue
+            while _dirty:
+                user = users.get(_dirty.pop())
+                if user is not None:
+                    touch(user)
+        except Exception:
+            logger.exception("Notification state: a pass failed; the loop goes on")
 
 
 async def drain() -> None:

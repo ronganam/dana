@@ -605,7 +605,10 @@ async def fallback_once(now: Optional[datetime.datetime] = None) -> Dict[str, bo
 async def fallback_loop(interval_seconds: int = 60) -> None:
     """Build each user's briefing at ``BRIEFING_FALLBACK_TIME`` when no wake came."""
     while True:
-        await fallback_once()
+        try:
+            await fallback_once()
+        except Exception:
+            logger.exception("Briefing fallback: a pass failed; the loop goes on")
         await asyncio.sleep(interval_seconds)
 
 
@@ -678,5 +681,8 @@ async def meeting_cards_loop(interval_seconds: int = 120) -> None:
         return
     await asyncio.sleep(45)
     while True:
-        await meetings_once()
+        try:
+            await meetings_once()
+        except Exception:
+            logger.exception("Meeting cards: a pass failed; the loop goes on")
         await asyncio.sleep(interval_seconds)
