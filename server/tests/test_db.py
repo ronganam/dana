@@ -371,11 +371,14 @@ def test_convert_9_0():
             check(f"9.0: {table} starts empty", not after.get(table), str(after.get(table))[:200])
         expected[table] = after.get(table, [])
     # phone m0005 + m0007 + m0008: every existing notification is the phone's (source 'phone'), with no transcript
-    # and no chat an answer could go to (the last four columns).
+    # and no chat an answer could go to; m0010: what it brought is its own text, its chat not known (the last seven columns).
     notif_rows = after.get("notifications", [])
     check("9.0: every notification kept, its source the phone, no transcript",
-          sorted(r[:-4] for r in notif_rows) == sorted(expected.get("notifications", []))
-          and all(tuple(r[-4:]) == ("'phone'", "None", "''", "''") for r in notif_rows), str(notif_rows[:1]))
+          sorted(r[:-7] for r in notif_rows) == sorted(expected.get("notifications", []))
+          and all(tuple(r[-7:-3]) == ("'phone'", "None", "''", "''") and tuple(r[-2:]) == ("''", "''")
+                  for r in notif_rows), str(notif_rows[:1]))
+    check("9.0: a chat's notification says what it brought", bool(notif_rows) and all(
+        r[6] in ("None", "''") or r[7][1:-1] in r[-3] for r in notif_rows), str(notif_rows[:1]))
     expected["notifications"] = notif_rows
     # phone m0007: a summary covers no ids until it is written again; every decline is for the whole app.
     summary_rows = after.get("notification_summaries", [])
