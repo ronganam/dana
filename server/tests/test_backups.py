@@ -19,11 +19,15 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import zoneinfo
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("backups_test")
@@ -426,6 +430,97 @@ def test_selfcheck() -> None:
 
 # --- Restore ----------------------------------------------------------------------------------------------
 
+def test_unreadable_files() -> None:
+    """A file that cannot be read is left out and said; the rest is backed up."""
+    shrinks = write("media/shrinks.bin", b"x" * 300_000)
+    real_info = tarfile.TarFile.gettarinfo
+
+    def info_then_cut(self: tarfile.TarFile, *args: Any, **kw: Any) -> Any:
+        info = real_info(self, *args, **kw)
+        if info.name.endswith("shrinks.bin"):
+            os.truncate(shrinks, 1000)  # its header says 300,000 bytes
+        return info
+
+    locked = write("recordings/locked.m4a", b"no")
+    folder = write("media/locked/clip.mp4", b"no").parent
+    as_root = os.geteuid() == 0  # root reads everything: only the file that shrinks is left
+    locked.chmod(0)
+    folder.chmod(0)
+    tarfile.TarFile.gettarinfo = info_then_cut
+    try:
+        b = backups.back_up("manual")
+    finally:
+        tarfile.TarFile.gettarinfo = real_info
+        locked.chmod(0o600)
+        folder.chmod(0o700)
+    m = members(OUTSIDE / b.name)
+    manifest = json.loads(read_member(OUTSIDE / b.name, "manifest.json"))
+    expected = ["media/shrinks.bin"] if as_root else ["media/locked", "media/shrinks.bin", "recordings/locked.m4a"]
+    check("backup: made although a file and a folder cannot be read and a file shrinks; the rest is in it",
+          "db.sqlite3" in m and "files/recordings/call-1.m4a" in m and "manifest.json" in m, sorted(m))
+    check("backup: the manifest names what is not whole in it", manifest.get("skipped") == expected, manifest)
+    check("backup: the file that shrank has what was left of it",
+          read_member(OUTSIDE / b.name, "files/media/shrinks.bin").rstrip(b"\0") == b"x" * 1000)
+    c = {x["key"]: x for x in checks.compute(user=ADMIN, keys=("backups",))}["backups"]
+    check("self-check: red, naming what the last backup left out",
+          not c["ok"] and "media/shrinks.bin" in c["why"] and str(len(expected)) in c["title"], c)
+    shrinks.unlink()
+    locked.unlink()
+    shutil.rmtree(folder)
+    backups.back_up("manual")
+    c = {x["key"]: x for x in checks.compute(user=ADMIN, keys=("backups",))}["backups"]
+    check("self-check: green after a whole backup", c["ok"], c)
+    key = paths.CREDENTIALS_KEY_FILE
+    if not as_root:
+        key.chmod(0)
+        try:
+            backups.back_up("manual")
+            check("a key file that cannot be read still fails the backup", False)
+        except OSError:
+            check("a key file that cannot be read still fails the backup", True)
+        finally:
+            key.chmod(0o600)
+
+
+def test_whole_one_stays() -> None:
+    """Backups that are not whole never push out the last whole one, and a restore of one leaves what it lacks."""
+    if os.geteuid() == 0:
+        return  # root reads everything
+    folder = Path(tempfile.mkdtemp(prefix="keep-", dir=OUTSIDE))
+    set_destination(folder, keep=1)
+    clip, album = write("media/clip.mp4", b"good"), write("media/album/one.jpg", b"one")
+    later = write("media/later.jpg", b"later")
+    whole = backups.back_up("manual")
+    clip.chmod(0)
+    album.parent.chmod(0)
+    try:
+        partial = [backups.back_up("manual") for _ in range(2)]
+        names = {b.name for b in backups.list_backups()}
+        check("backups with a file missing: the last whole one stays besides the newest",
+              names == {whole.name, partial[-1].name}, names)
+    finally:
+        clip.chmod(0o600)
+        album.parent.chmod(0o700)
+    later.write_bytes(b"changed")
+    write("media/album/two.jpg", b"two")
+    extra = write("media/extra.jpg", b"extra")
+    rc, out = cli_run("backups", "restore", str(folder / partial[-1].name), "--yes")
+    check("restore of a backup that lacks a file and a folder: they stay as they are here, and the output says so",
+          rc == 0 and clip.read_bytes() == b"good" and album.read_bytes() == b"one"
+          and (album.parent / "two.jpg").exists() and "media/clip.mp4" in out.split("Left as")[-1]
+          and "Left as" in out, out)
+    check("… the rest of that folder is as in the backup", later.read_bytes() == b"later" and not extra.exists())
+    time.sleep(1.1)  # a name of its own second: the newest
+    again = backups.back_up("manual")
+    check("the next whole backup takes their place", {b.name for b in backups.list_backups()} == {again.name})
+    set_destination(OUTSIDE, keep=7)
+    shutil.rmtree(folder)
+    shutil.rmtree(paths.DATA_DIR / "media" / "album")
+    for p in (clip, later):
+        p.unlink()
+    backups.back_up("manual")
+
+
 def cli_run(*argv: str) -> Tuple[int, str]:
     out, err = io.StringIO(), io.StringIO()
     rc = cli.main(list(argv), stdout=out, stderr=err, stdin=io.StringIO(""))
@@ -466,6 +561,57 @@ def test_restore() -> None:
     check("restore: no staging left", not any(paths.BACKUP_WORK_DIR.iterdir()) if paths.BACKUP_WORK_DIR.exists() else True)
     check("restore: the restored database is migrated (the CLI accepts it)", not db.pending_migrations())
 
+    # What the command is for: the database that is there cannot be read.
+    for what, size, keep in (("its first page zeroed", None, 4096), ("cut to half", 0.5, 0)):
+        raw = paths.DATABASE_PATH.read_bytes()
+        broken = bytes(keep) + raw[keep:] if size is None else raw[:int(len(raw) * size)]
+        paths.DATABASE_PATH.write_bytes(broken)
+        rc, out = cli_run("backups", "restore", str(archive), "--yes")
+        kept = [p for p in paths.SNAPSHOTS_DIR.glob("db-before-restore-*.damaged.sqlite3") if p.read_bytes() == broken]
+        check(f"restore over a damaged database ({what}): done, the users are back",
+              rc == 0 and user_names() == sorted([ADMIN.name, "Maya"]), out)
+        check("… the damaged one kept as it was, and the output says so", len(kept) == 1
+              and str(kept[0]) in out and "could not be read" in out, out)
+        check("… no half-made copy left", not list(paths.SNAPSHOTS_DIR.glob("*.tmp")))
+        kept[0].unlink()
+
+    # A healthy database that cannot be copied (or read) for another reason is not set aside.
+    def untouched(name: str, rc: int, out: str, reason: str) -> None:
+        check(f"restore, {name}: refused with the reason, nothing changed", rc == 1 and reason in out
+              and "nothing was changed" in out and "Traceback" not in out and "Gal" in user_names()
+              and not list(paths.SNAPSHOTS_DIR.glob("*.damaged.*")), out)
+
+    users.create("Gal")
+    full = sqlite3.OperationalError("database or disk is full")
+    full.sqlite_errorcode = sqlite3.SQLITE_FULL
+    for name, error in (("the disk is full", full), ("no room for the copy", OSError(28, "No space left on device"))):
+        with patch.object(backups.db_snapshot, "snapshot", side_effect=error):
+            rc, out = cli_run("backups", "restore", str(archive), "--yes")
+        untouched(name, rc, out, str(error))
+    locked = sqlite3.OperationalError("database is locked")
+    locked.sqlite_errorcode = sqlite3.SQLITE_BUSY
+    with patch.object(backups.db_snapshot, "snapshot", side_effect=locked):
+        rc, out = cli_run("backups", "restore", str(archive), "--yes")
+    untouched("the database is in use", rc, out, "locked")
+
+    # The server died in the middle of a write: its journal is rolled back, the database is healthy.
+    subprocess.run([sys.executable, "-c", "import os, sqlite3, sys; c = sqlite3.connect(sys.argv[1], isolation_level=None); "
+                    "c.execute('PRAGMA cache_size = 1'); c.execute('BEGIN'); c.execute('UPDATE users SET name = \\'half\\''); "
+                    "c.execute('CREATE TABLE big (v)'); "
+                    "c.executemany('INSERT INTO big VALUES (?)', (('x' * 3000,) for _ in range(300))); os._exit(0)",
+                    str(paths.DATABASE_PATH)], check=True)
+    check("a journal was left by the crash", Path(f"{paths.DATABASE_PATH}-journal").stat().st_size > 0)
+    zone = os.environ.get("TIMEZONE")
+    os.environ["TIMEZONE"] = "UTC"  # set: nothing opens the database before the copy
+    try:
+        rc, out = cli_run("backups", "restore", str(archive), "--yes")
+    finally:
+        os.environ.pop("TIMEZONE") if zone is None else os.environ.update(TIMEZONE=zone)
+    last = max(paths.SNAPSHOTS_DIR.glob("db-before-restore-*.sqlite3"), key=lambda p: p.stat().st_mtime)
+    check("restore after a crash in a write: done, the copy of what was there is whole, not called damaged",
+          rc == 0 and "could not be read" not in out and ".damaged" not in last.name and "Gal" in user_names(last)
+          and "half" not in user_names(last) and "Gal" not in user_names(), (out, last))
+
     evil = OUTSIDE / "evil.tar.gz"
     with tarfile.open(evil, "w:gz") as tar:
         for name, data in (("manifest.json", json.dumps({"format": 1}).encode()), ("../escape.txt", b"x")):
@@ -493,6 +639,8 @@ async def main() -> None:
     test_settings()
     await test_api()
     test_selfcheck()
+    test_unreadable_files()
+    test_whole_one_stays()
     test_restore()
 
 

@@ -459,7 +459,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
             messages=messages_for_llm,
             new_entries=entries,
             iteration=pending["iteration"],
-            max_iterations=10,
+            max_iterations=pending.get("max_iterations") or 10,
             tool_result_str=tool_result_str,
             tool_call_id=tool_call_id,
             tool_name=tool_name,
@@ -544,8 +544,8 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
                                                               action_log.chat_why(session_id))
             except Exception:
                 logger.exception(f"Action log: could not record the approval in session {session_id}")
-        if status == "iterations_exceeded":
-            payload["max_iterations"] = result.get("max_iterations")
+        if result.get("max_iterations"):  # the steps granted with Continue hold for the run that resumes it
+            payload["max_iterations"] = result["max_iterations"]
         if status == "awaiting_selection":
             payload["prompt"] = result.get("prompt", "")
             payload["options"] = result.get("options", [])
@@ -1182,7 +1182,7 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
             messages=messages_for_llm,
             new_entries=entries,
             iteration=pending["iteration"],
-            max_iterations=10,
+            max_iterations=pending.get("max_iterations") or 10,
             tool_result_str=tool_result_str,
             tool_call_id=pending["tool_call_id"],
             tool_name=pending["tool_name"],

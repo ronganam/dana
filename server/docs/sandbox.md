@@ -5,7 +5,7 @@
 ## What the script can reach
 
 - **The standard library of CPython 3.15**, built for WASI (`bin/fetch-python-wasi`: the `brettcannon/cpython-wasi-build` release, pinned by version and SHA-256). It has no third-party packages, no network, no subprocesses and no threads.
-- **`/work`**: the user's own scratch folder (`<data dir>/sandbox/<user id>/`). It is kept between runs, and files older than a day are removed before each run. After each run the folder is trimmed to 50 MB, largest files first. The result lists what is in it.
+- **`/work`**: the user's own scratch folder (`<data dir>/sandbox/<user id>/`). It is kept between runs, and files older than a day are removed before each run. After each run the folder is trimmed to 50 MB, largest files first; a script that brings it past 100 MB while it runs is stopped. The result lists what is in it.
 - **`/lib`**: the interpreter's library, read-only. Nothing else of the server is visible: no other files and no environment variables (the script gets only `HOME=/work` and Python's own variables).
 - **The user's tools**: `tools.NAME(arg=...)` or `call("NAME", arg=...)` runs a tool as the user who ran the script and returns its text.
   - **Allowed**: reads, and changes Dana can undo. Each change gets its Undo as usual, because the undo collection, the current user and the budget follow the calls.
@@ -16,10 +16,13 @@
 
 | Limit | Value | Enforced by |
 |---|---|---|
-| Time | 30 s by default, up to 120 s (`timeout`) | wasmtime epoch interruption (a ticker every 0.25 s); a script waiting on stdin gets EOF |
+| Time | 30 s by default, up to 120 s (`timeout`) | wasmtime epoch interruption (a ticker every 0.25 s, at which the host looks at the clock, Stop and `/work`); a script waiting on stdin gets EOF |
 | Memory | 256 MB | `Store.set_limits` (`MemoryError` in the script) |
-| Output | 10,000 characters each for stdout and the traceback (stdout keeps its start, the traceback its end) | `core/sandbox.py` |
+| Output | 10,000 characters each for stdout and the traceback (stdout keeps its start, the traceback its end), with how much there was; the rest is dropped as it comes, never kept in the server's memory | `core/sandbox.py` |
+| A tool call | 200 in one run, 5 MB of arguments each | `core/sandbox.py` |
 | Runs at once | 2 per server; the rest wait | a semaphore |
+
+**Stop** ends the script with the run: no tool call runs after it, the one under way is cancelled, and the script itself ends at the next tick (its place is taken until then). What it changed before stays.
 
 ## How it works (`core/sandbox.py`)
 

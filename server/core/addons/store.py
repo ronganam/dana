@@ -128,6 +128,7 @@ def _current() -> _Snapshot:
     global _snapshot
     snap = _snapshot
     if _watch.changed() or snap is None:
+        _snapshot = None  # a read that fails is tried again at the next look, never answered from the old copy
         snap = _snapshot = _load(snap)
     return snap
 

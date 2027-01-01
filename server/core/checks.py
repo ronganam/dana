@@ -338,6 +338,12 @@ def _check_backups(conn, now: datetime.datetime, user: Optional[User]) -> Dict[s
                        title="The last backup failed",
                        why=f"{last.get('error') or 'It failed.'} Check the destination in Settings → Backups, "
                            "then back up now.", blocks=blocks)
+    if last.get("skipped_count"):
+        n, names = last["skipped_count"], last.get("skipped") or []
+        return _backups_failing("backups", False, f"{n} not whole in it", parse_time(last.get("at")),
+                       title=f"The last backup is missing {n} {'file or folder' if n == 1 else 'files or folders'}",
+                       why=f"Dana could not read {', '.join(names)}{' and more' if n > len(names) else ''}; the rest is "
+                           "backed up. Check who owns them in the data folder, then back up now.", blocks=blocks)
     due = backups.next_due(now)
     if due is not None and due + backups.OVERDUE < now:
         return _backups_failing("backups", False, "overdue", due, title="The scheduled backup did not run",

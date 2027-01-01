@@ -209,12 +209,14 @@ def by_token_id(token_id: Optional[str]) -> Optional[Device]:
     global _by_token
     if not token_id:
         return None
-    if _watch.changed() or _by_token is None:
+    found = _by_token
+    if _watch.changed() or found is None:
+        _by_token = None  # a read that fails is tried again at the next look, never answered from the old copy
         with connection() as conn:
             # scoped: every paired device, for token lookups (the token decides the user)
             rows = conn.execute("SELECT * FROM devices WHERE token_id IS NOT NULL").fetchall()
-        _by_token = {r["token_id"]: _device(r) for r in rows}
-    return _by_token.get(token_id)
+        found = _by_token = {r["token_id"]: _device(r) for r in rows}
+    return found.get(token_id)
 
 
 def touch(device: Device) -> None:

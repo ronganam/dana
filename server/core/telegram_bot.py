@@ -46,6 +46,29 @@ def prompt_tag(call_id: Any) -> str:
     return hashlib.sha256(str(call_id or "").encode()).hexdigest()[:12]
 
 
+def too_long(text: str) -> bool:
+    """``text`` is more than one Telegram message holds (counted as Telegram does, in UTF-16 units)."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2 > TELEGRAM_MAX_CHARS
+
+
+def parts(text: str) -> List[str]:
+    """``text`` as messages Telegram takes, cut at a line break in the second half of one, else a space there,
+    else where one is full."""
+    out = []
+    while too_long(text):
+        size = end = 0
+        for end, char in enumerate(text):
+            size += 2 if ord(char) > 0xFFFF else 1
+            if size > TELEGRAM_MAX_CHARS:
+                break
+        at = next((i for i in (text.rfind("\n", end // 2, end + 1), text.rfind(" ", end // 2, end + 1)) if i > 0 and text[:i].strip()), 0)
+        out.append(text[:at or end])
+        text = text[at + 1:] if at else text[end:]
+    if text.strip() or not out:
+        out.append(text)
+    return out
+
+
 def unauthorized_text(telegram_user_id: int) -> str:
     """The refusal a sender no user has gets: their Telegram id and how an admin links it."""
     return (f"{UNAUTHORIZED_TEXT}\nYour Telegram id is {telegram_user_id}. To use Dana here, the server's "
@@ -616,7 +639,7 @@ class TelegramBot:
         """A held call's message and its Approve / Deny buttons. A card longer than a Telegram message
         holds is never cut: the message says so and sends the user to Dana, with no buttons."""
         text = approval_text.telegram_text(found.card)
-        if len(text) > TELEGRAM_MAX_CHARS:
+        if too_long(text):
             asker = str(found.card.get("asker") or "A connected app")
             return (f"{escape_markdown(one_line(asker))} asks for something too long to show here in full. "
                     "Open Dana to read it all and approve or deny it there."), None
@@ -1181,6 +1204,9 @@ class TelegramBot:
                     types.InlineKeyboardButton(text="❌ Deny", callback_data=f"deny_action:{tag}")
                 ]
             ])
+            if too_long(confirm_text):  # never cut, as a held call's (held_message)
+                confirm_text, keyboard = ("Dana needs your approval for something too long to show here in full. "
+                                          "Open Dana to read it all and approve or deny it there."), None
             try:
                 await self.bot.send_message(
                     chat_id=chat_id,
@@ -1262,27 +1288,34 @@ class TelegramBot:
             # Changes made at once get an Undo button under the reply.
             undo_kb = self._undo_keyboard(live_undos(run))
 
-            # Reply to the user
+            # Reply to the user, in as many messages as it takes (the buttons under the last one)
+            heard = f"🎙️ You said: \"{user_text}\"\n\n" if is_voice and status_msg and not edit_message else ""
+            first, *rest = parts(heard + response_text)
+            first_kb = None if rest else undo_kb
             if edit_message:
                 try:
                     # Edit the confirmation/processing message with the final response
-                    await edit_message.edit_text(response_text, reply_markup=undo_kb)
+                    await edit_message.edit_text(first, reply_markup=first_kb)
                 except Exception:
                     # Fallback to sending a new message if edit fails (e.g. invalid markdown tags in LLM output)
-                    await self.bot.send_message(chat_id=chat_id, text=response_text, reply_markup=undo_kb or self.get_keyboard())
+                    await self.bot.send_message(chat_id=chat_id, text=first, reply_markup=first_kb if rest else undo_kb or self.get_keyboard())
+            elif is_voice and status_msg and rest:
+                await status_msg.edit_text(first)
             elif is_voice and status_msg:
-                final_response = f"🎙️ *You said:* \"_{user_text}_\"\n\n{response_text}"
                 try:
-                    await status_msg.edit_text(final_response, parse_mode="Markdown", reply_markup=undo_kb)
+                    await status_msg.edit_text(f"🎙️ *You said:* \"_{user_text}_\"\n\n{response_text}", parse_mode="Markdown", reply_markup=undo_kb)
                 except Exception:
-                    await status_msg.edit_text(f"🎙️ You said: \"{user_text}\"\n\n{response_text}", reply_markup=undo_kb)
+                    await status_msg.edit_text(first, reply_markup=undo_kb)
             else:
                 await self.bot.send_message(
                     chat_id=chat_id,
-                    text=response_text,
+                    text=first,
                     reply_to_message_id=reply_to_message_id,
-                    reply_markup=undo_kb or self.get_keyboard()
+                    reply_markup=first_kb if rest else undo_kb or self.get_keyboard()
                 )
+            for i, part in enumerate(rest, 1):
+                await self.bot.send_message(chat_id=chat_id, text=part,
+                                            reply_markup=(undo_kb or self.get_keyboard()) if i == len(rest) else None)
 
             # If the response indicates an LLM error, trigger the debug attachment
             if response_text.startswith("Sorry, I couldn't get an answer from the AI model"):

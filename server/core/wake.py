@@ -264,7 +264,10 @@ async def poll_once() -> Dict[str, bool]:
 async def wake_watch_loop() -> None:
     """Poll the screen sessions of every user with the wake flow when no signal comes."""
     while True:
-        await poll_once()
+        try:
+            await poll_once()
+        except Exception:
+            logger.exception("Wake poll: a pass failed; the loop goes on")
         await asyncio.sleep(WAKE_POLL_SECONDS)
 
 

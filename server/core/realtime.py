@@ -28,7 +28,8 @@ import json
 import logging
 import os
 import urllib.parse
-from typing import Any, Dict, List, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
 
 import aiohttp
 from aiohttp import web
@@ -59,15 +60,42 @@ NOT_HANDED = ", and that they should ask for it again in the chat"
 MAX_HANDOFFS = 5
 
 
+@dataclass
+class Handoff:
+    """A refused request: the user's own words of it ("" while their text has not come), whether the call had read
+    others' words, and the spoken turn it is waiting for the text of."""
+    words: str
+    others: bool
+    item: str = ""
+
+
 class Call:
     """What one voice call has read, and the gate every tool call passes (module docstring)."""
 
     def __init__(self, user: User, instructions: str) -> None:
         self.user = user
         self.heard: List[Dict[str, Any]] = [{"role": "system", "content": instructions}]
-        self.handoffs: List[Tuple[str, bool]] = []  # (the user's own words, the call read others' words)
+        self.handoffs: List[Handoff] = []
+        self._spoken = ""  # the last spoken turn ("" after a typed one), and the text of each that has come
+        self._texts: Dict[str, str] = {}
 
-    def heard_user(self, text: str) -> None:
+    def spoke(self, item: str) -> None:
+        """The user ended a spoken turn. The voice model answers the audio at once; its text is made apart and may
+        come only after the call it led to."""
+        self._spoken = item
+
+    def heard_user(self, text: str, item: Optional[str] = None) -> None:
+        """What the user typed (``item`` None), or the text of the spoken turn ``item`` ("" when none could be made)."""
+        if item is None:
+            self._spoken = ""
+        else:
+            item = item or self._spoken  # a server that does not say which turn: the last one
+            self._texts[item] = text
+            for waiting in [h for h in self.handoffs if h.item == item and not h.words]:
+                if any(h.words == text for h in self.handoffs):
+                    self.handoffs.remove(waiting)  # the same words are handed already
+                else:
+                    waiting.words = text
         if text:
             self.heard.append({"role": "user", "content": text})
 
@@ -83,20 +111,27 @@ class Call:
         return registry.needs_confirmation(name, args or {}, untrusted=found.untrusted, wary=found.others_before)
 
     def refuse(self) -> str:
-        """The voice model's result for a call that would ask; the user's last words are handed to the chat."""
+        """The voice model's result for a call that would ask; the user's last words are handed to the chat (once their
+        text comes, when it has not yet: never the words of the request before)."""
         found = self.reading()
-        words = next((m["content"] for m in reversed(self.heard) if m.get("role") == "user"), "")
-        if words and len(self.handoffs) < MAX_HANDOFFS and all(w != words for w, _ in self.handoffs):
-            self.handoffs.append((words, found.untrusted or found.others_before))
+        item = self._spoken if self._spoken and self._spoken not in self._texts else ""
+        words = "" if item else self._texts[self._spoken] if self._spoken else next(
+            (m["content"] for m in reversed(self.heard) if m.get("role") == "user"), "")
+
+        def same(h: Handoff) -> bool:
+            return h.item == item if item else h.words == words
+        if (words or item) and len(self.handoffs) < MAX_HANDOFFS and not any(same(h) for h in self.handoffs):
+            self.handoffs.append(Handoff(words, found.untrusted or found.others_before, item))
         # Handed: this request's words are among those the chat gets (a second call of the same request too).
-        handed = bool(words) and any(w == words for w, _ in self.handoffs)
+        handed = bool(words or item) and any(same(h) for h in self.handoffs)
         return json.dumps({"status": "needs_approval", "done": False,
                            "message": NEEDS_APPROVAL.format(handed=HANDED if handed else NOT_HANDED)})
 
     def handed_message(self) -> Tuple[str, bool]:
         """What goes to the chat once the call ends: the words of every handed request, one per line in the
         order asked, and whether any was asked in a call that read others' or an app's words ("" when none)."""
-        return "\n".join(w for w, _ in self.handoffs), any(others for _, others in self.handoffs)
+        known = [h for h in self.handoffs if h.words]  # the text of one may never have come
+        return "\n".join(h.words for h in known), any(h.others for h in known)
 
     def replies_for_history(self, replies: List[str]) -> List[str]:
         """Dana's spoken replies as the history keeps them: framed as an app's words when the call read a
@@ -340,9 +375,15 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                                             "transcript": transcript,
                                             "text": transcript
                                         })
+                                        call.heard_user(transcript, str(event.get("item_id") or ""))
                                         if transcript:
                                             user_transcripts.append(transcript)
-                                            call.heard_user(transcript)
+
+                                    elif event_type == "conversation.item.input_audio_transcription.failed":
+                                        call.heard_user("", str(event.get("item_id") or ""))
+
+                                    elif event_type == "input_audio_buffer.committed":
+                                        call.spoke(str(event.get("item_id") or ""))
 
                                     elif event_type == "input_audio_buffer.speech_started":
                                         await client_ws.send_json({"type": "interrupted"})
@@ -472,7 +513,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
         # Record the dialogue in the user's session (the thread: appended to it).
         if session_id and (user_transcripts or assistant_transcripts):
             try:
-                handed = {words for words, _ in call.handoffs}
+                handed = {h.words for h in call.handoffs}
                 entries = [{"role": "user", "content": ut} for ut in user_transcripts if ut not in handed]
                 entries += [{"role": "assistant", "content": at}
                             for at in call.replies_for_history(assistant_transcripts)]
@@ -487,7 +528,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
         if words:
             try:
                 session_runner.start_agent_task(user, session_id, words, input="spoken", untrusted=others)
-                logger.info(f"Realtime: {len(call.handoffs)} request(s) that need approval were handed to the chat "
+                logger.info(f"Realtime: {sum(bool(h.words) for h in call.handoffs)} request(s) that need approval were handed to the chat "
                             f"of {session_id}")
             except Exception as hand_err:
                 logger.warning(f"Realtime: could not hand the requests to the chat of {session_id}: {hand_err}")
