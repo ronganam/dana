@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.edit
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.data.sync.CallUploads
 
 /**
  * This app's paired device: after a pairing, the server and token go to
@@ -38,7 +39,7 @@ object DevicePairing {
         val config = ServerConfig.save(context, serverUrl, paired.token)
         remember(context, paired.device)
         io.github.ronganam.dana.push.PairAgain.clear(context)
-        if (another) AccountData.announce()
+        if (another) AccountData.announce() else CallUploads.resume(context)
         ServerConfig.endSheet(context)
         return config
     }

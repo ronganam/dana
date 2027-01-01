@@ -66,7 +66,7 @@ object CallUploads {
     fun enqueue(context: Context, meta: RecordingMeta, replace: Boolean = false) {
         val app = context.applicationContext
         val file = meta.file
-        CallUploadStore.mark(app, file.name, CallUploadStore.State.QUEUED, file.absolutePath, meta.contact, meta.timestamp)
+        CallUploadStore.queue(app, meta)
         val network = if (CallUploadSettings.wifiOnly(app)) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<CallUploadWorker>()
             .setInputData(workDataOf(*fields(meta)))
@@ -80,6 +80,12 @@ object CallUploads {
             request
         )
         Log.i(TAG, "Queued upload of ${file.name}")
+    }
+
+    /** Paired again as the same user: what waited for that is uploaded ([Outcome.Unpaired]). */
+    fun resume(context: Context) {
+        runCatching { CallUploadStore.queued(context).forEach { enqueue(context, it) } }
+            .onFailure { Log.w(TAG, "Couldn't queue the waiting recordings", it) }
     }
 
     /** [meta] as the upload's input and the buttons' intents carry it. */
@@ -100,6 +106,8 @@ object CallUploads {
         data class Uploaded(val callId: String, val status: String) : Outcome
         /** A 4xx: sending the same file again won't help. */
         data object Rejected : Outcome
+        /** This phone must be paired again first; the recording waits for that ([resume]). */
+        data object Unpaired : Outcome
         /** Unreachable or a server error: worth trying again later. */
         data class Unreachable(val reason: String) : Outcome
         /** Anything else (unreadable file, a bug). */
@@ -114,8 +122,10 @@ object CallUploads {
      */
     suspend fun send(context: Context, meta: RecordingMeta): Outcome {
         val file = meta.file
+        val config = ServerConfig.load(context)
+        if (!config.isConfigured) return Outcome.Unpaired
         return try {
-            val result = ServerConfig.load(context).api().calls.upload(
+            val result = config.api().calls.upload(
                 file, meta.contact, "Me", meta.timestamp,
                 durationSeconds = meta.durationSeconds, direction = meta.direction, phoneNumber = meta.phoneNumber
             ) ?: return Outcome.Rejected
@@ -127,7 +137,7 @@ object CallUploads {
         } catch (e: IOException) {
             Outcome.Unreachable(Texts.of(context).reason(e))
         } catch (e: ApiException) {
-            Outcome.Unreachable(Texts.of(context).reason(e))
+            if (e.code == 401) Outcome.Unpaired else Outcome.Unreachable(Texts.of(context).reason(e))
         } catch (e: Exception) {
             Log.e(TAG, "Unexpected upload error", e)
             Outcome.Failed(Texts.of(context).reason(e))
@@ -243,6 +253,11 @@ class CallUploadWorker(appContext: Context, params: WorkerParameters) : Coroutin
                     CallResultWorker.enqueue(ctx, outcome.callId, file.name, contact,
                         delaySeconds = if (outcome.status == "processing") 20 else 0)
                 }
+                return Result.success()
+            }
+            // Stays QUEUED, with nothing to press: pairing again goes on with it.
+            CallUploads.Outcome.Unpaired -> {
+                CallUploads.cancelNotification(ctx, file.name)
                 return Result.success()
             }
             // 4xx: retrying the same file won't help; let the user decide.
@@ -385,6 +400,26 @@ object CallUploadStore {
             timestamp ?: prev?.optString("timestamp")
         ))
         write(context, json)
+    }
+
+    /** [meta] waits for its upload: with all that is known of it, for when WorkManager no longer has it ([queued]). */
+    fun queue(context: Context, meta: RecordingMeta) = synchronized(lock) {
+        val json = read(context)
+        json.put(meta.file.name, entry(State.QUEUED, meta.file.absolutePath, meta.contact, meta.timestamp)
+            .put("duration", meta.durationSeconds).putOpt("direction", meta.direction).putOpt("number", meta.phoneNumber))
+        write(context, json)
+    }
+
+    /** The recordings waiting for their upload. */
+    fun queued(context: Context): List<RecordingMeta> = synchronized(lock) {
+        val json = read(context)
+        json.keys().asSequence().mapNotNull { json.optJSONObject(it) }
+            .filter { it.optString("state") == State.QUEUED.name && it.optString("path").isNotEmpty() }
+            .map { e ->
+                fun text(key: String) = e.optString(key).ifEmpty { null }
+                RecordingMeta(File(e.getString("path")), text("contact") ?: "Unknown", text("timestamp").orEmpty(),
+                    e.optInt("duration"), text("direction"), text("number"))
+            }.toList()
     }
 
     /** Forget every recording (another user is paired): the next scan records the folder's as seen. */

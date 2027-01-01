@@ -197,6 +197,12 @@ class PastRecordingsWorker(appContext: Context, params: WorkerParameters) : Coro
                     fail(ctx, meta)
                     tally = tally.copy(failed = tally.failed + 1)
                 }
+                // Not this recording's fault: it stays as it was, for a run after this phone is paired again.
+                CallUploads.Outcome.Unpaired -> {
+                    RecordingsFolder.release(ctx, meta.file)
+                    summary(ctx, tally, stopped = true)
+                    return@withContext Result.failure(output(tally, stopped = true))
+                }
                 is CallUploads.Outcome.Unreachable -> {
                     if (runAttemptCount + 1 < MAX_ATTEMPTS) {
                         Log.w(TAG, "Server out of reach (${outcome.reason}); continuing later")

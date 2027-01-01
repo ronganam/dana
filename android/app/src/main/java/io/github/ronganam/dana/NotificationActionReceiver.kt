@@ -30,7 +30,7 @@ object NotificationActionReceiver {
         val req = try {
             api.notifications.request(rid)
         } catch (e: Exception) {
-            // Nothing was pressed yet: the event may bring it again.
+            // Nothing was pressed. Only a run that was cancelled gets the event again; after any other failure it is passed over.
             synchronized(seen) { seen.remove(rid) }
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Couldn't fetch request $rid", e)
