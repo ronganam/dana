@@ -560,11 +560,6 @@ async def _run_pass(user: User) -> Optional[Dict[str, Any]]:
         return None
 
 
-def learners() -> List[User]:
-    """The users the learner runs for: everyone with ``about`` connected."""
-    return [u for u in (users.get(uid) for uid in store.users_with(facts.ADDON)) if u is not None]
-
-
 async def run_if_due(user: User, now: Optional[float] = None) -> bool:
     """Run ``user``'s pass when it is due (the background job, every
     :data:`LOOP_TICK_SECONDS`); their next pass is then due after
@@ -577,23 +572,3 @@ async def run_if_due(user: User, now: Optional[float] = None) -> bool:
     finally:
         _due[user.id] = moment + next_delay_seconds(user)
     return True
-
-
-async def run_due(now: Optional[float] = None) -> List[str]:
-    """Run the pass of every learner whose pass is due (each as that user, one
-    after another); a user's next pass is then due after
-    :func:`next_delay_seconds`. Returns the ids that ran."""
-    ran: List[str] = []
-    for user in learners():
-        moment = time.monotonic() if now is None else now
-        if moment < _due.get(user.id, 0.0):
-            continue
-        try:
-            await run_pass(user)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # run_pass never raises; a broken user must not stop the rest anyway
-            logger.exception(f"About learner: pass for user {user.id} broke")
-        _due[user.id] = moment + next_delay_seconds(user)
-        ran.append(user.id)
-    return ran

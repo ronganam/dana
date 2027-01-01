@@ -142,9 +142,9 @@ work). One mechanism, bound in four places:
   (`addons.phone.calls.processing.process_call`) the call's owner; the
   task time checker
   (`addons.tasks.triggers.time_checker_loop`) binds each user with
-  `tasks` in turn, the About learner (`addons.about.learner.run_due` →
+  `tasks` in turn, the About learner (`addons.about.learner.run_if_due` →
   `run_pass(user)`) each user with `about`, the people brief loop
-  (`addons.people.briefs.run_briefs` → `refresh_briefs(user)`) each
+  (`addons.people.briefs.refresh_briefs(user)`) each
   user with `people`, the Home Assistant home-map
   refreshes each their connection's user, an inbound WAHA event
   (`addons.whatsapp.events.process_event`) the user of the connection

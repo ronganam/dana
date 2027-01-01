@@ -58,7 +58,8 @@ from core import agent, approval_text  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from addons.contacts import client as contacts_client, enrich, store as contacts_store, sync  # noqa: E402
 from addons.contacts import config as contacts_config  # noqa: E402
-from core.addons import registry, store  # noqa: E402
+from core.addons import registry, scheduler, store  # noqa: E402
+from core.addons.addon import get_addon  # noqa: E402
 from addons.google_account import oauth  # noqa: E402
 from addons.people import detail, linking, merge, store as people_store  # noqa: E402
 from addons.style import sources as style_sources  # noqa: E402
@@ -305,6 +306,9 @@ def copy_ids(user) -> List[str]:
     return sorted(c["id"] for c in contacts_store.all_contacts(user))
 
 
+SYNC_JOB = next(j for j in get_addon("contacts").jobs if j.name == "sync_contacts")
+
+
 def rows(sql: str, *args: Any) -> List[Dict[str, Any]]:
     with get_db_connection() as conn:
         return [dict(r) for r in conn.execute(sql, args)]
@@ -440,7 +444,7 @@ async def test_sync() -> None:
     # The loop's run: every user with the addon, each as themselves; one failing does not stop the next.
     ACCOUNTS["bob-refresh"].fail = True
     ACCOUNTS["bob-refresh"].people.pop("people/b2")  # must not reach the copy while the account fails
-    out = await sync.sync_all()
+    out = await scheduler.run_once(SYNC_JOB)
     reqs = requests()
     ACCOUNTS["bob-refresh"].fail = False
     order = [u for u in store.users_with("contacts")]
@@ -449,7 +453,7 @@ async def test_sync() -> None:
           and all((r["account"], r["user"]) in {("robin", ADMIN.id), ("bob", BOB.id), ("eve", EVE.id)} for r in reqs)
           and CARL.id not in out, reqs)
     check("loop: Bob's failure is his alone: the others are synced, his copy is left as it was",
-          BOB.id not in out and out[ADMIN.id]["full"] == 0 and out[EVE.id]["contacts"] == 1
+          out[BOB.id] is None and out[ADMIN.id]["full"] == 0 and out[EVE.id]["contacts"] == 1
           and copy_ids(BOB) == ["people/b1", "people/b2"] and contacts_store.sync_token(BOB) == "bob-sync-2", out)
     check("loop: Bob's refused sign-in marks his Contacts for reconnecting, nobody else's",
           [r.addon for r in store.reconnects(BOB)] == ["contacts"] and store.reconnects(ADMIN) == []
@@ -979,7 +983,7 @@ async def test_connection_changes() -> None:
           refused == ["Tool 'search_contacts' is not registered."] * 2 and card == {"found": False}
           and none_synced is None and contacts_store.caller_name(ADMIN, "0501110010") is None
           and "search_contacts" not in agent.instructions(ADMIN) and not requests(), refused)
-    out = await sync.sync_all()
+    out = await scheduler.run_once(SYNC_JOB)
     check("loop: only Eve is left to sync", list(out) == [EVE.id] and {r["account"] for r in requests()} == {"eve"}, out)
 
     store.connect(BOB, "contacts", credentials={"refresh_token": "bob-refresh"})
