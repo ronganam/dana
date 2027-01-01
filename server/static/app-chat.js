@@ -258,6 +258,20 @@ loadModelCatalog();
 // ══════════════════════════════════════════════════════════════════════
 // SEND MESSAGE
 // ══════════════════════════════════════════════════════════════════════
+/** A message the server did not accept (the chat is busy with a run started elsewhere): out of the chat and back
+ *  in the composer, before whatever was typed meanwhile. */
+function takeBack(bubble, image) {
+    chatMessages = chatMessages.filter(m => m !== bubble);
+    chatTextInput.value = [bubble.content, chatTextInput.value].filter(Boolean).join("\n");
+    if (image && !pendingImageFile) {
+        pendingImageFile = image;
+        chatPreviewImg.src = bubble.imageUrl;
+        chatAttachedPreview.classList.remove("hidden");
+    }
+    updateComposer();
+    return "It's back in the message box: send it once this is done.";
+}
+
 async function sendChatMessage() {
     const text = chatTextInput.value.trim();
     if (!text && !pendingImageFile) return;
@@ -270,15 +284,17 @@ async function sendChatMessage() {
     updateComposer();
 
     // Add user message to UI
-    chatMessages.push({
+    const bubble = {
         id: "msg_" + Date.now(),
         role: "user",
         content: text,
         imageUrl: imageToSend ? chatPreviewImg.src : null,
         timestamp: new Date().toISOString()
-    });
+    };
+    chatMessages.push(bubble);
 
     const ctx = newRunContext();
+    ctx.onBusy = () => takeBack(bubble, imageToSend);
     startThinking(ctx, "Sending…");
     flushRender();
 
@@ -611,6 +627,10 @@ async function askFromAnswer(view, button) {
         chatMessages = chatMessages.filter(m => m !== said);
         pushAssistantText(DanaAnswerUi.tapFailure(status, body), { isError: true });
     };
+    ctx.onBusy = () => {
+        chatMessages = chatMessages.filter(m => m !== said);
+        return "Tap it again once this is done.";
+    };
     startThinking(ctx, "Sending…");
     flushRender();
     const body = DanaAnswerUi.tapBody(view, button, { sessionId: currentSessionId, device: "web", surface: "web" });
@@ -732,10 +752,15 @@ function ignoredLine(msg) {
  */
 async function runIgnoredMessage(msg) {
     if (assistantStreamAbort) return;
+    const before = chatMessages;
     chatMessages = chatMessages.filter(m => m !== msg);
     chatMessages.push({ id: "msg_" + Date.now(), role: "user", content: msg.content, input: "spoken",
                         device: msg.device || "", timestamp: new Date().toISOString() });
     const ctx = newRunContext();
+    ctx.onBusy = () => {
+        chatMessages = before.slice();
+        return "Run it once this is done.";
+    };
     startThinking(ctx, "Sending…");
     flushRender();
     const inThread = currentSessionId === THREAD_ID && typeof msg.seq === "number";

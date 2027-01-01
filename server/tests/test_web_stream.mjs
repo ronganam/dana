@@ -7,7 +7,8 @@
  * / `applyAssistantState` of static/app-stream.js (its run model is pure: the
  * file loads in Node as is, with no DOM), and asserts the resulting chatMessages
  * model. Also covers reattach de-duplication, retry, approval, selection,
- * cancellation and parser edge cases with synthetic events.
+ * cancellation and parser edge cases with synthetic events, and the functions
+ * of static/app-chat.js that need no DOM (taken out of it by name).
  *
  * Run: node tests/test_web_stream.mjs [path-to-sse-fixture] (from server/)
  */
@@ -324,6 +325,70 @@ const UI_FIXTURE = JSON.parse(fs.readFileSync(path.join(SERVER, "tests", "fixtur
     c2.onRefused = () => { refused = "wrong"; };
     await s.runAssistantStream("/api/assistant/message", { method: "POST" }, c2);
     check("a busy session (409 with active_run) is still followed", calls === 2 && refused !== "wrong" && c2.gotState);
+}
+
+// ── A message sent while the chat is busy elsewhere was not accepted: it is given back ────────────────
+const chatSrc = fs.readFileSync(path.join(SERVER, "static/app-chat.js"), "utf8");
+const chatFn = (name) => new RegExp(`\\n(async )?function ${name}\\([^]*?\\n}\\n`).exec(chatSrc)[0];
+{
+    const busyThenRun = (s, sent, whileSending) => async (url) => {
+        sent.push(url.split("?")[0]);
+        if (sent.length > 1) return { ok: true, status: 200, body: fakeResponse('data: {"type":"state","state":{"status":"idle"}}\n\n').body };
+        if (whileSending) whileSending();
+        return { ok: false, status: 409, body: null,
+            text: async () => JSON.stringify({ code: "session_busy", active_run: { run_id: "r9" } }) };
+    };
+    const composer = () => {
+        const s = makeSandbox();
+        const classes = new Set(["hidden"]);
+        Object.assign(s, {
+            chatTextInput: { value: "" }, pendingImageFile: null, selectedLlm: null, FormData, chatImgInput: { value: "" },
+            chatAttachedPreview: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } },
+            chatPreviewImg: { src: "" }, updateComposer() {}, previewShown: () => !classes.has("hidden"),
+            THREAD_ID: "main", answerUiBusy: () => false,
+            DanaAnswerUi: { tapBody: () => ({}), tapFailure: () => "failed" },
+        });
+        vm.runInContext(["sendChatMessage", "takeBack", "askFromAnswer", "runIgnoredMessage"].map((f) =>
+            new RegExp(`function ${f}\\(`).test(chatSrc) ? chatFn(f) : "").join("\n"), s);
+        return s;
+    };
+    const said = (s) => s.chatMessages.filter((m) => m.role === "user").map((m) => m.content);
+    const notes = (s) => s.chatMessages.filter((m) => m.isNote).map((m) => m.content).join("|");
+
+    let s = composer(), sent = [];
+    s.fetch = busyThenRun(s, sent);
+    s.chatTextInput.value = "Tell Gal I'm late";
+    await s.sendChatMessage();
+    check("busy: the text is back in the composer, its bubble is gone, and a note says it was not sent",
+        s.chatTextInput.value === "Tell Gal I'm late" && said(s).length === 0 && /^Not sent/.test(notes(s)),
+        JSON.stringify([s.chatTextInput.value, s.chatMessages]));
+    check("busy: the other run is followed, nothing is sent again",
+        sent.join() === "/api/assistant/message,/api/sessions/gold/stream", sent.join());
+
+    s = composer(); sent = [];
+    const picture = new Blob(["x"]);
+    s.fetch = busyThenRun(s, sent, () => { s.chatTextInput.value = "and bring milk"; });
+    Object.assign(s, { pendingImageFile: picture, chatPreviewImg: { src: "data:image/png;base64,AA" } });
+    s.chatTextInput.value = "What is this?";
+    await s.sendChatMessage();
+    check("busy: the picture is back too, and what was typed meanwhile stays",
+        s.pendingImageFile === picture && s.previewShown() && s.chatPreviewImg.src === "data:image/png;base64,AA"
+        && s.chatTextInput.value === "What is this?\nand bring milk" && said(s).length === 0,
+        JSON.stringify([s.previewShown(), s.chatTextInput.value]));
+
+    s = composer(); sent = [];
+    s.fetch = busyThenRun(s, sent);
+    await s.askFromAnswer({}, { label: "Show May" });
+    check("busy: a tapped answer button's message is taken back, and said", said(s).length === 0 && /^Not sent/.test(notes(s)),
+        JSON.stringify(s.chatMessages));
+
+    s = composer(); sent = [];
+    s.fetch = busyThenRun(s, sent);
+    const ignored = { id: "m4", role: "user", content: "turn it off", ignored: true };
+    s.chatMessages = [ignored, { id: "m5", role: "assistant", content: "Later" }];
+    await s.runIgnoredMessage(ignored);
+    check("busy: \"Run it anyway\" stays offered where it was",
+        s.chatMessages[0] === ignored && said(s).length === 1 && /^Not sent/.test(notes(s)), JSON.stringify(s.chatMessages));
 }
 
 // ── Parser edge cases ────────────────────────────────────────────────────

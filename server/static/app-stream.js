@@ -553,8 +553,11 @@ async function runAssistantStream(url, init, ctx) {
                     try { body = JSON.parse(errText) || {}; } catch (e) {}
                     endThinking(ctx);
                     if (res.status === 409 && body.active_run) {
-                        // The session is still busy with an earlier run: follow it.
-                        pushAssistantText("Still working on your previous request — following it…", { isNote: true });
+                        // The session is still busy with another run: follow it. A new message was not accepted:
+                        // ctx.onBusy takes it back and says what to do.
+                        const notSent = ctx.onBusy?.();
+                        pushAssistantText(notSent ? "Not sent: Dana is still working on something else. " + notSent
+                            : "Still working on your previous request — following it…", { isNote: true });
                         scheduleRender();
                         request = { url: attachUrl(sessionAtStart, body.active_run.run_id, 0), init: {} };
                         continue;
