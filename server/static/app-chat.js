@@ -263,13 +263,15 @@ loadModelCatalog();
 function takeBack(bubble, image) {
     chatMessages = chatMessages.filter(m => m !== bubble);
     chatTextInput.value = [bubble.content, chatTextInput.value].filter(Boolean).join("\n");
-    if (image && !pendingImageFile) {
+    const replaced = image && pendingImageFile;
+    if (image && !replaced) {
         pendingImageFile = image;
         chatPreviewImg.src = bubble.imageUrl;
         chatAttachedPreview.classList.remove("hidden");
     }
     updateComposer();
-    return "It's back in the message box: send it once this is done.";
+    return replaced ? "It's back in the message box: attach its picture again, then send it once this is done."
+        : "It's back in the message box: send it once this is done.";
 }
 
 async function sendChatMessage() {
@@ -326,7 +328,9 @@ chatTextInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (assistantStreamAbort) {
-            stopCurrentAssistantRun();
+            // Words in the box are meant to be sent, not to stop a run (it may be one started on the phone).
+            if (chatTextInput.value.trim() || pendingImageFile) showAppToast("Dana is still working. Send it once this is done.");
+            else stopCurrentAssistantRun();
             return;
         }
         sendChatMessage();

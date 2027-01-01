@@ -377,6 +377,30 @@ const chatFn = (name) => new RegExp(`\\n(async )?function ${name}\\([^]*?\\n}\\n
         JSON.stringify([s.previewShown(), s.chatTextInput.value]));
 
     s = composer(); sent = [];
+    const newer = new Blob(["y"]);
+    s.fetch = busyThenRun(s, sent, () => { s.pendingImageFile = newer; });
+    s.pendingImageFile = picture;
+    s.chatTextInput.value = "What is this?";
+    await s.sendChatMessage();
+    check("busy: another picture attached meanwhile stays, and the note says the first is not back",
+        s.pendingImageFile === newer && /attach its picture again/.test(notes(s)), notes(s));
+
+    s = composer();
+    let stops = 0, sends = 0;
+    const enter = /chatTextInput\?\.addEventListener\("keydown", (\(e\) => {[^]*?\n})\);/.exec(chatSrc)[1];
+    Object.assign(s, { stopCurrentAssistantRun: () => { stops++; }, sendChatMessage: () => { sends++; }, showAppToast() {}, assistantStreamAbort: {} });
+    const press = vm.runInContext(`(${enter})`, s);
+    const key = { key: "Enter", shiftKey: false, preventDefault() {} };
+    s.chatTextInput.value = "Tell Gal I'm late";
+    press(key);
+    check("Enter while Dana answers: words in the box neither stop her nor are sent", stops === 0 && sends === 0, `${stops} ${sends}`);
+    s.chatTextInput.value = "";
+    press(key);
+    s.assistantStreamAbort = null;
+    press(key);
+    check("Enter: stops her from an empty box, sends when she is not answering", stops === 1 && sends === 1, `${stops} ${sends}`);
+
+    s = composer(); sent = [];
     s.fetch = busyThenRun(s, sent);
     await s.askFromAnswer({}, { label: "Show May" });
     check("busy: a tapped answer button's message is taken back, and said", said(s).length === 0 && /^Not sent/.test(notes(s)),
