@@ -175,8 +175,14 @@ class FakeEvents:
         def run():
             self._log("events.patch", calendarId)
             ev = self.a.event(calendarId, eventId)
+            # As Google's patch: an object inside is merged, None removes a key.
+            new = {k: {x: y for x, y in {**ev.get(k, {}), **v}.items() if y is not None} if isinstance(v, dict) else v
+                   for k, v in body.items()}
+            for k in ("start", "end"):
+                if {"date", "dateTime"} <= set(new.get(k) or {}):
+                    raise HttpError(f"<HttpError 400 \"Invalid {k} time.\">")
             self.a.seq += 1
-            ev.update(body, updated=f"u{self.a.seq}")
+            ev.update(new, updated=f"u{self.a.seq}")
             return dict(ev)
         return _Call(run)
 
@@ -445,6 +451,22 @@ async def test_tool_inputs() -> None:
     check("add_event: an all-day end names the last day (Google's exclusive end is the day after)",
           bob["primary"]["events"][eid]["start"] == {"date": "2030-02-01"}
           and bob["primary"]["events"][eid]["end"] == {"date": "2030-02-03"} and "(all day)" in out, out)
+    ev = bob["primary"]["events"][eid]
+    day = {"start": dict(ev["start"]), "end": dict(ev["end"])}
+    out, ids = await run_tool(BOB, "update_event", event_id=eid, start_time="2030-02-01T18:00")
+    check("update_event: an all-day event is given a time", "dateTime" in ev["start"] and "date" not in ev["start"]
+          and _when(ev["start"]["dateTime"]).hour == 18
+          and _when(ev["end"]["dateTime"]) - _when(ev["start"]["dateTime"]) == datetime.timedelta(hours=1), (out, ev))
+    await undo_as(BOB, ids[0])
+    check("undo: it is all day again", {k: ev[k] for k in day} == day, ev)
+    ev["start"], ev["end"] = ({"dateTime": f"2030-02-01T{h}:00:00+02:00", "timeZone": "Asia/Jerusalem"} for h in ("18", "19"))
+    timed = {"start": dict(ev["start"]), "end": dict(ev["end"])}
+    out, ids = await run_tool(BOB, "update_event", event_id=eid, start_time="2030-02-03")
+    check("update_event: one with a time is made all day", ev["start"] == {"date": "2030-02-03"} and ev["end"] == {"date": "2030-02-04"}, (out, ev))
+    await undo_as(BOB, ids[0])
+    check("undo: it has its time and zone again", {k: ev[k] for k in timed} == timed, ev)
+    out, _ = await run_tool(BOB, "update_event", event_id=eid, start_time="2030-02-01T20:00")
+    check("update_event: a new time keeps the event's zone", ev["start"]["timeZone"] == "Asia/Jerusalem", ev)
     del bob["primary"]["events"][eid]  # the fake's search reads timed events only
     out, _ = await run_tool(BOB, "add_event", summary="Bob call", start_time="2030-02-05T09:30",
                             calendar_id="bob family")
