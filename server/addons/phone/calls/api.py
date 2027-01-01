@@ -27,6 +27,7 @@ from addons.phone.calls import (
     store as calls_store,
     upload as calls_upload,
 )
+from addons.phone.calls.values import UPLOAD_MAX_MB
 from addons.tasks import service as tasks_service
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,9 @@ async def upload_call_api(request: web.Request) -> web.Response:
     Stores the audio as the caller's call and answers right away;
     transcription + analysis run in the background, as the caller
     (addons/phone/calls/processing.py). Poll GET /api/calls/{id} for the
-    result. Re-uploading the same recording (same bytes or same original file
-    name, among the caller's calls) returns the existing call with
-    ``duplicate: true``.
+    result. Re-uploading the same recording (same bytes, or the same original
+    file name with a ``call_timestamp``, among the caller's calls) returns the
+    existing call with ``duplicate: true``. Over ``CALL_UPLOAD_MAX_MB``: 413.
 
     Fields: audio|file, caller, receiver, call_timestamp, duration_seconds,
     direction (incoming|outgoing|missed), phone_number, instructions.
@@ -69,6 +70,8 @@ async def upload_call_api(request: web.Request) -> web.Response:
                     if not chunk:
                         break
                     audio_bytes.extend(chunk)
+                    if len(audio_bytes) > UPLOAD_MAX_MB * 1024 * 1024:
+                        return web.json_response({"error": f"The recording is over {UPLOAD_MAX_MB:g} MB"}, status=413)
             elif field.name:
                 fields[field.name] = (await field.text()).strip()
 

@@ -54,6 +54,8 @@ BUDGET_PAUSED = "Waiting: background work is paused by this month's budget; anal
 
 _processing = asyncio.Semaphore(PROCESSING_CONCURRENCY)
 _scheduled: set = set()
+# call id → the instructions of an analysis asked for while the call was still being worked on: run after it.
+_again: Dict[str, str] = {}
 _tasks: set = set()
 
 
@@ -121,6 +123,10 @@ async def process_call(call_id: str, *, custom_instructions: Optional[str] = Non
                 pass
         finally:
             _scheduled.discard(call_id)
+    if call_id in _again:
+        instructions = _again.pop(call_id)
+        schedule_processing(call_id, instructions)
+        calls_store.set_status(call_id, "processing")
 
 
 async def _process(owner: User, call_id: str, custom_instructions: Optional[str]) -> None:
@@ -224,7 +230,8 @@ def request_reanalysis(user: User, call_id: str, custom_instructions: str) -> No
         raise ValueError("Call has no transcript or audio to analyze.")
     calls_store.update_fields(user, call_id, {"status": "processing", "error": None,
                                               "instructions": custom_instructions})
-    schedule_processing(call_id, custom_instructions=custom_instructions)
+    if not schedule_processing(call_id, custom_instructions=custom_instructions):
+        _again[call_id] = custom_instructions
 
 
 def resume_unfinished(user: User) -> int:

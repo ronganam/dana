@@ -15,6 +15,7 @@ import asyncio
 import datetime
 import json
 import re
+import weakref
 from typing import Any, Dict, Optional, Tuple
 
 from core.db import connection
@@ -100,14 +101,25 @@ def undo_created_task(user: User, task_id: str) -> None:
     tasks_service.remove_task_rows(task_id)
 
 
+# suggestion id → held while it is being accepted (a model call or the calendar is waited for).
+_accepting: "weakref.WeakValueDictionary[str, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
 async def accept_suggestion(user: User, suggestion_id: str,
                             overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Create the task / calendar event ``user``'s suggestion describes (with edits), for ``user``.
+    """Create the task / calendar event ``user``'s suggestion describes (with edits), for ``user``. Accepted from two
+    places at once, it is made once: the second answers ``already``.
 
     Raises:
         LookupError: not their suggestion.
         NotConnected: ``user`` lacks the addon it needs (``tasks`` / ``calendar``).
     """
+    lock = _accepting.setdefault(suggestion_id, asyncio.Lock())
+    async with lock:
+        return await _accept(user, suggestion_id, overrides)
+
+
+async def _accept(user: User, suggestion_id: str, overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     s = phone_suggestions.get_suggestion(user, suggestion_id)
     if not s:
         raise LookupError("Suggestion not found")
@@ -192,19 +204,20 @@ def restore_suggestion(user: Optional[User], suggestion_id: str) -> Optional[boo
         return None
     if s["status"] != "dismissed":
         return False
-    reopen_suggestion(user, suggestion_id, s["payload"])
+    reopen_suggestion(user, suggestion_id, {**s["payload"], phone_suggestions.RESTORED: True})
     return True
 
 
 def expire_pending(user: User, days: float, now: Optional[datetime.datetime] = None) -> int:
     """``user``'s suggestions pending longer than ``days`` go to the dismissed list
-    (``result_ref='expired'``: listed and restorable like any dismissed one). Returns how many."""
+    (``result_ref='expired'``: listed and restorable like any dismissed one), those the user brought back
+    themselves left out. Returns how many."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     before = (now.astimezone(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     with connection() as conn:
         n = conn.execute("UPDATE call_suggestions SET status = 'dismissed', result_ref = 'expired', "
-                         "resolved_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'pending' AND created_at < ?",
-                         (user.id, before)).rowcount
+                         "resolved_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'pending' AND created_at < ? "
+                         f"AND json_extract(payload, '$.{phone_suggestions.RESTORED}') IS NULL", (user.id, before)).rowcount
         conn.commit()
     return n
 

@@ -384,7 +384,7 @@
     btn.textContent = "Uploading…";
     try {
       const r = await A.fetch("/api/calls/upload", { method: "POST", body: fd });
-      if (r.ok) { $("call-upload-modal").classList.remove("open"); $("call-upload-form").reset(); toast("Uploaded · Dana is transcribing it"); load(); }
+      if (r.ok) { $("call-upload-modal").classList.remove("open"); $("call-upload-form").reset(); toast((await r.json()).duplicate ? "You already uploaded this one" : "Uploaded · Dana is transcribing it"); load(); }
       else toast("The upload failed");
     } catch (_) {
       toast("The upload failed");

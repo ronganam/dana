@@ -129,8 +129,8 @@ async def on_message(user: User, data: Dict[str, Any]) -> None:
     burst = _bursts.setdefault(key, {"messages": [], "first": time.monotonic()})
     if any(m.get("message_id") == mark for m in burst["messages"]):
         return  # delivered again, or by WAHA and by missed()
-    if len(burst["messages"]) < MAX_BURST:
-        burst["messages"].append(dict(data))
+    burst["messages"].append(dict(data))
+    del burst["messages"][:-MAX_BURST]  # the end of a long burst is what waits for an answer
     burst["last"] = mark
     wait = quiet_seconds()
     if wait:

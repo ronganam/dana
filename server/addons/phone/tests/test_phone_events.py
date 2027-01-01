@@ -157,6 +157,9 @@ async def test_calls() -> None:
     check("call history: Ann's calls oldest first; an outgoing one (caller Me) names the receiver",
           [(d["call_id"], d["person"], d["direction"]) for _, d in hist]
           == [("call-ann-1", "Plumber Example", "incoming"), ("call-ann-2", "Shop Example", "outgoing")], hist)
+    check("lookup: each event with one answers as its history does, and only to its user",
+          [event_types.call_lookup(ANN, d["call_id"]) for _, d in hist] == [d for _, d in hist]
+          and event_types.call_lookup(BOB, "call-ann-1") is None)
     check("call history: Bob's own only", [d["call_id"] for _, d in event_types.call_history(BOB, since)]
           == ["call-bob-1"])
 

@@ -107,7 +107,8 @@ def suggestion_card(user: Optional[User], ref_id: str) -> Dict[str, Any]:
         "task": ["Create it as is", "Change the reminder time", "Add a location trigger", "Make it high priority", "Dismiss it"],
         "event": ["Add it to my calendar", "Move it by an hour", "Make it a task instead", "Dismiss it"],
         "alert": ["What should I do now?", "Make a task to secure my accounts", "Dismiss it"],
-    }[s["kind"]]
+        "task_update": ["Add it to the reminder", "Make it a new reminder", "Dismiss it"],
+    }.get(s["kind"], ["Tell me more about it", "Do it", "Dismiss it"])
     return {
         "kind": "suggestion", "ref_id": s["id"], "call_id": s["call_id"], "emoji": emoji,
         "title": p.get("title") or "Suggestion", "subtitle": " · ".join(subtitle_bits),

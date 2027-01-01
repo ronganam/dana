@@ -10,6 +10,8 @@ MIN_SUGGESTION_CONFIDENCE = float(os.getenv("CALL_SUGGESTION_MIN_CONFIDENCE", "0
 MAX_TRANSCRIPT_CHARS = 60000
 # Calls processed at once, for the whole server: model calls are slow and the pod is small.
 PROCESSING_CONCURRENCY = int(os.getenv("CALL_PROCESSING_CONCURRENCY", "2"))
+# The largest recording taken: far above any call (an hour is about 30 MB), as the phone drops a file that is refused.
+UPLOAD_MAX_MB = float(os.getenv("CALL_UPLOAD_MAX_MB", "500"))
 
 FAILED_TRANSCRIPT_PREFIX = "[Transcription failed"
 

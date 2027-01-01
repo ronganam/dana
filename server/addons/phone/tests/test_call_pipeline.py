@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import sys
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
@@ -277,6 +278,60 @@ async def main():
         dup2 = await r.json()
         check("same file name → duplicate", dup2.get("duplicate") and dup2["id"] == call_id)
 
+        # --- uploaded by hand (no time given): another recording of the same name is a call of its own
+        def by_hand(content, name="New Recording.m4a", caller="Maya"):
+            form = FormData()
+            form.add_field("caller", caller)
+            form.add_field("audio", content, filename=name, content_type="audio/mp4")
+            return client.post("/api/calls/upload", data=form)
+        async def sent(response):
+            return response.status, (await response.json()).get("id"), (await response.json()).get("duplicate")
+        two = [await sent(await by_hand(b"HAND-1", caller="Gal")), await sent(await by_hand(b"HAND-2"))]
+        check("same name, other audio, no time → both kept", [(x[0], x[2]) for x in two] == [(202, None)] * 2
+              and two[0][1] != two[1][1], two)
+        same = [await sent(r) for r in await asyncio.gather(by_hand(b"HAND-3"), by_hand(b"HAND-3"))]
+        check("the same audio twice at once → one call", same[0][1] == same[1][1], same)
+        r = await by_hand(b"HAND-4", name="ש" * 110 + ".m4a")
+        long_name = await sent(r)
+        r = await client.get(f"/api/calls/{long_name[1]}/audio")
+        check("a very long file name is no reason to refuse", long_name[0] == 202 and r.status == 200
+              and await r.read() == b"HAND-4" and r.headers["Content-Type"] == "audio/mp4", long_name)
+        with patch.object(calls_api, "UPLOAD_MAX_MB", 0.1):
+            big = await by_hand(b"x" * 200_000)
+        check("over the limit → 413", big.status == 413, big.status)
+        mine = {x[1] for x in (*two, *same, long_name)}
+
+        # --- asked for again while the first one is still being worked on
+        again_id, held, go = two[0][1], asyncio.Event(), asyncio.Event()
+        await wait_ready(client, again_id)
+        while call_processing._scheduled:
+            await asyncio.sleep(0.02)
+        real_screen = call_processing.phone_known.screen
+
+        async def slow_screen(user, cid):
+            if cid == again_id and not held.is_set():
+                held.set()
+                await go.wait()
+            return await real_screen(user, cid)
+        with patch.object(call_processing.phone_known, "screen", slow_screen):
+            await client.post(f"/api/calls/{again_id}/reanalyze", json={"custom_instructions": "short please"})
+            await asyncio.wait_for(held.wait(), 5)
+            before = calls_made["analyze"]
+            await client.post(f"/api/calls/{again_id}/reanalyze", json={"custom_instructions": "only the price"})
+            go.set()
+            again = await wait_ready(client, again_id)
+            check("the summary asked for again while the call is worked on: made after it, as asked",
+                  again["status"] == "ready" and calls_made["analyze"] == before + 1
+                  and "only the price" in calls_made["last_prompt"], (again["status"], calls_made["analyze"] - before))
+            while call_processing._scheduled:
+                await asyncio.sleep(0.02)
+        with get_db_connection() as conn:  # out of the way of the checks below
+            for cid in mine:
+                conn.execute("DELETE FROM call_suggestions WHERE call_id = ?", (cid,))
+                conn.execute("DELETE FROM phone_loops WHERE source_id = ?", (cid,))
+                conn.execute("DELETE FROM phone_calls WHERE id = ?", (cid,))
+            conn.commit()
+
         # --- suggestions list (welcome area)
         r = await client.get("/api/suggestions")
         pending = await r.json()
@@ -324,6 +379,18 @@ async def main():
         r = await client.get("/api/calls?label=wedding&transcripts=0")
         lst = await r.json()
         check("label filter + no transcripts", len(lst) == 1 and "transcript" not in lst[0])
+
+        # --- a chat about an update of an open task (and about a kind of another add-on)
+        with get_db_connection() as conn:
+            for kind in ("task_update", "entry_update"):
+                conn.execute("INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status) VALUES "
+                             "(?, ?, ?, 'call', ?, '{\"title\": \"Boiler\"}', 'pending')", (f"s-{kind}", OWNER.id, call_id, kind))
+            conn.commit()
+        asked = [await client.post("/api/chat/context", json={"kind": "suggestion", "id": f"s-{k}"}) for k in ("task_update", "entry_update")]
+        check("ask Dana about an update: a chat opens", [r.status for r in asked] == [200, 200], [await r.text() for r in asked])
+        with get_db_connection() as conn:
+            conn.execute("DELETE FROM call_suggestions WHERE id LIKE 's-%'")
+            conn.commit()
 
         # --- context chat session from a suggestion
         call_processing.apply_analysis(OWNER, call_id, call_analysis.normalize_analysis(

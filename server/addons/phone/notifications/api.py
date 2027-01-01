@@ -53,7 +53,7 @@ async def notifications_batch_api(request: web.Request) -> web.Response:
     if not isinstance(data, dict):
         return web.json_response({"error": "Expected an object"}, status=400)
     result = await asyncio.to_thread(notification_ingest.ingest, user, data.get("posted") or [],
-                                     data.get("removed") or [])
+                                     data.get("removed") or [], data.get("active_keys") or [])
     notification_processing.schedule(user, result["ids"])
     phone_config.mark("notification_sync", user.id, True, f"{result['accepted']} new")
     # Snoozed ones are parked outside the shade; a dismissal must reach them too.

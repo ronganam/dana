@@ -12,6 +12,7 @@ import json
 import re
 import os
 import sys
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
@@ -48,7 +49,7 @@ from addons.tasks import service as tasks_service
 from core.db import get_db_connection
 from core.addons import registry, store
 from addons.phone import notification_tools as phone_tools, push as phone_push
-from addons.phone.notifications import digest, escalation, ingest, processing, retention, rules, shade
+from addons.phone.notifications import buckets, digest, escalation, ingest, processing, retention, rules, shade
 from addons.phone.notifications import judges, summary as ns, triage, values
 
 results = []
@@ -266,6 +267,108 @@ def test_chat_messages():
     with get_db_connection() as conn:
         conn.execute("DELETE FROM notifications WHERE package = 'com.example.chat'")
         conn.commit()
+
+
+def test_told_again() -> None:
+    """The same words of something that is no chat: a new event once the first was closed, else the same entry again."""
+    t0 = clock.now() - datetime.timedelta(hours=6)
+
+    def at(minutes):
+        return int((t0 + datetime.timedelta(minutes=minutes)).timestamp() * 1000)
+
+    def sync(posted=(), removed=(), active=()):
+        out = ingest.ingest(OWNER, list(posted), list(removed), list(active))
+        return out["accepted"], out["duplicates"], shade.keys_to_cancel(OWNER, active)
+
+    def call(key, minutes, who="Gal"):
+        return {**note(key, who, title="Missed call", package="com.example.dialer", category="missed_call"), "posted_at": at(minutes)}
+
+    def gone(key, minutes, reason):
+        return {"key": key, "reason": reason, "at": at(minutes)}
+
+    def dismiss(key, minutes):
+        shade.set_status(OWNER, [row_by_key(key)["id"]], "dismissed")
+        with get_db_connection() as conn:
+            conn.execute("UPDATE notifications SET removed_at = ? WHERE device_key = ?", (values.posted_iso(at(minutes)), key))
+            conn.commit()
+
+    sync([call("d1", 0)])
+    dismiss("d1", 5)
+    got = sync([call("d2", 60)], active=["d2"])
+    check("again: a second missed call after the first was dismissed in Dana is new, and stays on the phone", got == (1, 0, []), got)
+    got = sync([call("d2", 60)], active=["d2"])
+    check("again: the same entry sent once more is none", got == (0, 1, []), got)
+    got = sync([call("d3", 90)], active=["d3"])
+    check("again: posted once more while the last is in the Inbox is none", got == (0, 1, []) and row_by_key("d3")["status"] == "active", got)
+    dismiss("d3", 95)
+    got = sync([call("d4", 90)], active=["d4"])
+    check("again: an old entry never puts its key on a dismissed row", got == (0, 1, []) and row_by_key("d3")["status"] == "dismissed", got)
+    got = sync([call("e1", 0, "Maya"), call("e2", 60, "Maya")], [gone("e1", 30, "cancel")], ["e2"])
+    check("again: two calls and the swipe between them in one batch", got == (2, 0, [])
+          and (row_by_key("e1")["status"], row_by_key("e2")["status"]) == ("dismissed", "active"), got)
+    sync([call("f1", 0, "Noa")], [gone("f1", 10, "app")])
+    got = sync([call("f2", 11, "Noa")]), sync([call("f3", 40, "Noa")])
+    check("again: closed by its app: only some minutes later", got == ((0, 1, []), (1, 0, [])), got)
+
+    def dose(key, days_ago):
+        return {**note(key, "Take your vitamins", title="Daily", package="com.example.dialer"),
+                "posted_at": int((clock.now() - datetime.timedelta(days=days_ago)).timestamp() * 1000)}
+
+    sync([dose("v1", 31)])
+    shade.set_status(OWNER, [row_by_key("v1")["id"]], "dismissed")
+    with get_db_connection() as conn:
+        conn.execute("UPDATE notifications SET removed_at = ? WHERE device_key = 'v1'", (values.posted_iso(dose("v1", 30.9)["posted_at"]),))
+        conn.commit()
+    second = dose("v2", 1)
+    sync([second])
+    retention.purge_old(OWNER)
+    got = sync([second], active=["v2"]), sync([dose("v2", 0.5)], active=["v2"])
+    check("again: the shade sent once more after the first with these words was purged is none", got == ((0, 1, []),) * 2, got)
+    shade.set_status(OWNER, [row_by_key("v2")["id"]], "dismissed")
+    got = sync([second], active=["v2"])
+    check("again: and one dismissed in Dana stays so, and leaves the phone", got == (0, 1, ["v2"]), got)
+    sync([call("c1", 30, "Robin")])
+    dismiss("c1", 29)
+    got = sync([call("c1", 30, "Robin")], active=["c1"])
+    check("again: dismissed before it was posted, by a phone whose clock is ahead: the same entry", got == (0, 1, ["c1"]), got)
+
+    def alarm(text, minutes):
+        return {**note("a", text, title="Alarm", package="com.example.alarm"), "posted_at": at(minutes)}
+
+    def active():
+        with get_db_connection() as conn:
+            return [r["text"] for r in conn.execute("SELECT text FROM notifications WHERE package = 'com.example.alarm' AND status = 'active'")]
+
+    sync([alarm("Gate open", 0), alarm("Water leak", 60)], [gone("a", 1, "cancel")])
+    check("removal: a swipe from before a newer entry of the same key leaves that one", active() == ["Water leak"], active())
+    sync([alarm("Smoke", 70)], [gone("a", 70, "app")], ["a"])
+    check("removal: cancelled and posted anew in the same second, and in the shade: it stays", active() == ["Smoke"], active())
+    sync(removed=[gone("a", 80, "cancel")])
+    check("removal: a plain swipe dismisses", active() == [], active())
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM notifications WHERE package IN ('com.example.alarm', 'com.example.dialer')")
+        conn.commit()
+
+
+async def test_sorted_by_hand() -> None:
+    """Judged once more (a voice note's transcript came), a notification stays where the user put it, and is silent."""
+    nid = ingest.ingest(OWNER, [note("hand", "Courier at the door again", title="Courier", package="com.example.courier")])["ids"][0]
+    buckets.move(OWNER, [nid], "dismiss")
+    escalated = []
+
+    async def saw(user, n):
+        escalated.append(n["id"])
+
+    with patch.object(escalation, "escalate", saw):
+        for text in ("Courier at the door again", "BROKEN", "Courier at the door again"):
+            with get_db_connection() as conn:
+                conn.execute("UPDATE notifications SET text = ? WHERE id = ?", (text, nid))
+                conn.commit()
+            await processing.process_batch(OWNER, [nid])
+            got = row(nid)
+            check(f"by hand: judged again ({text}), it stays where the user put it",
+                  (got["bucket"], got["priority"], json.loads(got["triage"]).get("user_bucket")) == ("dismiss", "normal", "dismiss"), got)
+    check("by hand: and is not announced", escalated == [] and row(nid)["category"] == "delivery", escalated)
 
 
 async def main():
@@ -882,6 +985,9 @@ async def main():
         check("push: a device silent for 60 days loses its push registration (the device stays)",
               [d["device_id"] for d in phone_push.devices(OWNER)] == [new_phone.id]
               and devices.get(old_phone.id) is not None, phone_push.devices(OWNER))
+
+    test_told_again()
+    await test_sorted_by_hand()
 
     passed = sum(1 for _, ok in results if ok)
     print(f"\n{passed}/{len(results)} passed")

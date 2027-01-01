@@ -18,6 +18,9 @@ from core.db import connection
 from core.users import User
 from addons.phone.calls.labels import label_details
 
+# In a suggestion's payload: the user brought it back themselves, so it is not set aside again for its age or date.
+RESTORED = "restored"
+
 
 def _loads(raw, default):
     if raw is None or raw == "":
