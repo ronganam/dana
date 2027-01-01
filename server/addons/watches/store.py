@@ -215,6 +215,15 @@ def fires_since(user: User, since: dt.datetime) -> List[Dict[str, Any]]:
     return list(out.values())
 
 
+def unfinished(user: User, since: dt.datetime) -> List[Dict[str, Any]]:
+    """``user``'s fires since ``since`` whose actions have no outcome yet, with their watch id, oldest first."""
+    with connection() as conn:
+        rows = conn.execute("SELECT id, watch_id, at, trigger_id, event_type, event, actions FROM watch_fires "
+                            "WHERE user_id = ? AND at >= ? AND actions = '[]' ORDER BY at, rowid",
+                            (user.id, since.isoformat(timespec="seconds"))).fetchall()
+    return [_fire(r) for r in rows]
+
+
 def get_fire(user: User, fire_id: str) -> Optional[Dict[str, Any]]:
     """One fire of ``user``'s, with its watch id, or None."""
     with connection() as conn:

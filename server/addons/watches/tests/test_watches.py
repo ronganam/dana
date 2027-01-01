@@ -65,7 +65,7 @@ from addons import bootstrap as addons_bootstrap
 addons_bootstrap.bootstrap()
 
 from core import actions_api, standing as standing_ok
-from core.addons import registry, store as addon_store
+from core.addons import registry, scheduler, store as addon_store
 from core.addons.hooks import BriefingContext, EventType, NowContext
 from core.auth import setup_auth
 from core.db import get_db_connection
@@ -244,6 +244,12 @@ async def emit(user: Any, name: str, **data: Any) -> None:
     events.emit(name, user, **data)
     await events.drain()
     await actions.drain()
+
+
+async def tick(user: Any, when: dt.datetime) -> None:
+    """One pass of the time job, and what it started."""
+    await engine.tick(user, when)
+    await engine.drain()
 
 
 def notif(**kw: Any) -> Dict[str, Any]:
@@ -457,10 +463,10 @@ async def test_time() -> None:
     check("the task is Bob's", task is not None and task["user_id"] == BOB.id, dict(task) if task else None)
     check("next_time is the earliest trigger (30 min before)", w["next_time"] == S.fmt(S.parse_local(
         next(t["at"] for t in w["spec"]["triggers"] if t["id"] == "t1")) - dt.timedelta(minutes=30)), w["next_time"])
-    await engine.tick(BOB, base + dt.timedelta(minutes=5))
+    await tick(BOB, base + dt.timedelta(minutes=5))
     check("nothing is due yet", not fires(BOB, w["id"]))
-    await engine.tick(BOB, base + dt.timedelta(minutes=11))
-    await engine.tick(BOB, base + dt.timedelta(minutes=12))
+    await tick(BOB, base + dt.timedelta(minutes=11))
+    await tick(BOB, base + dt.timedelta(minutes=12))
     fs = fires(BOB, w["id"])
     check("the relative trigger fires once", [f["trigger_id"] for f in fs] == ["t2"], fs)
     check("a reminder notifies as kind 'reminder' with its task", SENT and SENT[-1][1].kind == "reminder"
@@ -474,7 +480,7 @@ async def test_time() -> None:
     await emit(BOB, "core.signal.car", action="enter", source="phone", late=False)
     await emit(BOB, "core.signal.car", action="enter", source="phone", late=False)
     check("a reminder's event trigger fires once", [f["trigger_id"] for f in fires(BOB, w["id"])].count("car") == 1)
-    await engine.tick(BOB, base + dt.timedelta(minutes=41))
+    await tick(BOB, base + dt.timedelta(minutes=41))
     check("the main time fires", [f["trigger_id"] for f in fires(BOB, w["id"])].count("t1") == 1)
     check("the reminder stays open after its times", status(BOB, w["id"]) == "active")
     stages = [p["stage"] for p in pipeline.recent(BOB.id)]
@@ -491,7 +497,7 @@ async def test_time() -> None:
                                     {"id": "t19", "kind": "time", "at": at(30), "skip_if_fired": ["home"]}],
                                    repeat="each", title="Call mom"))
     await emit(BOB, "core.signal.location", zone="Home", action="arrive", target="home", source="phone")
-    await engine.tick(BOB, base + dt.timedelta(minutes=31))
+    await tick(BOB, base + dt.timedelta(minutes=31))
     ids = [f["trigger_id"] for f in fires(BOB, w["id"])]
     check("skip_if_fired: the time does not fire after the event did", ids == ["home"], ids)
 
@@ -499,9 +505,9 @@ async def test_time() -> None:
     w = await make(BOB, watch_spec([{"id": "s", "kind": "time", "at": at(5), "every": "daily"}],
                                    window_end=S.fmt(base + dt.timedelta(days=3)), title="Daily pills"))
     for minutes in (6, 7, 24 * 60 + 6):
-        await engine.tick(BOB, base + dt.timedelta(minutes=minutes))
+        await tick(BOB, base + dt.timedelta(minutes=minutes))
     check("every daily fires each day once", [f["trigger_id"] for f in fires(BOB, w["id"])] == ["s", "s"])
-    await engine.tick(BOB, base + dt.timedelta(days=1, hours=5))
+    await tick(BOB, base + dt.timedelta(days=1, hours=5))
     check("an occurrence missed by more than the grace is skipped",
           len(fires(BOB, w["id"])) == 2)
 
@@ -511,7 +517,7 @@ async def test_time() -> None:
                                      "where": [{"field": "amount", "op": "approx", "value": "2000"}]}],
                                    window_end=S.fmt(base + dt.timedelta(hours=1)), title="Rent from Maya",
                                    on_deadline=[{"type": "notify", "text": "The rent did not arrive"}]))
-    await engine.tick(BOB, base + dt.timedelta(minutes=61))
+    await tick(BOB, base + dt.timedelta(minutes=61))
     fs = fires(BOB, w["id"])
     check("make sure: the window ends with no match → on_deadline runs and the watch expires",
           [f["trigger_id"] for f in fs] == ["deadline"] and status(BOB, w["id"]) == "expired"
@@ -524,9 +530,123 @@ async def test_time() -> None:
                                    window_end=S.fmt(base + dt.timedelta(hours=1)), title="Rent again",
                                    on_deadline=[{"type": "notify", "text": "no"}], repeat="each"))
     await emit(BOB, "money.transaction.added", **tx(amount=1950.0))
-    await engine.tick(BOB, base + dt.timedelta(minutes=61))
+    await tick(BOB, base + dt.timedelta(minutes=61))
     check("a match before the end: no deadline, the watch is done",
           [f["trigger_id"] for f in fires(BOB, w["id"])] == ["pay"] and status(BOB, w["id"]) == "done")
+
+
+# --- 3b. What is due together, a reminder whose task is over, repeats, turning on again ----------
+
+async def test_due_together() -> None:
+    clear(BOB)
+    SENT.clear()
+    soon = now() + dt.timedelta(minutes=2)
+    made = [await make(BOB, watch_spec([{"id": "t", "kind": "time", "at": at(1)}], title=f"Due {n}",
+                                       on_match=[notify_action(f"due {n}")])) for n in range(3)]
+    stuck = asyncio.Event()
+
+    async def slow(user: Any, message: notify.Message) -> Dict[str, bool]:
+        if not stuck.is_set():
+            stuck.set()
+            await asyncio.sleep(0.3)
+        return await fake_send(user, message)
+
+    job = dataclasses.replace(registry.job("watches.tick"), timeout=0.1)
+    with patch.object(notify, "send", slow), patch.object(clock, "now", lambda: soon):
+        await scheduler.run_once(job)
+        await asyncio.sleep(0.5)
+    texts = sorted(m.text.split("\n")[1] for _, m in SENT)
+    check("one slow action never loses the others due in the same pass, nor itself", texts == ["due 0", "due 1", "due 2"]
+          and all(fires(BOB, w["id"])[0]["actions"][0]["status"] == "done" for w in made), texts)
+
+    # The server stopped after a fire was recorded and before its actions ran.
+    clear(BOB)
+    SENT.clear()
+    w = await make(BOB, watch_spec([{"id": "t", "kind": "time", "at": at(600)}], title="Interrupted", on_match=[
+        {"type": "tool", "tool": "add_task", "args_json": '{"title": "Made twice?"}', "autonomy": "act_and_tell"},
+        notify_action("still told")]))
+    store.add_fire(BOB, w["id"], trigger_id="t", event_type="", event={"scheduled": at(-5)}, at=now() - dt.timedelta(minutes=5))
+    old = store.add_fire(BOB, w["id"], trigger_id="t", event_type="", event={"scheduled": at(-300)},
+                         at=now() - dt.timedelta(minutes=300))
+    await tick(BOB, now())
+    await tick(BOB, now())
+    got = [a for f in fires(BOB, w["id"]) if f["id"] != old for a in f["actions"]]
+    check("a fire a restart cut off: what it tells goes out once, its tool call is not repeated and says so",
+          [m.text.split("\n")[1] for _, m in SENT] == ["still told"]
+          and sorted((a["type"], a["status"]) for a in got) == [("notify", "done"), ("tool", "failed")]
+          and "restarted" in " ".join(a["detail"] for a in got), got)
+    check("… an old one is left", store.get_fire(BOB, old)["actions"] == [])
+    clear(BOB)
+
+
+async def test_task_over() -> None:
+    from addons.tasks import service as tasks
+    clear(BOB)
+    SENT.clear()
+    base = now()
+
+    async def reminder(name: str, **event: Any) -> Dict[str, Any]:
+        trigs = [{"id": "car", "kind": "event", "event_type": "core.signal.car",
+                  "where": [{"field": "action", "op": "eq", "value": "enter"}]}] if event else []
+        return await make(BOB, {"title": name, "kind": "reminder", "task_title": name,
+                                "triggers": [{"id": "t", "kind": "time", "at": at(600 if event else 30)}, *trigs],
+                                "on_match": [notify_action(name)]})
+
+    deleted, by_other, undone, car = [await reminder(n) for n in ("deleted", "done by Robin", "undone")] + [
+        await reminder("car", car=True)]
+    row = tasks.delete_task(BOB, deleted["task_id"])
+    back = tasks.delete_task(BOB, undone["task_id"])
+    with get_db_connection() as conn:  # the delete's Undo puts the same row back; the other one someone else ticked
+        conn.execute(f"INSERT INTO tasks ({','.join(back)}) VALUES ({','.join('?' * len(back))})", tuple(back.values()))
+        conn.execute("UPDATE tasks SET status = 'completed' WHERE id = ?", (by_other["task_id"],))
+        conn.commit()
+    tasks.delete_task(BOB, car["task_id"])
+    await tick(BOB, base + dt.timedelta(minutes=31))
+    await emit(BOB, "core.signal.car", action="enter", source="phone", late=False)
+    rang = [m.data["text"] for _, m in SENT]
+    check("a reminder whose task was deleted or done by somebody else closes instead of ringing; one put back rings",
+          rang == ["undone"] and [status(BOB, w["id"]) for w in (deleted, by_other, undone, car)]
+          == ["done", "done", "active", "done"] and row["id"] == deleted["task_id"],
+          (rang, [status(BOB, w["id"]) for w in (deleted, by_other, undone, car)]))
+    SENT.clear()
+    w = await reminder("no tasks add-on")
+    addon_store.disconnect(BOB, "tasks")
+    try:
+        await tick(BOB, base + dt.timedelta(minutes=32))
+    finally:
+        addon_store.connect(BOB, "tasks")
+    check("without the tasks add-on a reminder rings all the same", "no tasks add-on" in [m.data["text"] for _, m in SENT], w)
+    clear(BOB)
+
+
+async def test_repeating_skip() -> None:
+    clear(BOB)
+    day = (now() + dt.timedelta(days=1)).replace(hour=19, minute=0, second=0, microsecond=0)
+    came = {"id": "home", "kind": "event", "event_type": "core.signal.location",
+            "where": [{"field": "action", "op": "eq", "value": "arrive"}]}
+
+    async def reminded(every: str, steps: List[int], arrivals: List[dt.datetime]) -> List[bool]:
+        w = await make(BOB, watch_spec([came, {"id": "t19", "kind": "time", "at": S.fmt(day), "every": every,
+                                               "skip_if_fired": ["home"]}],
+                                       repeat="each", window_end=S.fmt(day + dt.timedelta(days=60))))
+        out = []
+        for n in steps:
+            when = day + dt.timedelta(days=n)
+            for a in arrivals:
+                if when - dt.timedelta(days=steps[1] - steps[0]) < a <= when:
+                    store.add_fire(BOB, w["id"], trigger_id="home", event_type="core.signal.location",
+                                   event={"action": "arrive"}, actions=[{"type": "notify", "status": "done", "detail": ""}], at=a)
+            before = len(fires(BOB, w["id"]))
+            await tick(BOB, when + dt.timedelta(seconds=5))
+            out.append(len(fires(BOB, w["id"])) > before)
+        clear(BOB)
+        return out
+
+    got = await reminded("daily", [0, 1, 2, 3], [day + dt.timedelta(days=1, hours=-1), day + dt.timedelta(days=2, hours=1)])
+    check("every day at 19:00 if not home by then: home at 18:00 skips that day only, home at 20:00 no day",
+          got == [True, False, True, True], got)
+    got = await reminded("weekly", [0, 7, 14], [day + dt.timedelta(days=4)])
+    check("every week: what fired since the last time skips the next one only", got == [True, False, True], got)
 
 
 # --- 4. The same message again; the old evidence keys ----------------------------------------
@@ -1202,7 +1322,7 @@ async def test_web_fixture(client: TestClient) -> None:
     await emit(BOB, "phone.notification.received", **notif(app="Home Assistant", title="Dishwasher",
                                                           text="The dishwasher has finished"))
     await emit(BOB, "phone.notification.received", **notif(app="WhatsApp", sender="Tom Hadad", text="See you later"))
-    await engine.tick(BOB, now() + dt.timedelta(minutes=61))
+    await tick(BOB, now() + dt.timedelta(minutes=61))
     captured = {
         "list": await (await client.get("/api/watches", headers=h(BOB))).json(),
         "detail": await (await client.get(f"/api/watches/{money['id']}", headers=h(BOB))).json(),
@@ -1744,6 +1864,9 @@ async def main() -> None:
     await test_tap_path()
     await test_each_cooldown_and_same_thing()
     await test_time()
+    await test_due_together()
+    await test_task_over()
+    await test_repeating_skip()
     await test_repeat_and_migration()
     await test_compiler()
     await test_actions()

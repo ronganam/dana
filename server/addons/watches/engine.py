@@ -15,10 +15,14 @@ with the value seen, the small model's reason, the fire) to :mod:`.trace`.
 Time: :func:`tick` (a 30 s job per user) fires due time triggers (``at``,
 ``relative_to``, ``every``), runs ``on_deadline`` when a window ends with no
 event fire, and closes watches whose window ended (``expired`` / ``done``).
+What fires runs in the background, each fire on its own (:func:`drain` waits
+for them), so a slow action holds up no other; a fire the server's stop cut off
+before it did anything is picked up by the next pass (:func:`_cut_off`).
 
 A watch with ``repeat: once`` is done after its first event fire; a reminder
 fires each trigger once and closes when its task is completed
-(``tasks.task.completed``).
+(``tasks.task.completed``), or instead of firing when the task is gone or done
+by then (:func:`_task_over`).
 """
 
 import asyncio
@@ -27,7 +31,7 @@ import json
 import logging
 import time
 import uuid
-from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
+from typing import Any, Coroutine, Dict, List, Mapping, Optional, Set, Tuple
 
 import litellm
 
@@ -59,6 +63,12 @@ _loads: Dict[str, Tuple[float, str, Dict[str, Any]]] = {}
 _locks: Dict[str, asyncio.Lock] = {}
 # Time occurrences already looked at and not fired (skip_if_fired, too late): (watch id, trigger id, time).
 _passed: Set[Tuple[str, str, str]] = set()
+# The fires this process recorded or picked up: any other without an outcome was cut off by a restart.
+_ours: Set[str] = set()
+# The fires of the time pass being run.
+_running: Set["asyncio.Task[None]"] = set()
+# What a cut-off fire runs again; a tool call, a task or an agent's run may have been made already.
+RUN_AGAIN = ("notify", "job")
 
 
 def _invalidate(user: User) -> None:
@@ -102,6 +112,7 @@ def forget_caches() -> None:
     _catalogs.clear()
     _loads.clear()
     _passed.clear()
+    _ours.clear()
 
 
 def history(user: User, days: int = S.DRY_RUN_DAYS, only: Optional[Set[str]] = None) -> Dict[str, List[S.Event]]:
@@ -201,6 +212,7 @@ async def semantic_check(event: S.Event, questions: List[Dict[str, str]]
 
 
 REPEAT = "the same message as an earlier fire"
+TASK_OVER = "its task is done or gone"
 
 
 def _skip_reason(watch: Dict[str, Any], t: Dict[str, Any], e: S.Event, fires: List[Dict[str, Any]]) -> str:
@@ -234,6 +246,16 @@ def _skip_reason(watch: Dict[str, Any], t: Dict[str, Any], e: S.Event, fires: Li
             if S.source_of(prev) == src and e.ts - prev.ts < cool:
                 return "cooldown: the same source fired a moment ago"
     return ""
+
+
+def _task_over(user: User, watch: Mapping[str, Any]) -> bool:
+    """Whether the task of a reminder is gone or no longer open, whoever deleted or ticked it (False without one,
+    or without the tasks add-on: then nobody can say)."""
+    if watch["kind"] != "reminder" or not watch.get("task_id") or "tasks" not in registry.active_addons(user):
+        return False
+    from addons.tasks import service as tasks_service
+    task = tasks_service.get_task(user, str(watch["task_id"]))
+    return task is None or task["status"] != "needs_action"
 
 
 def _in_window(watch: Mapping[str, Any], now: dt.datetime) -> bool:
@@ -309,6 +331,9 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
     for w, t in cands:
         fires = fires_of.setdefault(w["id"], store.fires(user, w["id"], 200))
         why = _skip_reason(w, t, e, fires)
+        if not why and _task_over(user, w):
+            store.close(user, w["id"], store.DONE)
+            why = TASK_OVER
         if why:
             pipeline.record(user.id, "filter", event_type=e.type, event_id=e.id, summary=why, watch_id=w["id"],
                             watch_title=w["title"], trigger_id=t["id"], result="drop")
@@ -364,7 +389,7 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
                                    (said + "; " if said else "") + "the watch fired on another trigger", True))
             continue
         fired_watches.add(w["id"])
-        fid = store.add_fire(user, w["id"], trigger_id=t["id"], event_type=e.type, event=e.data)
+        fid = _add_fire(user, w["id"], trigger_id=t["id"], event_type=e.type, event=e.data)
         pipeline.record(user.id, "fire", event_type=e.type, event_id=e.id, summary=summary, watch_id=w["id"],
                         watch_title=w["title"], trigger_id=t["id"])
         rows.append(_trace_row(w, t["id"], e, summary, "fired", said, True))
@@ -373,6 +398,12 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
         out.append((w, t["id"], fid))
     trace.record(user, rows)
     return out
+
+
+def _add_fire(user: User, watch_id: str, **fields: Any) -> str:
+    fid = store.add_fire(user, watch_id, **fields)
+    _ours.add(fid)
+    return fid
 
 
 async def _run_fire(user: User, watch: Dict[str, Any], todo: List[Dict[str, Any]], e: Optional[S.Event],
@@ -409,8 +440,58 @@ async def tick(user: User, now: Optional[dt.datetime] = None) -> int:
         for w in list(active(user)):
             todo += _tick_watch(user, w, now)
     for watch, acts, trigger_id, fire_id in todo:
-        await _run_fire(user, watch, acts, None, trigger_id, fire_id)
+        _start(_run_fire(user, watch, acts, None, trigger_id, fire_id))
+    for fire in store.unfinished(user, now - GRACE):
+        if fire["id"] not in _ours:
+            _ours.add(fire["id"])
+            _start(_cut_off(user, fire))
     return len(todo)
+
+
+def _start(work: Coroutine[Any, Any, None]) -> None:
+    task = asyncio.create_task(work)
+    _running.add(task)
+    task.add_done_callback(_running.discard)
+
+
+async def drain() -> None:
+    """Wait for the fires the time pass started (tests)."""
+    while _running:
+        await asyncio.gather(*list(_running), return_exceptions=True)
+
+
+async def _cut_off(user: User, fire: Dict[str, Any]) -> None:
+    """Finish a fire the server's stop cut off before any of its actions had an outcome: what it tells
+    (:data:`RUN_AGAIN`) runs now, the rest may have been done already and is only marked so."""
+    watch = store.get(user, fire["watch_id"])
+    if watch is None or _task_over(user, watch):
+        return
+    deadline = fire["trigger_id"] == "deadline"
+    acts = watch["spec"].get("on_deadline" if deadline else "on_match") or []
+    data = fire["event"] if isinstance(fire["event"], dict) else {}
+    e = S.Event(fire["event_type"], data, S.parse_local(fire["at"]) or clock.now(),
+                _event_id(data)) if fire["event_type"] else None
+    await _run_fire(user, watch, [a for a in acts if a.get("type") in RUN_AGAIN], e, fire["trigger_id"], fire["id"])
+    left = [actions.result(str(a.get("type") or ""), actions.FAILED,
+                           "Dana restarted before this was finished; not done again, as it may have been done")
+            for a in acts if a.get("type") not in RUN_AGAIN]
+    if left:
+        done = store.get_fire(user, fire["id"])
+        store.set_fire_actions(user, fire["id"], (done["actions"] if done else []) + left)
+
+
+def _fired_since(fires: List[Dict[str, Any]], times: List[dt.datetime], o: dt.datetime, every: str) -> Set[str]:
+    """The triggers whose fire holds back occurrence ``o`` of a trigger that skips when they fired: any fire before a
+    trigger that comes once; for one that repeats (``times``: its occurrences) those of ``o``'s own day when it comes
+    daily or on work days, else those since the occurrence before it."""
+    start: Optional[dt.datetime] = None
+    if every in ("daily", "weekdays"):
+        start = o.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif every:
+        start = max((x for x in times if x < o), default=None)
+    if start is None:
+        return {f["trigger_id"] for f in fires}
+    return {f["trigger_id"] for f in fires if (S.parse_local(f["at"]) or o) >= start}
 
 
 def _tick_watch(user: User, w: Dict[str, Any], now: dt.datetime) -> List[Tuple[Dict[str, Any], List[Dict[str, Any]], str, str]]:
@@ -420,12 +501,13 @@ def _tick_watch(user: User, w: Dict[str, Any], now: dt.datetime) -> List[Tuple[D
         return []
     fires = store.fires(user, w["id"], 500)
     done = _done_times(fires)
-    fired_ids = {f["trigger_id"] for f in fires}
+    now_fired: Set[str] = set()  # in this pass
     out: List[Tuple[Dict[str, Any], List[Dict[str, Any]], str, str]] = []
     for t in sp.get("triggers") or []:
         if t.get("kind") != "time":
             continue
-        due = [o for o in S.occurrences(sp, t["id"], min(now, end)) if o >= start and (t["id"], S.fmt(o)) not in done]
+        times = list(S.occurrences(sp, t["id"], min(now, end)))
+        due = [o for o in times if o >= start and (t["id"], S.fmt(o)) not in done]
         if not due:
             continue
         o = due[-1]
@@ -435,26 +517,30 @@ def _tick_watch(user: User, w: Dict[str, Any], now: dt.datetime) -> List[Tuple[D
         if now - o > GRACE:
             _passed.add(key)
             continue
-        if any(x in fired_ids for x in t.get("skip_if_fired") or []):
+        skips = t.get("skip_if_fired") or []
+        if skips and (now_fired | _fired_since(fires, times, o, S.every_of(sp, t["id"]))) & set(skips):
             _passed.add(key)
             pipeline.record(user.id, "time", summary="skipped: another trigger already fired", watch_id=w["id"],
                             watch_title=w["title"], trigger_id=t["id"], result="drop")
             continue
+        if _task_over(user, w):
+            store.close(user, w["id"], store.DONE)
+            return out
         pipeline.record(user.id, "time", summary=f"{t['id']} at {S.fmt(o)}", watch_id=w["id"], watch_title=w["title"],
                         trigger_id=t["id"], result="pass")
-        fid = store.add_fire(user, w["id"], trigger_id=t["id"], event_type="", event={"scheduled": S.fmt(o)})
+        fid = _add_fire(user, w["id"], trigger_id=t["id"], event_type="", event={"scheduled": S.fmt(o)})
         pipeline.record(user.id, "fire", summary=f"time {S.fmt(o)}", watch_id=w["id"], watch_title=w["title"],
                         trigger_id=t["id"])
-        fired_ids.add(t["id"])
+        now_fired.add(t["id"])
         done.add((t["id"], S.fmt(o) or ""))
         out.append((w, sp.get("on_match") or [], t["id"], fid))
     event_fired = bool(_event_fires(fires))
     has_events = any(t.get("kind") == "event" for t in sp.get("triggers") or [])
     if now >= end:
-        if sp.get("on_deadline") and not event_fired:
+        if sp.get("on_deadline") and not event_fired and not _task_over(user, w):
             pipeline.record(user.id, "deadline", summary=f"window ended {S.fmt(end)} with no match", watch_id=w["id"],
                             watch_title=w["title"], result="pass")
-            fid = store.add_fire(user, w["id"], trigger_id="deadline", event_type="", event={"deadline": S.fmt(end)})
+            fid = _add_fire(user, w["id"], trigger_id="deadline", event_type="", event={"deadline": S.fmt(end)})
             out.append((w, sp["on_deadline"], "deadline", fid))
             store.close(user, w["id"], store.EXPIRED)
             return out

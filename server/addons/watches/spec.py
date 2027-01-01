@@ -140,6 +140,14 @@ def occurrences(spec: Mapping[str, Any], tid: str, until: dt.datetime, depth: in
         at = step(at, every)
 
 
+def every_of(spec: Mapping[str, Any], tid: str, depth: int = 0) -> str:
+    """The repeat rule time-trigger ``tid`` follows, its own or that of the one it is relative to ("" : none)."""
+    t = _trigger(spec, tid) or {}
+    if t.get("relative_to") and depth <= 4:
+        return every_of(spec, t["relative_to"], depth + 1)
+    return str(t.get("every") or "")
+
+
 def first_time(spec: Mapping[str, Any], tid: str) -> Optional[dt.datetime]:
     """The first occurrence of a time trigger (None when it has none)."""
     far = dt.datetime(9999, 1, 1, tzinfo=clock.get_timezone())

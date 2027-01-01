@@ -646,6 +646,7 @@ async def test_waits(client: TestClient) -> None:
     if w1["status"] == store.WAITING:
         fake.load(answer("Nothing came by the deadline; I'll ask Robin."))
         await engine.tick(ROBIN, clock.now() + dt.timedelta(minutes=120))
+        await engine.drain()
         await idle()
         w1 = store.get_wait(ROBIN, open_waits[1]["id"])
         check("the deadline passed: the wait is missed and the job woke", w1["status"] == store.MISSED
