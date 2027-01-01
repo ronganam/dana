@@ -38,7 +38,7 @@ from core.text import untrusted
 from core.session import append_history, owned_by_someone_else
 from core import usage
 from core.agent import limit_tool_output, system_prompt
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.users import User
 from core.addons import registry
 from core.connector import scope as connector_scope
@@ -245,6 +245,8 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                     """Relay client audio and control frames to OpenAI."""
                     try:
                         async for msg in client_ws:
+                            if not still_signed_in(request):
+                                break
                             if msg.type == aiohttp.WSMsgType.BINARY:
                                 b64_audio = base64.b64encode(msg.data).decode("ascii")
                                 await openai_ws.send_json({
@@ -288,6 +290,8 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                     """Relay OpenAI audio deltas, transcripts, and handle tool execution."""
                     try:
                         async for msg in openai_ws:
+                            if not still_signed_in(request):
+                                break
                             if msg.type == aiohttp.WSMsgType.TEXT:
                                 try:
                                     event = json.loads(msg.data)

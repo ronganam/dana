@@ -504,6 +504,17 @@ async def test_room_screens(client: TestClient) -> None:
             break
         await asyncio.sleep(0.05)
     check("events: a closed screen stops listening", dashboard_events.listening(ROBIN) == 0)
+    lost_token, lost = devices.create(users.get(ROBIN.id), "tablet", "Lost tablet")
+    r = await client.get("/api/dashboard/events", headers={"Authorization": f"Bearer {lost_token}"})
+    await asyncio.wait_for(r.content.readline(), 5)
+    devices.remove(lost)
+    await notify.send(ROBIN, notify.Message(kind="reminder", data={"task_id": "r2", "task_title": "Pay the gardener"}))
+    try:
+        rest = (await asyncio.wait_for(r.content.read(), 2)).decode()
+    except asyncio.TimeoutError:
+        rest = "still open"
+    r.close()
+    check("events: a removed tablet gets nothing more on the stream it had open, which ends", not rest.strip(), rest)
     s, body = await get(client, f"/api/dashboard/events?device={gt}", "robin")
     check("events: an admin managing Gal's tablet gets no glances of hers (403 private)",
           s == 403 and body["error"] == "private", (s, body))

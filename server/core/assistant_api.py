@@ -32,7 +32,7 @@ from aiohttp import web
 
 from core import answer_ui, device_screen, followup, live_transcript, llm, served_files, spoken_answer
 from core.connector import scope as connector_scope
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.images import get_image_path, save_image
 from core.models import catalog_payload, resolve_profile
 from core.realtime import assistant_realtime_ws_api
@@ -390,6 +390,8 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
 
     try:
         async for msg in ws:
+            if not still_signed_in(request):
+                break
             if msg.type == aiohttp.WSMsgType.BINARY:
                 if partial and not audio_buffer:
                     live = live_transcript.start(user, show_words)
@@ -478,6 +480,9 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
             with run.attach():
                 while not ws.closed:
                     events = await run.wait_for_events(seq, SSE_HEARTBEAT_SECONDS)
+                    if not still_signed_in(request):
+                        await ws.close()
+                        break
                     if not events:
                         if run.finished:
                             break

@@ -321,6 +321,11 @@ def by_session_cookie(value: str) -> Optional[User]:
     return found.user if found else None
 
 
+def token_exists(token_id: str) -> bool:
+    """Whether the stored token is still there (in memory: cheap enough to ask before every event of a stream)."""
+    return token_id in _current().token_labels
+
+
 def _resolve_token(hit: Optional[Tuple[str, str]]) -> Optional[Identity]:
     if not hit:
         return None

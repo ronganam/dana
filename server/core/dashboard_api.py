@@ -25,7 +25,7 @@ from aiohttp import web
 
 from core import dashboard, dashboard_events, pages_api, users
 from core.addons.hooks import WIDGET_SIZES
-from core.auth import request_device, request_user
+from core.auth import request_device, request_user, still_signed_in
 from core.devices import Device
 from core.same_origin import json_body
 
@@ -146,6 +146,10 @@ async def events_api(request: web.Request) -> web.StreamResponse:
                 try:
                     event = await asyncio.wait_for(queue.get(), EVENTS_HEARTBEAT)
                 except asyncio.TimeoutError:
+                    event = None
+                if not still_signed_in(request):
+                    break
+                if event is None:
                     await response.write(b": heartbeat\n\n")
                     continue
                 data = json.dumps(event["data"], ensure_ascii=False, default=str)

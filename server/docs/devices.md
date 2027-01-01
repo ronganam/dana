@@ -27,7 +27,9 @@ core migrations `m0005_devices`, `m0006_zones_wizard` (`user_wizard`). Tests: `b
 | `created_at`, `last_seen_at` | ISO UTC; `last_seen_at` is written by requests made with its token, at most every 5 minutes (`devices.TOUCH_INTERVAL_SECONDS`) |
 
 Revoking a device deletes its token in the same transaction: the next request made with it gets 401 (the
-in-memory token lookup is refreshed at once). Revoking the token itself (`bin/dana users tokens revoke`)
+in-memory token lookup is refreshed at once), and a connection it still has open (the dashboard's events, the voice
+socket, a live view) ends before anything more is sent or taken on it (`core.auth.still_signed_in`, which every
+stream asks; at the latest at its next heartbeat). Revoking the token itself (`bin/dana users tokens revoke`)
 removes the device too (`ON DELETE CASCADE`). Either way a browser's web push subscription goes with the token, and
 pushes already shown can no longer be answered without signing in (`docs/access.md`, "Pairing and setup"). Kinds and roles are checked in code, so adding one needs no
 migration.

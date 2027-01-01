@@ -30,7 +30,7 @@ from aiohttp import web
 from core import pages_api, users
 from core.addons import registry
 from core.addons import store as addon_store
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.users import User
 from core.same_origin import json_body
 from addons.watches import compiler, engine, noise, offers, pipeline, service, standing, store, suggest, trace
@@ -262,6 +262,10 @@ async def stream_api(request: web.Request) -> web.StreamResponse:
             try:
                 ev = await asyncio.wait_for(q.get(), PING_EVERY)
             except asyncio.TimeoutError:
+                ev = None
+            if not still_signed_in(request):
+                break
+            if ev is None:
                 if not addon_store.is_connected(user, ADDON):
                     break
                 await response.write(b": ping\n\n")
