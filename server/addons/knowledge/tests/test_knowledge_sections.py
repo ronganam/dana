@@ -252,7 +252,7 @@ async def main() -> None:
         for name, mime, shown in (("page.html", "text/html", False), ("a.svg", "image/svg+xml", False),
                                   ("a.xhtml", "application/xhtml+xml", False), ("a.xml", "text/xml", False),
                                   ("a.mp3", "audio/x+xml", False), ("a.bin", "", False),
-                                  ("a.png", "image/png", True), ("a.txt", "text/plain; charset=utf-8", True),
+                                  ("a.png", "image/png", True), ("a.jpg", "image/jpg", True), ("a.txt", "text/plain; charset=utf-8", True),
                                   ("a.m4a", "audio/mp4", True)):
             form = FormData()
             form.add_field("file", b"<script>1</script>", filename=name, content_type=mime or None)

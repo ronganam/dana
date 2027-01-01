@@ -11,7 +11,7 @@ import urllib.parse
 from typing import Dict
 
 _PDF = "application/pdf"
-_SHOWN = {_PDF, "text/plain", "text/csv", "text/markdown", "image/jpeg", "image/png", "image/gif", "image/webp",
+_SHOWN = {_PDF, "text/plain", "text/csv", "text/markdown", "image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/gif", "image/webp",
           "image/avif", "image/bmp", "image/heic", "image/heif"}
 # No "+": a browser reads every "…+xml" type as a document.
 _PLAYED = re.compile(r"(audio|video)/[a-z0-9.-]+")
