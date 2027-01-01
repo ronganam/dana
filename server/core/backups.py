@@ -51,7 +51,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, List, Optional, Tuple
+from typing import Any, BinaryIO, Dict, List, Optional, Set, Tuple
 
 from core import clock, db, db_snapshot, model_history, paths, server_settings
 from core.addons import crypto
@@ -480,10 +480,25 @@ def _order(b: Backup) -> Tuple[str, int]:
     return (m.group(1), int(m.group(2) or 1)) if m else ("", 0)
 
 
-def prune(folder: Path, keep: int) -> List[str]:
-    """Remove all but the newest ``keep`` archives in ``folder``; returns the removed names."""
+def _last_whole(folder: Path) -> Optional[str]:
+    """The newest archive in ``folder`` that holds everything. Its manifest is at its end, so this reads whole
+    archives: only asked when the one just made lacks something."""
+    for b in list_backups(folder):
+        try:
+            if not read_manifest(folder / b.name).get("skipped"):
+                return b.name
+        except RestoreError as e:
+            logger.warning(f"Could not read the old backup {b.name}: {e}")
+    return None
+
+
+def prune(folder: Path, keep: int, spare: Optional[str] = None) -> List[str]:
+    """Remove all but the newest ``keep`` archives in ``folder``, and the one named ``spare``; returns the removed
+    names."""
     removed = []
     for b in list_backups(folder)[max(1, keep):]:
+        if b.name == spare:
+            continue
         try:
             (folder / b.name).unlink()
             removed.append(b.name)
@@ -515,7 +530,7 @@ def back_up(trigger: str = "manual") -> Backup:
         s = settings()
         folder = check_destination(s["destination"])
         backup = _write_archive(folder)
-        removed = prune(folder, s["keep"])
+        removed = prune(folder, s["keep"], _last_whole(folder) if backup.skipped else None)
     except Exception as e:
         reason = e.detail if isinstance(e, Invalid) else f"{type(e).__name__}: {e}"
         _put_state(last={"ok": False, "at": at, "trigger": trigger, "error": reason[:300]})
@@ -621,17 +636,53 @@ def read_manifest(archive: Path) -> Dict[str, Any]:
     return manifest
 
 
+def _error_code(e: Exception) -> int:
+    """SQLite's primary result code of ``e`` (0: not an error of SQLite's)."""
+    return getattr(e, "sqlite_errorcode", 0) & 0xFF
+
+
+def _snapshot_current(name: str) -> Path:
+    """A copy of the current database in ``snapshots/``. One a crash left in the middle of a write is not damaged:
+    its journal is rolled back first, which reading it read-only cannot do."""
+    try:
+        return db_snapshot.snapshot(paths.DATABASE_PATH, name)
+    except sqlite3.Error as e:
+        if _error_code(e) != sqlite3.SQLITE_READONLY:
+            raise
+    conn = sqlite3.connect(paths.DATABASE_PATH, timeout=30)
+    try:
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    finally:
+        conn.close()
+    return db_snapshot.snapshot(paths.DATABASE_PATH, name)
+
+
+def _clear_except(folder: Path, keep: Set[Path]) -> None:
+    """Empty ``folder`` but for what is in ``keep``."""
+    for p in list(folder.iterdir()):
+        if p in keep:
+            continue
+        if not p.is_dir() or p.is_symlink():
+            p.unlink()
+        elif any(p in k.parents for k in keep):
+            _clear_except(p, keep)
+        else:
+            shutil.rmtree(p)
+
+
 def restore(archive: Path) -> Dict[str, Any]:
     """Put ``archive`` back into the data directory, with the server stopped: a
     ``db-before-restore-<time>.sqlite3`` snapshot of the current database first,
     then the database, the key file (when the archive has one) and each of its
     top-level folders and files (replacing what is there). Returns
-    {manifest, snapshot, damaged, key: file | env | none, restored: [names]}. A current
-    database that cannot be read is moved there instead, as it is with its journal
+    {manifest, snapshot, damaged, key: file | env | none, restored: [names],
+    kept: [paths the backup lacks, left as they are here]}. A current
+    database that is damaged is moved there instead, as it is
     (``….damaged.sqlite3``; ``damaged``: why, else None).
 
     Raises:
-        RestoreError: the archive is not a readable Dana backup (nothing is changed).
+        RestoreError: the archive is not a readable Dana backup, or the current database
+            could not be copied for another reason than damage (nothing is changed).
     """
     manifest = read_manifest(archive)
     data = paths.DATA_DIR
@@ -659,8 +710,12 @@ def restore(archive: Path) -> Dict[str, Any]:
         if paths.DATABASE_PATH.exists():
             stamp = clock.now().strftime("%Y%m%d-%H%M%S")
             try:
-                snapshot = db_snapshot.snapshot(paths.DATABASE_PATH, f"db-before-restore-{stamp}.sqlite3")
-            except sqlite3.Error as e:  # the very case a backup is for: kept as it is, and the restore goes on
+                snapshot = _snapshot_current(f"db-before-restore-{stamp}.sqlite3")
+            except (sqlite3.Error, OSError) as e:
+                if _error_code(e) not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):  # a full disk, a lock…
+                    raise RestoreError(f"The current database could not be copied first ({e}), so nothing was changed. "
+                                       "Check that the server is stopped and the disk has room, then try again.")
+                # The very case a backup is for: kept as it is, and the restore goes on.
                 damaged = str(e)
                 snapshot = paths.SNAPSHOTS_DIR / f"db-before-restore-{stamp}.damaged.sqlite3"
                 for suffix in ("-wal", "-shm", "-journal", ""):
@@ -675,14 +730,25 @@ def restore(archive: Path) -> Dict[str, Any]:
             os.chmod(staged_key, 0o600)
             os.replace(staged_key, paths.CREDENTIALS_KEY_FILE)
 
-        restored = []
+        restored: List[str] = []
+        kept: Set[Path] = set()
         files = stage / "files"
         if files.is_dir():
             excluded = _excluded_names()
+            # What the backup could not read is not in it (a folder: empty): what is here stays.
+            kept = {data / rel for rel in manifest.get("skipped") or []
+                    if os.path.lexists(data / rel) and not (files / rel).is_file()}
             for entry in sorted(files.iterdir(), key=lambda p: p.name):
                 if entry.name in excluded:
                     continue
                 target = data / entry.name
+                if target in kept:
+                    continue
+                if any(target in k.parents for k in kept):
+                    _clear_except(target, kept)
+                    shutil.copytree(entry, target, dirs_exist_ok=True, copy_function=os.replace)
+                    restored.append(entry.name)
+                    continue
                 if target.is_dir() and not target.is_symlink():
                     shutil.rmtree(target)
                 elif target.exists() or target.is_symlink():
@@ -692,4 +758,5 @@ def restore(archive: Path) -> Dict[str, Any]:
     finally:
         shutil.rmtree(stage, ignore_errors=True)
     return {"manifest": manifest, "snapshot": str(snapshot) if snapshot else None, "damaged": damaged,
-            "key": manifest.get("credentials_key", "none"), "restored": restored}
+            "key": manifest.get("credentials_key", "none"), "restored": restored,
+            "kept": sorted(p.relative_to(data).as_posix() for p in kept)}

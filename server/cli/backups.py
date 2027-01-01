@@ -85,6 +85,8 @@ def cmd_restore(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     elif done["snapshot"]:
         print(f"The database as it was is kept in {done['snapshot']}", file=out)
     print(f"Restored the database and {', '.join(done['restored']) or 'no folders'}.", file=out)
+    if done["kept"]:
+        print(f"Left as they are here, as the backup does not hold them: {', '.join(done['kept'])}", file=out)
     if key == "env":
         print("The credentials key came from CREDENTIALS_KEY when this backup was made: start the server with "
               "that same key, or the stored credentials cannot be read.", file=out)

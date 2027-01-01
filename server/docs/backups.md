@@ -24,7 +24,8 @@ files.
 
 A file or folder under `files/` that Dana cannot read does not stop the backup: it is left out. A file that gets shorter
 while it is copied is filled up with zeros. Both are named in the manifest's `skipped`, in the log, by the CLI and by the
-self-check. A database or key file that cannot be read does fail the backup. An archive holds every user's data and the key that decrypts their credentials: keep it as safe as the server.
+self-check. After such a backup the newest archive that holds everything stays besides the newest N, and a restore of
+such an archive leaves what it lacks as it is in the data directory. A database or key file that cannot be read does fail the backup. An archive holds every user's data and the key that decrypts their credentials: keep it as safe as the server.
 
 ## Settings
 
@@ -80,7 +81,8 @@ bin/dana backups restore ARCHIVE --yes     # with the server stopped
 
 A restore checks the archive first (a Dana backup of this format, only plain files under its own names, nothing
 outside the data directory, a database that opens), then writes a copy of the current database to
-`snapshots/db-before-restore-<time>.sqlite3` (a database too damaged to copy is moved there as it is, with its journal,
+`snapshots/db-before-restore-<time>.sqlite3` (when it cannot be copied because the disk is full or
+it is in use, the restore stops with nothing changed; a damaged database is moved there as it is,
 as `db-before-restore-<time>.damaged.sqlite3`, and the restore goes on), replaces the database (removing its `-wal` / `-shm`), the key file when
 the archive has one, and each folder and file of `files/` (a folder is replaced whole, so files added after the backup
 go; folders the archive does not have are left alone). An older database is migrated at the next start; a newer one
