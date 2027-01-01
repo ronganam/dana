@@ -21,7 +21,7 @@ import json
 import uuid
 from typing import Any, Callable, Dict, Iterator, List, Optional
 from core.agent import (NOT_RUN, UNANSWERED_CALL, UNTRUSTED_CONTEXT, AgentOrchestrator, finished, limit_tool_output,
-                        unanswered)
+                        may_change, unanswered)
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
 from core import action_log, aloud, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage, user_locale
@@ -300,13 +300,17 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
     (:func:`core.shortcuts.match` already says no; this covers a disconnect
     in between)."""
     tool_name, tool_args = shortcut["tool"], dict(shortcut["args"])
+    tc_id = "sc_" + uuid.uuid4().hex[:12]
+    call = {"role": "assistant", "content": None, "tool_calls": [{
+        "id": tc_id, "type": "function",
+        "function": {"name": tool_name, "arguments": json.dumps(tool_args, ensure_ascii=False)},
+    }]}
     if not registry.has_tool(user, tool_name):
         logger.info(f"Shortcut '{shortcut['phrase']}': {tool_name} is not available to the user; asking the model")
         return await run_agent_background(user, session_id, user_text, is_voice, model_id, device=device,
                                           source=source, surface=surface)
     try:
         set_session_status(user.id, session_id, "running")
-        tc_id = "sc_" + uuid.uuid4().hex[:12]
         emit({"type": "step_start", "iteration": 1, "max_iterations": 10, "shortcut": True})
         emit({"type": "tool_call", "id": tc_id, "name": tool_name, "iteration": 1})
         emit({"type": "tool_start", "id": tc_id, "name": tool_name, "args": tool_args, "iteration": 1})
@@ -317,7 +321,9 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
                 with action_log.because("shortcut", shortcut.get("id") or "", shortcut["phrase"]):
                     result_str = str(await registry.execute(user, tool_name, tool_args))
                 ok, raised = not shortcuts.looks_failed(result_str), None
-            except asyncio.CancelledError:
+            except asyncio.CancelledError:  # Stop: what may have been done is kept with the turn
+                if may_change(tool_name):
+                    append_history(user.id, session_id, [call, *unanswered(call["tool_calls"], UNANSWERED_CALL)], device)
                 raise
             except Exception as e:
                 logger.warning(f"Shortcut tool {tool_name} raised: {e}")
@@ -340,10 +346,7 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
         emit({"type": "text_delta", "iteration": 1, "delta": reply})
         emit({"type": "final", "content": reply, "shortcut": True})
         entries = [
-            {"role": "assistant", "content": None, "tool_calls": [{
-                "id": tc_id, "type": "function",
-                "function": {"name": tool_name, "arguments": json.dumps(tool_args, ensure_ascii=False)},
-            }]},
+            call,
             {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": limit_tool_output(result_str)},
             {"role": "assistant", "content": reply},
         ]

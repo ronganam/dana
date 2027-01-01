@@ -221,7 +221,8 @@ async def browser_continue(conn: Connection, task_id: str, approve: Optional[boo
         except asyncio.TimeoutError:
             pass
     await agent.wait(t)
-    return agent.describe(t.to_json(), t.page)
+    unsent = "The note was not given to the browser: send it without approve.\n" if approve is not None and note else ""
+    return unsent + agent.describe(t.to_json(), t.page)
 
 
 @addon.tool(lookup=False, untrusted_result=True)

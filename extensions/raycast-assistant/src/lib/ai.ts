@@ -21,8 +21,12 @@ async function untilDone(start: (opts: api.StreamOptions) => Promise<void>): Pro
     });
   } catch (error) {
     if (error instanceof api.ApiError && error.body?.error === "answered") {
+      // Approved or denied on another device: the action itself may have been done.
+      const now = await api.getSession(AI_SESSION).catch(() => null);
       throw new Error(
-        "That was already answered, so nothing was done. Call ask-dana if the user still wants something.",
+        "That request was already answered elsewhere, so this answer did nothing. The action itself may have been " +
+          "done: do not ask Dana for it again; if it matters, ask her whether it was done. " +
+          `Her last reply: ${lastAnswer(now) || "(none yet)"}`,
       );
     }
     if (error instanceof api.ApiError && error.status === 409) {
