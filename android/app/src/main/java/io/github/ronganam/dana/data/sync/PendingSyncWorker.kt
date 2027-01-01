@@ -22,8 +22,11 @@ class PendingSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
 
     override suspend fun doWork(): Result {
         val tasks = TaskActionQueue.flush(applicationContext)
+        val kept = TaskActionQueue.pendingCount(applicationContext)
         val shopping = ShoppingSync.get(applicationContext).flush()
-        return if (tasks == 0 && shopping == 0) Result.success() else Result.retry()
+        // Queued meanwhile: [schedule] left it to this run.
+        val queuedSince = TaskActionQueue.pendingCount(applicationContext) > kept
+        return if (tasks == 0 && shopping == 0 && !queuedSince) Result.success() else Result.retry()
     }
 
     companion object {

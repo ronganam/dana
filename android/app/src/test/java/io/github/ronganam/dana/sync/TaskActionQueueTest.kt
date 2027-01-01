@@ -61,5 +61,9 @@ class TaskActionQueueTest {
         assertEquals(3, q.size)
         // An Undo the server took directly: the Done still queued must not follow it.
         assertEquals(listOf("update", "snooze"), TaskActionQueue.overtaken(q, a("6", "other", "status", obj("""{"status":"needs_action"}"""))).map { it.kind })
+        // A snooze sets the triggers: those of an older edit must not come after it, its other fields still do.
+        q = TaskActionQueue.merge(emptyList(), a("7", "t", "update", obj("""{"title":"A","triggers":{"time":"2027-01-01 09:00"}}""")))
+        assertEquals(setOf("title"), TaskActionQueue.overtaken(q, a("8", "t", "snooze", obj("""{"type":"time","minutes":5}"""))).single().payload.keys)
+        assertEquals(emptyList<TaskActionQueue.Action>(), TaskActionQueue.overtaken(q, a("9", "t", "update", obj("""{"title":"B","triggers":{}}"""))))
     }
 }

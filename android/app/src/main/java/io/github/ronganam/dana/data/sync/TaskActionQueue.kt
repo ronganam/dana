@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 enum class SubmitResult {
     /** The server accepted it. */
     SENT,
-    /** The server couldn't be reached; it is saved and will be retried. */
+    /** The server couldn't be reached, or this phone must be paired again; it is saved and will be retried. */
     QUEUED,
     /** The server refused it (e.g. the task no longer exists). */
     REJECTED
@@ -41,10 +41,11 @@ enum class SubmitResult {
  *
  * Reminders fire when you're away from home, which is exactly when the VPN
  * is down. Before this queue, the action failed with a toast and was lost.
- * Now it is tried right away and, if the server can't be reached, saved to
- * `filesDir/pending_task_actions.json` and sent by [PendingSyncWorker] (with
+ * Now it is saved to `filesDir/pending_task_actions.json`, tried right away
+ * and, if the server can't be reached, sent by [PendingSyncWorker] (with
  * a network constraint and backoff) or as soon as the app sees the server
- * come back online.
+ * come back online. A 401 (this device was removed on the server) is not
+ * about the action: it stays, and goes once the phone is paired again.
  */
 object TaskActionQueue {
     private const val TAG = "TaskActionQueue"
@@ -94,22 +95,29 @@ object TaskActionQueue {
     private fun lockOf(taskId: String): Mutex = taskLocks.getOrPut(taskId) { Mutex() }
 
     private suspend fun submitNow(app: Context, action: Action): SubmitResult {
-        val code = withTimeoutOrNull(IMMEDIATE_TIMEOUT_MS) { attempt(app, action) } ?: -1
+        // Saved before it is tried: the screen may close, or the process die, in the middle.
+        val before = synchronized(fileLock) { read(app).also { write(app, merge(it, action)) } }
+        val code = try {
+            withTimeoutOrNull(IMMEDIATE_TIMEOUT_MS) { attempt(app, action) } ?: -1
+        } catch (e: CancellationException) {
+            runCatching { PendingSyncWorker.schedule(app) }.onFailure { Log.w(TAG, "Couldn't schedule the queue", it) }
+            throw e
+        }
         return when {
             code in 200..299 -> {
-                synchronized(fileLock) {
-                    val queue = read(app)
-                    val left = overtaken(queue, action)
-                    if (left != queue) write(app, left)
-                }
+                synchronized(fileLock) { write(app, overtaken(read(app), action)) }
                 SubmitResult.SENT
             }
+            code == UNAUTHORIZED -> SubmitResult.QUEUED
             isRetryable(code) -> {
-                enqueue(app, action)
                 PendingSyncWorker.schedule(app)
                 SubmitResult.QUEUED
             }
             else -> {
+                // What waited for this task before it still does.
+                synchronized(fileLock) {
+                    write(app, before.filter { it.taskId == action.taskId } + read(app).filter { it.taskId != action.taskId })
+                }
                 Log.w(TAG, "Server rejected ${action.kind} for task ${action.taskId}: HTTP $code")
                 SubmitResult.REJECTED
             }
@@ -127,23 +135,31 @@ object TaskActionQueue {
     }
 
     /**
-     * Send every queued action, oldest first. Returns how many are still
-     * waiting (unreachable / server error).
+     * Send every queued action, oldest first. Returns how many still wait for
+     * a server that couldn't take them (unreachable / server error), so that
+     * trying again later helps; 0 when this phone must be paired again first.
      */
     suspend fun flush(context: Context): Int = flushMutex.withLock {
         val app = context.applicationContext
         val pending = synchronized(fileLock) { read(app) }
         if (pending.isEmpty()) return@withLock 0
         val done = mutableSetOf<String>()
-        for (action in pending) {
-            val code = lockOf(action.taskId).withLock {
-                // Overtaken by a newer one meanwhile: it is no longer in the queue.
-                if (synchronized(fileLock) { read(app).none { it.id == action.id } }) null
-                else attempt(app, action).also { c ->
-                    if (c in 200..299 || !isRetryable(c)) synchronized(fileLock) { write(app, read(app).filter { it.id != action.id }) }
+        var unpaired = false
+        for (queued in pending) {
+            var action = queued
+            val code = lockOf(queued.taskId).withLock {
+                // Overtaken by a newer one meanwhile: it is no longer in the queue, or only what is left of it.
+                action = synchronized(fileLock) { read(app).firstOrNull { it.id == queued.id } } ?: return@withLock null
+                attempt(app, action).also { c ->
+                    if (c != UNAUTHORIZED && !isRetryable(c)) synchronized(fileLock) { write(app, read(app).filter { it.id != action.id }) }
                 }
             } ?: continue
-            if (code in 200..299 || !isRetryable(code)) {
+            if (code == UNAUTHORIZED) {
+                Log.w(TAG, "This device is not paired any more; keeping ${pending.size - done.size} action(s)")
+                unpaired = true
+                break
+            }
+            if (!isRetryable(code)) {
                 if (code !in 200..299) Log.w(TAG, "Dropping ${action.kind} for ${action.taskId}: HTTP $code")
                 done += action.id
             } else {
@@ -156,16 +172,17 @@ object TaskActionQueue {
             val remaining = read(app).filter { it.id !in done }
             write(app, remaining)
             if (done.isNotEmpty()) Log.i(TAG, "Sent ${done.size} queued reminder action(s), ${remaining.size} left")
-            remaining.size
+            if (unpaired) 0 else remaining.size
         }
     }
 
     /** HTTP status of one attempt, or -1 when the server couldn't be reached. */
     private suspend fun attempt(context: Context, action: Action): Int = try {
-        val api = ServerConfig.load(context).api()
-        when (action.kind) {
+        val config = ServerConfig.load(context)
+        val api = config.api()
+        if (!config.isConfigured) UNAUTHORIZED else when (action.kind) {
             KIND_STATUS -> api.tasks.updateCode(action.taskId, TaskChanges(status = action.payload.text("status") ?: "completed"))
-            KIND_SNOOZE -> api.tasks.snoozeCode(action.taskId, ApiJson.decodeFromJsonElement(TaskSnooze.serializer(), action.payload))
+            KIND_SNOOZE -> api.tasks.snoozeCode(action.taskId, due(ApiJson.decodeFromJsonElement(TaskSnooze.serializer(), action.payload), System.currentTimeMillis() - action.createdAt))
             KIND_UPDATE -> api.tasks.updateCode(action.taskId, ApiJson.decodeFromJsonElement(TaskChanges.serializer(), action.payload))
             else -> 400
         }
@@ -177,11 +194,11 @@ object TaskActionQueue {
         -1
     }
 
-    internal fun isRetryable(code: Int): Boolean = code == -1 || code == 408 || code == 429 || code >= 500
+    /** The server counts [snooze]'s minutes from when it hears of it: what is left of them [ageMs] after the tap. */
+    private fun due(snooze: TaskSnooze, ageMs: Long): TaskSnooze =
+        snooze.copy(minutes = snooze.minutes?.let { maxOf(1, it - (maxOf(0, ageMs) / 60_000).toInt()) })
 
-    private fun enqueue(context: Context, action: Action) = synchronized(fileLock) {
-        write(context, merge(read(context), action))
-    }
+    internal fun isRetryable(code: Int): Boolean = code == -1 || code == 408 || code == 429 || code >= 500
 
     /**
      * Add [action] to the queue. The latest decision about a task wins:
@@ -198,9 +215,23 @@ object TaskActionQueue {
         return queue.filter { it.taskId != action.taskId || it.kind == KIND_UPDATE } + action
     }
 
-    /** The queue once the server took [action] directly: an older done or snooze of the same task must not come after it. */
-    internal fun overtaken(queue: List<Action>, action: Action): List<Action> =
-        if (action.kind == KIND_UPDATE) queue else queue.filter { it.taskId != action.taskId || it.kind == KIND_UPDATE }
+    /**
+     * The queue once the server took [action] directly: nothing older about the
+     * same thing may come after it, neither a done or snooze of the same task
+     * nor the fields it set (a snooze sets the triggers).
+     */
+    internal fun overtaken(queue: List<Action>, action: Action): List<Action> {
+        val fields = when (action.kind) {
+            KIND_UPDATE -> action.payload.keys
+            KIND_SNOOZE -> setOf("triggers")
+            else -> emptySet()
+        }
+        return queue.mapNotNull { queued ->
+            if (queued.taskId != action.taskId) queued
+            else if (queued.kind != KIND_UPDATE) queued.takeIf { action.kind == KIND_UPDATE }
+            else queued.copy(payload = JsonObject(queued.payload - fields)).takeIf { it.payload.isNotEmpty() }
+        }
+    }
 
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
 
@@ -244,6 +275,7 @@ object TaskActionQueue {
             .map { Action(it.id, it.taskId, it.kind, it.payload, it.createdAt) }
             .filter { it.id.isNotEmpty() && it.taskId.isNotEmpty() }
 
+    private const val UNAUTHORIZED = 401
     private const val KIND_STATUS = "status"
     private const val KIND_SNOOZE = "snooze"
     private const val KIND_UPDATE = "update"

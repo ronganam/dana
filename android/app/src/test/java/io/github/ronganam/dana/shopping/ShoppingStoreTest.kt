@@ -5,8 +5,12 @@ import io.github.ronganam.dana.data.shopping.AddPart
 import io.github.ronganam.dana.data.shopping.ShoppingOp
 import io.github.ronganam.dana.data.shopping.ShoppingStore
 import io.github.ronganam.dana.data.shopping.Who
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -242,5 +246,33 @@ class ShoppingStoreTest {
         assertFalse(viewed.isActive)
         s.accept(viewed, "{}")
         assertEquals(before, File(dir, ShoppingStore.CACHE).readText())
+    }
+
+    @Test
+    fun aRemovedDevicesChangesWaitForTheNextPairing() = runBlocking {
+        val server = FakeServer()
+        val s = store(server)
+        s.refresh()
+        server.answer = { _, _, _ -> 401 to "{}" }
+        val bananas = s.shown()!!.items.first { it.name == "bananas" }
+        assertTrue(s.submit(ShoppingOp.Check("o1", list, bananas.id, true, "bananas")) is ShoppingStore.Outcome.Queued)
+        assertEquals("nothing to try again soon", 0, s.flush())
+        assertEquals(1, s.state.value.queued.size)
+    }
+
+    @Test
+    fun aChangeIsKeptWhenItsScreenClosesWhileItIsBeingSent() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val s = ShoppingStore(dir, { _, _, _ -> asked.complete(Unit); awaitCancellation() }, me = { me }, scheduleRetry = { retries++ }, immediateTimeoutMs = 2_000)
+        val screen = launch { s.submit(ShoppingOp.Check("o1", list, "i1", true, "Milk")) }
+        asked.await()
+        screen.cancelAndJoin()
+        assertEquals(listOf("o1"), s.state.value.queued.map { it.id })
+        assertTrue(s.state.value.inflight.isEmpty())
+        // Kept on disk too, and sent by the next flush.
+        val server = FakeServer()
+        val again = store(server)
+        assertEquals(0, again.flush())
+        assertEquals(1, server.writes().size)
     }
 }

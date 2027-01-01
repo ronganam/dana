@@ -159,14 +159,24 @@ class ShoppingStore(
     // ---------- writing ----------
 
     /**
-     * Make [op]: shown at once, then sent (one at a time, in order). Waits at
-     * most [immediateTimeoutMs] for the server before queueing it.
+     * Make [op]: shown and kept on disk at once, then sent (one at a time, in
+     * order). Waits at most [immediateTimeoutMs] for the server before queueing
+     * it; the caller going away meanwhile (its screen closed) queues it too.
      */
     suspend fun submit(op: ShoppingOp): Outcome {
         load()
-        _state.update { it.copy(inflight = it.inflight + op) }
+        change { it.copy(inflight = it.inflight + op) }
         onChanged()
-        return sendLock.withLock {
+        return try {
+            send(op)
+        } catch (e: CancellationException) {
+            if (op in _state.value.inflight) enqueue(op)
+            throw e
+        }
+    }
+
+    private suspend fun send(op: ShoppingOp): Outcome =
+        sendLock.withLock {
             if (_state.value.queued.isNotEmpty()) {
                 enqueue(op)
                 return@withLock Outcome.Queued
@@ -182,20 +192,30 @@ class ShoppingStore(
                     enqueue(op)
                     Outcome.Queued
                 }
+                // This phone must be paired again: the change waits for that.
+                code == UNAUTHORIZED -> {
+                    enqueue(op, retry = false)
+                    Outcome.Queued
+                }
                 else -> {
-                    _state.update { it.copy(inflight = it.inflight - op) }
+                    change { it.copy(inflight = it.inflight - op) }
                     onChanged()
                     Outcome.Rejected(code, ShoppingJson.refusal(text))
                 }
             }
         }
+
+    /** Change the state; the changes the server doesn't have yet follow on disk, those being sent too. */
+    private fun change(how: (State) -> State) = synchronized(fileLock) {
+        _state.update(how)
+        writeQueue(_state.value.pending)
     }
 
     /** [op] reached the server: it leaves the list of changes and its answer becomes the server state. */
     private fun landed(op: ShoppingOp, answer: WriteAnswer?, raw: String) {
         val screen = answer?.screen
         val keepIt = screen != null && screen.isActive && ShoppingOps.accepts(_state.value.server, screen)
-        _state.update { s ->
+        change { s ->
             s.copy(
                 inflight = s.inflight - op,
                 queued = s.queued.filter { it.id != op.id },
@@ -216,32 +236,30 @@ class ShoppingStore(
         -1 to ""
     }
 
-    private fun enqueue(op: ShoppingOp) {
-        synchronized(fileLock) {
-            val queued = _state.value.queued + op
-            writeQueue(queued)
-            _state.update { it.copy(inflight = it.inflight - op, queued = queued) }
-        }
-        scheduleRetry()
+    private fun enqueue(op: ShoppingOp, retry: Boolean = true) {
+        change { it.copy(inflight = it.inflight - op, queued = it.queued + op) }
+        if (retry) scheduleRetry()
         onChanged()
     }
 
     /**
      * Send every waiting change, oldest first, until one can't be delivered.
-     * Returns how many still wait.
+     * Returns how many still wait for a server that couldn't take them; 0 when
+     * this phone must be paired again first (they stay, but trying again won't help).
      */
     suspend fun flush(): Int {
         load()
         if (_state.value.queued.isEmpty()) return 0
+        var unpaired = false
         return sendLock.withLock {
             while (true) {
                 val op = _state.value.queued.firstOrNull() ?: break
                 val (code, text) = attempt(op)
-                if (ShoppingOps.isRetryable(code)) break
+                unpaired = code == UNAUTHORIZED
+                if (unpaired || ShoppingOps.isRetryable(code)) break
                 if (code in 200..299) {
                     val answer = ShoppingJson.answer(text)
                     answer?.undo?.let { sentUndo[op.id] = it.id }
-                    synchronized(fileLock) { writeQueue(_state.value.queued.filter { it.id != op.id }) }
                     landed(op, answer, text)
                 } else {
                     if (code != 404) {
@@ -252,7 +270,7 @@ class ShoppingStore(
                     drop(op.id)
                 }
             }
-            _state.value.queued.size
+            if (unpaired) 0 else _state.value.queued.size
         }
     }
 
@@ -266,11 +284,7 @@ class ShoppingStore(
     }
 
     private fun drop(opId: String) {
-        synchronized(fileLock) {
-            val queued = _state.value.queued.filter { it.id != opId }
-            writeQueue(queued)
-            _state.update { it.copy(queued = queued) }
-        }
+        change { s -> s.copy(queued = s.queued.filter { it.id != opId }) }
         onChanged()
     }
 
@@ -306,6 +320,7 @@ class ShoppingStore(
     companion object {
         private const val TAG = "ShoppingStore"
         const val CACHE = "shopping_screen.json"
+        private const val UNAUTHORIZED = 401
         const val QUEUE = "pending_shopping.json"
     }
 }
