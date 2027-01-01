@@ -375,7 +375,7 @@ async def act_on_reminder(user: User, task_id: str, action: str, args: Dict[str,
             until = cards.until_from(args, now)
             if not until:
                 raise cards.ActError("snooze needs minutes, until, slot or trigger")
-            trig = {"time": until.strftime("%Y-%m-%d %H:%M")}
+            trig = {"time": until.isoformat(timespec="minutes")}
         service.snooze_task(user, task_id, json.dumps(trig, ensure_ascii=False))
         await clear_on_phone(user, task_id)
         phrase = now_screen.trigger_phrase(trig, now)

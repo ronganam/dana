@@ -180,7 +180,8 @@ async def snooze_task_api(request: web.Request) -> web.Response:
         if snooze_type == "time":
             minutes = int(data.get("minutes", 15))
             now = clock.now()
-            snooze_time = now + datetime.timedelta(minutes=minutes)
+            # Added in UTC: the night the clock goes back has an hour twice.
+            snooze_time = (now.astimezone(datetime.timezone.utc) + datetime.timedelta(minutes=minutes)).astimezone(now.tzinfo)
             triggers["time"] = snooze_time.isoformat()
         elif snooze_type == "location":
             raw_loc = (data.get("location") or "").strip()

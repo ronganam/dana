@@ -27,6 +27,7 @@ import os
 import sys
 from typing import Any, Dict, List, Tuple
 from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("tasks_users_test")
@@ -56,7 +57,7 @@ from core.auth import setup_auth
 from core.db import get_db_connection
 from core.addons import registry, scheduler, store
 from addons.phone import push as phone_push
-from addons.tasks import event_types, groups, links, service, titles, tools, triggers
+from addons.tasks import event_types, groups, hooks as task_hooks, links, service, titles, tools, triggers
 
 results: List[Tuple[str, bool]] = []
 
@@ -640,6 +641,7 @@ def build_app() -> web.Application:
     r.add_post("/api/tasks", tasks_api.create_task_api)
     r.add_put("/api/tasks/{id}", tasks_api.update_task_api)
     r.add_delete("/api/tasks/{id}", tasks_api.delete_task_api)
+    r.add_post("/api/tasks/{id}/snooze", tasks_api.snooze_task_api)
     r.add_get("/api/task-groups", tasks_api.get_task_groups_api)
     r.add_post("/api/task-groups", tasks_api.create_task_group_api)
     r.add_put("/api/task-groups/{id}", tasks_api.update_task_group_api)
@@ -716,6 +718,19 @@ async def test_http(client: TestClient) -> None:
     check("GET /api/tasks for Bob: the shared task has shared_by / access, his own don't",
           ts[wt].get("shared_by") == ADMIN.name and all("access" not in t for i, t in ts.items() if i != wt),
           str(ts.get(wt)))
+
+    # The night the clock goes back, 01:50 the second time: snoozed for 5 minutes, over HTTP and from Now.
+    late = datetime.datetime(2027, 10, 31, 1, 50, tzinfo=ZoneInfo("Asia/Jerusalem"), fold=1)
+    tid = service.create_task(BOB, title="Take the medicine")
+    for where in ("http", "now"):
+        with patch.object(clock, "now", lambda: late), patch.object(clock, "get_timezone", lambda: late.tzinfo):
+            if where == "http":
+                await client.post(f"/api/tasks/{tid}/snooze", headers=auth(BOB_TOKEN), json={"minutes": 5})
+            else:
+                await task_hooks.act_on_reminder(BOB, tid, "snooze", {"minutes": 5}, late)
+            got = triggers.parse_trigger_time(json.loads(service.get_task(BOB, tid)["triggers"])["time"])
+        check(f"a snooze in the hour that comes twice is 5 minutes ({where})", got.timestamp() - late.timestamp() == 300, str(got))
+    service.delete_task(BOB, tid)
 
     # A task at a place of whoever made it, in a list shared for editing: the place is checked only when it changes.
     zone = zones.create(ADMIN, "Studio", 40.5, -74.5)
