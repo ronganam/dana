@@ -339,6 +339,8 @@ async def test_task_written_by_the_user() -> None:
         tid = tasks_service.create_task(ROBIN, title="Pick up the parcel")
         folded = await known.on_task_created(ROBIN, tid)
     check("a pending suggestion of minutes ago with no word in common is judged and folded into the new task",
+    actions.restore_suggestion(ROBIN, due)
+    check("…nor one the user brought back", known.retire_passed(ROBIN) == 0 and row(due)["status"] == "pending", row(due))
           folded == 1 and row(other)["result_ref"] == f"known:task:{tid}", row(other))
     check("…one of days ago with no word in common is not asked about",
           row(old)["status"] == "pending" and not [x for x in ans.asked if "locker" in x[0]], ans.asked)

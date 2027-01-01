@@ -443,6 +443,18 @@ async def test_tick() -> None:
     expired = loops.list_loops(BOB, "dismissed", now=due_at + datetime.timedelta(days=8))
     check("left open past the expiry: to the dismissed list (expired), restorable",
           out["expired"] >= 1 and any(l["closed_by"] == "expired" for l in expired), (out, expired))
+    after = due_at + datetime.timedelta(days=8)
+    loops.act(BOB, loop["id"], "restore", now=after)
+    await loops.tick(BOB, now=after + datetime.timedelta(minutes=1), nudge=fake_nudge)
+    kept = loops.get_loop(BOB, loop["id"], now=after)
+    await loops.tick(BOB, now=after + datetime.timedelta(days=7, minutes=1), nudge=fake_nudge)
+    check("brought back after it expired: it stays another week, then goes", kept["state"] == "open"
+          and loops.get_loop(BOB, loop["id"], now=after)["closed_by"] == "expired", kept)
+    nid = await notify(BOB, title="Maya Example", sender="Maya Example", text="Can you lend me the drill?", hours_ago=3)
+    week = next(l for l in loops.list_loops(BOB) if l["source_id"] == nid)
+    loops.act(BOB, week["id"], "snooze", {"minutes": 10080})
+    out = await loops.tick(BOB, now=later(7 * 24 + 0.1), nudge=fake_nudge)
+    check("'Remind me in a week': it comes back", out["woke"] == 1 and loops.get_loop(BOB, week["id"])["state"] == "open", out)
     check("nid is Bob's", nid and not loops.get_loop(ANN, loop["id"]))
 
 
@@ -542,6 +554,8 @@ async def test_suggestion_expiry() -> None:
         r = await client.post("/api/suggestions/old-1/restore", headers=auth(ANN))
         body = await r.json()
         check("restore: Ann's expired suggestion is pending again", r.status == 200 and body["status"] == "pending", body)
+        check("restore: and it stays, whatever its age", suggestion_actions.expire_pending(ANN, 14) == 0
+              and suggestion_actions.phone_suggestions.get_suggestion(ANN, "old-1")["status"] == "pending")
         r = await client.post("/api/suggestions/new-1/restore", headers=auth(ANN))
         check("restore: a pending one is not 'restored' (409)", r.status == 409)
 

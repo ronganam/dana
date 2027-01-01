@@ -72,6 +72,7 @@ from core.text import untrusted
 from core.users import User
 from addons.phone.notifications import judges
 from addons.phone.notifications.triage import TriageError
+from addons.phone.suggestions import RESTORED
 
 logger = logging.getLogger(__name__)
 
@@ -558,7 +559,8 @@ async def screen(user: User, call_id: str) -> int:
 def retire_passed(user: User, now: Optional[datetime.datetime] = None) -> int:
     """``user``'s pending suggestions whose moment passed go to the dismissed list
     (``result_ref`` ``passed``, restorable): an event that started, a due date before today,
-    a reminder time more than a day ago without a due date. Returns how many."""
+    a reminder time more than a day ago without a due date. Not one the user brought back themselves.
+    Returns how many."""
     now = now or clock.now()
     today = now.strftime("%Y-%m-%d")
     with connection() as conn:
@@ -570,6 +572,8 @@ def retire_passed(user: User, now: Optional[datetime.datetime] = None) -> int:
             start = p.get("start") if r["kind"] == "event" else None
             trig = p.get("triggers") if isinstance(p.get("triggers"), dict) else {}
             try:
+            if p.get(RESTORED):
+                continue
                 if start and datetime.datetime.fromisoformat(str(start)).replace(tzinfo=now.tzinfo) < now:
                     gone.append(r["id"])
                 elif p.get("due_date") and str(p["due_date"])[:10] < today:

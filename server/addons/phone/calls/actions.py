@@ -192,19 +192,20 @@ def restore_suggestion(user: Optional[User], suggestion_id: str) -> Optional[boo
         return None
     if s["status"] != "dismissed":
         return False
-    reopen_suggestion(user, suggestion_id, s["payload"])
+    reopen_suggestion(user, suggestion_id, {**s["payload"], phone_suggestions.RESTORED: True})
     return True
 
 
 def expire_pending(user: User, days: float, now: Optional[datetime.datetime] = None) -> int:
     """``user``'s suggestions pending longer than ``days`` go to the dismissed list
-    (``result_ref='expired'``: listed and restorable like any dismissed one). Returns how many."""
+    (``result_ref='expired'``: listed and restorable like any dismissed one), those the user brought back
+    themselves left out. Returns how many."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     before = (now.astimezone(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     with connection() as conn:
         n = conn.execute("UPDATE call_suggestions SET status = 'dismissed', result_ref = 'expired', "
-                         "resolved_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'pending' AND created_at < ?",
-                         (user.id, before)).rowcount
+                         "resolved_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'pending' AND created_at < ? "
+                         f"AND json_extract(payload, '$.{phone_suggestions.RESTORED}') IS NULL", (user.id, before)).rowcount
         conn.commit()
     return n
 
