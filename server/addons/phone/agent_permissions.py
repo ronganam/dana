@@ -161,7 +161,7 @@ def open_request(user: User, session: str, agent: str, agent_name: str, event: D
     if len(what) > ASKED_MAX:
         what = what[:ASKED_MAX - 1] + "…"
     has_hidden = any(k in args for k in ("file_path", "notebook_path", "path")) and any(
-        args.get(k) for k in _FILE_TEXT)
+        args.get(k) is not None for k in _FILE_TEXT)  # "" too: it empties the file
     now = clock.now()
     req = Request(id=secrets.token_hex(12), owner=user, session=session, agent=agent, tool=tool, asked=what,
                   cwd=cwd, remember=bool(remember), created=now, deadline=time.monotonic() + wait,
