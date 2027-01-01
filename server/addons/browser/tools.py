@@ -137,6 +137,11 @@ def _named_step(user: Optional[User], args: Dict[str, Any]) -> Optional[Dict[str
     return pending if pending and pending["id"] == str(args.get("step") or "").strip() else None
 
 
+def _more(args: Dict[str, Any]) -> str:
+    """The note the call gives the browser; "" when it answers a step (it then gives none)."""
+    return "" if args.get("approve") is not None else str(args.get("note") or "").strip()
+
+
 def _confirm(args: Dict[str, Any]) -> bool:
     """browser_continue asks (the approval card) only when it allows the step that waits; naming another one it
     does nothing."""
@@ -145,8 +150,8 @@ def _confirm(args: Dict[str, Any]) -> bool:
 
 def _describe(user: Optional[User], args: Dict[str, Any]) -> Approval:
     """The step it allows, or the whole note it gives the browser and where that will run."""
-    note = str(args.get("note") or "").strip()
-    if args.get("approve") is None and note:
+    note = _more(args)
+    if note:
         task_id = str(args.get("task_id") or "")
         t = agent.wire(user, task_id) if user else None
         facts = []
@@ -169,14 +174,14 @@ def _describe(user: Optional[User], args: Dict[str, Any]) -> Approval:
 
 
 # wary: more to do in an open browser (maybe signed in) asks in a conversation that read others' words (A4).
-@addon.tool(stores={"note": "", "ask": ""}, confirm=_confirm, describe=_describe, untrusted_result=True,
-            wary=lambda a: bool(str(a.get("note") or "").strip()))
+@addon.tool(stores={"step": "", "note": "", "ask": ""}, confirm=_confirm, describe=_describe, untrusted_result=True,
+            wary=lambda a: bool(_more(a)))
 async def browser_continue(conn: Connection, task_id: str, approve: Optional[bool] = None, step: str = "",
                            note: str = "", ask: str = "") -> str:
     """Answer or continue a browser task, then wait for it like browse. approve=true allows the
     step it waits on (the user gets an approval card), approve=false refuses it, step names it; note resumes a
     task that waits for the user, or gives a running or finished task more to do in the same
-    browser ("now open the second result"); ask changes when it asks first. Not for waiting: a
+    browser ("now open the second result"), never together with approve; ask changes when it asks first. Not for waiting: a
     running task goes on by itself and the user is told when it ends.
 
     Args:
@@ -195,12 +200,13 @@ async def browser_continue(conn: Connection, task_id: str, approve: Optional[boo
     try:
         if _ask(ask) and t is not None and not _guarded():  # the model never loosens it in such a conversation
             agent.set_ask(user, task_id, _ask(ask))
-        if approve is not None and t is not None and (step.strip() or t.status == agent.NEEDS_APPROVAL):
+        if approve is not None:
             # Only the step the card showed: by now it may be answered elsewhere, and a later one waits.
-            acted = agent.answer(user, task_id, step.strip(), bool(approve))
+            acted = t is not None and agent.answer(user, task_id, step.strip(), bool(approve))
             if not acted:
-                return ("Nothing was answered: the step named is not the one that waits now (it was answered already, "
-                        "or none was named).\n" + agent.describe(t.to_json(), t.page))
+                return ("Nothing was answered: the step named is not the one that waits now (it was answered already, or "
+                        "none was named). A note goes without approve.\n"
+                        + agent.describe(agent.wire(user, task_id) or {}, t.page if t is not None else None))
         elif note or (t is not None and t.status == agent.NEEDS_USER):
             t = await agent.resume(user, task_id, note, guarded=_guarded())
             acted = t is not None
