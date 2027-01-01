@@ -27,6 +27,7 @@ import os
 import sys
 from typing import Any, Dict, List, Tuple
 from unittest.mock import AsyncMock, patch
+from zoneinfo import ZoneInfo
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("tasks_users_test")
@@ -56,7 +57,7 @@ from core.auth import setup_auth
 from core.db import get_db_connection
 from core.addons import registry, scheduler, store
 from addons.phone import push as phone_push
-from addons.tasks import event_types, groups, links, service, titles, tools, triggers
+from addons.tasks import event_types, groups, hooks as task_hooks, links, service, titles, tools, triggers
 
 results: List[Tuple[str, bool]] = []
 
@@ -393,6 +394,77 @@ def test_reminders_ring_together(fake_notify, sent: List[Tuple[str, str]]) -> No
     store.disconnect(BOB, "phone")
 
 
+def test_time_rings_again() -> None:
+    """A time the user set after the last ring rings; the time that rang already does not; a zone renamed keeps its
+    reminders."""
+    from core import events
+    rang: List[str] = []
+    during: List[Any] = []
+
+    async def fake_notify(user, text, **kw):
+        rang.append(text)
+        for act in during:
+            act()
+
+    def check_times(minutes: float = 0) -> int:
+        now = clock.now() + datetime.timedelta(minutes=minutes)
+        with patch.object(core_notify, "notify", fake_notify), patch.object(clock, "now", lambda: now):
+            return run(triggers.check_time_triggers(BOB))
+
+    def at(minutes: float) -> str:
+        return json.dumps({"time": (clock.now() + datetime.timedelta(minutes=minutes)).isoformat()})
+
+    def left() -> Dict[str, Any]:
+        return json.loads(service.get_task(BOB, tid)["triggers"])
+
+    fired = at(-1)
+    tid = service.create_task(BOB, title="Call the dentist", triggers=fired)
+    check("a time reminder rings", check_times() == 1)
+    service.save_task(BOB, tid, {"triggers": fired})
+    check("the time that rang, sent back by an old copy of the task: not rung again, and taken off",
+          check_times() == 0 and left() == {}, str(left()))
+    service.snooze_task(BOB, tid, at(15))
+    check("snoozed 15 minutes: nothing yet after 5", check_times(5) == 0 and "time" in left())
+    check("snoozed 15 minutes: it rings again", check_times(16) == 1 and left() == {}, str(left()))
+    service.save_task(BOB, tid, {"triggers": at(20)})
+    later = at(45)
+    during.append(lambda: service.snooze_task(BOB, tid, later))
+    check("a time set while the reminder is being sent stays", check_times(21) == 1 and left() == json.loads(later), str(left()))
+    service.delete_task(BOB, tid)
+    during.clear()
+
+    # A zone renamed: its reminders follow, and what was seen there counts.
+    place = json.dumps({"location": {"location": "studio", "event": "arrive"}})
+    mine, his = zones.create(ADMIN, "Studio", 40.5, -74.5), zones.create(BOB, "Studio", 40.6, -74.6)
+    a = service.create_task(ADMIN, title="Water the plants", triggers=place)
+    b = service.create_task(BOB, title="Bring the drill", triggers=place)
+
+    async def go(user, action: str, target: str) -> int:
+        with patch.object(core_notify, "notify", fake_notify), \
+                patch.object(phone_push, "send", AsyncMock(return_value=True)), \
+                patch.object(triggers, "_flap_minutes", lambda: 0), patch.object(triggers, "_min_gap_minutes", lambda: 0):
+            n = await triggers.fire(user, "location", action=action, target=target)
+            await asyncio.sleep(0.05)
+        return n
+
+    async def rename() -> None:
+        zones.update(ADMIN, mine.id, {"name": "Atelier"})
+        await events.drain()
+
+    run(go(ADMIN, "arrive", "Studio"))
+    run(go(ADMIN, "leave", "Studio"))
+    run(rename())
+    rang.clear()
+    run(go(ADMIN, "arrive", "Atelier"))
+    check("a zone renamed: arriving there still rings", len(rang) == 1 and "Water the plants" in rang[0], str(rang))
+    check("… and another user's zone of that name keeps its own reminders",
+          json.loads(service.get_task(BOB, b)["triggers"])["location"]["location"] == "studio")
+    service.delete_task(ADMIN, a)
+    service.delete_task(BOB, b)
+    zones.delete(ADMIN, mine.id)
+    zones.delete(BOB, his.id)
+
+
 # --- 4b. The tools: lookups by title, partial updates, bounded lists ---------------------------
 
 def test_task_tools() -> None:
@@ -569,6 +641,7 @@ def build_app() -> web.Application:
     r.add_post("/api/tasks", tasks_api.create_task_api)
     r.add_put("/api/tasks/{id}", tasks_api.update_task_api)
     r.add_delete("/api/tasks/{id}", tasks_api.delete_task_api)
+    r.add_post("/api/tasks/{id}/snooze", tasks_api.snooze_task_api)
     r.add_get("/api/task-groups", tasks_api.get_task_groups_api)
     r.add_post("/api/task-groups", tasks_api.create_task_group_api)
     r.add_put("/api/task-groups/{id}", tasks_api.update_task_group_api)
@@ -646,6 +719,44 @@ async def test_http(client: TestClient) -> None:
           ts[wt].get("shared_by") == ADMIN.name and all("access" not in t for i, t in ts.items() if i != wt),
           str(ts.get(wt)))
 
+    # The night the clock goes back, 01:50 the second time: snoozed for 5 minutes, over HTTP and from Now.
+    late = datetime.datetime(2027, 10, 31, 1, 50, tzinfo=ZoneInfo("Asia/Jerusalem"), fold=1)
+    tid = service.create_task(BOB, title="Take the medicine")
+    for where in ("http", "now"):
+        with patch.object(clock, "now", lambda: late), patch.object(clock, "get_timezone", lambda: late.tzinfo):
+            if where == "http":
+                await client.post(f"/api/tasks/{tid}/snooze", headers=auth(BOB_TOKEN), json={"minutes": 5})
+            else:
+                await task_hooks.act_on_reminder(BOB, tid, "snooze", {"minutes": 5}, late)
+            got = triggers.parse_trigger_time(json.loads(service.get_task(BOB, tid)["triggers"])["time"])
+        check(f"a snooze in the hour that comes twice is 5 minutes ({where})", got.timestamp() - late.timestamp() == 300, str(got))
+    service.delete_task(BOB, tid)
+
+    # A task at a place of whoever made it, in a list shared for editing: the place is checked only when it changes.
+    zone = zones.create(ADMIN, "Studio", 40.5, -74.5)
+    shared = groups.create_group(ADMIN, "Shared errands")
+    sharing.set_level(ADMIN, "task_list", shared, BOB.id, sharing.EDIT)
+    place = {"location": {"location": "Studio", "event": "arrive"}}
+    at_studio = service.create_task(ADMIN, title="Take the keys", group_id=shared, triggers=json.dumps(place))
+
+    async def put(body: Dict[str, Any]) -> int:
+        return (await client.put(f"/api/tasks/{at_studio}", headers=auth(BOB_TOKEN), json=body)).status
+
+    status = await put({"title": "Take both keys", "triggers": place})
+    now_row = service.get_task(ADMIN, at_studio)
+    check("PUT the title with the place it had, not one of Bob's zones → 200, the trigger as it was",
+          status == 200 and now_row["title"] == "Take both keys" and json.loads(now_row["triggers"]) == place, str((status, now_row)))
+    status = await put({"triggers": {"location": {"location": "Moon", "event": "arrive"}}})
+    check("PUT another place Bob does not have → 400, nothing changed",
+          status == 400 and json.loads(service.get_task(ADMIN, at_studio)["triggers"]) == place, str(status))
+    status = await put({"status": "completed"})
+    now_row = service.get_task(ADMIN, at_studio)
+    check("PUT {status} by Bob → done, the trigger as it was",
+          status == 200 and now_row["status"] == "completed" and json.loads(now_row["triggers"]) == place, str((status, now_row)))
+    service.delete_task(ADMIN, at_studio)
+    groups.delete_group(ADMIN, shared)
+    zones.delete(ADMIN, zone.id)
+
 
 async def http_main() -> None:
     async with TestClient(TestServer(build_app())) as client:
@@ -655,6 +766,7 @@ async def http_main() -> None:
 test_lists_per_user()
 test_tasks_per_user()
 test_triggers_per_user()
+test_time_rings_again()
 test_task_tools()
 test_share_tool()
 test_sharing_read_edit()

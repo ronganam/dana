@@ -65,6 +65,13 @@ async def provide_watch_paused_why(user: User, watch_id: str) -> Optional[str]:
     return (service.paused_why(row) or None) if row is not None else None
 
 
+@addon.on("core.zones.changed")
+async def on_zone_renamed(user: User, data: Dict[str, Any]) -> None:
+    """A zone renamed keeps the watches on it."""
+    if data.get("renamed"):
+        await service.zone_renamed(user, data["renamed"]["from"], data["renamed"]["to"])
+
+
 @addon.job(daily="04:20")
 async def scan_offers(user: User) -> int:
     """Offer a repeating watch for a request the user keeps making (``offers.py``)."""

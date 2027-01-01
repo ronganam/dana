@@ -14,6 +14,8 @@ from core.users import User
 
 ACTIVE, PAUSED, DONE, EXPIRED = "active", "paused", "done", "expired"
 STATUSES = (ACTIVE, PAUSED, DONE, EXPIRED)
+# An action of a fire without an outcome yet: not begun, or begun (it may have been done).
+WAITING, STARTED = "waiting", "started"
 FIRE_DAYS = 90
 TRACE_DAYS = 30
 TRACE_PER_WATCH = 2000
@@ -213,6 +215,16 @@ def fires_since(user: User, since: dt.datetime) -> List[Dict[str, Any]]:
         else:
             out[r["watch_id"]] = {**_fire(r), "times": 1}
     return list(out.values())
+
+
+def unfinished(user: User, since: dt.datetime) -> List[Dict[str, Any]]:
+    """``user``'s fires since ``since`` with an action that has no outcome yet, with their watch id, oldest first."""
+    with connection() as conn:
+        rows = conn.execute("SELECT id, watch_id, at, trigger_id, event_type, event, actions FROM watch_fires "
+                            "WHERE user_id = ? AND at >= ? ORDER BY at, rowid",
+                            (user.id, since.isoformat(timespec="seconds"))).fetchall()
+    return [f for f in map(_fire, rows)
+            if not f["actions"] or any(a.get("status") in (WAITING, STARTED) for a in f["actions"])]
 
 
 def get_fire(user: User, fire_id: str) -> Optional[Dict[str, Any]]:

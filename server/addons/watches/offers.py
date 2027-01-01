@@ -17,6 +17,7 @@ made from it), declined, or offered; declined and accepted offers stay listed
 on the Watches page and can be changed (``GET`` / ``PATCH /api/watches/offers``).
 """
 
+import asyncio
 import datetime as dt
 import json
 import logging
@@ -259,23 +260,30 @@ def scan(user: User, now: Optional[dt.datetime] = None) -> Optional[Dict[str, An
     return None
 
 
+# One answer at a time per offer: making its watch takes a model call.
+_answering: Dict[str, asyncio.Lock] = {}
+
+
 async def answer(user: User, offer: Dict[str, Any], status: str) -> Dict[str, Any]:
     """The user's answer to an offer: ``accepted`` makes the repeating watch (compiled from the offer's request;
-    an earlier one made from it is turned back on), ``declined`` pauses a watch made from it, ``offered`` asks
-    again on Now. Returns the offer.
+    an earlier one made from it is turned back on, unless its time is over), ``declined`` pauses a watch made
+    from it, ``offered`` asks again on Now. The answers to one offer go one after another, so two taps make one
+    watch. Returns the offer.
 
     Raises:
         compiler.CompileError: no watch could be built from the request.
         service.Invalid: the watch can not run.
     """
-    watch_id = offer.get("watch_id")
-    row = store.get(user, watch_id) if watch_id else None
-    if status == ACCEPTED:
-        if row is not None:
-            await service.resume(user, row)
-        else:
-            row, _ = await service.create_from_text(user, offer["request"])
-            watch_id = row["id"]
-    elif row is not None and row["status"] == store.ACTIVE:
-        service.set_status(user, row, store.PAUSED)
-    return set_status(user, offer["id"], status, watch_id) or offer
+    async with _answering.setdefault(offer["id"], asyncio.Lock()):
+        offer = get(user, offer["id"]) or offer
+        watch_id = offer.get("watch_id")
+        row = store.get(user, watch_id) if watch_id else None
+        if status == ACCEPTED:
+            if row is not None and not service.over(row):
+                await service.resume(user, row)
+            else:
+                row, _ = await service.create_from_text(user, offer["request"])
+                watch_id = row["id"]
+        elif row is not None and row["status"] == store.ACTIVE:
+            service.set_status(user, row, store.PAUSED)
+        return set_status(user, offer["id"], status, watch_id) or offer

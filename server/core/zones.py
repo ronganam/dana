@@ -8,9 +8,10 @@ reminder fires when that user arrives at or leaves it (the ``location``
 signal: the phone's geofences, core/signals.py).
 
 Every change (create, update, delete, set Home, an import that added any) is
-emitted as ``core.zones.changed`` for the user (no data); the phone addon
-sends their phone the ``zones_changed`` event so it registers its geofences
-again.
+emitted as ``core.zones.changed`` for the user (no data, but ``renamed``
+``{from, to}`` when a zone got another name: what names it follows); the phone
+addon sends their phone the ``zones_changed`` event so it registers its
+geofences again.
 
 Everything here is per user: another user's zone answers like a missing one.
 """
@@ -155,8 +156,8 @@ def _taken(conn: sqlite3.Connection, user: User, name: str, other_than: str = ""
                         (user.id, name, other_than)).fetchone() is not None
 
 
-def _changed(user: User) -> None:
-    events.emit("core.zones.changed", user)
+def _changed(user: User, **data: Any) -> None:
+    events.emit("core.zones.changed", user, **data)
 
 
 def create(user: User, name: Any, latitude: Any, longitude: Any, radius_m: Any = DEFAULT_RADIUS,
@@ -223,7 +224,7 @@ def update(user: User, zone_id: str, changes: Mapping[str, Any]) -> Zone:
     updated = get(user, zone.id)
     assert updated is not None
     if fields:
-        _changed(user)
+        _changed(user, **({"renamed": {"from": zone.name, "to": updated.name}} if updated.name != zone.name else {}))
     return updated
 
 
