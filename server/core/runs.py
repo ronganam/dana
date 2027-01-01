@@ -142,6 +142,7 @@ class Run:
         self.started_at = time.time()
         self.events: List[Dict[str, Any]] = []
         self.finished = False
+        self.stopped = False  # somebody asked to stop it (:meth:`RunManager.cancel`), not the server's own stop
         self.status = "running"
         self.task: Optional[asyncio.Task] = None
         self._changed = asyncio.Event()
@@ -303,6 +304,7 @@ class RunManager:
     def cancel(self, user_id: str, session_id: str) -> bool:
         run = self.active(user_id, session_id)
         if run and run.task and not run.task.done():
+            run.stopped = True
             run.task.cancel()
             return True
         return False

@@ -584,6 +584,45 @@ async def test_tick() -> None:
     service.close(ROBIN, job["id"], store.DONE, "Renewed")
 
 
+async def test_restart() -> None:
+    """A run the server's stop cut off: the job looks again at once, told to check what was done."""
+    job = fresh(title="Insurance claim", goal="Get the claim paid.")
+    now = clock.now()
+    far = store.local(now + dt.timedelta(days=12))
+    store.update(ROBIN, job["id"], check_at=far, check_why="Ask again")
+    stuck = asyncio.Event()
+    fake.load([stuck, *answer("never said")])
+    run = runner.wake(ROBIN, job["id"], "wait", "Happened: the insurer answered")
+    await asyncio.sleep(0.05)
+    await runner.tick(ROBIN, now)
+    check("a run still going is left alone", len(fake.calls) == 1 and not run.finished)
+    run.task.cancel()  # the server stops: every task is cancelled, nobody asked to stop this run
+    await idle()
+    runner._begun = set()  # the next process
+    fake.load(answer("NOTHING_NEW the claim was already sent"))
+    started = await runner.tick(ROBIN, now)
+    await idle()
+    check("after a restart the job looks again, told to see what was done before repeating anything",
+          started == 1 and len(fake.calls) == 1 and "restarted" in fake.last_user(0) and "already done" in fake.last_user(0),
+          fake.calls and fake.last_user(0))
+    check("… with its next check kept", store.get(ROBIN, job["id"])["check_at"] == far, store.get(ROBIN, job["id"])["check_at"])
+    runner._begun = set()
+    await runner.tick(ROBIN, now)
+    await idle()
+    check("… once: a run that ended is not taken for one cut off", len(fake.calls) == 1)
+    fake.load([stuck, *answer("never said")])
+    runner.wake(ROBIN, job["id"], "check", "look")
+    await asyncio.sleep(0.05)
+    runs.runs.cancel(ROBIN.id, job["session_id"])
+    await idle()
+    runner._begun = set()
+    fake.load()
+    await runner.tick(ROBIN, now)
+    await idle()
+    check("a run the user stopped is not started again", not fake.calls)
+    service.close(ROBIN, job["id"], store.DONE, "Paid")
+
+
 # --- Waits ----------------------------------------------------------------------------------------------
 
 def car_spec(**kw: Any) -> str:
@@ -1139,7 +1178,7 @@ async def main() -> None:
     jobs_api.setup(app)
     watches_api.setup(app)
     async with TestClient(TestServer(app)) as client:
-        for test in (test_tools, lambda: test_session_owner(client), test_wake, test_tick,
+        for test in (test_tools, lambda: test_session_owner(client), test_wake, test_tick, test_restart,
                      lambda: test_waits(client), lambda: test_routes(client), test_now_action, test_fixture,
                      test_elsewhere, test_pushes, test_closing, test_trust, lambda: test_messages(client),
                      test_waits_paused):

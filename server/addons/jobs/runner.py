@@ -12,15 +12,15 @@ first); ``check`` / ``due`` wait for it.
 every run there is the job's in "What Dana did" (why ``jobs``), its push opens the job and is silent
 for ``NOTHING_NEW``, and :meth:`JobSessions.finished` records how the run ended and runs what queued.
 
-:func:`tick` (every 30 s, per user) runs due checks and the day-before-due wake, drains the queues of
-free jobs, keeps the invariant (an active job with nothing that will wake it gets a check tomorrow
-09:00), reconciles waits and sends the one nudge.
+:func:`tick` (every 30 s, per user) wakes a job whose run a restart cut off, runs due checks and the
+day-before-due wake, drains the queues of free jobs, keeps the invariant (an active job with nothing
+that will wake it gets a check tomorrow 09:00), reconciles waits and sends the one nudge.
 """
 
 import datetime as dt
 import logging
 import os
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from core import action_log, budget, clock, notify, runs, session_runner
 from core.addons import SessionOwner
@@ -43,6 +43,10 @@ NUDGE_HOURS = 48
 MORNING = dt.time(9, 0)
 RESUME_AFTER_CAP = dt.time(8, 0)
 STUCK_ASK = "Tell Dana how to go on"
+CUT_OFF = ("the server restarted while you were working on this: see what was already done before you repeat "
+           "anything")
+# The jobs whose run this process started: another with ``running_since`` was cut off by a restart.
+_begun: Set[int] = set()
 
 
 def runs_per_day() -> int:
@@ -202,7 +206,8 @@ def _start(user: User, job: Dict[str, Any], wakes: List[Dict[str, Any]], now: dt
     never does (core/followup.py)."""
     background = not any(w.get("by_user") for w in wakes)
     mine = direct and not background
-    fields: Dict[str, Any] = {"wakes": []}
+    fields: Dict[str, Any] = {"wakes": [], "running_since": store.utc(now)}
+    _begun.add(job["id"])
     if background:
         today = _today(now)
         fields.update(runs_day=today, runs_count=(job["runs_count"] if job["runs_day"] == today else 0) + 1)
@@ -218,7 +223,7 @@ def _start(user: User, job: Dict[str, Any], wakes: List[Dict[str, Any]], now: dt
                                                       purpose=PURPOSE, user_started=mine)
     except (runs.SessionBusyError, budget.Paused) as e:
         logger.info(f"Job {job['id']} of user {user.id}: not started now ({type(e).__name__}); its wakes wait")
-        undo = {"wakes": []}
+        undo: Dict[str, Any] = {"wakes": [], "running_since": None}
         if background:
             undo.update(runs_count=max(0, int(job["runs_count"]) - 1))
         job = store.update(user, job["id"], **undo) or job
@@ -323,6 +328,8 @@ def after(user: User, job: Dict[str, Any], run: runs.Run) -> None:
     """What a run in the job's session came to: a reply step (or a note for ``NOTHING_NEW``), the need it
     left (an open prompt), or stuck; then the queued wakes run if the job is free."""
     from core.session import get_pending
+    if run.status != "cancelled" or run.stopped:  # cancelled by nobody: the server is stopping (:data:`CUT_OFF`)
+        store.update(user, job["id"], running_since=None)
     pending = get_pending(user.id, job["session_id"]) or {}
     current = store.get(user, job["id"]) or job
     if current["status"] != store.ACTIVE and pending and pending.get("status") != "iterations_exceeded":
@@ -403,6 +410,9 @@ def _tick_job(user: User, job: Dict[str, Any], now: dt.datetime) -> int:
     if job is None or job["status"] != store.ACTIVE:
         return 0  # closed or deleted since the listing
     count = 0
+    if job["running_since"] and job["id"] not in _begun:
+        store.update(user, job["id"], running_since=None)
+        count += wake(user, job["id"], "check", CUT_OFF) is not None
     check = store.parse_local(job["check_at"])
     if check is not None and check <= now:
         # Taken once: check_at clears whether it runs now or waits in the queue.
