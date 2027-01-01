@@ -8,7 +8,7 @@ each update is a day's value in ``money_account_values``).
 - The past: the bank balance rebuilt day by day from its rows (``dashboard.balance_history``), each investment
   account's stored daily values (the last one on or before the day), and the card rows bought on or before the
   day and charged after it (one without a charge date: on the card's billing day). Since the bank was last
-  read its balance then is used, the point marked ``partial``.
+  read its balance then is used, with the bills charged since still owed, the point marked ``partial``.
 - The future (up to ``dashboard.FORECAST_MAX_DAYS``): the bank forecast's balance and range on the day, the
   investments at today's value (the range widening by their monthly swings of the last year), minus the card
   bills charged in the month after the day.
@@ -80,8 +80,9 @@ def _invested(values: Dict[str, Tuple[List[str], List[int]]], d: datetime.date) 
     return (total if known else None), known == len(values)
 
 
-def _owed(book: dashboard.Book, billing: Dict[str, int], d: datetime.date) -> int:
-    """The card rows bought on or before ``d`` and charged after it (positive: what is owed). ``billing``: each
+def _owed(book: dashboard.Book, billing: Dict[str, int], d: datetime.date, paid_to: str) -> int:
+    """The card rows bought on or before ``d`` and charged after ``paid_to`` (positive: what is owed): ``d``,
+    or the day the bank was last read, whose balance has no later bill taken off. ``billing``: each
     card's billing day, for the rows without a charge date (a statement file's, a payment notification's)."""
     key = d.isoformat()
     owed = 0
@@ -90,7 +91,7 @@ def _owed(book: dashboard.Book, billing: Dict[str, int], d: datetime.date) -> in
             continue
         charged = r.get("charge_date") or dashboard.bill_date(
             datetime.date.fromisoformat(r["purchase_date"]), billing[r["account_id"]]).isoformat()
-        if charged > key:
+        if charged > paid_to:
             owed -= r["amount"]
     return max(0, owed)
 
@@ -143,7 +144,7 @@ def over_time(user: User, months: int = 12, at: Optional[datetime.date] = None) 
         invested, complete = _invested(values, d)
         key = d.isoformat()
         unread = read is not None and key > read  # the bank was not read since: what it had then
-        return _point(d, history[read] if unread else history.get(key), invested, _owed(book, billing, d),
+        return _point(d, history[read] if unread else history.get(key), invested, _owed(book, billing, d, read if unread else key),
                       complete and not unread)
 
     series = []

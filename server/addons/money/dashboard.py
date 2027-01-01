@@ -164,9 +164,10 @@ def reaching(user: User, book: Book, start: datetime.date) -> Book:
 
 
 def load_months(user: User, last: Optional[str], n: int) -> Book:
-    """The user's :class:`Book` holding the ``n`` months up to ``last`` (``YYYY-MM``; None: this month)."""
+    """The user's :class:`Book` holding the ``n`` months up to ``last`` (``YYYY-MM``; None: this month),
+    and the one before them: the first of a book's months counts as whole only with rows before it."""
     end = _date(last + "-01") if last else periods.month_start(periods.today())
-    return load(user, since=periods.add_months(end, -(n - 1)))
+    return load(user, since=periods.add_months(end, -n))
 
 
 # --- Months ---------------------------------------------------------------------------------

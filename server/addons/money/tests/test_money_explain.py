@@ -384,6 +384,16 @@ def test_bank_not_read_today() -> None:
           (now["bank"], now["total"], now["partial"]) == (5_000_000, 6_000_000, True), now)
 
 
+def test_bill_since_the_bank_was_read() -> None:
+    eli = person("Eli")
+    account(eli, "samplebank", "bank", "1", balance=1_000_000, balance_at="2026-11-20T08:00:00+00:00")
+    card = account(eli, "samplecard", "card", "7002")
+    txn(eli, card, "2026-10-25", -300_000, "Shop", charge="2026-11-21")
+    now = over_time.over_time(eli, 1, datetime.date(2026, 11, 20))
+    check("over time: a bill charged since the bank was read is still owed: its balance does not have it yet",
+          (now["at"]["total"], now["now"]["total"], now["now"]["card_bills"]) == (700_000, 700_000, 300_000), now["now"])
+
+
 def test_imported_card_bills() -> None:
     """Card rows without a charge date (a statement file's) are owed until their bill, not for good."""
     maya = person("Maya")
@@ -459,6 +469,18 @@ def test_old_periods() -> None:
           and explore.explore(dashboard.load_months(lia, "2024-02", 12), "2024-02")["total"] == 60_000)
 
 
+def test_old_year_is_whole() -> None:
+    tal = person("Tal")
+    bank = account(tal, "samplebank", "bank", "1")
+    for year in (2022, 2023):
+        for month in range(1, 13):
+            txn(tal, bank, f"{year}-{month:02d}-02", -10_000, f"Shop {year}-{month}", "groceries")
+    months = dashboard.cashflow(dashboard.load_months(tal, "2023-12", 12), 12, "2023-12")["months"]
+    pace = dashboard.everyday_pace(dashboard.load_months(tal, "2023-12", 1 + dashboard.TYPICAL_MONTHS), "2023-12")
+    check("old periods: the first month counts as whole when there are rows before it",
+          all(m["complete"] for m in months) and pace["months"] == dashboard.TYPICAL_MONTHS, (months[0], pace["months"]))
+
+
 def test_search_briefing() -> None:
     by_name = [h for h in global_search.search(ROBIN, "Sofa", 10) if h["kind"] == "transaction"]
     by_note = [h for h in global_search.search(ROBIN, "den", 10) if h["kind"] == "transaction"]
@@ -485,11 +507,13 @@ async def main() -> None:
     test_over_time()
     test_banks_read_on_other_days()
     test_bank_not_read_today()
+    test_bill_since_the_bank_was_read()
     test_imported_card_bills()
     test_low_from_today()
     test_own_account_in_portfolio()
     test_due_today()
     test_old_periods()
+    test_old_year_is_whole()
     test_search_briefing()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")
