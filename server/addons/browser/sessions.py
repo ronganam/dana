@@ -6,8 +6,11 @@ after a Dana restart :func:`adopt` takes them back."""
 
 import asyncio
 import logging
+import shutil
+import sqlite3
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 
 from core import clock, user_locale, users
@@ -45,6 +48,8 @@ class Session:
     held: bool = False
     # The home network is open to it (the user's setting, or off for a task that may not reach it).
     lan: bool = True
+    # The worker no longer has it (it restarted, or the browser crashed).
+    gone: bool = False
     # What a saved login typed into this browser: taken out of every text its pages give a model.
     secrets: Set[str] = field(default_factory=set)
     # Dana's own messages to the session's viewers ({type: session | task}), one queue per viewer.
@@ -57,6 +62,8 @@ _sessions: Dict[str, Session] = {}
 # Per user: one opening at a time decides on room (and what to close for it); sessions being created count.
 _locks: Dict[str, asyncio.Lock] = {}
 _opening: Dict[str, int] = {}
+# Per (user, profile): one opening at a time; the next one finds it open.
+_profile_locks: Dict[tuple[str, str], asyncio.Lock] = {}
 # Set (and replaced) whenever a session closes or a task in one ends: queued tasks try again.
 _freed: Optional[asyncio.Event] = None
 # Called with (user, session) before a session closes: the agent stops the session's task.
@@ -150,12 +157,25 @@ def set_page(s: Session, page: Optional[Dict[str, Any]]) -> None:
         changed(s)
 
 
-async def _set_lan(s: Session, lan: bool) -> None:
+async def set_lan(s: Session, lan: bool) -> None:
     """An open browser follows the task (or the person) it is opened for: the home network on or off."""
     if s.lan == lan:
         return
     await worker.request("POST", f"/sessions/{s.id}/lan", body={"lan": lan})
     s.lan = lan
+
+
+async def _still_there(user: User, s: Session) -> bool:
+    """Whether the worker still has a browser that is about to be used again; one it lost is closed here too.
+    Raises :class:`worker.WorkerError` when the worker does not say."""
+    try:
+        await worker.request("POST", f"/sessions/{s.id}/lan", body={"lan": s.lan})
+        return True
+    except worker.WorkerError as e:
+        if e.code != "not_found":
+            raise
+    await close(user, s.id, "The browser stopped", gone=True)
+    return False
 
 
 def _locale(user: User) -> str:
@@ -165,7 +185,7 @@ def _locale(user: User) -> str:
 
 async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: bool = False,
                        control: str = AGENT, hold: bool = False, lan: Optional[bool] = None) -> Session:
-    """An open session for ``user``: the profile's own when it is open already, else a new
+    """An open session for ``user``: the profile's own when it is open already (and the worker still has it), else a new
     one in the worker. With :data:`PER_USER` open, the least recently used :func:`idle` one is
     closed to make room, never one with a task. ``hold``: it is for a task about to start
     (:func:`agent.start` takes it), so nothing closes it meanwhile. Raises
@@ -179,14 +199,24 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
         profile = store.get_profile(user, profile_id or "") if profile_id else store.ensure_default_profile(user)
         if profile is None:
             raise store.StoreError("not_found", "No such profile.")
+    if profile is None:
+        return await _open(user, None, reach, control, hold)
+    async with _profile_locks.setdefault((user.id, profile["id"]), asyncio.Lock()):
+        return await _open(user, profile, reach, control, hold)
+
+
+async def _open(user: User, profile: Optional[Dict[str, Any]], reach: bool, control: str, hold: bool) -> Session:
+    """:func:`open_session` in ``profile`` (None: a fresh one), one at a time per profile."""
     # One decision on room at a time per user (sessions still being created count), so tasks opened
     # side by side neither pass the cap nor close each other's new sessions.
     async with _locks.setdefault(user.id, asyncio.Lock()):
         if profile is not None:
             found = of_profile(user, profile["id"])
+            if found is not None and found.task_id is None and not await _still_there(user, found):
+                found = None
             if found is not None:
                 if found.task_id is None and not found.held:
-                    await _set_lan(found, reach)
+                    await set_lan(found, reach)
                 found.held = found.held or hold
                 return found
         mine = for_user(user)
@@ -226,16 +256,19 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
     return s
 
 
-async def close(user: User, session_id: str, reason: str = "Closed") -> bool:
+async def close(user: User, session_id: str, reason: str = "Closed", *, gone: bool = False) -> bool:
+    """Close a session; ``gone``: the worker no longer has it, so only Dana forgets it."""
     s = get(user, session_id)
     if s is None:
         return False
+    s.gone = gone
     for hook in on_close:
         await hook(user, s)
     _sessions.pop(s.id, None)
     publish(s, {"type": "closed", "reason": reason})
     try:
-        await worker.request("DELETE", f"/sessions/{s.id}")
+        if not gone:
+            await worker.request("DELETE", f"/sessions/{s.id}")
     except worker.WorkerError as e:
         logger.warning(f"browser session {s.id}: the worker did not close it: {e}")
     logger.info(f"browser session {s.id} closed ({reason})")
@@ -290,13 +323,38 @@ async def adopt() -> int:
 def after_change(user: User) -> None:
     """The addon was connected, changed or turned off for ``user``: turned off closes their
     sessions and deletes their profiles."""
-    if addon_store.get(user, ADDON) is not None:
-        return
+    if addon_store.get(user, ADDON) is None:
+        _forget(user)
 
+
+@addon.removing_user
+def profiles_of_user(user: User) -> List[Path]:
+    """The folder of the user's profiles (the sites they are signed in to)."""
+    return [store.user_dir(user)]
+
+
+@addon.user_leaves
+def close_browsers(user: User, conn: sqlite3.Connection) -> None:
+    """The user's open browsers close right after; one may write to its profile once more, so the folder goes again."""
+    async def end() -> None:
+        try:
+            for s in for_user(user):
+                await close(user, s.id, "The browser was turned off")
+        finally:
+            if users.get(user.id) is None:
+                shutil.rmtree(store.user_dir(user), ignore_errors=True)
+
+    if for_user(user):  # never outside the server, which has the loop
+        asyncio.get_running_loop().create_task(end())
+
+
+def _forget(user: User) -> None:
     async def forget() -> None:
-        for s in for_user(user):
-            await close(user, s.id, "The browser was turned off")
-        store.forget_user(user)
+        try:
+            for s in for_user(user):
+                await close(user, s.id, "The browser was turned off")
+        finally:
+            store.forget_user(user)
 
     try:
         asyncio.get_running_loop().create_task(forget())

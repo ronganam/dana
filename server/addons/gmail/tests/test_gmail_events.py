@@ -58,6 +58,7 @@ class Mailbox:
         self.history: List[Tuple[int, str]] = []  # (history id, message id) of messageAdded records
         self.expired_before = 0  # a startHistoryId below this answers 404
         self.down = False
+        self.refuses: Dict[str, int] = {}  # message id -> the status its own read is answered with
         self.calls: List[str] = []
 
     def add(self, mid: str, labels: List[str], frm: str, to: str, subject: str, snippet: str = "",
@@ -142,6 +143,8 @@ class FakeService:
     def get(self, userId: str, id: str, format: str, metadataHeaders: List[str]) -> Call:
         def run():
             self._guard("get")
+            if id in self.box.refuses:
+                raise HttpFail(self.box.refuses[id])
             if id not in self.box.messages:
                 raise HttpFail(404)
             return dict(self.box.messages[id])
@@ -265,6 +268,28 @@ async def test_poll() -> None:
     check("back up: catches up on what came while down, and says so once",
           n == 1 and got[0][3]["message_id"] == "m5" and any("read again" in line for line in records.lines), got)
 
+    def new(mid: str) -> None:
+        ANN_BOX.add(mid, ["INBOX"], "Someone <someone@example.com>", "ann@example.com", mid)
+
+    async def ids() -> List[str]:
+        return [d["message_id"] for _, _, _, d in (await run(ANN))[1]]
+    new("m6"), new("m7")
+    ANN_BOX.refuses = {"m6": 429}
+    first = await ids()
+    ANN_BOX.refuses = {}
+    check("a mail Gmail refuses to give once is announced by the next poll, the other not twice",
+          (first, await ids(), await ids()) == (["m7"], ["m6"], []), first)
+    new("m8")
+    ANN_BOX.refuses = {"m8": 500}
+    kept = event_types._state(ANN)
+    waits = []
+    for _ in range(event_types.MAX_TRIES):
+        waits.append(event_types._state(ANN) == kept)
+        await run(ANN)
+    check("a mail that can never be read holds the historyId back for a few polls only",
+          all(waits) and event_types._state(ANN)[0] == str(ANN_BOX.history_id), (waits, event_types._state(ANN)))
+    ANN_BOX.refuses = {}
+
     n, got = await run(BOB)
     check("Bob's first poll: baseline (his address learned from the profile)",
           n == 0 and event_types._state(BOB) == ("100", "bob@example.com"), event_types._state(BOB))
@@ -282,12 +307,12 @@ def test_history_prune_catalog() -> None:
     since = clock.now() - datetime.timedelta(hours=1)
     ann = event_types.received_history(ANN, since)
     check("history: Ann's announced emails as emitted, aware times",
-          [d["message_id"] for _, d in ann] == ["m1", "m2", "m4", "m5"] and all(t.tzinfo for t, _ in ann), ann)
+          [d["message_id"] for _, d in ann] == ["m1", "m2", "m4", "m5", "m7", "m6"] and all(t.tzinfo for t, _ in ann), ann)
     check("history: Bob's own only", [d["message_id"] for _, d in event_types.received_history(BOB, since)] == ["b1"])
     pruned = event_types.prune(ANN, clock.now() + datetime.timedelta(days=31))
     with get_db_connection() as conn:
         left = {r["user_id"] for r in conn.execute("SELECT user_id FROM gmail_received")}
-    check("prune: Ann's old rows gone, Bob's kept", pruned == 4 and left == {BOB.id}, (pruned, left))
+    check("prune: Ann's old rows gone, Bob's kept", pruned == 6 and left == {BOB.id}, (pruned, left))
 
     names = {e.name for e in registry.event_types(ANN)}
     check("catalog: gmail.email.received for a user with Gmail", "gmail.email.received" in names)

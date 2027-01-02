@@ -488,7 +488,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `day_past`, `glance`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `news`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, calm=False, realtime=None, stores=None, standing=False, lookup=None)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, calm=False, realtime=None, stores=None, standing=False, lookup=None, pin=None)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -572,6 +572,10 @@ Args:
     lookup: Dana may call the tool on her own while she finds out what an answer needs (core/find_out.py).
         None (the default): when it only reads by its other flags. False: it reads, but starts work, costs a
         model call, or has nothing an answer could need. True is refused on a tool that changes or acts.
+    pin: For a tool that asks and takes a target by name: `f(user, args) -> args`, sync or async, with the
+        one target the name means (a chat's id), run when a call in Dana's own chat is about to ask. The card
+        shows, and the approved call runs with, what it returns. `ValueError` (several, or none): no card;
+        its sentence is the call's result. A connected app's call has `Connector(pin=)`.
 
 Re-registering a name in the same addon replaces that tool in place
 (tests swap a tool for a fake this way); a name owned by another addon
@@ -641,7 +645,8 @@ next (core/addons/scheduler.py). Exactly one of `every` (an interval:
 `minutes(5)`; a restart waits out what is left of it), `daily`
 ("HH:MM", local time; once a day, also on the day the server starts after
 that time, never twice on one day across restarts) or `at_start` (once,
-when the server starts). `delay`: seconds after the start before its
+when the server starts, or once the addon is enabled when it was
+disabled then). `delay`: seconds after the start before its
 first pass. `timeout`: seconds one user's run may take before it is
 cancelled. Each pass writes a heartbeat (`last_run`).
 
@@ -1255,6 +1260,20 @@ this addon's Telegram buttons (`core.notify.Button(label, addon, key)`,
 sent with `notify.telegram_send`) was pressed by `user`, who has the
 addon active; it runs as them. Check that `key` is theirs before
 acting, and answer the press (`press.answer`). One per addon.
+
+### `@addon.removing_user`
+
+`def f(user) -> Iterable[Path]`: the files and folders this addon keeps for `user` in the data
+directory (a folder's name must hold their id), deleted once their rows are gone when they are removed from
+Dana. Only what is theirs alone, never a file someone else still uses. A question: it changes nothing, since
+it is also asked only to say what a removal would delete. Asked of every addon, also one turned off.
+
+### `@addon.user_leaves`
+
+`def f(user, conn) -> None`: `user` is being removed from Dana. On `conn`, the transaction that
+removes them (no commit, no other connection), clear what points at theirs from others' rows; their own go by
+themselves (`ON DELETE CASCADE`), their files with `@addon.removing_user`. Told to every addon, also one
+turned off.
 
 ## What hooks get and return
 

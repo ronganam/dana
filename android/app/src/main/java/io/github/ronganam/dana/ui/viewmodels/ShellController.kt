@@ -274,8 +274,6 @@ class ShellController(
         if (stacked && _pinned.value != null) pin(null)
     }
 
-    fun toggleThread() { if (_threadOpen.value) closeThread() else openThread() }
-
     fun selectReminder(id: String?, auto: Boolean = false) {
         _reminder.value = id?.let { Pick(it, auto) }
     }

@@ -109,4 +109,11 @@ class FolderScanTest {
         val many = (1..30).map { "f$it" }
         assertEquals(SharedAudio.MAX_FILES, SharedAudio.pick(SharedAudio.SEND_MULTIPLE, "audio/*", null, many, emptyList()) { "audio/mp4" }.size)
     }
+
+    @Test
+    fun aFolderThatCouldNotBeReadIsStillToBeSeeded() {
+        assertEquals(FolderScan.Plan(seed = null, handle = emptyList(), settling = false), FolderScan.plan(null, seeded = false, stateOf = { null }, nowMs = now))
+        // An empty folder was read: the next recording in it is new.
+        assertEquals(emptyList<String>(), FolderScan.plan(emptyList(), seeded = false, stateOf = { null }, nowMs = now).seed)
+    }
 }

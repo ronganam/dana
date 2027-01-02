@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.data.signals
 
 import android.content.Context
+import android.provider.Settings
 import androidx.core.content.edit
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.ServerConfig
@@ -31,6 +32,7 @@ object SignalSettings {
     private const val SCREEN_READ_AT = "signals_screen_read_at"
     private const val SCREEN_OPEN = "signals_screen_open"
     private const val CAR_STATE = "signals_car_state_"
+    private const val CAR_BOOT = "signals_car_boot_"
     private const val FENCES = "signals_fences"
     private const val FENCES_FULL_AT = "signals_fences_full_at"
 
@@ -99,8 +101,18 @@ object SignalSettings {
     fun carState(context: Context, via: CarVia): Boolean? =
         prefs(context).getString(CAR_STATE + via.wire, null)?.let { it == "enter" }
 
-    fun setCarState(context: Context, via: CarVia, inCar: Boolean) =
-        prefs(context).edit { putString(CAR_STATE + via.wire, if (inCar) "enter" else "leave") }
+    fun setCarState(context: Context, via: CarVia, inCar: Boolean, boot: Int = boot(context)) =
+        prefs(context).edit { putString(CAR_STATE + via.wire, if (inCar) "enter" else "leave"); putInt(CAR_BOOT + via.wire, boot) }
+
+    /**
+     * Whether [inCar] is not what was sent last [via] it. An enter from before
+     * the phone restarted doesn't count: it may have gone off in the car and
+     * never seen the ride end, and the next one must be told.
+     */
+    fun isCarNews(context: Context, via: CarVia, inCar: Boolean, boot: Int = boot(context)): Boolean =
+        carState(context, via) != inCar || inCar && prefs(context).getInt(CAR_BOOT + via.wire, -1) != boot
+
+    private fun boot(context: Context): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     /** Forget the car state sent [via] it (Bluetooth took over from driving detection). */
     fun clearCarState(context: Context, via: CarVia) = prefs(context).edit { remove(CAR_STATE + via.wire) }

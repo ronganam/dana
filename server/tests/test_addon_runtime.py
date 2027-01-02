@@ -1,4 +1,4 @@
-"""The addon runtime: jobs per user (isolation, failures, heartbeat), services restarted, events, taps and the event catalog, notify channels, prompt slot joiners, LLM purposes.
+"""The addon runtime: what a tool's docstring tells the model, jobs per user (isolation, failures, heartbeat), services restarted, events, taps and the event catalog, notify channels, prompt slot joiners, LLM purposes.
 
 Run: bin/test test_addon_runtime
 
@@ -11,6 +11,7 @@ not. Taps (core/events.py) see every event, with or without handlers;
 """
 
 import asyncio
+import inspect
 import os
 import sys
 import textwrap
@@ -85,7 +86,8 @@ from core import clock, db, events, llm, notify, purposes, users  # noqa: E402
 from core.addons import Addon, EventType  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.agent import SLOTS, slot_text  # noqa: E402
-from core.addons import loader, registry, scheduler, store  # noqa: E402
+from core.addons import loader, registry, scheduler, schema, store  # noqa: E402
+from core.addons.addon import all_tools  # noqa: E402
 
 db.migrate()
 users.bootstrap()
@@ -105,6 +107,41 @@ FAILS = users.create("Fails")
 NONE = users.create("Nobody")
 store.connect(ADMIN, "rt")
 store.connect(FAILS, "rt")
+
+
+async def label_plant(conn, fields: list, url: str = "", note: str = "") -> str:
+    """Label a plant.
+
+    Args:
+        fields: a JSON list, such as
+            {"label": "Price", "type": "money"};
+            type: text, number or date.
+            url: also a field's name.
+        - url (str): the plant's page
+        note: shown below
+        it, on the label: short.
+
+    Returns:
+        str: the label.
+    """
+    return ""
+
+
+def test_docstrings() -> None:
+    props = schema.generate_schema("label_plant", label_plant)["function"]["parameters"]["properties"]
+    check("docstrings: a parameter keeps its deeper lines, with a colon or a name of another in them",
+          props["fields"]["description"] == 'a JSON list, such as {"label": "Price", "type": "money"}; '
+          "type: text, number or date. url: also a field's name.", props["fields"])
+    check("docstrings: a bullet and a type in brackets", props["url"]["description"] == "the plant's page", props["url"])
+    check("docstrings: a line that names no parameter goes on with the last one",
+          props["note"]["description"] == "shown below it, on the label: short.", props["note"])
+    odd = {}
+    for t in all_tools():
+        names = {p.name for p in schema.tool_parameters(t.func)}
+        found = set(schema.parse_docstring(inspect.getdoc(t.func) or "")[1]) - names
+        if found:
+            odd[t.name] = found
+    check("docstrings: every loaded tool describes only parameters it has", len(all_tools()) > 50 and not odd, odd)
 
 
 async def test_jobs() -> None:
@@ -334,6 +371,7 @@ async def main() -> None:
     await test_channels()
 
 
+test_docstrings()
 asyncio.run(main())
 test_events_without_loop()
 test_event_types()

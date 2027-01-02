@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.ronganam.dana.BuildConfig
 import io.github.ronganam.dana.data.voice.VoiceInput
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,7 @@ class AssistantSession(
     @Volatile private var pendingWakeFrame: Long? = null
     private var lastInteractionAt = 0L
     private var spoken = HashSet<String>()
+    private var here = RepliesHere(DEVICE, emptyList())
     private var turnHadReply = false
     private var followUps = 0
     private var driverJob: Job? = null
@@ -92,6 +94,7 @@ class AssistantSession(
         if (firstOpen || (stale && vm.chatController.chatMessages.value.isNotEmpty())) {
             vm.startNewSession(saveOld = true)
         }
+        here = RepliesHere(DEVICE, vm.chatController.chatMessages.value)
         spoken = vm.chatController.chatMessages.value.filter { !it.isUser }.mapTo(HashSet()) { speechKey(it.message) }
         turnHadReply = false
         followUps = 0
@@ -145,7 +148,9 @@ class AssistantSession(
                     for (m in messages) {
                         if (m.isUser && m.message.isNotBlank()) OpenTimer.mark("transcript shown")
                         if (!m.isUser && m.message.isNotBlank() && m.toolCall == null) OpenTimer.mark("reply text shown")
-                        if (m.isUser || m.isThinking || m.isStreaming || m.toolCall != null) continue
+                    }
+                    for (m in here.of(messages)) {
+                        if (m.isThinking || m.isStreaming || m.toolCall != null) continue
                         if (m.sender != "Assistant" || m.message.isBlank()) continue
                         if (spoken.add(speechKey(m.message))) {
                             turnHadReply = true
@@ -204,6 +209,8 @@ class AssistantSession(
     private fun speechKey(text: String) = text.trim().hashCode().toString() + ":" + text.length
 
     companion object {
+        /** How the thread names this device (as [MainViewModel] sends it). */
+        private val DEVICE = if (BuildConfig.TV) "tv" else "tablet"
         private const val NEW_SESSION_AFTER_MS = 2 * 60_000L
         private const val IDLE_CLOSE_MS = 8_000L
         private const val MAX_FOLLOW_UPS = 3

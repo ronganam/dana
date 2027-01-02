@@ -17,7 +17,9 @@ The first poll (no ``historyId`` yet), a ``historyId`` Gmail no longer knows
 (404) and another account on the connection all start over the same way: the
 current ``historyId`` from ``users.getProfile``, nothing emitted. A failed
 poll is logged once (again only when the reason changes), never raises, and
-leaves the ``historyId`` as it was, so the next poll catches up.
+leaves the ``historyId`` as it was, so the next poll catches up. So does a new
+message Gmail lists but would not give (429, 5xx): the others are announced, and
+it is asked for again, :data:`MAX_TRIES` polls in a row at most.
 
 The data is other people's text: the watches engine frames it as untrusted;
 nothing here puts it in a prompt.
@@ -51,6 +53,11 @@ HEADERS = ("From", "To", "Cc", "Subject")
 # A message with one of these labels is not new mail.
 SKIPPED_LABELS = frozenset({"DRAFT", "SPAM", "TRASH", "CHAT"})
 
+# Polls in a row that wait for a message Gmail lists but would not give, before going on without it.
+MAX_TRIES = 5
+
+# user id -> (the historyId kept for such messages, the polls that waited so far).
+_waiting: Dict[str, Tuple[str, int]] = {}
 # user id -> the reason of the last failed poll (logged once; cleared by a poll that works).
 _failing: Dict[str, str] = {}
 
@@ -149,28 +156,29 @@ def _added_ids(svc: Any, start: str) -> Tuple[List[str], str]:
     return ids, latest
 
 
-def _fetch(conn: Connection, history_id: str, address: str) -> Tuple[str, str, List[Dict[str, Any]], bool]:
-    """One poll's Gmail work: (historyId to store, address, the new messages, whether it started over)."""
+def _fetch(conn: Connection, history_id: str, address: str) -> Tuple[str, str, List[Dict[str, Any]], bool, int]:
+    """One poll's Gmail work: (historyId to store, address, the new messages, whether it started over, how many
+    new messages Gmail refused to give this time)."""
     svc = client.service(conn)
     if not history_id or (conn.account and not _same_address(conn.account, address)):
-        return (*_baseline(svc, conn), [], True)
+        return (*_baseline(svc, conn), [], True, 0)
     try:
         ids, latest = _added_ids(svc, history_id)
     except _Expired:
         logger.info(f"Gmail history of user {conn.user.id} expired: starting over from now")
-        return (*_baseline(svc, conn), [], True)
+        return (*_baseline(svc, conn), [], True, 0)
     if not ids:
-        return latest, address, [], False
+        return latest, address, [], False, 0
     if len(ids) > MAX_PER_POLL:
         logger.info(f"Gmail of user {conn.user.id}: {len(ids)} new messages, announcing the newest {MAX_PER_POLL}")
         ids = ids[-MAX_PER_POLL:]
     users_api = svc.users().messages()
     done, failed = client.batch(svc, {mid: users_api.get(userId=client.ME, id=mid, format="metadata",
                                                          metadataHeaders=list(HEADERS)) for mid in ids})
-    for mid, error in failed.items():
-        if not client.missing(error):  # a message deleted since is simply gone
-            logger.info(f"Gmail message of user {conn.user.id} not read: {client.failure(conn, error)}")
-    return latest, address, [done[mid] for mid in ids if mid in done], False
+    refused = [e for e in failed.values() if not client.missing(e)]  # a message deleted since is simply gone
+    for error in refused:
+        logger.info(f"Gmail message of user {conn.user.id} not read: {client.failure(conn, error)}")
+    return latest, address, [done[mid] for mid in ids if mid in done], False, len(refused)
 
 
 # --- The poll -------------------------------------------------------------------------------------
@@ -195,7 +203,7 @@ async def poll(user: User) -> int:
         return 0  # not connected, or the sign-in was refused: nothing to ask until they reconnect
     history_id, stored_address = _state(user)
     try:
-        latest, address, messages, fresh = await client.run(_fetch, conn, history_id, stored_address)
+        latest, address, messages, fresh, refused = await client.run(_fetch, conn, history_id, stored_address)
     except Exception as e:
         reason = client.failure(conn, e)
         if _failing.get(user.id) != reason:
@@ -214,9 +222,28 @@ async def poll(user: User) -> int:
         if data["message_id"] and _claim(user, data):
             events.emit(EVENT, user, **data)
             n += 1
+    if refused and _wait_for(user, history_id):
+        return n  # read again from here next time; what was announced is claimed
+    if not refused:
+        _waiting.pop(user.id, None)
     if latest and (fresh or (latest, address) != (history_id, stored_address)):
         _save_state(user, latest, address)
     return n
+
+
+def _wait_for(user: User, history_id: str) -> bool:
+    """Whether to keep ``history_id`` for messages Gmail would not give now: :data:`MAX_TRIES` polls at most, or
+    until the user signs in again when that is what it refused."""
+    if store.reconnects(user, ADDON):
+        return True
+    kept, tries = _waiting.get(user.id, ("", 0))
+    tries = tries + 1 if kept == history_id else 1
+    if tries >= MAX_TRIES:
+        _waiting.pop(user.id, None)
+        logger.warning(f"Gmail of user {user.id}: a new message could not be read {tries} times; going on without it")
+        return False
+    _waiting[user.id] = (history_id, tries)
+    return True
 
 
 def prune(user: User, now: Optional[datetime.datetime] = None) -> int:

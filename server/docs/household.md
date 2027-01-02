@@ -23,8 +23,8 @@ remove). An admin can:
   are ordinary pairings for that member (`POST /api/devices/pairings` with `user_id`, `docs/devices.md`), valid
   five minutes, followed until they are used, cancelled when the dialog closes.
 - **Change the level** (the last admin stays admin) and **remove** a member after a confirmation: everything
-  that is theirs goes with them (the database's cascades, as `bin/dana users remove --delete-data`), their
-  devices are signed out at once. An admin cannot remove themselves here.
+  that is theirs goes with them (`users.remove`, as `bin/dana users remove --delete-data`: their rows and their
+  files, `docs/access.md`, "Managing users"), their devices are signed out at once. An admin cannot remove themselves here.
 
 | Method and path | Who | Body → answer |
 |---|---|---|

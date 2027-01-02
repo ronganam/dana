@@ -429,15 +429,17 @@ async def test_approvals_telegram():
     bot = TelegramBot.__new__(TelegramBot)
     bot.bot = AsyncMock()
     bot.selection_toggles = {}
+    bot.selection_messages = {}
     bot.user_memory_states = {}
     bot._handle_agent_result = AsyncMock()
     session.set_pending(ADMIN.id, "tg_-500", {"status": "pending_approval", "tool_name": "zz_mu_send",
-                                             "tool_args": {"text": "group hello"}, "chat_id": -500})
+                                             "tool_args": {"text": "group hello"}, "chat_id": -500,
+                                             "tool_call_id": "tg_admin"})
     message = types.Message(message_id=7, date=datetime.datetime.now(datetime.timezone.utc),
                             chat=types.Chat(id=-500, type="group"))
     started = []
 
-    def fake_resume(user, session_id, action, device="", follow_up=True):
+    def fake_resume(user, session_id, action, device="", follow_up=True, call_id=""):
         started.append((user.id, session_id, action, users.current_id()))
         done = asyncio.get_running_loop().create_future()
         done.set_result(("Sent.", []))
@@ -450,11 +452,26 @@ async def test_approvals_telegram():
 
     with patch.object(types.Message, "edit_text", new=AsyncMock()) as edit, \
             patch.object(tb, "start_resume_task", new=fake_resume):
-        cb = await press(222, "approve_action")
+        approve_it = f"approve_action:{tb.prompt_tag('tg_admin')}"
+        cb = await press(222, approve_it)
         check("telegram: another user's press on the buttons gets an alert, nothing runs",
               cb.answer.await_args.kwargs.get("show_alert") is True and not started and not edit.await_count
               and session.get_pending(ADMIN.id, "tg_-500") is not None, str(cb.answer.await_args))
-        await press(111, "approve_action")
+        session.set_pending(MEMBER.id, "tg_-500", {"status": "pending_approval", "tool_name": "zz_mu_send",
+                                                  "tool_args": {"text": "mine"}, "chat_id": -500,
+                                                  "tool_call_id": "tg_member"})
+        cb = await press(222, approve_it)
+        check("telegram: and it never answers what they have waiting themselves",
+              cb.answer.await_args.kwargs.get("show_alert") is True and not started and not edit.await_count)
+        for stale in (f"approve_action:{tb.prompt_tag('tg_earlier')}", f"deny_action:{tb.prompt_tag('tg_earlier')}",
+                      "approve_action", f"extend_iterations:{tb.prompt_tag('tg_earlier')}",
+                      f"sel_pick:0:{tb.prompt_tag('tg_earlier')}", "sel_pick:0"):
+            edit.reset_mock()
+            await press(111, stale)
+            check(f"telegram: a press on an older message ({stale.split(':')[0]}) runs nothing and says so",
+                  not started and "no longer valid" in str(edit.await_args)
+                  and session.get_pending(ADMIN.id, "tg_-500") is not None, str(edit.await_args))
+        await press(111, approve_it)
         check("telegram: the owner's press resumes their run, as them",
               started == [(ADMIN.id, "tg_-500", "approve", ADMIN.id)], str(started))
 
@@ -509,6 +526,56 @@ async def test_approvals_telegram():
     check("telegram: a held call answered elsewhere: its message is edited to the outcome",
           edited["message_id"] == 31 and "you said no" in edited["text"] and later.id not in bot.held_messages,
           str(edited))
+
+
+async def test_telegram_long():
+    """An answer longer than a Telegram message comes in parts; a card that long says so and has no buttons."""
+    sent, edited = [], []
+
+    async def send(chat_id, text, **kw):
+        if len(text.encode("utf-16-le")) // 2 > 4096:  # as Telegram counts
+            raise RuntimeError("Bad Request: message is too long")
+        sent.append((text, kw.get("reply_markup"), kw.get("reply_to_message_id")))
+
+    async def edit(text, reply_markup=None, **kw):
+        if len(text.encode("utf-16-le")) // 2 > 4096:
+            raise RuntimeError("Bad Request: message is too long")
+        edited.append((text, reply_markup))
+
+    bot = TelegramBot.__new__(TelegramBot)
+    bot.bot = SimpleNamespace(send_message=send)
+    status = SimpleNamespace(edit_text=edit)
+
+    async def show(result, **kw):
+        sent.clear(), edited.clear()
+        args = {"status_msg": None, "is_voice": False, "user_text": "the recipe", "reply_to_message_id": 9, **kw}
+        await bot._handle_agent_result(result=result, user=ADMIN, user_id=111, chat_id=1111, **args)
+
+    lines = "\n".join(f"{i}. 🍋 a step of the recipe" for i in range(400))
+    await show((lines, []))
+    check("telegram: a long answer comes whole, cut at line breaks, the buttons under its last part",
+          len(sent) > 2 and "\n".join(t for t, _, _ in sent) == lines and sent[0][2] == 9
+          and [k is not None for _, k, _ in sent] == [False] * (len(sent) - 1) + [True], [len(t) for t, _, _ in sent])
+    await show(("🍋" * 5000, []))
+    check("telegram: … also with no line break in it, never cut inside an emoji",
+          "".join(t for t, _, _ in sent) == "🍋" * 5000, [len(t) for t, _, _ in sent])
+    await show(("Title\n" + "word " * 1500, []))
+    check("telegram: … and a long paragraph after a short line does not leave a tiny first message",
+          len(sent) == 2 and len(sent[0][0]) > 4000, [len(t) for t, _, _ in sent])
+    await show((lines, []), edit_message=status)
+    check("telegram: after an approval, the message is edited to the first part and the rest follows",
+          len(edited) == 1 and "\n".join([edited[0][0], *(t for t, _, _ in sent)]) == lines, (len(edited), len(sent)))
+    await show((lines, []), is_voice=True, status_msg=status)
+    check("telegram: … and for a voice message, under what was said", len(edited) == 1 and "the recipe" in edited[0][0]
+          and "\n".join([edited[0][0], *(t for t, _, _ in sent)]).endswith(lines), (len(edited), len(sent)))
+    await show(("Short.", []))
+    check("telegram: a short answer is one message", [t for t, _, _ in sent] == ["Short."], sent)
+    await show({"status": "pending_approval", "tool_name": "zz_mu_send", "tool_args": {"text": "word " * 1000}})
+    check("telegram: an approval too long for one message sends the user to Dana, with no buttons",
+          len(sent) == 1 and "Open Dana" in sent[0][0] and sent[0][1] is None, sent)
+    await show({"status": "pending_approval", "tool_name": "zz_mu_send", "tool_args": {"text": "hello"}})
+    check("telegram: a short one shows its text and the buttons", len(sent) == 1 and "hello" in sent[0][0]
+          and sent[0][1] is not None, sent)
 
 
 # --- 5. Learned phrases ------------------------------------------------------------------
@@ -697,6 +764,7 @@ async def main():
         await test_foreign_ids(client)
         await test_approvals_http(client)
         await test_approvals_telegram()
+        await test_telegram_long()
         await test_shortcuts(client)
         await test_usage(client)
         await test_notify()

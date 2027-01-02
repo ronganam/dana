@@ -668,34 +668,38 @@ async def _pause_orphan(user: User, watch: Dict[str, Any], event_type: str = "")
 
 
 async def run_all(user: User, watch: Dict[str, Any], actions: List[Dict[str, Any]], event: Optional[S.Event],
-                  trigger_id: str, fire_id: str) -> List[Dict[str, Any]]:
-    """Run a fire's actions in order; stores and returns their outcomes. A watch made for a connected app
+                  trigger_id: str, fire_id: str, stored: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Run a fire's actions in order (of a fire a restart cut off, with the outcomes ``stored``: those still
+    ``waiting``); stores and returns their outcomes, each ``started`` before it begins. A watch made for a connected app
     (``app_id``) runs as that app's work (core/connector/scope.py: its tools, its add-ons, its policy, never
     without asking); when the app is paused, expired or removed, the watch is paused instead and nothing runs."""
-    out: List[Dict[str, Any]] = []
+    out = stored or [result(str(a.get("type") or ""), store.WAITING) for a in actions]
+    todo = [i for i, r in enumerate(out) if r["status"] == store.WAITING]
     app_id = watch.get("app_id")
     if app_id and connector_scope.acting_app(user, app_id) is None:
         await _pause_orphan(user, watch)
-        out = [result(str(a.get("type") or ""), SKIPPED, "paused: the connected app that made it can no longer act")
-               for a in actions]
+        for i in todo:
+            out[i] = result(out[i]["type"], SKIPPED, "paused: the connected app that made it can no longer act")
         store.set_fire_actions(user, fire_id, out)
-        return out
+        return [out[i] for i in todo]
     if app_id and event is not None:
         with connector_scope.acting_for(user, app_id):
             outside = not registry.may_see_event(event.type)
         if outside:  # a spec edited later, or the app's add-ons shrank: its data never reaches the app's run
             await _pause_orphan(user, watch, event.type)
-            out = [result(str(a.get("type") or ""), SKIPPED, "paused: the event is outside the connected app's add-ons")
-                   for a in actions]
+            for i in todo:
+                out[i] = result(out[i]["type"], SKIPPED, "paused: the event is outside the connected app's add-ons")
             store.set_fire_actions(user, fire_id, out)
-            return out
-    for i, action in enumerate(actions):
+            return [out[i] for i in todo]
+    for i in todo:
+        out[i] = {**out[i], "status": store.STARTED}
+        store.set_fire_actions(user, fire_id, out)
         # "What Dana did" says which watch; a watch an app made is that app's work.
         with action_log.because("watch", watch["id"], watch.get("title") or ""), \
                 connector_scope.acting_for(user, app_id):
-            out.append(await run_one(user, watch, action, event, trigger_id, fire_id, i))
+            out[i] = await run_one(user, watch, actions[i], event, trigger_id, fire_id, i)
         store.set_fire_actions(user, fire_id, out)
-    return out
+    return [out[i] for i in todo]
 
 
 async def drain() -> None:

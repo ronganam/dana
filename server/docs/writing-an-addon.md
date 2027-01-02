@@ -208,6 +208,8 @@ addon = Addon("tides", connect_url=oauth.connect_path("tides"), connect_label="S
 token = await oauth.access_token(conn, "tides")   # refreshed when it expired; Reconnect when refused
 ```
 
+When the service refuses the refresh, `access_token` raises `oauth.OAuthError` and the user gets a Reconnect card. When it only could not answer (a timeout, HTTP 429 or 5xx), it raises the subclass `oauth.OAuthUnavailable` and asks for nothing: try again later. Calls at the same time share one refresh.
+
 The Addons page's button opens `/api/oauth/<provider>/connect` (signed in), which sends the browser to the service with a one-time `state` bound to the user and a PKCE challenge; the service returns to `/api/oauth/<provider>/callback` (register that address, from `PUBLIC_URL` or the request, with the service), the code is exchanged and the grant stored encrypted in the connection's credentials (`oauth_token`), then the browser lands back on the Addons page with `?oauth=connected|denied|expired|failed&provider=<name>`. `on_grant=` stores the grant another way (the Google sign-in connects every Google addon from one consent: `addons/google_account/oauth.py`); `scopes=` can be a function of the user.
 
 ### Telegram buttons
@@ -237,7 +239,7 @@ def describe_delete(user: User, a: dict) -> Approval:
 @addon.tool(is_write=True, confirm=True, describe=describe_delete)
 ```
 
-Other flags: `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `available`, `shortcut` / `shortcut_prep` / `shortcut_describe` (learned phrases), `lookup`; each is described in `Addon.tool`'s docstring. An unknown flag is a `TypeError`.
+Other flags: `pin` (a target given by name made exact before the card), `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `available`, `shortcut` / `shortcut_prep` / `shortcut_describe` (learned phrases), `lookup`; each is described in `Addon.tool`'s docstring. An unknown flag is a `TypeError`.
 
 **Dana looks things up with your tools on her own.** When somebody asks the user something, she looks for the answer with every tool that only reads, yours too (`find-out.md`). A tool with no flag of a change or an act counts as reading, so set those flags truthfully, and `lookup=False` on one that reads but starts work or costs money. Nothing else to do: a clear first line of the docstring is what makes her find it.
 
@@ -498,6 +500,7 @@ With `opens`, the Now screen opens this page for a card or a day item that refer
 | `api.piece(name, el)` | draws a core piece into an element of the page: `"today"` (the morning briefing in a few lines) |
 | `api.badge(value, tone)` | this page's navigation badge: a count (0 / null hides it) or a short text; tone `"quiet"` |
 | `api.toast(text)`, `api.visible()`, `api.icons()`, `api.esc(text)` | a short message; whether this page is on screen; draw `<i data-lucide>` icons; HTML-escape |
+| `api.markdown(text)` | Markdown as safe HTML (an answer, a summary): pictures only from Dana's own address, no styles. Never `marked` and `DOMPurify` yourself: a picture from elsewhere tells its server what the text says |
 | `api.store.get(key, fallback)` / `.set` / `.remove` | `localStorage` that never throws |
 
 A page uses only its own elements and `api`. It builds on the shell's tokens and classes (`static/styles.css`, `docs/web-design.md`; the language is `../../docs/design.md`): the roles `--ink`, `--ink-soft`, `--surface`, `--accent`, `--warm`, the named hues `--sage` / `--sage-tint` / `--sage-text` … for categories; a place header `.top-bar` with `.top-bar-title` (a supporting line in `.ibx-titles` > `.ibx-kicker`; the shell adds Ask Dana), or a page header `.top-bar.page-header` with a `.dn-back`; sections `.dn-section` / `.dn-section-title` (sentence case: no uppercase, monospace or serif labels); joined rows `.dn-group` > `.dn-item` (`-lead`, `-text`, `-title`, `-sub`, `-trail`) with one visible action `.dn-pill` and the rest behind `.dn-overflow` (the "⋯" that opens `api.menu(button, items)`); buttons `.btn-primary` (one per region), `.btn-tonal`, `.btn-text`, `.icon-btn` (with a `title`); `.chip` for filters only, `.dn-seg` for a view switch; `.dn-input`; `.dn-empty` (one sentence); `static/kit.css`: `.ibx` list and detail panes, toolbars, dialogs, fields, snackbars). User text goes in with `api.text(el, s)` (sets `dir="auto"`) and names inside a sentence with `api.bdi(s)`. The shared motion is `api.motion` (rows marked `.dn-row` rise in on the page's first opening, `complete(row)`, `flash(el)`, `number(el, text)`, skeletons with `.dn-shimmer`). Put pure logic in a `web/<x>-core.js` that sets `globalThis.<Name>` and test it with `tests/test_web_<x>.mjs` (the official pages do: shopping, projects, money, tasks, calls).

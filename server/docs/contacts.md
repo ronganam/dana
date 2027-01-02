@@ -100,7 +100,7 @@ person takes from that contact (`addons/people/store.py::fill_from_contact`):
 | What | When |
 |---|---|
 | the name, and the person is shown (`hidden` off) | only for an auto-created number-only person (`source=auto`, the name is a number) |
-| the contact's other numbers | each only when none of the user's people has it |
+| the contact's other numbers | each only when none of the user's people has it and no contact of another name does (a family's landline) |
 | the birthday | when the person has none |
 | the emails (`people.emails`) | when the person has none |
 | the contact's id (`people.contact_resource`) | always |
@@ -148,9 +148,11 @@ offered and are refused like a made-up tool name.
 - **Update** sends the stored `etag` with only the fields that change
   (`updatePersonFields`); a field Google replaces as a whole (numbers,
   emails) is sent in full, the existing entries with their value and type as
-  stored. The copy is then replaced by the contact Google returned (the new
+  stored. A new `organisation` reads the contact from Google first and changes
+  only the first one there: its department and the contact's other
+  organisations stay. The copy is then replaced by the contact Google returned (the new
   etag included), without waiting for a sync. An empty `birthday` /
-  `organisation` removes it (the job title stays).
+  `organisation` removes that one (the job title stays).
   - The contact changed in Google since the last sync: nothing is changed,
     the contact is read again into the copy and Dana is told to look and
     repeat.

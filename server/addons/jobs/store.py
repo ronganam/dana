@@ -1,7 +1,8 @@
 """Jobs, their steps and their waits in the database, always for one user (another user's id answers
-like a missing one). Tables from ``migrations/m0001_jobs.py``; times the server writes itself
-(``created_at``, a step's ``at``) are UTC ISO with ``Z``, times a person reads as local (``check_at``,
-``next_when``, a wait's ``until``) are local ISO with their offset."""
+like a missing one). Tables from ``migrations/m0001_jobs.py``, ``running_since`` from
+``m0005_running.py``; times the server writes itself (``created_at``, a step's ``at``) are UTC ISO with
+``Z``, times a person reads as local (``check_at``, ``next_when``, a wait's ``until``) are local ISO with
+their offset."""
 
 import datetime as dt
 import json
@@ -20,7 +21,7 @@ WAIT_STATUSES = (WAITING, HAPPENED, MISSED, CANCELLED, PAUSED)
 STEP_TEXT_MAX = 1000
 FIELDS = ("title", "goal", "state", "status", "waiting_on", "ask", "next_text", "next_when", "check_at", "check_why",
           "due", "outcome", "session_id", "wakes", "runs_day", "runs_count", "held_until", "capped_day", "due_woken",
-          "needs_since", "nudged_at", "closed_at")
+          "needs_since", "nudged_at", "closed_at", "running_since")
 
 
 def utc(when: Optional[dt.datetime] = None) -> str:

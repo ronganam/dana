@@ -365,6 +365,20 @@ async def test_counted_apart() -> None:
     await speak.tick(ROBIN)
     check("it came at night: not a line of the briefing, a message of its own once they are up", held.moment == "morning" and first == ["Thing other"]
           and titles() == ["Thing night"], (held, first, titles()))
+    for during in (False, True):
+        fresh("23:30")
+        await say(ROBIN, "late", "k1")
+        at("07:10", 1)
+
+        async def nobody(user: Any, message: notify.Message) -> Dict[str, bool]:
+            if message.kind == "briefing" and during:
+                await speak.tick(user)  # the every-minute look, while the push is under way
+            return {"push": False}
+
+        with patch.object(notify, "send", nobody):
+            await wake._fire_wake(ROBIN, _now[0].date().isoformat(), "test")
+        check(f"a briefing that reached nobody told nothing (a tick during its push: {during})",
+              [r["state"] for r in rows(ROBIN)] == ["held"] and not briefing.composing(ROBIN), rows(ROBIN))
     fresh("10:00")
     undone = speak_choices.choose(ROBIN, {}, {"probe.reply": 1, "urgent": 0})
     check("both numbers are the user's to choose", [(await say(ROBIN, "reply", key=k)).state for k in "ab"] == ["said", "quiet"]

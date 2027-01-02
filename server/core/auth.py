@@ -232,6 +232,15 @@ def request_token_id(request: web.Request) -> Optional[str]:
     return request.get("token_id")
 
 
+def still_signed_in(request: web.Request) -> bool:
+    """Whether the token an open stream was let in with still exists. A stream
+    (SSE, WebSocket) asks before each thing it sends or takes, and at each
+    heartbeat, and ends when the answer is no: a removed device gets nothing
+    more on a connection it already had. Always true without a stored token."""
+    token_id = request_token_id(request)
+    return token_id is None or users.token_exists(token_id)
+
+
 def requires(capability: str) -> Callable[[Handler], Handler]:
     """Wrap a handler so only users whose access level has ``capability``
     (core/access.py) reach it; anyone else gets 403

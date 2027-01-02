@@ -584,6 +584,63 @@ async def test_tick() -> None:
     service.close(ROBIN, job["id"], store.DONE, "Renewed")
 
 
+async def test_restart() -> None:
+    """A run the server's stop cut off: the job looks again at once, told to check what was done."""
+    job = fresh(title="Insurance claim", goal="Get the claim paid.")
+    now = clock.now()
+    far = store.local(now + dt.timedelta(days=12))
+    store.update(ROBIN, job["id"], check_at=far, check_why="Ask again")
+    stuck = asyncio.Event()
+    fake.load([stuck, *answer("never said")])
+    run = runner.wake(ROBIN, job["id"], "wait", "Happened: the insurer answered")
+    await asyncio.sleep(0.05)
+    await runner.tick(ROBIN, now)
+    check("a run still going is left alone", len(fake.calls) == 1 and not run.finished)
+    run.task.cancel()  # the server stops: every task is cancelled, nobody asked to stop this run
+    await idle()
+    runner._begun = set()  # the next process
+    fake.load(answer("NOTHING_NEW the claim was already sent"))
+    started = await runner.tick(ROBIN, now)
+    await idle()
+    check("after a restart the job looks again, told to see what was done before repeating anything",
+          started == 1 and len(fake.calls) == 1 and "restarted" in fake.last_user(0) and "already done" in fake.last_user(0),
+          fake.calls and fake.last_user(0))
+    check("… with its next check kept", store.get(ROBIN, job["id"])["check_at"] == far, store.get(ROBIN, job["id"])["check_at"])
+    runner._begun = set()
+    await runner.tick(ROBIN, now)
+    await idle()
+    check("… once: a run that ended is not taken for one cut off", len(fake.calls) == 1)
+    fake.load([stuck, *answer("never said")])
+    runner.wake(ROBIN, job["id"], "check", "look")
+    await asyncio.sleep(0.05)
+    runs.runs.cancel(ROBIN.id, job["session_id"])
+    await idle()
+    runner._begun = set()
+    fake.load()
+    await runner.tick(ROBIN, now)
+    await idle()
+    check("a run the user stopped is not started again", not fake.calls)
+    service.close(ROBIN, job["id"], store.DONE, "Paid")
+
+
+def test_find() -> None:
+    old = fresh(title="Car test", goal="The yearly test.")
+    service.close(ROBIN, old["id"], store.DONE, "Passed")
+    check("a title only a closed job has: that one", service.find(ROBIN, "car test")["id"] == old["id"])
+    new = fresh(title="Car test", goal="The yearly test.")
+    store.update(ROBIN, old["id"], closed_at=store.utc(clock.now() + dt.timedelta(minutes=5)))  # changed last
+    check("one title, one closed and one active job: the active one", service.find(ROBIN, "Car test")["id"] == new["id"])
+    newer = fresh(title="Car test", goal="The other car.")
+    try:
+        service.find(ROBIN, "Car test")
+        said = ""
+    except service.JobError as e:
+        said = str(e)
+    check("two active jobs of one title: asked for the id", str(new["id"]) in said and str(newer["id"]) in said, said)
+    for j in (new, newer):
+        service.close(ROBIN, j["id"], store.STOPPED, "test over")
+
+
 # --- Waits ----------------------------------------------------------------------------------------------
 
 def car_spec(**kw: Any) -> str:
@@ -646,6 +703,7 @@ async def test_waits(client: TestClient) -> None:
     if w1["status"] == store.WAITING:
         fake.load(answer("Nothing came by the deadline; I'll ask Robin."))
         await engine.tick(ROBIN, clock.now() + dt.timedelta(minutes=120))
+        await engine.drain()
         await idle()
         w1 = store.get_wait(ROBIN, open_waits[1]["id"])
         check("the deadline passed: the wait is missed and the job woke", w1["status"] == store.MISSED
@@ -667,6 +725,30 @@ async def test_waits(client: TestClient) -> None:
     out = await tool(ROBIN, sid, "update_job", cancel_waits=[w2["id"]])
     check("cancel_waits deletes the watch", store.get_wait(ROBIN, w2["id"])["status"] == store.CANCELLED
           and wstore.get(ROBIN, w2["watch_id"]) is None, out)
+
+    # The watch fired, and the server stopped before its action ran: up again five minutes later, jobs look first.
+    COMPILE_REPLIES[:] = [car_spec()]
+    await tool(ROBIN, sid, "update_job", wait_for=[{"condition": "Robin drives off"}])
+    cut = store.waits(ROBIN, job["id"], (store.WAITING,))[0]
+    ago = clock.now() - dt.timedelta(minutes=5)
+    wstore.add_fire(ROBIN, cut["watch_id"], trigger_id="t", event_type="core.signal.car", event={"action": "enter"}, at=ago)
+    wstore.update(ROBIN, cut["watch_id"], status=wstore.DONE, closed_at=store.utc(ago))
+    waits.reconcile(ROBIN, job["id"], clock.now())
+    fake.load(answer("NOTHING_NEW on the way"))
+    await engine.tick(ROBIN)
+    await engine.drain()
+    await idle()
+    check("down for five minutes: the news a job waited for still wakes it", store.get_wait(ROBIN, cut["id"])["status"] == store.HAPPENED
+          and "Happened: Robin drives off" in fake.last_user(0), store.get_wait(ROBIN, cut["id"]))
+    done = wstore.fires(ROBIN, cut["watch_id"])[0]
+    steps = len(store.steps(ROBIN, job["id"]))
+    wstore.set_fire_actions(ROBIN, done["id"], [{**done["actions"][0], "status": "started"}])  # stopped after the wake, before its outcome
+    engine.forget_caches()
+    await engine.tick(ROBIN)
+    await engine.drain()
+    await idle()
+    check("… and only once", len(store.steps(ROBIN, job["id"])) == steps
+          and wstore.fires(ROBIN, cut["watch_id"])[0]["actions"][0]["status"] == "done", wstore.fires(ROBIN, cut["watch_id"])[0])
 
     COMPILE_REPLIES[:] = [car_spec()]
     await tool(ROBIN, sid, "update_job", wait_for=[{"condition": "Robin leaves work"}])
@@ -1138,12 +1220,13 @@ async def main() -> None:
     jobs_api.setup(app)
     watches_api.setup(app)
     async with TestClient(TestServer(app)) as client:
-        for test in (test_tools, lambda: test_session_owner(client), test_wake, test_tick,
+        for test in (test_tools, lambda: test_session_owner(client), test_wake, test_tick, test_restart,
                      lambda: test_waits(client), lambda: test_routes(client), test_now_action, test_fixture,
                      test_elsewhere, test_pushes, test_closing, test_trust, lambda: test_messages(client),
                      test_waits_paused):
             await test()
             await idle()
+        test_find()
 
 
 asyncio.run(main())

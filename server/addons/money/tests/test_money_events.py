@@ -1,4 +1,4 @@
-"""Money events for the catalog (addons/money/event_types.py): money.transaction.added once per new transaction (not on updates, not for old rows, not again for a scraped twin of a provisional row), its data (shekels signed, direction, counterparty kind), the history per user and the catalog per user.
+"""Money events for the catalog (addons/money/event_types.py): money.transaction.added once per new transaction (not on updates, not again when a pending charge settles, not for old rows, not again for a scraped twin of a provisional row), its data (shekels signed, direction, counterparty kind), the history per user and the catalog per user.
 
 Made-up merchants, people and amounts. Ann and Bob have ``money`` with the
 made-up provider (moneyfakes.py); Carl has not. Syncs run as sync.py runs
@@ -148,6 +148,23 @@ async def test_sync() -> None:
     check("sync: the same rows again are not new, nothing emitted", not again["new"] and not SEEN, (again, SEEN))
 
 
+async def test_settled() -> None:
+    def pull(*txns: Dict[str, Any]) -> List[Dict[str, Any]]:
+        return [{"accountNumber": "4422", "balance": -1.0, "txns": list(txns)}]
+
+    shop = card("80000000051", TODAY, -450.0, "Toy Barn")
+    hotel = {**card("80000000052", TODAY, -1900.0, "Hotel Roma"), "originalAmount": -450.0, "originalCurrency": "€"}
+    SEEN.clear()
+    with patch.object(schedule, "request_soon", return_value=None):
+        await run_sync(BOB, BOB_CARD, pull({**shop, "identifier": None, "status": "pending"},
+                                           {**hotel, "identifier": None, "status": "pending", "chargedAmount": -450.0}))
+        first = [(d["counterparty"], d["amount"]) for _, _, d in SEEN]
+        await run_sync(BOB, BOB_CARD, pull(shop, hotel))
+    check("settled: a pending charge is announced once, a foreign one when its amount in shekels is known",
+          first == [("Toy Barn", -450.0)] and [(d["counterparty"], d["amount"]) for _, _, d in SEEN]
+          == [("Toy Barn", -450.0), ("Hotel Roma", -1900.0)], SEEN)
+
+
 async def test_provisional() -> None:
     SEEN.clear()
     push = {"key": "p1", "package": "com.example.samplecard", "app_name": "Sample card", "title": "Card",
@@ -199,6 +216,7 @@ async def main() -> None:
         await test_sync()
         await test_provisional()
         test_history()
+        await test_settled()
         test_catalog()
     finally:
         events.untap(collect)

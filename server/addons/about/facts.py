@@ -16,14 +16,12 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import users
 from core.db import connection
 from core.users import User
 from addons.about import prompt
 from addons.about.values import (FACT_MAX_CHARS, KEEP_INACTIVE, MAX_CHARS, MAX_FACTS, MAX_PROPOSED,
                                  REMOVED_STATUSES, SECTION_KEYS, SECTIONS, clean_text, fact_dict, guess_section,
                                  is_learned, near_forgotten, normalize, now_iso, same_fact, similarity)
-from core.addons import store
 
 logger = logging.getLogger(__name__)
 
@@ -38,15 +36,6 @@ def refresh_prompt(user: User) -> None:
         prompt.put(user.id, prompt.render(user.name, list_facts(user)))
     except Exception as e:
         logger.warning(f"About: prompt cache refresh failed for user {user.id}, keeping the previous one: {e}")
-
-
-def load_prompts() -> None:
-    """Build the prompt block of every user who has ``about`` connected
-    (startup; a user who connects later gets theirs from ``on_connect``)."""
-    for user_id in store.users_with(ADDON):
-        user = users.get(user_id)
-        if user is not None:
-            refresh_prompt(user)
 
 
 # --- Reads ------------------------------------------------------------------------

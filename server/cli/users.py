@@ -45,10 +45,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, TextIO
 
 import addons  # noqa: F401 — first: registers every addon (and the sharing item types)
-from core import access, db, user_locale, user_rows, users
+from core import access, db, user_files, user_locale, user_rows, users
 from core.addons import sharing, state
 from core.db import get_db_connection
-from core.paths import APP_ICONS_DIR, IMAGES_DIR, RECORDINGS_DIR
 from core.users import User
 from core.addons import crypto, store
 from core.addons.addon import get_addon, all_addons
@@ -197,47 +196,18 @@ def _left_behind(user: User) -> List[str]:
     return notes
 
 
-def _files_of(user: User) -> List[Path]:
-    """Call recordings, saved images and app icons of ``user`` (deleted with them)."""
-    with get_db_connection() as conn:
-        calls = [r[0] for r in conn.execute("SELECT filename FROM phone_calls WHERE user_id = ?", (user.id,))]
-        images = [r[0] for r in conn.execute("SELECT name FROM uploaded_images WHERE user_id = ?", (user.id,))]
-    return ([RECORDINGS_DIR / f for f in calls if f and "/" not in f]
-            + [IMAGES_DIR / f for f in images if f and "/" not in f]
-            + sorted((APP_ICONS_DIR / user.id).glob("*.png")))
-
-
 def remove_user(user: User) -> List[str]:
-    """Delete ``user``, everything they own (database cascades), their call
-    recordings, saved images and app icons, and the shares of their items. Returns notes
-    on what stays.
+    """Delete ``user`` and everything they own (``core.users.remove``, as the
+    Household screen does). Returns notes on what stays.
 
     Raises:
         CliError: they are the last admin.
     """
     notes = _left_behind(user)
-    files = [f for f in _files_of(user) if f.is_file()]
-    with get_db_connection() as conn:
-        # Other people's tasks may point at one of their projects: keep the task, drop the link.
-        conn.execute("UPDATE tasks SET project_id = NULL WHERE user_id != ? AND project_id IN "
-                     "(SELECT id FROM projects WHERE user_id = ?)", (user.id, user.id))
-        conn.commit()
     try:
         users.remove(user.id)
     except ValueError as e:
         raise CliError(str(e)) from e
-    with get_db_connection() as conn:
-        # scoped: admin CLI: every shared item, to drop the shares of the removed user's items
-        rows = conn.execute("SELECT DISTINCT item_type, item_id FROM item_access").fetchall()
-    for row in rows:
-        try:
-            t = sharing.item_type(row["item_type"])
-        except KeyError:
-            continue
-        if t.owner_of(row["item_id"]) is None:
-            sharing.forget(t.name, row["item_id"])
-    for f in files:
-        f.unlink(missing_ok=True)
     store.invalidate()
     return notes
 
@@ -341,12 +311,12 @@ def cmd_remove(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
     if user.is_admin and sum(1 for u in users.list_users() if u.is_admin) <= 1:
         raise CliError(f"{user.name} is the last admin and cannot be removed.")
     owned = owned_data(user)
-    files = [f for f in _files_of(user) if f.is_file()]
+    files = [f for path in user_files.of(user) for f in ([path] if path.is_file() else path.rglob("*")) if f.is_file()]
     print(f"{user.name} ({user.id}) owns:", file=out)
     for table, n in owned.items():
         print(f"  {table}: {n}", file=out)
     if files:
-        print(f"  files: {len(files)} (call recordings, saved images, app icons)", file=out)
+        print(f"  files: {len(files)} (recordings, pictures, files of their projects, a browser profile)", file=out)
     if not owned and not files:
         print("  nothing", file=out)
     for note in _left_behind(user):

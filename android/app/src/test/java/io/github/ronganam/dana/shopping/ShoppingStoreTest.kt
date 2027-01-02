@@ -3,10 +3,16 @@ package io.github.ronganam.dana.shopping
 import io.github.ronganam.dana.data.network.HttpResult
 import io.github.ronganam.dana.data.shopping.AddPart
 import io.github.ronganam.dana.data.shopping.ShoppingOp
+import io.github.ronganam.dana.data.shopping.ShoppingOps
 import io.github.ronganam.dana.data.shopping.ShoppingStore
 import io.github.ronganam.dana.data.shopping.Who
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -242,5 +248,70 @@ class ShoppingStoreTest {
         assertFalse(viewed.isActive)
         s.accept(viewed, "{}")
         assertEquals(before, File(dir, ShoppingStore.CACHE).readText())
+    }
+
+    @Test
+    fun aRemovedDevicesChangesWaitForTheNextPairing() = runBlocking {
+        val server = FakeServer()
+        val s = store(server)
+        s.refresh()
+        server.answer = { _, _, _ -> 401 to "{}" }
+        val bananas = s.shown()!!.items.first { it.name == "bananas" }
+        assertTrue(s.submit(ShoppingOp.Check("o1", list, bananas.id, true, "bananas")) is ShoppingStore.Outcome.Queued)
+        assertEquals("nothing to try again soon", 0, s.flush())
+        assertEquals(1, s.state.value.queued.size)
+    }
+
+    @Test
+    fun aChangeIsKeptWhenItsScreenClosesWhileItIsBeingSent() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        val s = ShoppingStore(dir, { _, _, _ -> asked.complete(Unit); awaitCancellation() }, me = { me }, scheduleRetry = { retries++ }, immediateTimeoutMs = 2_000)
+        val screen = launch { s.submit(ShoppingOp.Check("o1", list, "i1", true, "Milk")) }
+        asked.await()
+        screen.cancelAndJoin()
+        assertEquals(listOf("o1"), s.state.value.queued.map { it.id })
+        assertTrue(s.state.value.inflight.isEmpty())
+        // Kept on disk too, and sent by the next flush.
+        val server = FakeServer()
+        val again = store(server)
+        assertEquals(0, again.flush())
+        assertEquals(1, server.writes().size)
+    }
+
+    @Test
+    fun changesKeepTheirOrderWhenTheirScreenCloses() = runBlocking {
+        // Each caller may go first, or only one of them (a widget, the watch): never the later change before the earlier.
+        for (gone in listOf(listOf(0, 1), listOf(1, 0), listOf(1))) {
+            val files = File(dir, "gone-${gone.joinToString("")}").apply { mkdirs() }
+            val asked = CompletableDeferred<Unit>()
+            val s = ShoppingStore(files, { _, _, _ -> asked.complete(Unit); awaitCancellation() }, me = { me }, immediateTimeoutMs = 60_000)
+            val jobs = listOf(true, false).mapIndexed { i, on ->
+                launch(start = CoroutineStart.UNDISPATCHED) { s.submit(ShoppingOp.Check("o${i + 1}", list, "i1", on, "Milk")) }
+            }
+            asked.await()
+            gone.forEach { jobs[it].cancel() }
+            gone.forEach { jobs[it].join() }
+            assertEquals("gone: $gone", listOf("o1", "o2"), ShoppingOps.decodeAll(File(files, ShoppingStore.QUEUE).readText()).map { it.id })
+            jobs.forEach { it.cancelAndJoin() }
+            assertEquals("gone: $gone", listOf("o1", "o2"), s.state.value.queued.map { it.id })
+            assertTrue(s.state.value.inflight.isEmpty())
+        }
+    }
+
+    @Test
+    fun aLaterChangeWaitsForOneWhoseScreenClosed() = runBlocking {
+        val server = FakeServer()
+        val asked = CompletableDeferred<Unit>()
+        var first = true
+        val s = ShoppingStore(dir, { m, p, b -> if (first) { first = false; asked.complete(Unit); awaitCancellation() } else server.transport.call(m, p, b) },
+            me = { me }, immediateTimeoutMs = 2_000)
+        val closed = launch(start = CoroutineStart.UNDISPATCHED) { s.submit(ShoppingOp.Check("o1", list, "i1", true, "Milk")) }
+        asked.await()
+        val later = async(start = CoroutineStart.UNDISPATCHED) { s.submit(ShoppingOp.Check("o2", list, "i1", false, "Milk")) }
+        closed.cancelAndJoin()
+        assertEquals(ShoppingStore.Outcome.Queued, later.await())
+        assertEquals(listOf("o1", "o2"), s.state.value.queued.map { it.id })
+        assertEquals(0, s.flush())
+        assertEquals(listOf(true, false), server.writes().map { it.third!!.getBoolean("checked") })
     }
 }

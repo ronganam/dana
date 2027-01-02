@@ -60,7 +60,7 @@ class ReminderActivity : ComponentActivity() {
         lit.start()
 
         // A set that is not silenced rings (also after the activity was recreated).
-        val ring = set.join(ReminderReceiver.reminders(intent))
+        val ring = set.open(ReminderReceiver.reminders(intent), again = savedInstanceState != null)
         if (!set.silenced) startAlerts() else if (ring == Ring.BUZZ) buzz()
 
         // The last reminder was handled (here, on the watch or on the server): close.

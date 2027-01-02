@@ -213,6 +213,11 @@ Item {
         if (root.live && root.live.status === "running") root.loadThread()
         return
       }
+      if (Dana.answeredElsewhere(path, xhr.status, xhr.responseText)) {
+        root.live = null
+        root.loadThread()
+        return
+      }
       if (xhr.status === 409) {
         // Still busy with an earlier request (maybe from the phone): follow that one.
         root.errorKind = "busy"
@@ -311,9 +316,7 @@ Item {
   // picked option indexes for a selection.
   function respond(answer) {
     if (!root.ready || !root.pending) return
-    var body = { session_id: root.sessionId, device: Dana.DEVICE }
-    if (Array.isArray(answer)) { body.action = "select"; body.selection = answer }
-    else body.action = String(answer)
+    var body = Dana.answerBody(root.sessionId, root.pending, answer)
     root.live = Dana.newRun("")
     root.pending = null
     root.errorKind = ""

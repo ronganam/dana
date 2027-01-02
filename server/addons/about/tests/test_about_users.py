@@ -80,7 +80,8 @@ from core.auth import setup_auth
 from core.db import get_db_connection
 from core.telegram_bot import AuthMiddleware, TelegramBot
 from addons.about import api as about_api, facts, learner, legacy, prompt
-from core.addons import registry, store
+from core.addons import registry, scheduler, store
+from core.addons.addon import get_addon
 
 results: List[Tuple[str, bool]] = []
 
@@ -121,7 +122,7 @@ def test_migration() -> None:
     check("migration: the first admin owns the old memories", legacy.owner_id() == ADMIN.id)
     check("migration: the old memory already copied is not imported again", legacy.migrate_legacy() == 0
           and texts(ADMIN) == ["Sam is a friend from the hiking club", "Favorite color: blue"], str(texts(ADMIN)))
-    facts.load_prompts()
+    facts.refresh_prompt(ADMIN)
     section = prompt.section(ADMIN)
     check("migration: the first admin's prompt block has their facts under their name",
           "--- ABOUT ROBIN (what you know) ---" in section and "- Sam is a friend from the hiking club" in section,
@@ -300,8 +301,8 @@ def test_prompt_per_user() -> None:
     prompt.clear()  # as after a restart: the cache is empty until something builds it
     store.connect(BOB, "about")
     check("prompt: back on reconnect (on_connect builds the block)", "- Pepper is Bob's dog" in system_message(BOB))
-    facts.load_prompts()
-    check("prompt: load_prompts builds the block of everyone with the addon, nobody else's",
+    asyncio.run(scheduler.run_once(next(j for j in get_addon("about").jobs if j.name == "load_prompt")))
+    check("prompt: the start builds the block of everyone with the addon, nobody else's",
           "Mazda" in prompt.section(EVE) and "Sam is a friend" in prompt.section(ADMIN) and prompt.section(CARL) == "")
 
 
@@ -495,13 +496,15 @@ async def test_learner() -> None:
                      "'Mom said she calls every evening after 8.', 'Call with אמא', 'ready', 'normal', 'incoming', ?)",
                      (ADMIN.id, sql_ts(70), sql_ts(70)))
         conn.commit()
-    order = [u.id for u in learner.learners()]
-    check("learner: runs for everyone with about, nobody else",
-          set(order) == {ADMIN.id, BOB.id, EVE.id}, str(order))
+    order = [ADMIN.id, BOB.id, EVE.id]
+
+    async def pass_at(now: float) -> List[str]:
+        """Each one's job run at ``now``: who was due."""
+        return [uid for uid in order if await learner.run_if_due(users.get(uid), now)]
     first, second = order[0], order[1]
     LEARN_REPLY["fail_for"] = first
     LEARN_REPLY["reply"] = {
-        ADMIN.id: {"add": [{"text": "Dalia is Robin's neighbour who waters the plants", "section": "people", "from": "chat-1"}],
+        ADMIN.id: {"add": [{"text": "Dalia is Robin's neighbour who waters the plants", "section": "people", "from": "chat-2"}],
                    "update": []},
         BOB.id: {"add": [{"text": "Noa is Bob's sister, lives in Haifa", "section": "people", "from": "chat-1"}],
                  "update": []},
@@ -511,7 +514,7 @@ async def test_learner() -> None:
     MODEL_USERS.clear()
     learner._failures.clear()
     learner._due.clear()
-    ran = await learner.run_due(now=1000.0)
+    ran = await pass_at(1000.0)
     await settle()
     prompts = LEARN_REPLY["prompts"]
     check("learner: one pass per user, each model call as that user (the failing one retried by core/llm)",
@@ -562,12 +565,12 @@ async def test_learner() -> None:
     check("learner: back-off per user", learner.next_delay_seconds(fail_user) == 2 * base)
     MODEL_USERS.clear()
     LEARN_REPLY["fail_for"] = None
-    check("learner: nobody is due again right away", await learner.run_due(now=1001.0) == [])
-    ran = await learner.run_due(now=1000.0 + base + 1)
+    check("learner: nobody is due again right away", await pass_at(1001.0) == [])
+    ran = await pass_at(1000.0 + base + 1)
     check("learner: after the interval the others run again, the failed user waits twice as long",
           set(ran) == set(order) - {first}, str(ran))
     check("learner: ... with nothing new, no model call", MODEL_USERS == [], str(MODEL_USERS))
-    ran = await learner.run_due(now=1000.0 + 2 * base + 1)
+    ran = await pass_at(1000.0 + 2 * base + 1)
     await settle()
     check("learner: the failed user's pass runs after the back-off and sends the same chat again",
           first in ran and MODEL_USERS == [first] and learner.failures(fail_user) == 0

@@ -38,6 +38,12 @@ object ShoppingSync {
         }
     }
 
+    /** Another user is paired: the list and the changes waiting were the last one's. */
+    fun forget(context: Context) {
+        get(context).close()
+        store = null
+    }
+
     /** The server's usual items matching [query] on [listId], or null when it can't answer. */
     suspend fun suggestions(context: Context, query: String, listId: String): List<Usual>? {
         val answer = ServerConfig.load(context).api().shopping.suggestions(query, listId)
@@ -53,6 +59,7 @@ object ShoppingSync {
 
     /** Fire-and-forget [ShoppingStore.flush] (the server came back, the app came to the front). */
     fun flushAsync(context: Context) {
+        if (ServerConfig.inSheet()) return
         val s = get(context)
         scope.launch {
             s.load()

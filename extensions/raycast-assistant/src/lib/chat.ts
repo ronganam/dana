@@ -25,9 +25,13 @@ export interface Turn {
 /** What the chat is waiting on from the user, if anything. */
 export type Pending =
   | { kind: "approval"; tool: ToolStep }
-  | { kind: "selection"; request: SelectionRequest }
-  | { kind: "iterations"; summary: string }
+  | { kind: "selection"; request: SelectionRequest; callId?: string }
+  | { kind: "iterations"; summary: string; callId?: string }
   | null;
+
+/** The id an answer names (`tool_call_id`), so it never answers a prompt that took this one's place. */
+export const callIdOf = (pending: Pending): string | undefined =>
+  (pending?.kind === "approval" ? pending.tool.id : pending?.callId) || undefined;
 
 const prettyArgs = (args: unknown): string | undefined => {
   if (args === undefined || args === null) return undefined;
@@ -74,17 +78,18 @@ export function turnsFromMessages(messages: FormattedMessage[]): Turn[] {
 }
 
 export function pendingFromState(state: SessionState, turns: Turn[]): Pending {
+  const callId = state.pending_approval?.tool_call_id || undefined;
   if (state.status === "awaiting_selection" && state.selection_request) {
-    return { kind: "selection", request: state.selection_request };
+    return { kind: "selection", request: state.selection_request, callId };
   }
   if (state.status === "iterations_exceeded") {
-    return { kind: "iterations", summary: state.extend_summary || "Dana hit her step limit." };
+    return { kind: "iterations", summary: state.extend_summary || "Dana hit her step limit.", callId };
   }
   if (state.pending_approval) {
     const tool = turns
       .flatMap((t) => t.tools)
       .reverse()
-      .find((t) => t.state === "needs_approval");
+      .find((t) => (callId ? t.id === callId : t.state === "needs_approval"));
     if (tool) return { kind: "approval", tool };
   }
   return null;
@@ -172,10 +177,11 @@ export function applyEvent(run: LiveRun, event: RunEvent & { run_id?: string; se
       next.pending = {
         kind: "selection",
         request: { prompt: event.prompt, options: event.options, multiple: event.multiple },
+        callId: event.id,
       };
       break;
     case "iterations_exceeded":
-      next.pending = { kind: "iterations", summary: event.summary };
+      next.pending = { kind: "iterations", summary: event.summary, callId: event.id };
       break;
     case "final":
       next.committed = event.content;

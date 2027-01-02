@@ -133,7 +133,10 @@ def candidates(book: dashboard.Book, today: datetime.date, *, forecast: Optional
     sh = store.money_text
     out: List[Notice] = []
     if forecast:
-        low = next((p for p in forecast["series"][1:LOW_DAYS + 1] if p["balance"] < FLOOR_AGOROT), None)
+        # From today on: the forecast starts on the day the bank was last read.
+        last = (today + datetime.timedelta(days=LOW_DAYS)).isoformat()
+        low = next((p for p in forecast["series"][1:]
+                    if today.isoformat() <= p["date"] <= last and p["balance"] < FLOOR_AGOROT), None)
         if low:
             d = datetime.date.fromisoformat(low["date"])
             that_day = sorted((e for e in forecast["events"] if e["date"] == low["date"] and e["amount"] < 0),
@@ -143,7 +146,9 @@ def candidates(book: dashboard.Book, today: datetime.date, *, forecast: Optional
                               f"Expected {sh(low['balance'])} on {_day(d, today)}{why}.",
                               {"date": low["date"], "days": (d - today).days, "balance": _major(low["balance"]),
                                "floor": _major(FLOOR_AGOROT), "due": that_day[0]["label"] if that_day else "",
-                               "due_amount": _major(-that_day[0]["amount"]) if that_day else 0}, _before(d)))
+                               "due_amount": _major(-that_day[0]["amount"]) if that_day else 0},
+                              # Low today: money can still be moved until the day ends.
+                              _before(max(d, today + datetime.timedelta(days=1)))))
         for e in forecast["events"]:
             if e["kind"] != "card_bill" or not e.get("account_id"):
                 continue

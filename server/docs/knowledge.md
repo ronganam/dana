@@ -55,8 +55,10 @@ columns, files, budget, the tools, search, `save_whatsapp_file`, the web fixture
 - **Files** (`entry_files`): uploaded (`POST /api/entries/{id}/files`,
   multipart `file` + `note`; 413 over the limit) or saved from WhatsApp
   (`save_whatsapp_file`, docs/whatsapp.md). `GET
-  /api/entries/{id}/files/{file_id}` serves the file inline (`?download=1` as
-  an attachment) to whoever sees the entry; `PUT` changes its `name` / `note`
+  /api/entries/{id}/files/{file_id}` serves the file to whoever sees the entry: shown
+  in the browser when its type cannot carry scripts (a picture, PDF, plain
+  text, audio, video), a download for anything else (HTML, SVG, XML) and with
+  `?download=1` (`core/served_files.py`); `PUT` changes its `name` / `note`
   / `transcript`, `DELETE` removes it (both need write access). An entry's
   payload lists its `files` with their `url`. A file's `transcript` is the
   text read from it (a recording's transcript, a PDF written out, a photo
@@ -234,7 +236,10 @@ title, value and paragraph of the user's carries `dir="auto"`, names inside the 
 - **Media files** (`paths.MEDIA_DIR`, URL `/media/<file>` in
   `entries.media_path`) are served by `GET /media/{name}` only to a user who
   can see an entry with that file (else 404; a file no entry names is never
-  served). Range requests work (video seeking).
+  served). Range requests work (video seeking). Daily at 04:50 (`media.sweep`)
+  the files no entry names are removed once they are a day old: of deleted
+  entries and projects, of a link that was changed or processed again, of a
+  failed download.
 - **Who set the link** (`entries.url_set_by`, migration
   `m0018_entry_url_set_by`; existing rows: the creator): the user who saved the
   entry with its URL or last changed the URL (`update_knowledge_item`, `PUT
@@ -261,7 +266,7 @@ title, value and paragraph of the user's carries `dir="auto"`, names inside the 
   `media.ytdlp_command`). A refused
   link is logged and the entry keeps the link without media, as after a
   failed download. A URL that is no longer the entry's when processing starts
-  is skipped. The URL is always passed after `--`.
+  is skipped; one changed during the download leaves nothing on the entry. The URL is always passed after `--`.
 - **Tasks with a project** (`tasks.project_id`, legacy; and task links of
   `ref_type` `project`) stay governed by their own list: a project shows only
   the tasks the user can see through `tasks` (`project_tasks`, `task_count`,

@@ -757,6 +757,7 @@ class Scenario:
     async def tick(self) -> None:
         now = clock.now()
         await watch_engine.tick(self.user, now)
+        await watch_engine.drain()
         await events.drain()
         await job_runner.tick(self.user, now)
 

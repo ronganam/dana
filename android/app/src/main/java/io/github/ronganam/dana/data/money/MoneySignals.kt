@@ -86,11 +86,13 @@ object MoneySignals {
         write(context, JsonArray(kept))
     }
 
+    fun clear(context: Context) = synchronized(lock) { write(context, EmptyJsonArray) }
+
     fun size(context: Context): Int = synchronized(lock) { read(context).size }
 
     /**
-     * Send what is queued. True when nothing is left to retry (sent, refused
-     * or the user lacks the addon); false = unreachable or 5xx, try again later.
+     * Send what is queued. True when trying again soon won't help (sent, refused,
+     * the user lacks the addon, or this phone must be paired again: kept then); false = unreachable or 5xx, try again later.
      */
     suspend fun drain(context: Context, api: ApiService): Boolean {
         repeat(10) {
@@ -114,6 +116,10 @@ object MoneySignals {
                     Me.drop(context, ADDON)
                     synchronized(lock) { write(context, EmptyJsonArray) }
                     Log.i(TAG, "No money addon; dropped the queued signals")
+                    return true
+                }
+                code == 401 -> {
+                    Log.w(TAG, "Not paired any more; keeping ${ids.size} money signal(s)")
                     return true
                 }
                 code in 400..499 -> {

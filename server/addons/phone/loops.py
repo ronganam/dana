@@ -692,7 +692,7 @@ def on_call(user: User, call: Mapping[str, Any], now: Optional[datetime.datetime
 
 # --- Acting -----------------------------------------------------------------------------
 
-_SAVED = ("state", "closed_by", "closed_at", "snoozed_until", "proposal", "updated_at")
+_SAVED = ("state", "closed_by", "closed_at", "snoozed_until", "fresh_from", "proposal", "updated_at")
 
 
 def _restore_fields(user: User, loop_id: str, before: Dict[str, Any]) -> None:
@@ -751,7 +751,7 @@ def act(user: User, loop_id: str, action: str, args: Optional[Mapping[str, Any]]
             sets = {"proposal": ""}
             message = "Kept open"
         else:
-            sets = {"state": "open", "closed_by": "", "closed_at": None, "snoozed_until": None, "proposal": ""}
+            sets = {"state": "open", "closed_by": "", "closed_at": None, "snoozed_until": None, "proposal": "", "fresh_from": stamp}
             message = "Back in your loops"
             if r["closed_by"] == "reply":  # answered already: no answer is prepared (nor the loop closed) for it again
                 sets.update(draft="", draft_for=r["message_id"])
@@ -779,8 +779,8 @@ async def tick(user: User, now: Optional[datetime.datetime] = None,
     out = {"woke": 0, "shown": 0, "nudged": 0, "expired": 0}
     with connection() as conn:
         out["woke"] = conn.execute(
-            "UPDATE phone_loops SET state = 'open', snoozed_until = NULL, updated_at = ? WHERE user_id = ? "
-            "AND state = 'snoozed' AND snoozed_until <= ?", (stamp, user.id, stamp)).rowcount
+            "UPDATE phone_loops SET state = 'open', snoozed_until = NULL, fresh_from = ?, updated_at = ? WHERE user_id = ? "
+            "AND state = 'snoozed' AND snoozed_until <= ?", (stamp, stamp, user.id, stamp)).rowcount
         shown = [dict(r) for r in conn.execute(
             "SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND shown_at IS NULL AND show_at <= ?",
             (user.id, stamp)).fetchall()]
@@ -798,7 +798,8 @@ async def tick(user: User, now: Optional[datetime.datetime] = None,
     due: List[Dict[str, Any]] = []
     for r in open_rows:
         dl = deadline_moment(r["deadline"])
-        opened = _parse(r["opened_at"]) or now
+        # Brought back, or back from a snooze: its days count from then.
+        opened = _parse(r["fresh_from"] or r["opened_at"]) or now
         if dl is not None:
             stale = now - dl > datetime.timedelta(days=DEADLINE_GRACE_DAYS) and now - opened > datetime.timedelta(days=EXPIRE_DAYS)
         else:

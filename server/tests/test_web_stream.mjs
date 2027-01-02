@@ -7,7 +7,8 @@
  * / `applyAssistantState` of static/app-stream.js (its run model is pure: the
  * file loads in Node as is, with no DOM), and asserts the resulting chatMessages
  * model. Also covers reattach de-duplication, retry, approval, selection,
- * cancellation and parser edge cases with synthetic events.
+ * cancellation and parser edge cases with synthetic events, and the functions
+ * of static/app-chat.js that need no DOM (taken out of it by name).
  *
  * Run: node tests/test_web_stream.mjs [path-to-sse-fixture] (from server/)
  */
@@ -137,6 +138,33 @@ check("ctx: tracks run id and last seq",
     check("render: deltas patch one bubble instead of re-rendering the list",
         s.patchCount === deltas && s.renderCount === payloads.length - 1 - deltas,
         `patches=${s.patchCount} deltas=${deltas} renders=${s.renderCount}`);
+}
+
+// ── An answer names the prompt its card showed ──────────────────────────
+{
+    const body = (s, ...a) => JSON.parse(s.answerRequest("main", ...a).body);
+    for (const [how, feedIn] of [
+        ["the events", (s, c) => feed(s, c, [
+            { type: "approval_required", id: "c1", name: "send", args: {} },
+            { type: "selection_required", id: "c2", prompt: "Which?", options: [{ label: "A" }] },
+            { type: "iterations_exceeded", id: "steps_3", summary: "Long" }])],
+        ["the state", (s, c) => {
+            s.applyAssistantState(c, { status: "waiting_approval", pending_approval: { tool_call_id: "c1", tool_name: "send" } });
+            s.applyAssistantState(c, { status: "awaiting_selection", pending_approval: { tool_call_id: "c2" },
+                selection_request: { prompt: "Which?", options: [{ label: "A" }] } });
+            s.applyAssistantState(c, { status: "iterations_exceeded", pending_approval: { tool_call_id: "steps_3" }, extend_summary: "Long" });
+        }],
+    ]) {
+        const s = makeSandbox();
+        feedIn(s, s.newRunContext());
+        const card = (role) => s.chatMessages.find((m) => m.role === role) || {};
+        const sent = [body(s, "approve", card("tool").toolCallId, { read: true }),
+            body(s, "select", card("selection").callId, { selection: [0] }), body(s, "extend_iterations", card("iteration").callId)];
+        check(`answer: each card's prompt is named (from ${how})`,
+            sent.map((b) => b.tool_call_id).join() === "c1,c2,steps_3" && sent[0].read === true && sent[1].selection[0] === 0,
+            JSON.stringify(sent));
+    }
+    check("answer: an older server's prompt without an id sends none", !("tool_call_id" in body(makeSandbox(), "deny", "")));
 }
 
 // ── Reattach: replayed events must not render twice ─────────────────────
@@ -324,6 +352,152 @@ const UI_FIXTURE = JSON.parse(fs.readFileSync(path.join(SERVER, "tests", "fixtur
     c2.onRefused = () => { refused = "wrong"; };
     await s.runAssistantStream("/api/assistant/message", { method: "POST" }, c2);
     check("a busy session (409 with active_run) is still followed", calls === 2 && refused !== "wrong" && c2.gotState);
+}
+
+// ── A message sent while the chat is busy elsewhere was not accepted: it is given back ────────────────
+const chatSrc = fs.readFileSync(path.join(SERVER, "static/app-chat.js"), "utf8");
+const chatFn = (name) => new RegExp(`\\n(async )?function ${name}\\([^]*?\\n}\\n`).exec(chatSrc)[0];
+{
+    const busyThenRun = (s, sent, whileSending) => async (url) => {
+        sent.push(url.split("?")[0]);
+        if (sent.length > 1) return { ok: true, status: 200, body: fakeResponse('data: {"type":"state","state":{"status":"idle"}}\n\n').body };
+        if (whileSending) whileSending();
+        return { ok: false, status: 409, body: null,
+            text: async () => JSON.stringify({ code: "session_busy", active_run: { run_id: "r9" } }) };
+    };
+    const composer = () => {
+        const s = makeSandbox();
+        const classes = new Set(["hidden"]);
+        Object.assign(s, {
+            chatTextInput: { value: "" }, pendingImageFile: null, selectedLlm: null, FormData, chatImgInput: { value: "" },
+            chatAttachedPreview: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } },
+            chatPreviewImg: { src: "" }, updateComposer() {}, previewShown: () => !classes.has("hidden"),
+            THREAD_ID: "main", answerUiBusy: () => false,
+            DanaAnswerUi: { tapBody: () => ({}), tapFailure: () => "failed" },
+        });
+        vm.runInContext(["sendChatMessage", "takeBack", "askFromAnswer", "runIgnoredMessage"].map((f) =>
+            new RegExp(`function ${f}\\(`).test(chatSrc) ? chatFn(f) : "").join("\n"), s);
+        return s;
+    };
+    const said = (s) => s.chatMessages.filter((m) => m.role === "user").map((m) => m.content);
+    const notes = (s) => s.chatMessages.filter((m) => m.isNote).map((m) => m.content).join("|");
+
+    let s = composer(), sent = [];
+    s.fetch = busyThenRun(s, sent);
+    s.chatTextInput.value = "Tell Gal I'm late";
+    await s.sendChatMessage();
+    check("busy: the text is back in the composer, its bubble is gone, and a note says it was not sent",
+        s.chatTextInput.value === "Tell Gal I'm late" && said(s).length === 0 && /^Not sent/.test(notes(s)),
+        JSON.stringify([s.chatTextInput.value, s.chatMessages]));
+    check("busy: the other run is followed, nothing is sent again",
+        sent.join() === "/api/assistant/message,/api/sessions/gold/stream", sent.join());
+
+    s = composer(); sent = [];
+    const picture = new Blob(["x"]);
+    s.fetch = busyThenRun(s, sent, () => { s.chatTextInput.value = "and bring milk"; });
+    Object.assign(s, { pendingImageFile: picture, chatPreviewImg: { src: "data:image/png;base64,AA" } });
+    s.chatTextInput.value = "What is this?";
+    await s.sendChatMessage();
+    check("busy: the picture is back too, and what was typed meanwhile stays",
+        s.pendingImageFile === picture && s.previewShown() && s.chatPreviewImg.src === "data:image/png;base64,AA"
+        && s.chatTextInput.value === "What is this?\nand bring milk" && said(s).length === 0,
+        JSON.stringify([s.previewShown(), s.chatTextInput.value]));
+
+    s = composer(); sent = [];
+    const newer = new Blob(["y"]);
+    s.fetch = busyThenRun(s, sent, () => { s.pendingImageFile = newer; });
+    s.pendingImageFile = picture;
+    s.chatTextInput.value = "What is this?";
+    await s.sendChatMessage();
+    check("busy: another picture attached meanwhile stays, and the note says the first is not back",
+        s.pendingImageFile === newer && /attach its picture again/.test(notes(s)), notes(s));
+
+    s = composer();
+    let stops = 0, sends = 0;
+    const enter = /chatTextInput\?\.addEventListener\("keydown", (\(e\) => {[^]*?\n})\);/.exec(chatSrc)[1];
+    Object.assign(s, { stopCurrentAssistantRun: () => { stops++; }, sendChatMessage: () => { sends++; }, showAppToast() {}, assistantStreamAbort: {} });
+    const press = vm.runInContext(`(${enter})`, s);
+    const key = { key: "Enter", shiftKey: false, preventDefault() {} };
+    s.chatTextInput.value = "Tell Gal I'm late";
+    press(key);
+    check("Enter while Dana answers: words in the box neither stop her nor are sent", stops === 0 && sends === 0, `${stops} ${sends}`);
+    s.chatTextInput.value = "";
+    press(key);
+    s.assistantStreamAbort = null;
+    press(key);
+    check("Enter: stops her from an empty box, sends when she is not answering", stops === 1 && sends === 1, `${stops} ${sends}`);
+
+    s = composer(); sent = [];
+    s.fetch = busyThenRun(s, sent);
+    await s.askFromAnswer({}, { label: "Show May" });
+    check("busy: a tapped answer button's message is taken back, and said", said(s).length === 0 && /^Not sent/.test(notes(s)),
+        JSON.stringify(s.chatMessages));
+
+    s = composer(); sent = [];
+    s.fetch = busyThenRun(s, sent);
+    const ignored = { id: "m4", role: "user", content: "turn it off", ignored: true };
+    s.chatMessages = [ignored, { id: "m5", role: "assistant", content: "Later" }];
+    await s.runIgnoredMessage(ignored);
+    check("busy: \"Run it anyway\" stays offered where it was",
+        s.chatMessages[0] === ignored && said(s).length === 1 && /^Not sent/.test(notes(s)), JSON.stringify(s.chatMessages));
+}
+
+// ── Opening another chat while one is still arriving ─────────────────────
+{
+    const s = makeSandbox();
+    let arrive;
+    const late = new Promise((done) => { arrive = done; });
+    Object.assign(s, {
+        localStorage: { setItem() {} }, threadInfo: null, openChatTitle: "", openChatContext: null, drawQuietOnce: false,
+        THREAD_ID: "main", encodeURIComponent, detachChatStream() {}, forgetChatCost() {}, updateSessionBadge() {},
+        applyThreadInfo() {}, takeChatCost() {}, attachUndos() {},
+        fetch: async (url) => ({ ok: true, json: () => /\/(a|main)(\?|$)/.test(url) ? late
+            : Promise.resolve({ messages: [{ id: "b1", message: "Of B", isUser: false }] }) }),
+    });
+    vm.runInContext(chatFn("loadSession") + chatFn("loadEarlierThreadMessages"), s);
+    const first = s.loadSession("a");
+    s.currentSessionId = "main";
+    s.threadInfo = { before: 5 };
+    const older = s.loadEarlierThreadMessages();
+    await new Promise((done) => setImmediate(done));
+    await s.loadSession("b");
+    arrive({ messages: [{ id: "a1", message: "Of A", isUser: false }] });
+    await Promise.all([first, older]);
+    check("switching chats: a chat (or its older page) that arrives late is not drawn in the one open now",
+        s.chatMessages.map((m) => m.content).join() === "Of B", JSON.stringify(s.chatMessages));
+}
+
+// ── A multiple-choice question: the box itself and its words choose ─────
+{
+    const handlers = /const optRows = card[^]*?\n        \}\);\n\n/.exec(chatSrc)[0];
+    const row = (i) => {
+        const box = { checked: false };
+        const r = { box, getAttribute: () => String(i), querySelector: () => box,
+            classList: { on: false, toggle(_, v) { this.on = v; }, add() { this.on = true; }, remove() { this.on = false; } },
+            addEventListener: (_, fn) => { r.click = fn; } };
+        return r;
+    };
+    const question = (multiple) => {
+        const rows = [row(0), row(1)];
+        const chosen = new Function("card", "msg", `let selectedIdxs = [];${handlers}; return () => selectedIdxs;`)(
+            { querySelectorAll: () => rows }, { multiple });
+        return { rows, chosen,
+            clickBox: (r) => { r.box.checked = multiple ? !r.box.checked : true; r.click({ target: r.box }); },  // the browser ticks first
+            clickWords: (r) => r.click({ target: {} }) };
+    };
+    const q = question(true);
+    q.clickBox(q.rows[0]);
+    q.clickWords(q.rows[1]);
+    check("multiple choice: the box and the words both choose", q.chosen().join() === "0,1" && q.rows.every((r) => r.box.checked && r.classList.on),
+        JSON.stringify(q.chosen()));
+    q.clickWords(q.rows[0]);
+    q.clickBox(q.rows[1]);
+    check("multiple choice: and both take it back", q.chosen().length === 0 && q.rows.every((r) => !r.box.checked && !r.classList.on),
+        JSON.stringify(q.chosen()));
+    const one = question(false);
+    one.clickBox(one.rows[0]);
+    one.clickWords(one.rows[1]);
+    check("single choice: the last one clicked", one.chosen().join() === "1" && !one.rows[0].box.checked && one.rows[1].box.checked);
 }
 
 // ── Parser edge cases ────────────────────────────────────────────────────

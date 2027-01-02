@@ -4,6 +4,7 @@ import json
 import logging
 import time
 import traceback
+import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
@@ -191,7 +192,14 @@ def _thinking_for(messages: List[Dict[str, Any]], tools_key: Tuple[str, ...]) ->
     return out
 
 
-UNANSWERED_CALL = "Not done: this call never ran (the turn stopped before it). Do it again only if it is still needed."
+# A call with no result: cut off while it ran, or by a crash. Nobody knows whether it was done.
+UNANSWERED_CALL = ("Error: the turn stopped before this call had a result, so it may or may not have been done. "
+                   "Check before doing it again.")
+# A call the stopped turn had not come to yet.
+NOT_RUN = "Not done: this call never ran (the turn stopped before it). Do it again only if it is still needed."
+
+NOT_RUN_DENIED = ("Not done: the user denied another call made together with this one, so it never ran. "
+                  "Ask for it again only if it is still wanted.")
 
 
 def _call_id(tc: Any) -> str:
@@ -238,6 +246,33 @@ def paired(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             if tid not in answered:
                 logger.warning(f"History repair: answered tool call {tid} ({_call_name(tc)}) that never got a result")
                 out.append({"role": "tool", "tool_call_id": tid, "name": _call_name(tc), "content": UNANSWERED_CALL})
+    return out
+
+
+def may_change(tool_name: str) -> bool:
+    """A call cut off while it ran may have changed something, here or outside Dana."""
+    return registry.is_write_tool(tool_name) or registry.acts_outside(tool_name)
+
+
+def unanswered(calls: List[Any], content: str) -> List[Dict[str, Any]]:
+    """Each of ``calls`` answered with ``content`` in place of a result."""
+    return [{"role": "tool", "tool_call_id": _call_id(tc), "name": _call_name(tc), "content": content}
+            for tc in calls if _call_id(tc)]
+
+
+def finished(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """What of a stopped turn's new ``entries`` is stored: everything but the calls that have no result
+    (reads that were cut off), so the next turn knows what was already done."""
+    done = {m.get("tool_call_id") for m in entries if m.get("role") == "tool"}
+    out = []
+    for m in entries:
+        if m.get("tool_calls"):
+            m = {**m, "tool_calls": [tc for tc in m["tool_calls"] if _call_id(tc) in done]}
+            if not m["tool_calls"]:
+                del m["tool_calls"]
+                if not m.get("content"):
+                    continue
+        out.append(m)
     return out
 
 
@@ -410,6 +445,7 @@ class AgentOrchestrator:
         extra_context: Optional[str] = None,
         untrusted_content: Union[bool, str] = False,
         purpose: str = "chat",
+        new_entries: Optional[List[Dict[str, Any]]] = None,
     ) -> Any:
         """Run the ReAct agent loop.
 
@@ -429,6 +465,8 @@ class AgentOrchestrator:
             purpose: What the run's model calls are for (core/purposes.py; usage is filed under it):
                 ``chat`` for the user's own turns, a background purpose for work Dana does on its own
                 (a job's wake: ``job_work``; a watch's run: ``watch_agent``).
+            new_entries: The list the turn's new messages are added to as they happen (the caller
+                still has them when the run is stopped); default: a new one.
 
         Returns:
             A tuple of (final_text_response, new_messages_to_add_to_history) if completed,
@@ -453,7 +491,8 @@ class AgentOrchestrator:
             user_message = _convert_image_urls_in_content(user_message)
         messages.append({"role": "user", "content": user_message})
 
-        return await self._run_loop(messages, [], 0, max_iterations, model_id=model_id,
+        return await self._run_loop(messages, [] if new_entries is None else new_entries, 0, max_iterations,
+                                    model_id=model_id,
                                     untrusted_content=untrusted_content, purpose=purpose)
 
     async def resume_run(
@@ -472,34 +511,30 @@ class AgentOrchestrator:
     ) -> Any:
         """Resume the ReAct loop after a suspended tool call was answered
         (approved/denied write tool, or a selection prompt).
-        ``untrusted_content``: the suspended turn's flag; ``purpose``: see :meth:`run`."""
-        if pending_tool_calls:
-            first = pending_tool_calls[0]
-            if isinstance(first, str):
-                first_id = first
-            elif isinstance(first, dict):
-                first_id = first.get('id')
-            else:
-                first_id = getattr(first, "id", None)
-            if first_id == tool_call_id:
-                pending_tool_calls.pop(0)
-
-        # A denial abandons the rest of this batch of tool calls.
-        if tool_result_str.startswith("Error: User denied"):
-            pending_tool_calls = None
-
-        content = limit_tool_output(tool_result_str)
-        tool_message = {
-            "role": "tool",
-            "tool_call_id": tool_call_id,
-            "name": tool_name,
-            "content": content if content.startswith("Error") else for_model(tool_name, content),
-        }
-        messages.append(tool_message)
-        new_entries.append(tool_message)
+        ``untrusted_content``: the suspended turn's flag; ``purpose``: see :meth:`run`.
+        The call's own result (:meth:`answered`) is added to ``messages`` only: the caller
+        stored it when the tool ran."""
+        results, pending_tool_calls = self.answered(pending_tool_calls, tool_call_id, tool_name, tool_result_str)
+        messages.extend(results)
 
         return await self._run_loop(messages, new_entries, iteration, max_iterations, pending_tool_calls,
                                     model_id=model_id, untrusted_content=untrusted_content, purpose=purpose)
+
+    @classmethod
+    def answered(cls, pending_tool_calls: Optional[List[Any]], tool_call_id: str, tool_name: str,
+                 tool_result_str: str) -> Tuple[List[Dict[str, Any]], List[Any]]:
+        """(tool messages, calls still to run) once the suspended call has its result. A denial
+        abandons the rest of the batch: each of those calls is answered with :data:`NOT_RUN_DENIED`."""
+        rest = list(pending_tool_calls or [])
+        if rest and (rest[0] if isinstance(rest[0], str) else _call_id(rest[0])) == tool_call_id:
+            rest.pop(0)
+        content = limit_tool_output(tool_result_str)
+        results = [{"role": "tool", "tool_call_id": tool_call_id, "name": tool_name,
+                    "content": content if content.startswith("Error") else for_model(tool_name, content)}]
+        if tool_result_str.startswith("Error: User denied"):
+            results += unanswered([tc for tc in rest if not isinstance(tc, str)], NOT_RUN_DENIED)
+            rest = []
+        return results, rest
 
     async def resume_iterations(
         self,
@@ -509,13 +544,14 @@ class AgentOrchestrator:
         model_id: Optional[str] = None,
         untrusted_content: Union[bool, str] = False,
         purpose: str = "chat",
+        new_entries: Optional[List[Dict[str, Any]]] = None,
     ) -> Any:
         """Resume the ReAct loop after the user extended the iteration budget.
 
-        ``messages`` already holds the full execution context, so this starts a
-        fresh ``new_entries`` list.
+        ``messages`` already holds the full execution context; ``new_entries``: see :meth:`run`.
         """
-        return await self._run_loop(messages, [], iteration, max_iterations, model_id=model_id,
+        return await self._run_loop(messages, [] if new_entries is None else new_entries, iteration,
+                                    max_iterations, model_id=model_id,
                                     untrusted_content=untrusted_content, purpose=purpose)
 
     # --- LLM call -----------------------------------------------------------
@@ -758,9 +794,6 @@ class AgentOrchestrator:
         content += "".join(f"\n{ds.note}" for ds in offered)
         return {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": content}
 
-    # Kept for callers/tests written against the old name.
-    _execute_read_tool = _execute_tool
-
     # --- Loop ---------------------------------------------------------------
 
     async def _run_loop(
@@ -941,10 +974,16 @@ class AgentOrchestrator:
                     for tc_id, tool_name, tool_args in batch:
                         emit({"type": "tool_start", "id": tc_id, "name": tool_name,
                               "args": tool_args, "iteration": iteration})
-                    results = await asyncio.gather(*(
-                        self._execute_tool(tc_id, tool_name, tool_args)
-                        for tc_id, tool_name, tool_args in batch
-                    ))
+                    try:
+                        results = await asyncio.gather(*(
+                            self._execute_tool(tc_id, tool_name, tool_args)
+                            for tc_id, tool_name, tool_args in batch
+                        ))
+                    except asyncio.CancelledError:  # Stop: what may have been done is kept with the turn
+                        started, later = tool_calls_to_process[:len(batch)], tool_calls_to_process[len(batch):]
+                        new_entries += unanswered([tc for tc in started if may_change(_call_name(tc))], UNANSWERED_CALL)
+                        new_entries += unanswered(later, NOT_RUN)
+                        raise
                     for tool_message in results:
                         messages.append(tool_message)
                         new_entries.append(tool_message)
@@ -1004,10 +1043,24 @@ class AgentOrchestrator:
                         "messages": messages,
                         "new_entries": new_entries,
                         "iteration": iteration,
+                        "max_iterations": max_iterations,
                         "pending_tool_calls": tool_calls_to_process,
                         "untrusted_content": untrusted_content,
                         "model_id": model_id,
                     }
+
+                # A target given by name becomes the one it means before the card is made; none, or several: no card.
+                try:
+                    tool_args = await registry.pin(users.current(), tool_name, tool_args)
+                except ValueError as e:
+                    refused = f"Error: {e}"
+                    tool_message = {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": refused}
+                    messages.append(tool_message)
+                    new_entries.append(tool_message)
+                    emit({"type": "tool_end", "id": tc_id, "name": tool_name, "ok": False,
+                          "error": tool_failure.sentence(tool_name, refused), "result": refused, "duration_ms": 0})
+                    tool_calls_to_process.pop(0)
+                    continue
 
                 # Sends to someone / destroys something (or acts outside Dana
                 # in a turn with untrusted content): suspend until the user
@@ -1049,6 +1102,7 @@ class AgentOrchestrator:
                     "messages": messages,
                     "new_entries": new_entries,
                     "iteration": iteration,
+                    "max_iterations": max_iterations,
                     "pending_tool_calls": tool_calls_to_process,
                     "untrusted_content": untrusted_content,
                     "model_id": model_id,
@@ -1066,8 +1120,10 @@ class AgentOrchestrator:
 
         # Iteration budget exhausted — suspend and let the user decide whether
         # to extend the limit or stop and refine/rephrase the request.
+        steps_id = f"steps_{uuid.uuid4().hex[:12]}"  # no call waits, but an answer names what it answers
         exhausted = {
             "status": "iterations_exceeded",
+            "tool_call_id": steps_id,
             "messages": messages,
             "new_entries": new_entries,
             "iteration": iteration,
@@ -1077,6 +1133,7 @@ class AgentOrchestrator:
         }
         emit({
             "type": "iterations_exceeded",
+            "id": steps_id,
             "iteration": iteration,
             "max_iterations": max_iterations,
             "summary": self.summarize_state(exhausted),

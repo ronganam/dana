@@ -9,6 +9,7 @@ import io.github.ronganam.dana.data.voice.PcmStream
 import io.github.ronganam.dana.data.voice.VoiceInput
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The microphone for push-to-talk: 16 kHz mono PCM16 in 80 ms chunks (from
@@ -20,7 +21,6 @@ internal class MicCapture(
     private val openMic: (() -> PcmStream)? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
-    private var audioRecord: AudioRecord? = null
     @Volatile private var pcmStream: PcmStream? = null
 
     /** Something louder than the room was said in this utterance. */
@@ -186,11 +186,24 @@ internal class MicCapture(
         val audioFormat = AudioFormat.ENCODING_PCM_16BIT
         val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, channelConfig, audioFormat)
         val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, channelConfig, audioFormat, maxOf(minBufferSize, MIC_BUFFER_BYTES))
-        audioRecord = recorder
-        recorder.startRecording()
-        return object : PcmStream {
-            override fun read(buffer: ByteArray): Int = recorder.read(buffer, 0, buffer.size)
-            override fun close() = Unit // released by release()
+        val stream = MicStream(read = { recorder.read(it, 0, it.size) }, stop = recorder::stop, free = recorder::release)
+        try {
+            recorder.startRecording()
+        } catch (e: Exception) {
+            stream.close()
+            throw e
+        }
+        return stream
+    }
+
+    /** A microphone of its own: whoever closes it first, the turn that read it or [release], frees it, once. */
+    internal class MicStream(private val read: (ByteArray) -> Int, private val stop: () -> Unit, private val free: () -> Unit) : PcmStream {
+        private val closed = AtomicBoolean()
+        override fun read(buffer: ByteArray): Int = read.invoke(buffer)
+        override fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            runCatching(stop).onFailure { Log.w(TAG, "Couldn't stop the microphone", it) }
+            runCatching(free).onFailure { Log.e(TAG, "Couldn't free the microphone", it) }
         }
     }
 
@@ -199,14 +212,6 @@ internal class MicCapture(
         pcmStream?.let { stream ->
             pcmStream = null
             try { stream.close() } catch (e: Exception) { Log.w(TAG, "Error closing PCM stream", e) }
-        }
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error releasing AudioRecord", e)
-        } finally {
-            audioRecord = null
         }
     }
 

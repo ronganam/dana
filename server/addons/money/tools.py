@@ -368,7 +368,7 @@ async def money_flow(conn: Connection, period: str = "last_month", start: Option
         p = plan.resolve_period(user, period or None, start=start or None, end=end or None, book=book)
     except ValueError as e:
         return f"Error: {e}"
-    f = plan.flow_chart(book, p, "kind")
+    f = plan.flow_chart(dashboard.reaching(user, book, p.start), p, "kind")
     label, span = f["period"]["label"], _span(f["period"])
     when = label if label == span or span in label else f"{label} ({span})"
     lines = [f"{when[:1].upper()}{when[1:]}: income {money_text(f['income'])}"
@@ -558,7 +558,7 @@ async def meal_card(conn: Connection) -> str:
 
 
 # Holdings are named by the provider: framed over the connector.
-@addon.tool(connector=Connector("get_investment_portfolio", "Get the investment portfolio", gives="your investments: holdings and what they are worth", others_text=True))
+@addon.tool(untrusted_result=True, connector=Connector("get_investment_portfolio", "Get the investment portfolio", gives="your investments: holdings and what they are worth", others_text=True))
 async def investment_portfolio(conn: Connection) -> str:
     """The user's investment accounts: value, cash, today's change, profit against cost, every holding (value, share of the account, quantity, profit), how the value moved over the last month and year, and the latest activity (buys, sells, dividends, taxes). Read-only: Dana cannot trade."""
     data = portfolio.portfolio(conn.user, days=365, trades=10)

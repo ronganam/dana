@@ -174,7 +174,7 @@ class PastRecordingsWorker(appContext: Context, params: WorkerParameters) : Coro
         val ctx = applicationContext
         val started = inputData.getLong(PastRecordings.KEY_STARTED, 0L)
         val since = inputData.getLong(PastRecordings.KEY_SINCE, 0L)
-        val docs = RecordingsFolder.list(ctx)
+        val docs = RecordingsFolder.list(ctx).orEmpty()
         val entryOf = { name: String -> CallUploadStore.entry(ctx, name) }
         val threshold = CallUploadSettings.thresholdSeconds(ctx)
         val queue = PastRecordings.candidates(docs, entryOf, started, since).mapNotNull { doc -> look(ctx, doc, threshold) }
@@ -196,6 +196,12 @@ class PastRecordingsWorker(appContext: Context, params: WorkerParameters) : Coro
                 CallUploads.Outcome.Rejected, is CallUploads.Outcome.Failed -> {
                     fail(ctx, meta)
                     tally = tally.copy(failed = tally.failed + 1)
+                }
+                // Not this recording's fault: it stays as it was, for a run after this phone is paired again.
+                CallUploads.Outcome.Unpaired -> {
+                    RecordingsFolder.release(ctx, meta.file)
+                    summary(ctx, tally, stopped = true)
+                    return@withContext Result.failure(output(tally, stopped = true))
                 }
                 is CallUploads.Outcome.Unreachable -> {
                     if (runAttemptCount + 1 < MAX_ATTEMPTS) {

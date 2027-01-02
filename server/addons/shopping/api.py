@@ -31,7 +31,7 @@ from typing import Any, Dict, Optional
 from aiohttp import web
 
 from core import pages_api
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.users import User
 from core.addons import store
 from core.same_origin import json_body
@@ -261,6 +261,10 @@ async def events_api(request: web.Request) -> web.StreamResponse:
             try:
                 message = await asyncio.wait_for(listener.queue.get(), events.PING_EVERY)
             except asyncio.TimeoutError:
+                message = None
+            if not still_signed_in(request):
+                break
+            if message is None:
                 await response.write(b": ping\n\n")
                 continue
             if message[0] == "changed":

@@ -219,7 +219,7 @@ def call_lookup(user: User, call_id: str) -> Optional[Dict[str, Any]]:
     """The data of ``user``'s call ``call_id`` (None: not theirs)."""
     with connection() as conn:
         row = conn.execute("SELECT * FROM phone_calls WHERE id = ? AND user_id = ?", (call_id, user.id)).fetchone()
-    return call_data(dict(row)) if row else None
+    return call_data(user, dict(row)) if row else None
 
 
 def call_history(user: User, since: datetime.datetime) -> List[PastEvent]:

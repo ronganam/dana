@@ -33,6 +33,15 @@ internal class VoiceSocket(
                 ChatApi.parseEvent(text)?.let(onEvent)
             }
 
+            /** The server ended the connection itself; one we closed is no longer [socket]. */
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                if (socket !== webSocket) return
+                Log.w(TAG, "The server closed the voice WebSocket ($code)")
+                socket = null
+                onFailure(IllegalStateException("closed: $code"))
+            }
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 Log.e(TAG, "Voice WebSocket failure: ${t::class.simpleName}: ${t.message}", t)
                 // Ignore late failures from a socket we already moved on from.

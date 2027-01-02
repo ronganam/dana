@@ -47,9 +47,19 @@ def _online(ev: Dict[str, Any]) -> bool:
                 or MEETING_LINK.search(f"{ev.get('location') or ''} {ev.get('description') or ''}"))
 
 
+def _start_instant(event: Dict[str, Any]) -> float:
+    """The sort key of events by their real start. Calendars return their own offsets ("…Z" next to "…+03:00"), so the
+    texts do not compare; an all-day event is its local midnight, first on its day. One with no start comes last."""
+    try:
+        at = datetime.datetime.fromisoformat(str(event.get("start") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return float("inf")
+    return (at if at.tzinfo else at.replace(tzinfo=clock.get_timezone())).timestamp()
+
+
 def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetime.datetime,
                 limit: int = 50, details: bool = False) -> List[Dict[str, Any]]:
-    """Events from the connection's selected calendars as plain dicts (blocking — call via asyncio.to_thread).
+    """Events from the connection's selected calendars as plain dicts, by their real start (blocking — call via asyncio.to_thread).
 
     Each: id, title, start / end (ISO; a date for all-day), all_day, location, attendees (names or emails), calendar_id,
     free (it does not block the time), online (it has a link to join it from anywhere);
@@ -91,7 +101,7 @@ def list_events(conn: Connection, time_min: datetime.datetime, time_max: datetim
             out.append(item)
     if failed and len(failed) == len(chosen):
         raise failed[0]
-    out.sort(key=lambda e: e["start"] or "")
+    out.sort(key=_start_instant)
     return out
 
 
@@ -175,20 +185,5 @@ def events_payload(conn: Connection, start_date: Optional[str], end_date: Option
                 ],
             })
 
-    # Sort by the real start instant. Calendars can return mixed timezone
-    # offsets (e.g. "...Z" vs "...+03:00"), so a plain string comparison puts
-    # events from one calendar after another even when they start sooner.
-    # All-day events (date only) parse as local midnight, so they land first
-    # on their day.
-    def _event_sort_key(e: Dict[str, Any]) -> float:
-        raw_start = e.get("start") or ""
-        try:
-            start_dt = datetime.datetime.fromisoformat(raw_start.replace("Z", "+00:00"))
-        except ValueError:
-            return float("inf")
-        if start_dt.tzinfo is None:
-            start_dt = start_dt.replace(tzinfo=tz)
-        return start_dt.timestamp()
-
-    all_events.sort(key=_event_sort_key)
+    all_events.sort(key=_start_instant)
     return all_events

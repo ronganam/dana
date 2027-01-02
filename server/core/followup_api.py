@@ -155,6 +155,8 @@ async def answer_api(request: web.Request) -> web.Response:
             if token is not None:
                 followup.unconsume(token)
             return _error("session_busy", "Dana is still working on the previous request.", 409)
+        except SessionGone as e:  # expired, or its item was deleted: closed, nothing is left to answer
+            return _error("session_gone", str(e), 409)
     return _started(session_id, run)
 
 

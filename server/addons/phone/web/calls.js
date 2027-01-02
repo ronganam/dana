@@ -164,9 +164,7 @@
       return;
     }
     const contact = C.contactOf(call);
-    const summaryHtml = call.summary
-      ? (window.marked && window.DOMPurify ? window.DOMPurify.sanitize(window.marked.parse(call.summary)) : `<p>${esc(call.summary)}</p>`)
-      : "";
+    const summaryHtml = call.summary ? A.markdown(call.summary) : "";
     const facts = C.factTexts(call.key_facts, call.summary);
     const suggestions = call.suggestions || [];
     const tasks = call.tasks || [];
@@ -386,7 +384,7 @@
     btn.textContent = "Uploading…";
     try {
       const r = await A.fetch("/api/calls/upload", { method: "POST", body: fd });
-      if (r.ok) { $("call-upload-modal").classList.remove("open"); $("call-upload-form").reset(); toast("Uploaded · Dana is transcribing it"); load(); }
+      if (r.ok) { $("call-upload-modal").classList.remove("open"); $("call-upload-form").reset(); toast((await r.json()).duplicate ? "You already uploaded this one" : "Uploaded · Dana is transcribing it"); load(); }
       else toast("The upload failed");
     } catch (_) {
       toast("The upload failed");

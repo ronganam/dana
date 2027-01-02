@@ -258,6 +258,22 @@ loadModelCatalog();
 // ══════════════════════════════════════════════════════════════════════
 // SEND MESSAGE
 // ══════════════════════════════════════════════════════════════════════
+/** A message the server did not accept (the chat is busy with a run started elsewhere): out of the chat and back
+ *  in the composer, before whatever was typed meanwhile. */
+function takeBack(bubble, image) {
+    chatMessages = chatMessages.filter(m => m !== bubble);
+    chatTextInput.value = [bubble.content, chatTextInput.value].filter(Boolean).join("\n");
+    const replaced = image && pendingImageFile;
+    if (image && !replaced) {
+        pendingImageFile = image;
+        chatPreviewImg.src = bubble.imageUrl;
+        chatAttachedPreview.classList.remove("hidden");
+    }
+    updateComposer();
+    return replaced ? "It's back in the message box: attach its picture again, then send it once this is done."
+        : "It's back in the message box: send it once this is done.";
+}
+
 async function sendChatMessage() {
     const text = chatTextInput.value.trim();
     if (!text && !pendingImageFile) return;
@@ -270,15 +286,17 @@ async function sendChatMessage() {
     updateComposer();
 
     // Add user message to UI
-    chatMessages.push({
+    const bubble = {
         id: "msg_" + Date.now(),
         role: "user",
         content: text,
         imageUrl: imageToSend ? chatPreviewImg.src : null,
         timestamp: new Date().toISOString()
-    });
+    };
+    chatMessages.push(bubble);
 
     const ctx = newRunContext();
+    ctx.onBusy = () => takeBack(bubble, imageToSend);
     startThinking(ctx, "Sending…");
     flushRender();
 
@@ -310,7 +328,9 @@ chatTextInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (assistantStreamAbort) {
-            stopCurrentAssistantRun();
+            // Words in the box are meant to be sent, not to stop a run (it may be one started on the phone).
+            if (chatTextInput.value.trim() || pendingImageFile) showAppToast("Dana is still working. Send it once this is done.");
+            else stopCurrentAssistantRun();
             return;
         }
         sendChatMessage();
@@ -479,11 +499,11 @@ function renderChatMessage(msg) {
 
         const optRows = card.querySelectorAll(".selection-option-row");
         optRows.forEach(row => {
-            row.addEventListener("click", () => {
+            row.addEventListener("click", (e) => {
                 const idx = parseInt(row.getAttribute("data-idx"));
                 const inp = row.querySelector("input");
                 if (msg.multiple) {
-                    inp.checked = !inp.checked;
+                    if (e.target !== inp) inp.checked = !inp.checked;  // the browser ticked the box itself already
                     row.classList.toggle("selected", inp.checked);
                     if (inp.checked) selectedIdxs.push(idx);
                     else selectedIdxs = selectedIdxs.filter(i => i !== idx);
@@ -522,12 +542,12 @@ function renderChatMessage(msg) {
         card.querySelector(".btn-iter-extend")?.addEventListener("click", () => {
             msg.resolved = true;
             card.remove();
-            startIterationDecision("extend_iterations");
+            startIterationDecision(msg, "extend_iterations");
         });
         card.querySelector(".btn-iter-stop")?.addEventListener("click", () => {
             msg.resolved = true;
             card.remove();
-            startIterationDecision("decline_iterations");
+            startIterationDecision(msg, "decline_iterations");
         });
         chatMessagesEl.appendChild(card);
     } else {
@@ -610,6 +630,10 @@ async function askFromAnswer(view, button) {
     ctx.onRefused = (status, body) => {
         chatMessages = chatMessages.filter(m => m !== said);
         pushAssistantText(DanaAnswerUi.tapFailure(status, body), { isError: true });
+    };
+    ctx.onBusy = () => {
+        chatMessages = chatMessages.filter(m => m !== said);
+        return "Tap it again once this is done.";
     };
     startThinking(ctx, "Sending…");
     flushRender();
@@ -732,10 +756,15 @@ function ignoredLine(msg) {
  */
 async function runIgnoredMessage(msg) {
     if (assistantStreamAbort) return;
+    const before = chatMessages;
     chatMessages = chatMessages.filter(m => m !== msg);
     chatMessages.push({ id: "msg_" + Date.now(), role: "user", content: msg.content, input: "spoken",
                         device: msg.device || "", timestamp: new Date().toISOString() });
     const ctx = newRunContext();
+    ctx.onBusy = () => {
+        chatMessages = before.slice();
+        return "Run it once this is done.";
+    };
     startThinking(ctx, "Sending…");
     flushRender();
     const inThread = currentSessionId === THREAD_ID && typeof msg.seq === "number";
@@ -757,10 +786,7 @@ function isNearBottom() {
 }
 
 function renderMarkdown(text) {
-    if (window.marked && window.DOMPurify) {
-        return `<div class="markdown-body">${DOMPurify.sanitize(marked.parse(text || ""))}</div>`;
-    }
-    return `<p>${escapeHtml(text || "")}</p>`;
+    return `<div class="markdown-body">${window.Dana.markdown(text)}</div>`;
 }
 
 /** (Re)build one chat bubble's contents from its message. */
@@ -867,6 +893,15 @@ function patchBubble(id) {
     return true;
 }
 
+/** A refused answer (the card was an old one: answered on another device): show the chat as it is now, and say why. */
+function reloadOnRefusal(ctx) {
+    const sid = currentSessionId;
+    ctx.onRefused = (status, body) => {
+        showAppToast(body.message || (status === 400 ? "That was already answered." : body.error) || "Couldn't send your answer");
+        if (currentSessionId === sid) loadSession(sid);
+    };
+}
+
 /**
  * Approve or deny a pending write tool, streaming whatever the agent does
  * next. Note the server expects `action`, not `approved`.
@@ -881,36 +916,26 @@ async function handleToolApproval(toolId, approved) {
 
     const ctx = newRunContext();
     if (tc) ctx.toolCardIds.set(tc.toolCallId || tc.id, tc.id);
+    reloadOnRefusal(ctx);
     startThinking(ctx, approved ? "Applying your change…" : "Cancelling…");
     flushRender();
 
-    await runAssistantStream("/api/assistant/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Only the card's yes calls this with approved, and it acts once the whole text shows (approvalHtml): `read`
-        // says so (a connected app's request is refused without it: server/docs/connector.md).
-        body: JSON.stringify({
-            session_id: currentSessionId,
-            device: "web",
-            action: approved ? "approve" : "deny",
-            ...(approved ? { read: true } : {})
-        })
-    }, ctx);
+    // Only the card's yes calls this with approved, and it acts once the whole text shows (approvalHtml): `read`
+    // says so (a connected app's request is refused without it: server/docs/connector.md).
+    await runAssistantStream("/api/assistant/approve", answerRequest(currentSessionId, approved ? "approve" : "deny",
+        tc?.toolCallId, approved ? { read: true } : {}), ctx);
 }
 
 /** Extend or end an over-budget run. */
-async function startIterationDecision(action) {
+async function startIterationDecision(card, action) {
     const ctx = newRunContext();
+    reloadOnRefusal(ctx);
     startThinking(ctx, action === "extend_iterations"
         ? "Continuing with more steps…"
         : "Wrapping up…");
     flushRender();
 
-    await runAssistantStream("/api/assistant/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: currentSessionId, device: "web", action })
-    }, ctx);
+    await runAssistantStream("/api/assistant/approve", answerRequest(currentSessionId, action, card.callId), ctx);
 }
 
 /**
@@ -923,16 +948,14 @@ async function sendSelectionChoice(card, indices) {
         chatMessages.push({ id: uid("msg"), role: "user", content: labels.join(", "), timestamp: new Date().toISOString() });
     }
     const ctx = newRunContext();
+    reloadOnRefusal(ctx);
     startThinking(ctx, "Continuing…");
     flushRender();
 
-    await runAssistantStream("/api/assistant/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // The card shows the whole prompt and every option: `read` says so (a connected app's pick needs it, as its
-        // approve does: server/docs/connector.md, "Approve only on the card").
-        body: JSON.stringify({ session_id: currentSessionId, device: "web", action: "select", selection: indices, read: true })
-    }, ctx);
+    // The card shows the whole prompt and every option: `read` says so (a connected app's pick needs it, as its
+    // approve does: server/docs/connector.md, "Approve only on the card").
+    await runAssistantStream("/api/assistant/approve",
+        answerRequest(currentSessionId, "select", card.callId, { selection: indices, read: true }), ctx);
 }
 
 // ── Chats sidebar: the shared conversation pinned on top, then recent chats ──
@@ -1074,8 +1097,8 @@ async function loadSession(sid) {
 
     try {
         const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}`);
-        if (res.ok && currentSessionId === sid) {
-            const sessionData = await res.json();
+        const sessionData = res.ok ? await res.json() : null;
+        if (sessionData && currentSessionId === sid) {  // another chat may have been opened while this one arrived
             applyThreadInfo(sessionData, { page: true });
             takeChatCost(sessionData.cost, sid);
             if (sessionData.title && sessionData.title !== "New Chat") { openChatTitle = sessionData.title; updateSessionBadge(); }
@@ -1114,8 +1137,9 @@ async function loadEarlierThreadMessages() {
     const before = threadInfo.before;
     try {
         const res = await fetch(`/api/sessions/${THREAD_ID}?before=${encodeURIComponent(before)}&limit=60`);
-        if (!res.ok || currentSessionId !== THREAD_ID) return;
+        if (!res.ok) return;
         const data = await res.json();
+        if (currentSessionId !== THREAD_ID) return;
         const older = mapServerMessages(data.messages);
         const known = new Set(chatMessages.map(m => m.id));
         const height = chatMessagesEl ? chatMessagesEl.scrollHeight : 0;

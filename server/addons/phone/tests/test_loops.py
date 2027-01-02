@@ -27,7 +27,7 @@ from core.addons import BriefingContext, NowContext, registry, store  # noqa: E4
 from core.addons.hooks import Hook  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
-from addons.people import store as people_store  # noqa: E402
+from addons.people import merge, store as people_store  # noqa: E402
 from addons.phone import api as phone_api, event_types, hooks as phone_hooks, loops, loops_api, loops_hooks, now_cards as phone_cards, parties  # noqa: E402,F401
 from addons.phone.calls import actions as suggestion_actions, context as call_context, suggest  # noqa: E402
 from addons.phone.notifications import ingest, judges, processing  # noqa: E402
@@ -287,6 +287,44 @@ async def test_known_chat() -> None:
         check("known chat: a call with them closes it", loops.get_loop(ANN, loop["id"])["closed_by"] == "call", loops.get_loop(ANN, loop["id"]))
 
 
+def test_whose_loop() -> None:
+    """A loop is of the person it names exactly, and follows them when they are merged or deleted."""
+    def owes(who, key, chat_id="") -> str:
+        return loops.open_loop(ANN, direction="waiting_on_them", source="call", source_id=key, source_key=key, who=who,
+                               title="Send the file", opened_at=clock.now() - datetime.timedelta(hours=3))
+
+    def loop_of(loop_id) -> Dict[str, Any]:
+        return next(r for r in rows(ANN) if r["id"] == loop_id)
+
+    levi = people_store.create_person(ANN, "Shir Levi", phones=["+972500000031"])
+    near = parties.party(ANN, "Shira Levi")
+    check("party: an unknown Shira Levi is not Shir Levi", near.person_id == "" and near.who == "Shira Levi", near)
+    loop = loops.get_loop(ANN, owes(near, "near"))
+    check("… nor is Shir's number offered on her loop", (loop["person_id"], loop["phone"]) == (None, None), loop)
+    check("party: a first name one person has is them", parties.party(ANN, "Shir").person_id == levi["id"])
+    people_store.create_person(ANN, "Shir Kaplan")
+    check("party: one two people have is nobody", parties.party(ANN, "Shir").person_id == "")
+    hidden, seen = (people_store.create_person(ANN, "Maya Cohen")["id"] for _ in range(2))
+    people_store.update_person(ANN, hidden, {"hidden": True})
+    check("party: a hidden person of the same name does not hide the visible one",
+          parties.party(ANN, "Maya Cohen").person_id == seen)
+
+    other = people_store.create_person(ANN, "Shirley L", phones=["+972500000032"])
+    moved = owes(parties.party(ANN, "Shirley L"), "merged")
+    merge.merge_people(ANN, levi["id"], other["id"])
+    check("merge: what waited for the other is the kept person's",
+          [l["id"] for l in loops.list_loops(ANN, person_id=levi["id"])] == [moved], rows(ANN))
+    res = loops.on_call(ANN, {"id": "call-shir", "contact": "Shir Levi", "phone_number": "0500000031", "when": clock.now()})
+    check("… and a call with them is about it", bool(loops.get_loop(ANN, moved)["proposal"]) or loops.get_loop(ANN, moved)["state"] == "done", res)
+    gone = people_store.create_person(ANN, "Tal Gone", phones=["+972500000033"])
+    left = owes(parties.party(ANN, "Tal Gone"), "deleted")
+    people_store.delete_person(ANN, gone["id"])
+    check("delete: the loop stays, of nobody", loop_of(left)["person_id"] == "", loop_of(left))
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM phone_loops WHERE user_id = ? AND source_key IN ('near', 'merged', 'deleted')", (ANN.id,))
+        conn.commit()
+
+
 async def test_actions_api(client: TestClient) -> None:
     await notify(ANN, title="Dor Example", sender="Dor Example", text="Did you see the plans?", hours_ago=3)
     with get_db_connection() as conn:  # with a prepared answer (addons/phone/drafts.py; test_drafts.py)
@@ -443,6 +481,18 @@ async def test_tick() -> None:
     expired = loops.list_loops(BOB, "dismissed", now=due_at + datetime.timedelta(days=8))
     check("left open past the expiry: to the dismissed list (expired), restorable",
           out["expired"] >= 1 and any(l["closed_by"] == "expired" for l in expired), (out, expired))
+    after = due_at + datetime.timedelta(days=8)
+    loops.act(BOB, loop["id"], "restore", now=after)
+    await loops.tick(BOB, now=after + datetime.timedelta(minutes=1), nudge=fake_nudge)
+    kept = loops.get_loop(BOB, loop["id"], now=after)
+    await loops.tick(BOB, now=after + datetime.timedelta(days=7, minutes=1), nudge=fake_nudge)
+    check("brought back after it expired: it stays another week, then goes", kept["state"] == "open"
+          and loops.get_loop(BOB, loop["id"], now=after)["closed_by"] == "expired", kept)
+    nid = await notify(BOB, title="Maya Example", sender="Maya Example", text="Can you lend me the drill?", hours_ago=3)
+    week = next(l for l in loops.list_loops(BOB) if l["source_id"] == nid)
+    loops.act(BOB, week["id"], "snooze", {"minutes": 10080})
+    out = await loops.tick(BOB, now=later(7 * 24 + 0.1), nudge=fake_nudge)
+    check("'Remind me in a week': it comes back", out["woke"] == 1 and loops.get_loop(BOB, week["id"])["state"] == "open", out)
     check("nid is Bob's", nid and not loops.get_loop(ANN, loop["id"]))
 
 
@@ -542,6 +592,8 @@ async def test_suggestion_expiry() -> None:
         r = await client.post("/api/suggestions/old-1/restore", headers=auth(ANN))
         body = await r.json()
         check("restore: Ann's expired suggestion is pending again", r.status == 200 and body["status"] == "pending", body)
+        check("restore: and it stays, whatever its age", suggestion_actions.expire_pending(ANN, 14) == 0
+              and suggestion_actions.phone_suggestions.get_suggestion(ANN, "old-1")["status"] == "pending")
         r = await client.post("/api/suggestions/new-1/restore", headers=auth(ANN))
         check("restore: a pending one is not 'restored' (409)", r.status == 409)
 
@@ -618,6 +670,7 @@ async def main() -> None:
             await test_missed_calls()
             await test_call_loops()
             await test_known_chat()
+            test_whose_loop()
             async with TestClient(TestServer(app)) as client:
                 await test_actions_api(client)
             await test_now_briefing()

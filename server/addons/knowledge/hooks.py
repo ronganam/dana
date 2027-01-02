@@ -2,22 +2,40 @@
 entries; the project keeper's proposals from a call (``call_suggestions``) and accepting them
 (``suggestion_kind:entry_update``), both read by the phone addon's suggestions; the
 ``money_evidence`` provider (an entry's field naming a charge's amount, such as an option's price:
-docs/money.md, "Explaining a charge"); the files on entries other addons send (``@addon.provide("file")``)
-and the projects' titles as words the user says (``spoken_words``: core/spoken_words.py)."""
+docs/money.md, "Explaining a charge"); what goes with a person removed from Dana (``removing_user``, ``user_leaves``); the files on entries other addons send (``@addon.provide("file")``)
+and the projects' titles as words the user says (``spoken_words``: core/spoken_words.py);
+daily at 04:50 the media files no entry has are removed (``media.sweep``)."""
 
+import asyncio
 import datetime
+import sqlite3
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from core import authorship
+from core import authorship, clock
 from core.addons import Hit, helpers
 from core.db import connection
 from core.text import mentions_amount
 from core.users import User
-from addons.knowledge import entries, files, keeper, projects, values
+from addons.knowledge import entries, files, keeper, media, projects, values
 from addons.knowledge.addon import addon
+from addons.tasks import service as tasks_service
 
 # An option's price is quoted well before it is paid: entries changed this long before the window count.
 EVIDENCE_LEAD_DAYS = 120
+
+
+_swept: Optional[datetime.date] = None  # the day of the last sweep
+
+
+@addon.job(daily="04:50")
+async def sweep_media(user: User) -> int:
+    """Remove the media files no entry has: once a day, by the first user's run (the files are the server's)."""
+    global _swept
+    if _swept == clock.now().date():
+        return 0
+    _swept = clock.now().date()
+    return await asyncio.to_thread(media.sweep)
 
 
 @addon.search
@@ -33,6 +51,19 @@ def search_notes(user: User, q: str, limit: int) -> List[Hit]:
         out.append(Hit("note", f"project:{r['id']}", r["title"], "Project",
                        score=helpers.match_score(r["title"], q), extra={"project_id": r["id"]}))
     return sorted(out, key=lambda h: -h.score)[:limit]
+
+
+@addon.removing_user
+def files_of_user(user: User) -> List[Path]:
+    """The files and media of the entries that go with ``user`` (theirs, and every entry of their projects).
+    What they added to somebody else's project stays: it is that project's."""
+    return files.of_user(user) + media.of_user(user)
+
+
+@addon.user_leaves
+def unlink_tasks(user: User, conn: sqlite3.Connection) -> None:
+    """Others' tasks on the projects that go with ``user`` stay and lose the link."""
+    tasks_service.unlink_projects_of(user, conn)
 
 
 @addon.provide("spoken_words")

@@ -26,6 +26,7 @@ localhost.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -411,13 +412,15 @@ async def test_saved_contacts_in_tools() -> None:
 
 async def test_pin_send() -> None:
     """A connected app's send is pinned to one exact chat before the card is made (Connector(pin=))."""
-    from addons.whatsapp import resolve, tools as wa_tools
+    from addons.whatsapp import tools as wa_tools
     from core import approval_text
-    chats = {"972501111111@c.us": "Gal Cohen", "972502222222@c.us": "Gal Levi", "120363000001@g.us": "Family",
-             "55501@lid": "Noa", "972503333333@c.us": "Noa"}
+    chats = [chat_row("972501111111@c.us", "Gal Cohen", 1), chat_row("972502222222@c.us", "Gal Levi", 2),
+             chat_row("120363000001@g.us", "Family", 3), chat_row("55501@lid", "Noa", 4),
+             chat_row("972503333333@c.us", "Noa", 90)]
     pinned: Dict[str, Any] = {}
     refused: Dict[str, str] = {}
-    with patch.object(resolve, "get_chat_id_to_name_map", AsyncMock(return_value=chats)):
+    with listing(chats, []):
+        WA_A.lids = {"55501@lid": "972503333333@c.us"}
         for given in ("Gal", "Gal Cohen", "Family", "Noa", "Nobody", "972502222222@c.us"):
             try:
                 pinned[given] = (await wa_tools._pin_send(ADMIN, {"chat_id": given, "text": "hi"}))["chat_id"]
@@ -457,6 +460,211 @@ async def test_pin_send() -> None:
           stranger["title"].startswith("Send a WhatsApp message to +972509876543 (who calls themselves")
           and "\u2068mom\u2069 (+972500000077)" in saved["title"] and "Bank" not in saved["title"],
           (stranger["title"], saved["title"]))
+
+
+def chat_row(cid: str, name: Optional[str], hours_ago: float, **last: Any) -> Dict[str, Any]:
+    return {"id": cid, "name": name, "lastMessage": {"body": "hi", "fromMe": False,
+                                                     "timestamp": int(time.time() - hours_ago * 3600), **last}}
+
+
+MAYA, DAN, DANA = "15550100001@c.us", "15550100002@c.us", "15550100003@c.us"
+
+
+@contextlib.contextmanager
+def listing(chats: List[Dict[str, Any]], contacts: List[Dict[str, Any]], numbers: List[str] = []):
+    """The admin's WAHA lists these chats and contacts and knows these numbers."""
+    wa_client._name_maps.clear()
+    WA_A.chat_rows, WA_A.contact_rows, WA_A.numbers = chats, contacts, numbers
+    WA_A.sent.clear(), WA_A.calls()
+    try:
+        yield
+    finally:
+        WA_A.chat_rows = WA_A.contact_rows = WA_A.numbers = None
+        WA_A.lids = {}
+        WA_A.sent.clear(), WA_A.calls(), wa_client._name_maps.clear()
+
+
+async def sent_to(name: str, says: Optional[str] = None) -> Tuple[List[str], str]:
+    """Where a send to ``name`` went, and the tool's answer; ``says``: the chat model's answer (None: no model)."""
+    from addons.whatsapp import resolve
+    WA_A.sent.clear()
+    with patch.object(resolve.llm, "configured", lambda job: says is not None), \
+            patch.object(resolve.llm, "complete", AsyncMock(return_value=says or "")):
+        out = str(await registry.execute(ADMIN, "send_whatsapp_message", {"chat_id": name, "text": "hi"}))
+    return [m["chatId"] for m in WA_A.sent], out
+
+
+async def test_recipient() -> None:
+    """A send goes to the one chat that is really called so, or to nobody, with the candidates named: nothing is guessed,
+    by recency or by the model, whose answer is given here as one that would pick wrongly."""
+    group, old_group, lid, system = "120363000000000077@g.us", "15550100002-1600000000@g.us", "88877766655@lid", "0@c.us"
+    noa, jo = "15550100004@c.us", "15550100005@c.us"
+    dana_levi, dan_cohen = chat_row(DANA, "Dana Levi", 1), chat_row(DAN, "Dan Cohen", 3)
+    dan, maya = chat_row(DAN, "Dan", 3), chat_row(MAYA, "Maya Cohen", 1)
+    # what is listed: (chats, contacts) -> [(the name given, the model's answer, where it goes | the names its error gives)]
+    table = [
+        ("one word of a name, and letters inside a newer one", [dana_levi, dan_cohen], [],
+         [("Dan", "Index: 0", DAN), ("dan cohen", None, DAN), ("Dana", None, DANA), ("Levi", None, DANA), ("Da", None, ["Dana Levi", "Dan Cohen"])]),
+        ("the whole name before a word of another", [chat_row(DANA, "Dan Levi", 1), dan], [], [("Dan", "Index: 0", DAN)]),
+        ("… also when that person is only a contact", [chat_row(DANA, "Dan Levi", 1)], [{"id": DAN, "name": "Dan"}], [("Dan", None, DAN)]),
+        ("one word of two names", [dan_cohen, chat_row(MAYA, "Dan Levi", 90)], [], [("Dan", "Index: 0", ["Dan Cohen", "Dan Levi"])]),
+        ("only letters inside a name", [chat_row(jo, "Sharon Mizrahi", 1), maya], [],
+         [("Ron", "NO_MATCH", []), ("Ron", None, ["Sharon Mizrahi"]), ("Ron", "Index: 0", ["Sharon Mizrahi"])]),
+        ("… in Hebrew", [chat_row(jo, "שרון מזרחי", 1), chat_row(DAN, "רון לוי", 90)], [],
+         [("רון", "Index: 0", DAN), ("רון לוי", None, DAN), ("שרון", None, jo), ("מזרח", None, ["שרון מזרחי"])]),
+        ("a possessive or an initial", [chat_row(DANA, "Dana's sister", 1), chat_row(jo, "ג'ורג'", 2)], [],
+         [("Dana", None, ["Dana's sister"]), ("ג׳ורג׳", None, jo)]),
+        ("a name in the other script is for the user to confirm", [chat_row(DAN, "ענבל", 1), maya], [], [("Inbal", "Index: 0", ["ענבל"])]),
+        ("two people of one name, one active under a linked id", [chat_row(lid, "Dan", 1)], [{"id": DAN, "name": "Dan"}],
+         [("Dan", "Index: 0", [lid, DAN])]),
+        ("two of one name, one newer", [dan, chat_row(MAYA, "Dan", 900)], [], [("Dan", "Index: 0", [DAN, MAYA])]),
+        ("a group", [chat_row(group, "Family", 5), chat_row(jo, "Family Doctor", 1)], [],
+         [("family", None, group), ("Family Doctor", None, jo), ("Doctor", None, jo)]),
+        ("the model's answers only name candidates", [maya, dan_cohen, chat_row(noa, "Noa Example", 90)], [],
+         [("Mayah", "Index: 0", ["Maya Cohen"]), ("The neighbour", "AMBIGUOUS: Index: 0, Index: 1", ["Maya Cohen", "Dan Cohen"]),
+          ("The neighbour", "Index: 1 (2 matches)", ["Dan Cohen"]), ("The neighbour", "Index: **2**", ["Noa Example"]),
+          ("Zoe", "NO_MATCH", []), ("Zoe", None, []), ("Flat 15550109999", "NO_MATCH", []), ("The neighbour", "Index: 99", [])]),
+        ("a number only to its own chat", [maya, dan, chat_row(old_group, None, 1), chat_row(system, "WhatsApp", 1),
+                                           chat_row(jo, "15550100002", 1), chat_row(group, "Flat 12345", 1)], [],
+         [("15550100002", "Index: 0", DAN), ("+1 (555) 010-0002", None, DAN), ("\u202a+1 555 010 0002\u202c", None, DAN),
+          ("+1 555 010 9990", "Index: 0", []), ("010-0002", "Index: 0", ["Dan"]), ("0100002", None, ["Dan"]),
+          ("12345", "Index: 0", ["Flat 12345"]), ("0", "Index: 0", ["15550100002"]), ("15550100002-1600000000", None, [])]),
+        ("a known number that ends in 0", [chat_row(system, "WhatsApp", 1), chat_row("15550109990@c.us", "Maya", 3)], [],
+         [("+1 555 010 9990", None, "15550109990@c.us")]),
+    ]
+    for what, chats, contacts, cases in table:
+        with listing(chats, contacts):
+            for name, says, want in cases:
+                went, out = await sent_to(name, says)
+                shown = out.split("<<<", 1)[1] if "<<<" in out else ""
+                rows = chats + contacts
+                others = [r["name"] for r in rows if r["name"] and r["name"] not in want and not any(r["name"] in w for w in want)
+                          and r["id"] not in want]
+                good = went == [want] if isinstance(want, str) else (
+                    not went and out.startswith("Error") and all(w in shown for w in want) and not any(f"{o} (" in shown for o in others))
+                check(f"recipient: {what}: {name!r} (model: {says}) → {want or 'nobody'}", good, (went, out))
+    with listing([chat_row(lid, "Dan", 1), maya], [{"id": DAN, "name": "Dan"}]):
+        WA_A.lids = {lid: DAN}
+        went, out = await sent_to("Dan")
+        check("recipient: one person under a linked id and their number is not two", went == [DAN], out)
+    for chats in ([maya], []):
+        with listing(chats, [], ["15550109999"]):
+            went, out = await sent_to("+1 555 010 9999", "Index: 0")
+            check(f"recipient: a number on WhatsApp but in no chat gets it ({len(chats)} chats)", went == ["15550109999@c.us"], out)
+    with listing([dan], [{"id": DANA, "name": "Dana Levi"}]):
+        WA_A.down = True
+        try:
+            went, out = await sent_to("Dan")
+        finally:
+            WA_A.down = False
+        check("recipient: the lists could not be read: nobody, and it says so", not went and "just now" in out, out)
+
+
+async def test_saved_contact() -> None:
+    """A contact the user saved decides only under exactly its name; otherwise it is one candidate beside the chats."""
+    from addons.whatsapp import tools as wa_tools
+
+    def save(**rows: str) -> None:
+        with db.connection() as c:
+            c.executemany("INSERT INTO whatsapp_contacts (user_id, key, value, category) VALUES (?, ?, ?, 'contact')",
+                          [(ADMIN.id, k, v) for k, v in rows.items()])
+            c.commit()
+    save(dana=DANA, noa_work=MAYA, x15550100002=DANA)
+    try:
+        with listing([chat_row(DAN, "Dan", 3), chat_row("15550100004@c.us", "Noa", 9)], []):
+            for name, want in (("Dan", DAN), ("dana", DANA), ("noa", "15550100004@c.us"), ("Noa-Work", MAYA), ("work", MAYA)):
+                went, out = await sent_to(name)
+                check(f"saved contact: {name!r} goes to {want}", went == [want], out)
+            check("saved contact: the card's rule is the send's", wa_tools._known_chat(ADMIN, "Dan") is None
+                  and wa_tools._known_chat(ADMIN, "Dana") == DANA and wa_tools._known_chat(ADMIN, "15550100002") is None)
+    finally:
+        with db.connection() as c:
+            c.execute("DELETE FROM whatsapp_contacts WHERE user_id = ? AND key IN ('dana', 'noa_work', 'x15550100002')", (ADMIN.id,))
+            c.commit()
+
+
+async def test_card_target() -> None:
+    """In Dana's own chat the card shows who the message really goes to, and the approved call goes to exactly them."""
+    from core import approval_text, tool_failure
+    args = {"send_whatsapp_message": {"text": "hi"}, "send_whatsapp_file": {"file": "https://example.invalid/f.pdf"},
+            "forward_whatsapp_message": {"message_id": f"false_{MAYA}_m3"},
+            "edit_whatsapp_message": {"message_id": f"true_{DAN}_m3", "new_text": "x"},
+            "delete_whatsapp_message": {"message_id": f"true_{DAN}_m3"}}
+    with listing([chat_row(DANA, "Dana Levi", 1), chat_row(DAN, "Dan Cohen", 3), chat_row(MAYA, "Dana Example", 4)], []):
+        for tool, rest in args.items():
+            pinned = await registry.pin(ADMIN, tool, {"chat_id": "Dan", **rest})
+            with users.acting_as(ADMIN):
+                card = approval_text.describe(tool, pinned)
+            check(f"card: {tool} to 'Dan' names Dan Cohen and the number", pinned == {"chat_id": DAN, **rest}
+                  and "+15550100002" in card["title"] and "Dan Cohen" in card["title"]
+                  and approval_text.BY_NAME not in [v for _, v in card["facts"]], card)
+            try:
+                await registry.pin(ADMIN, tool, {"chat_id": "Dana", **rest})
+                said = ""
+            except ValueError as e:
+                said = str(e)
+            check(f"card: {tool} to a name two have: no card, both named", "Dana Levi" in said and "Dana Example" in said, said)
+        _, out = await sent_to("Dana")
+        check("card: the step that named the candidates reads as failed, in Dana's words, without the names others chose",
+              tool_failure.looks_failed(out) and tool_failure.sentence("send_whatsapp_message", out)
+              == "Several WhatsApp chats match 'Dana'.", tool_failure.sentence("send_whatsapp_message", out))
+
+
+async def test_names() -> None:
+    """A chat's name is its own: never the user's, nor a group's last sender's; a WAHA that was down for a moment
+    does not leave the names empty."""
+    from addons.whatsapp import resolve
+    group, gal = "120363000000000077@g.us", "15550100009@c.us"
+    mine = {"fromMe": True, "_data": {"pushName": "Robin", "key": {"fromMe": True, "remoteJid": MAYA}}}
+    theirs = {"_data": {"pushName": "~Gal", "key": {"remoteJid": group, "participant": gal}}}
+    chats = [chat_row(MAYA, None, 1, **mine), chat_row(group, None, 2, **theirs),
+             chat_row(DAN, None, 3, _data={"pushName": "danny", "key": {"remoteJid": DAN}}),
+             chat_row(DANA, None, 4, _data={"pushName": "Dana", "key": {"remoteJid": DANA}})]
+    conn = store.require(ADMIN, "whatsapp")
+    with listing(chats, [{"id": MAYA, "name": "Maya Cohen"}, {"id": DAN, "name": "Dan Levi"}]):
+        names = await wa_client.get_chat_id_to_name_map(conn)
+        check("names: a saved contact keeps their name, a stranger has the one they chose, a group is not its last sender",
+              [names.get(c) for c in (MAYA, DAN, DANA, gal, group)] == ["Maya Cohen", "Dan Levi", "Dana", "Gal", group], names)
+        for name, want in (("Robin", []), ("Gal", []), ("Maya Cohen", [MAYA]), ("Dan Levi", [DAN]), ("Dana", [DANA])):
+            went, out = await sent_to(name)
+            check(f"names: a send to {name!r} goes to {want or 'nobody'}", went == want, out)
+    with listing([chat_row(MAYA, "Maya Cohen", 1), chat_row(DAN, None, 2)], []):
+        known = await wa_client.get_chat_id_to_name_map(conn)
+        WA_A.down = True
+        wa_client._name_maps[wa_client.signature(conn)] = (wa_client.datetime.datetime.min, known)
+        try:
+            check("names: WAHA down: what was known stays", (await wa_client.get_chat_id_to_name_map(conn)).get(MAYA) == "Maya Cohen")
+            WA_A.calls()
+            await wa_client.get_chat_id_to_name_map(conn)
+            check("names: … and it is not asked for every message meanwhile", not WA_A.calls())
+            wa_client._name_maps.clear()
+            await wa_client.get_chat_id_to_name_map(conn)
+        finally:
+            WA_A.down = False
+        with patch.object(wa_client, "NAME_MAP_TTL_SECONDS", wa_client.NAME_MAP_TTL_SECONDS - wa_client.NAME_MAP_RETRY_SECONDS):
+            check("names: nothing known, then WAHA is back: read again within seconds",
+                  await resolve.exact_chat(conn, "Maya Cohen") == (MAYA, "Maya Cohen"))
+
+
+async def test_maybe_sent() -> None:
+    """A send WAHA took and did not confirm is reported as maybe sent, a refused one as not sent."""
+    WA_A.sent.clear(), WA_A.forwarded.clear()
+    sends = (("send_whatsapp_message", {"text": "hi"}), ("send_whatsapp_file", {"file": "https://example.invalid/f.pdf"}),
+             ("forward_whatsapp_message", {"message_id": f"false_{WA_A.contact_id}_m3"}))
+    try:
+        for name, args in sends:
+            for status, maybe in ((504, True), (0, True), (400, False), (503, False)):
+                WA_A.after_sending = status
+                out = str(await registry.execute(ADMIN, name, {"chat_id": WA_A.contact_id, **args}))
+                check(f"{name}: WAHA answers {status or 'nothing'}: {'maybe' if maybe else 'not'} sent",
+                      out.startswith("Error") and ("may have been sent" in out) == maybe, out)
+    finally:
+        WA_A.after_sending = None
+    from addons.whatsapp import messages
+    with patch.object(messages.waha, "api_url", side_effect=ValueError("bad address")):
+        out = str(await registry.execute(ADMIN, "send_whatsapp_message", {"chat_id": WA_A.contact_id, "text": "hi"}))
+    check("an invalid WAHA address: not sent, never maybe", out.startswith("Error") and "may have been sent" not in out, out)
+    WA_A.sent.clear(), WA_A.forwarded.clear(), WA_A.calls()
 
 
 async def test_own_chat() -> None:
@@ -627,6 +835,11 @@ async def main() -> None:
     test_contacts()
     await test_saved_contacts_in_tools()
     await test_pin_send()
+    await test_recipient()
+    await test_saved_contact()
+    await test_card_target()
+    await test_names()
+    await test_maybe_sent()
     await test_own_chat()
     await test_inbound()
     await WA_A.server.close()

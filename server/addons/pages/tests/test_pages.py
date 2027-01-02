@@ -424,6 +424,7 @@ async def test_limits_and_end() -> None:
     check("end: followed while the watch lasts", page(ROBIN, url("/winter")) is not None)
     _now[0] += datetime.timedelta(days=1, minutes=1)
     await engine.tick(ROBIN)
+    await engine.drain()
     await rounds()
     check("end: when it is over the page is dropped", store.all_of(ROBIN) == []
           and watch_store.get(ROBIN, row["id"])["status"] == watch_store.EXPIRED)

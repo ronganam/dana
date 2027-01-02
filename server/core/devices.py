@@ -209,12 +209,14 @@ def by_token_id(token_id: Optional[str]) -> Optional[Device]:
     global _by_token
     if not token_id:
         return None
-    if _watch.changed() or _by_token is None:
+    found = _by_token
+    if _watch.changed() or found is None:
+        _by_token = None  # a read that fails is tried again at the next look, never answered from the old copy
         with connection() as conn:
             # scoped: every paired device, for token lookups (the token decides the user)
             rows = conn.execute("SELECT * FROM devices WHERE token_id IS NOT NULL").fetchall()
-        _by_token = {r["token_id"]: _device(r) for r in rows}
-    return _by_token.get(token_id)
+        found = _by_token = {r["token_id"]: _device(r) for r in rows}
+    return found.get(token_id)
 
 
 def touch(device: Device) -> None:
@@ -315,11 +317,13 @@ def update(device: Device, *, name: Optional[str] = None, room: Optional[str] = 
 
 
 def remove(device: Device) -> None:
-    """Delete a device and its token: the next request made with it is refused."""
+    """Delete a device and its token: the next request made with it is refused, its pushes end, and what was pushed
+    to it can no longer be answered without signing in (:func:`core.users.end_push_answers`)."""
     with connection() as conn:
         conn.execute("DELETE FROM devices WHERE id = ? AND user_id = ?", (device.id, device.user_id))
         if device.token_id:
             conn.execute("DELETE FROM user_tokens WHERE id = ? AND user_id = ?", (device.token_id, device.user_id))
+        users.end_push_answers(conn, device.user_id)
         conn.commit()
     _touched.pop(device.id, None)
     _changed()
@@ -329,7 +333,8 @@ def remove(device: Device) -> None:
 # --- Tokens of no device ----------------------------------------------------------------
 
 _UNPAIRED = ("SELECT t.id, t.user_id, t.label, t.created_at, t.last_used_at FROM user_tokens t "
-             "WHERE NOT EXISTS (SELECT 1 FROM devices d WHERE d.token_id = t.id AND d.user_id = t.user_id)")
+             "WHERE NOT EXISTS (SELECT 1 FROM devices d WHERE d.token_id = t.id AND d.user_id = t.user_id) "
+             "AND NOT EXISTS (SELECT 1 FROM connected_apps a WHERE a.token_id = t.id)")
 
 
 def _token(row: sqlite3.Row) -> users.Token:
@@ -338,7 +343,7 @@ def _token(row: sqlite3.Row) -> users.Token:
 
 
 def unpaired_tokens(user_id: Optional[str]) -> List[users.Token]:
-    """The stored tokens that belong to no device (issued by hand with
+    """The stored tokens that belong to no device and no connected app (issued by hand with
     ``bin/dana users tokens issue``: a script, or an app set up before
     pairing), most recently used first: ``user_id``'s, or everyone's for
     None (only for ``manage_users``). Never the token or its hash."""
@@ -354,7 +359,8 @@ def unpaired_tokens(user_id: Optional[str]) -> List[users.Token]:
 
 def unpaired_token(token_id: str) -> Optional[users.Token]:
     """A stored token of no device by id, whoever's (callers check whose it
-    is); None for an unknown id or a device's token (revoked with its device)."""
+    is); None for an unknown id, a device's token (revoked with its device)
+    or a connected app's (it goes with the app, core/connector/)."""
     with connection() as conn:
         # scoped: by id; every caller checks the owner (devices_api.py)
         row = conn.execute(_UNPAIRED + " AND t.id = ?", (token_id,)).fetchone()

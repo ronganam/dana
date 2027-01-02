@@ -64,7 +64,7 @@ import core.server as server
 from core import sessions_api
 from addons.tasks import api as tasks_api
 from core import (actions_api, briefing, briefing_api, checks, clock, composers, context_chats, now as now_mod, now_api,
-                  notify as notify_mod, search, usage, user_rows, wake, wake_window)
+                  notify as notify_mod, search, shade, usage, user_rows, wake, wake_window)
 from core.auth import setup_auth
 from core.db import get_db_connection
 from core.session import get_session_state
@@ -135,7 +135,8 @@ from core import zones  # noqa: E402
 zones.create(ADMIN, "Home", 32.08, 34.78, is_home=True)
 zones.create(BOB, "Home", 40.71, -74.01, is_home=True)
 task_groups.ensure_default_groups_for_everyone()
-shopping_lists.ensure_lists_for_everyone()
+for _uid in store.users_with("shopping"):
+    shopping_lists.ensure_list(users.get(_uid))
 TOKENS = {u.id: users.issue_token(u.id, "test")[0] for u in (ADMIN, BOB, CARL, EVE)}
 NAMES = {ADMIN.id: "admin", BOB.id: "bob", CARL.id: "carl", EVE.id: "eve"}
 
@@ -779,6 +780,33 @@ async def test_loops() -> None:
           await briefing.fallback_once(clock.now().replace(hour=8, minute=0)) == {})
 
 
+async def test_loops_go_on() -> None:
+    """One failed read of the users (a passing disk error) does not end a loop until the next restart."""
+    calls: Dict[str, int] = {}
+
+    def failing(name: str):
+        async def once(*a: Any) -> Any:
+            calls[name] = calls.get(name, 0) + 1
+            if calls[name] == 1:
+                raise sqlite3.OperationalError("unable to open database file")
+        return once
+
+    real_sleep = asyncio.sleep
+    with patch.object(wake, "poll_once", failing("wake")), patch.object(briefing, "fallback_once", failing("fallback")), \
+            patch.object(briefing, "meetings_once", failing("meetings")), patch.object(shade, "tick", failing("shade")), \
+            patch.object(shade, "TICK_SECONDS", 2), \
+            patch.object(asyncio, "sleep", lambda s: real_sleep(0.001)):
+        tasks = [asyncio.create_task(c) for c in (wake.wake_watch_loop(), briefing.fallback_loop(),
+                                                  briefing.meeting_cards_loop(), shade.run_loop())]
+        await real_sleep(0.3)
+        ended = [t for t in tasks if t.done()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    check("loops: a pass that fails is followed by the next one", not ended and set(calls) == {"wake", "fallback", "meetings", "shade"}
+          and min(calls.values()) > 1, (calls, ended))
+
+
 def test_background_wiring() -> None:
     src = inspect.getsource(server)
     check("server: no interim owner for the background loops",
@@ -803,6 +831,7 @@ async def main() -> None:
         await test_search(client)
     await test_meetings()
     await test_loops()
+    await test_loops_go_on()
     test_background_wiring()
 
 

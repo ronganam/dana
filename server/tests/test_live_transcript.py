@@ -172,6 +172,17 @@ async def test_socket(client):
             check("socket: a live model that never finishes: its last words, after a short wait", started.words[-1] == "open the", started.words)
             await asyncio.sleep(1.4)
         check("live: no session is left behind", not live_transcript._running, live_transcript._running)
+
+        GEMINI.mode, whole.side_effect, whole.return_value, before = "ok", None, "open the gate", len(started.words)
+        token, stored = users.issue_token(ROBIN.id, "lost phone")
+        ws = await client.ws_connect("/api/assistant/voice_stream?session_id=s_live",
+                                     headers={"Authorization": f"Bearer {token}"})
+        await ws.send_bytes(CHUNK)
+        users.revoke_token(stored.id)
+        await ws.send_str('{"event": "stop", "sample_rate": 16000}')
+        msg = await asyncio.wait_for(ws.receive(), 10)
+        check("socket: a phone removed meanwhile says nothing more: the socket closes and nothing runs",
+              msg.type.name in ("CLOSE", "CLOSED", "CLOSING") and len(started.words) == before, (msg, started.words))
     GEMINI.mode = "ok"
     rows = [r for r in usage._buffer if r["model"] == "gemini-transcribe-live-1"]
     check("usage: the live model's calls are counted and priced", rows and rows[0]["kind"] == "transcribe" and rows[0]["user_id"] == ROBIN.id

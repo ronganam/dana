@@ -5,6 +5,8 @@ import android.content.Context
 import android.util.Log
 import io.github.ronganam.dana.data.notifications.DanaNotificationListener
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -28,6 +30,9 @@ object NotificationActionReceiver {
         val req = try {
             api.notifications.request(rid)
         } catch (e: Exception) {
+            // Nothing was pressed. Only a run that was cancelled gets the event again; after any other failure it is passed over.
+            synchronized(seen) { seen.remove(rid) }
+            currentCoroutineContext().ensureActive()
             Log.w(TAG, "Couldn't fetch request $rid", e)
             return
         }
@@ -45,6 +50,7 @@ object NotificationActionReceiver {
         try {
             api.notifications.finishRequest(rid, error == null, error)
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Log.w(TAG, "Couldn't report request $rid", e)
         }
     }

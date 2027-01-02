@@ -49,7 +49,10 @@ def _read() -> FrozenSet[str]:
     try:
         with connection() as conn:  # read on every request: closed at once (core.db.connection)
             return frozenset(r["addon"] for r in conn.execute("SELECT addon FROM addon_state WHERE disabled = 1"))
-    except sqlite3.OperationalError as e:  # a database that is not migrated yet: nothing is disabled
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e):
+            raise  # not "nothing is disabled"
+        # A database that is not migrated yet: nothing is disabled.
         logger.debug(f"addon_state not readable: {e}")
         return frozenset()
 
@@ -71,6 +74,7 @@ def _current() -> Tuple[FrozenSet[str], FrozenSet[str]]:
     global _cache
     c = _cache
     if _watch.changed() or c is None or c[0] != version():
+        _cache = None  # a read that fails is tried again at the next look, never answered from the old copy
         explicit = _read()
         c = _cache = (version(), explicit, _with_dependents(explicit))
     return c[1], c[2]
@@ -95,6 +99,13 @@ def disabled_by_admin() -> FrozenSet[str]:
 def is_enabled(name: str) -> bool:
     """Addon ``name`` is not disabled on this server."""
     return name not in _current()[1]
+
+
+def enabled_at(name: str) -> float:
+    """When an admin last enabled addon ``name`` again (a Unix time; 0: never disabled, or disabled now)."""
+    with connection() as conn:
+        row = conn.execute("SELECT changed_at FROM addon_state WHERE addon = ? AND disabled = 0", (name,)).fetchone()
+    return datetime.datetime.fromisoformat(row["changed_at"]).timestamp() if row is not None else 0.0
 
 
 def set_disabled(name: str, value: bool, *, by: Optional[User] = None) -> None:

@@ -28,6 +28,7 @@ fun <T> KSerializer<T>.decodeOrNull(text: String): T? = runCatching { WearJson.d
  * The phone's settings for the watch, as the [WearPaths.CONFIG] data item.
  * [serverUrl] is the server the phone is paired with ("" when it isn't); the
  * watch pairs itself with it ([WearPaths.PAIR_WATCH]), so no token travels here.
+ * The calendar and the due tasks are empty: the watch reads its day elsewhere.
  */
 data class WearConfig(
     val serverUrl: String,

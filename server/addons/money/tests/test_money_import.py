@@ -12,7 +12,9 @@ an empty file, a CSV without dates or amounts, an investment statement, a
 file over the limit); importing into a new manual account (its balance from
 the file) and into a synced account; re-importing the same file adds nothing,
 an overlapping one only what is new, two equal rows on one day stay two, a
-row the provider already brought is not added again; the user's merchant rule
+row the provider already brought is not added again, nor one the provider
+brings after the file (it keeps its id); an older statement leaves the
+balance; the user's merchant rule
 applied and the new rows handed to classification; two users with ``money``
 isolated both ways (another user's account → 404) and one without
 (403 ``not_connected``).
@@ -53,7 +55,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
 from core.auth import setup_auth  # noqa: E402
 from core.addons import store as connections  # noqa: E402
-from addons.money import api as money_api, classify, imports, store  # noqa: E402
+from addons.money import api as money_api, classify, imports, ingest, store  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -246,7 +248,7 @@ def test_values() -> None:
           and imports.date_order(["11/03/2026", "11/14/2026"]) == "mdy"
           and imports.date_order(["2026.11.03"]) == "ymd" and imports.date_order(["01/02/2026"], "mdy") == "mdy")
     check("fingerprint: punctuation and branch numbers ignored",
-          imports.fingerprint("2026-11-03", -4250, "Corner Grocery #12") == imports.fingerprint("2026-11-03", -4250, "corner grocery"))
+          ingest.fingerprint("2026-11-03", -4250, "Corner Grocery #12") == ingest.fingerprint("2026-11-03", -4250, "corner grocery"))
 
 
 def test_formats() -> None:
@@ -320,6 +322,86 @@ def refused(data: bytes, words: str) -> bool:
     except imports.BadFile as e:
         return words in str(e)
     return False
+
+
+def test_balances() -> None:
+    comma = imports.parse(OFX_SGML.replace(b"<BALAMT>1500.00", b"<BALAMT>1234,56"))
+    check("ofx: a ledger balance with a decimal comma", comma.balance == 123456, comma.balance)
+
+    def at(day: int, amount: int, balance: Optional[int]) -> imports.Row:
+        return imports.Row(datetime.date(2026, 11, day), amount, "Shop", "", balance)
+
+    rows = [at(3, -1000, 99000), at(5, -2000, 97000), at(5, -3000, 94000), at(5, 500, 94500)]
+    one_day = [at(5, -2000, 97000), at(5, -3000, 94000)]
+    check("running balance: the last transaction's, oldest first, newest first and within one day",
+          [imports.last_balance(r) for r in (rows, rows[::-1], one_day, one_day[::-1])]
+          == [94500, 94500, 94000, 94000])
+
+
+def test_import_then_sync() -> None:
+    """A statement imported ahead of the sync: the provider's rows take the file's, nothing twice."""
+    bank = synced_account(ROBIN, moneyfakes.BANK, "bank", "12-345-678902")
+    with patch.object(imports.after_sync, "run", new=_nothing):
+        asyncio.run(imports.run(ROBIN, CSV_US, account_id=bank))
+    before = {r["id"]: r for r in rows_of(ROBIN, bank)}
+    with store.db() as conn:
+        source = dict(conn.execute("SELECT s.* FROM money_sources s JOIN money_accounts a ON a.source_id = s.id "
+                                   "WHERE a.id = ?", (bank,)).fetchone())
+        conn.execute("UPDATE money_transactions SET note = 'kept' WHERE account_id = ?", (bank,))
+
+    def line(date: str, amount: float, description: str) -> Dict[str, Any]:
+        return {"type": "normal", "date": date, "processedDate": date, "originalAmount": amount,
+                "originalCurrency": "ILS", "chargedAmount": amount, "description": description, "status": "completed",
+                "memo": ""}
+
+    txns = [line("2026-11-03", -42.5, "Corner Grocery"), line("2026-11-04", 2500, "Payroll Example Co"),
+            line("2026-11-05", -3.75, "COFFEE SPOT"), line("2026-11-05", -3.75, "COFFEE SPOT"),
+            line("2026-11-05", -3.75, "COFFEE SPOT"), line("2026-11-14", -18.2, "Corner Grocery")]
+    out = ingest.apply(ROBIN, source, [{"accountNumber": "12-345-678902", "balance": 4431.8, "txns": txns}])
+    after = {r["id"]: r for r in rows_of(ROBIN, bank)}
+    check("import, then a sync of the same days: each row once, the ids and notes kept, the provider's keys",
+          len(before) == 5 and len(after) == 6 and set(before) < set(after) and len(out["new"]) == 1
+          and set(out["changed"]) == set(before) and all(after[i]["note"] == "kept" for i in before)
+          and all(r["ext_key"].startswith("sb:") for r in after.values()), (out, after))
+    with store.db() as conn:
+        conn.execute("DELETE FROM money_sources WHERE id = ?", (source["id"],))
+        conn.execute("DELETE FROM money_accounts WHERE id = ?", (bank,))
+
+
+def test_import_over_a_pending_foreign_charge() -> None:
+    """Pending at 10 dollars, imported from a file at 37.00, then settled at 37.00: one charge."""
+    card = synced_account(ROBIN, moneyfakes.CARD, "card", "8801")
+    with store.db() as conn:
+        source = dict(conn.execute("SELECT s.* FROM money_sources s JOIN money_accounts a ON a.source_id = s.id "
+                                   "WHERE a.id = ?", (card,)).fetchone())
+
+    def pull(status: str, amount: float, identifier: Any) -> Dict[str, List[str]]:
+        return ingest.apply(ROBIN, source, [{"accountNumber": "8801", "balance": -1.0, "txns": [
+            {"type": "normal", "identifier": identifier, "date": "2026-11-05", "processedDate": "2026-11-05",
+             "originalAmount": -10, "originalCurrency": "GBP", "chargedAmount": amount, "description": "Music Example",
+             "status": status, "memo": ""}]}])
+
+    pull("pending", -10, None)
+    with store.db() as conn:
+        conn.execute("UPDATE money_transactions SET note = 'asked Gal' WHERE account_id = ?", (card,))
+    with patch.object(imports.after_sync, "run", new=_nothing):
+        asyncio.run(imports.run(ROBIN, b"Date,Description,Amount\n11/05/2026,Music Example,-37.00\n11/20/2026,Tea,-2.00\n",
+                                account_id=card))
+    with store.db() as conn:
+        conn.execute("UPDATE money_transactions SET note = 'for work', one_off = 1 WHERE account_id = ? AND amount = -3700",
+                     (card,))
+    pull("completed", -37, "901")
+    got = [(r["description"], r["amount"], r["ext_key"], r["note"], r["one_off"]) for r in rows_of(ROBIN, card)
+           if r["description"] != "Tea"]
+    check("a pending foreign charge a file brought too is one charge once it settles, with both notes",
+          got == [("Music Example", -3700, "sc:901:0", "asked Gal · for work", 1)], got)
+    with store.db() as conn:
+        conn.execute("DELETE FROM money_sources WHERE id = ?", (source["id"],))
+        conn.execute("DELETE FROM money_accounts WHERE id = ?", (card,))
+
+
+async def _nothing(*args: Any) -> None:
+    pass
 
 
 def test_refused() -> None:
@@ -452,6 +534,11 @@ async def test_api(client: TestClient, classified: List[str]) -> None:
           == ["file:EX1001", "file:EX1002", "file:EX1003"])
     status, body = await call(client, "POST", "/api/money/import", ROBIN, form(OFX_SGML, account=manual))
     check("re-import of an OFX file adds nothing", (body["added"], body["duplicates"]) == (0, 3), body)
+    older = OFX_SGML.replace(b"202611", b"202609").replace(b"EX10", b"EX09").replace(b"1500.00", b"7000.00")
+    status, body = await call(client, "POST", "/api/money/import", ROBIN, form(older, account=manual))
+    with store.db() as conn:
+        kept = conn.execute("SELECT balance FROM money_accounts WHERE id = ?", (manual,)).fetchone()["balance"]
+    check("an older statement adds its rows and leaves the balance", body["added"] == 3 and kept == 150000, (body, kept))
     status, body = await call(client, "POST", "/api/money/import", ROBIN, form(QIF_CARD, new_label="Travel card"))
     check("a new card account from a QIF card section", status == 200 and body["account"]["kind"] == "card"
           and body["added"] == 1, body)
@@ -518,6 +605,7 @@ async def test_api(client: TestClient, classified: List[str]) -> None:
 async def main() -> None:
     test_values()
     test_formats()
+    test_balances()
     test_refused()
     classified: List[str] = []
 
@@ -533,6 +621,8 @@ async def main() -> None:
             await test_api(client, classified)
 
 
+test_import_then_sync()
+test_import_over_a_pending_foreign_charge()
 asyncio.run(main())
 
 passed = sum(1 for _, ok in results if ok)

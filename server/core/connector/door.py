@@ -72,7 +72,7 @@ from aiohttp import web
 from aiohttp.http import HttpVersion11
 from aiohttp.web_protocol import RequestHandler
 
-from core import ratelimit, users
+from core import lifecycle, ratelimit, users
 from core.auth import UNAUTHORIZED
 from core.db import ChangeWatch
 from core.connector import api, apps, network, notices, state
@@ -381,6 +381,7 @@ class Keys:
             return self._by_hash
         self._looked = now
         if self._watch.changed() or generation != self._generation:
+            self._generation = None  # a read that fails is tried again at the next look
             self._by_hash, self._generation = apps.cloud_keys(), generation
         return self._by_hash
 
@@ -529,7 +530,7 @@ def server(cfg: network.Config) -> web.Server:
 
 def runner(cfg: network.Config) -> web.ServerRunner:
     """A runner for the connector listener (``await runner.setup()``, then a site on it)."""
-    return web.ServerRunner(server(cfg))
+    return web.ServerRunner(server(cfg), shutdown_timeout=lifecycle.SHUTDOWN_SECONDS)
 
 
 def tls_context(cfg: network.Config) -> Optional[ssl.SSLContext]:

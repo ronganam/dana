@@ -38,6 +38,7 @@
   and the ``screen_sessions`` provider (addons/phone/signals.py);
 - ``core.zones.changed``: the ``zones_changed`` event to the user's phone,
   when one is registered for push (it registers its geofences again);
+- what goes with a person removed from Dana: their recordings;
 - the ``file`` provider: a call recording (``call:<id>``) for a send-file tool.
 """
 
@@ -45,6 +46,7 @@ import asyncio
 import datetime
 import logging
 import os
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import cards, clock, devices, live, shade, users
@@ -74,6 +76,12 @@ CALLS_DAYS = float(os.getenv("CHECK_CALLS_DAYS", "7"))
 
 
 # --- Background jobs & push channel ---------------------------------------------------------
+
+@addon.removing_user
+def recordings_of_user(user: User) -> List[Path]:
+    """The recordings of the calls of someone removed from Dana."""
+    return calls_store.files_of(user)
+
 
 @addon.job(at_start=True)
 async def resume_unfinished(user: User) -> None:

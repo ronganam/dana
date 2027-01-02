@@ -7,7 +7,6 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -15,7 +14,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 /** Latest published version of one artifact ("phone" or "wear") as reported by the server. */
 data class AppVersionInfo(
@@ -214,12 +212,4 @@ object UpdateManager {
         return installApk(context, copy)
     }
 
-    /** Delete all previously downloaded APKs (safe to call any time). */
-    fun clearDownloadedUpdates(context: Context) {
-        try {
-            File(context.cacheDir, "updates").listFiles()?.forEach { it.delete() }
-        } catch (e: Exception) {
-            Log.w(TAG, "Couldn't clear downloaded updates", e)
-        }
-    }
 }

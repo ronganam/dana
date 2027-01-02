@@ -420,8 +420,11 @@ async def test_offers(client: TestClient) -> None:
     daily = {"title": "News summary", "kind": "reminder", "triggers": [
         {"id": "t", "kind": "time", "at": S.fmt(now().replace(hour=8, minute=0) + dt.timedelta(days=1)), "every": "daily"}],
         "on_match": [{"type": "agent", "instructions": "Send me the news summary in three short bullets"}]}
-    COMPILE_REPLIES[:] = [json.dumps(daily)]
-    res = await hooks.offer_act(BOB, o["id"], "accept", {}, now())
+    COMPILE_REPLIES[:] = [json.dumps(daily), json.dumps(daily)]
+    res, again = await asyncio.gather(*(hooks.offer_act(BOB, o["id"], "accept", {}, now()) for _ in range(2)))
+    check("accept: two taps at once make one watch", again["ok"] and len(store.list_for(BOB)) == 1 and len(COMPILE_REPLIES) == 1,
+          [w["title"] for w in store.list_for(BOB)])
+    COMPILE_REPLIES.clear()
     o = offers.get(BOB, o["id"])
     w = store.get(BOB, o["watch_id"] or "")
     check("accept: the repeating watch is made and the offer remembers it", res["ok"] and o["status"] == "accepted"

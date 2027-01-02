@@ -1,10 +1,11 @@
 """Creating, changing and describing a user's watches — what the tools and
 the HTTP routes share (docs/watches.md)."""
 
+import copy
 import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core import authorship, clock, speak, undo
+from core import authorship, clock, notify, speak, undo
 from core.addons import Follow, may_see, registry
 from core.connector import apps as connector_apps, scope as connector_scope
 from core.users import User
@@ -146,7 +147,7 @@ def fire_json(f: Mapping[str, Any]) -> Dict[str, Any]:
             "event": f["event"], "actions": [{"type": a.get("type"), "status": a.get("status"),
                                               "detail": a.get("detail", ""), "run_id": a.get("run_id"),
                                               "session_id": a.get("session_id")}
-                                             for a in f["actions"]]}
+                                             for a in f["actions"] if a.get("status") not in (store.WAITING, store.STARTED)]}
 
 
 def trace_json(t: Mapping[str, Any]) -> Dict[str, Any]:
@@ -300,10 +301,12 @@ async def resume(user: User, row: Mapping[str, Any]) -> Dict[str, Any]:
     """Turn a paused (or ended) watch on again (:func:`set_status`), once what it follows was looked at.
 
     Raises:
-        Invalid: as :func:`set_status`; what it follows (a page) can not be followed.
+        Invalid: as :func:`set_status`; its time is over; what it follows (a page) can not be followed.
     """
     _may_resume(user, row)
     sp = dict(row["spec"])
+    if over(row):
+        raise Invalid([f"Its time is over (until {sp.get('window_end')}). Change until when, and it goes on."])
     if row["status"] != store.ACTIVE:
         await start(user, sp)
     return set_status(user, {**row, "spec": sp}, store.ACTIVE)
@@ -318,6 +321,36 @@ def stop(user: User, event_type: str, field: str, value: str, why: str) -> List[
             out.append(store.update(user, row["id"], status=store.PAUSED, spec={**row["spec"], S.PAUSED_WHY: why})
                        or row)
     return out
+
+
+def over(row: Mapping[str, Any]) -> bool:
+    """Whether the watch's window has ended: turned on, it would only end again."""
+    end = S.window(row["spec"])[1]
+    return end is not None and end <= clock.now()
+
+
+async def zone_renamed(user: User, old: str, new: str) -> int:
+    """``user`` renamed a zone: their watches that wait for it by name follow. Returns how many changed. A watch
+    knows a zone by its name alone, so one that did something without asking asks again, and the user is told."""
+    n = 0
+    asks: List[str] = []
+    for row in store.list_for(user):
+        sp = copy.deepcopy(row["spec"])
+        for c in (c for t in sp.get("triggers") or [] if t.get("event_type") == "core.signal.location"
+                  for c in t.get("where") or [] if c.get("field") in ("zone", "target")):
+            c["value"] = "|".join(new if S.norm(v) == S.norm(old) else v for v in str(c.get("value") or "").split("|"))
+        if sp != row["spec"]:
+            if row["status"] in (store.ACTIVE, store.PAUSED) and any(x["on"] for x in standing.payload(user, row)):
+                asks.append(f"“{row['title']}”")
+            store.update(user, row["id"], spec=sp)
+            n += 1
+    if asks:
+        text = (f"You renamed “{old}” to “{new}”. {', '.join(asks)} now {'asks' if len(asks) == 1 else 'ask'} you again "
+                "before doing what you had allowed without asking.")
+        await notify.send(user, notify.Message(f"👀 {text}", kind="notify", data={
+            "title": "A watch asks you again", "text": text, "tag": "watch-asks-again", "channel": "updates"},
+            about="watches.asks_again", label="A watch asks you again", lane="need"))
+    return n
 
 
 def _may_resume(user: User, row: Mapping[str, Any]) -> None:

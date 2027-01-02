@@ -67,12 +67,14 @@ SettingsRule = Callable[[User, Mapping[str, Any], Mapping[str, Any], Mapping[str
 # The Approve card of one call of a tool: (the user, the call's arguments) → a
 # core.addons.hooks.Approval (typed Any here).
 DescribeRule = Callable[[User, Dict[str, Any]], Any]
+# f(user, args) -> args with a loose target made exact, sync or async (``@addon.tool(pin=)``).
+PinRule = Callable[[User, Dict[str, Any]], Any]
 DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # Composer hooks: their functions are plain (not async): composers call them in
 # a worker thread, next to their own database reads. ``FLEX_HOOKS`` accept either
 # sync or async functions (e.g. ``briefing`` sections that fetch weather, or ``provide``).
 SYNC_HOOKS = ("now_cards", "day_items", "day_past", "glance", "search", "selfcheck", "context", "context_card",
-              "context_block", "demo")
+              "context_block", "demo", "removing_user", "user_leaves")
 FLEX_HOOKS = ("briefing", "news", "provide", "widget", "screen")
 # Hooks declared for a key (a card prefix, a section key, a check key, an item
 # type, a context kind): one addon per key and kind across every addon (the
@@ -247,6 +249,8 @@ class Tool:
     standing: StandingRule = False
     # Offered when Dana looks something up on her own (core/find_out.py); None: as its flags say (looks_up).
     lookup: Optional[bool] = None
+    # Makes a loose target exact before Dana's own approval card is made (registry.pin).
+    pin: Optional[PinRule] = None
 
     @property
     def looks_up(self) -> bool:
@@ -652,7 +656,8 @@ class Addon:
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
              connector: Optional[Connector] = None, wary: ConfirmRule = False, calm: ConfirmRule = False,
              realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None,
-             standing: StandingRule = False, lookup: Optional[bool] = None) -> Callable[[F], F]:
+             standing: StandingRule = False, lookup: Optional[bool] = None,
+             pin: Optional[PinRule] = None) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -735,6 +740,10 @@ class Addon:
             lookup: Dana may call the tool on her own while she finds out what an answer needs (core/find_out.py).
                 None (the default): when it only reads by its other flags. False: it reads, but starts work, costs a
                 model call, or has nothing an answer could need. True is refused on a tool that changes or acts.
+            pin: For a tool that asks and takes a target by name: ``f(user, args) -> args``, sync or async, with the
+                one target the name means (a chat's id), run when a call in Dana's own chat is about to ask. The card
+                shows, and the approved call runs with, what it returns. ``ValueError`` (several, or none): no card;
+                its sentence is the call's result. A connected app's call has ``Connector(pin=)``.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
@@ -762,7 +771,8 @@ class Addon:
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
                               shortcut_describe=shortcut_describe, connector=connector, wary=wary, calm=calm,
                               realtime=None if realtime is None else bool(realtime),
-                              stores=dict(stores) if stores is not None else None, standing=standing, lookup=lookup)
+                              stores=dict(stores) if stores is not None else None, standing=standing, lookup=lookup,
+                              pin=pin)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")
@@ -836,7 +846,8 @@ class Addon:
         ``minutes(5)``; a restart waits out what is left of it), ``daily``
         ("HH:MM", local time; once a day, also on the day the server starts after
         that time, never twice on one day across restarts) or ``at_start`` (once,
-        when the server starts). ``delay``: seconds after the start before its
+        when the server starts, or once the addon is enabled when it was
+        disabled then). ``delay``: seconds after the start before its
         first pass. ``timeout``: seconds one user's run may take before it is
         cancelled. Each pass writes a heartbeat (:func:`core.addons.scheduler.last_run`)."""
         if sum(bool(x) for x in (every, daily, at_start)) != 1:
@@ -981,6 +992,20 @@ class Addon:
         if name not in {k.name for k in self.says}:
             raise ValueError(f"{self.name}: @addon.still_true({name!r}): says= declares no such kind")
         return self._hook("still_true", name)
+
+    def removing_user(self, func: F) -> F:
+        """``def f(user) -> Iterable[Path]``: the files and folders this addon keeps for ``user`` in the data
+        directory (a folder's name must hold their id), deleted once their rows are gone when they are removed from
+        Dana. Only what is theirs alone, never a file someone else still uses. A question: it changes nothing, since
+        it is also asked only to say what a removal would delete. Asked of every addon, also one turned off."""
+        return self._hook("removing_user")(func)
+
+    def user_leaves(self, func: F) -> F:
+        """``def f(user, conn) -> None``: ``user`` is being removed from Dana. On ``conn``, the transaction that
+        removes them (no commit, no other connection), clear what points at theirs from others' rows; their own go by
+        themselves (``ON DELETE CASCADE``), their files with ``@addon.removing_user``. Told to every addon, also one
+        turned off."""
+        return self._hook("user_leaves")(func)
 
     def now_action(self, prefix: str) -> Callable[[F], F]:
         """``async def f(user, ref, action, args, now) -> dict``: acting on this

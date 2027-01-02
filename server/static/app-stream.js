@@ -168,9 +168,22 @@ function stepBubble(ctx, iteration) {
     return msg;
 }
 
-function addSelectionCard(ctx, payload) {
+/** The request that answers a prompt (POST /api/assistant/approve). `callId`: the prompt the card showed (its
+ *  tool_call_id), so an old card never answers the one that waits now; the server refuses it (409). */
+function answerRequest(sessionId, action, callId, more) {
+    return {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            session_id: sessionId, device: "web", action, ...(callId ? { tool_call_id: callId } : {}), ...(more || {})
+        })
+    };
+}
+
+function addSelectionCard(ctx, payload, callId) {
     const existing = chatMessages.find(m => m.role === "selection" && !m.resolved);
     if (existing) {
+        existing.callId = callId || "";
         existing.prompt = payload.prompt || "Please select an option:";
         existing.options = payload.options || [];
         existing.multiple = !!payload.multiple;
@@ -179,6 +192,7 @@ function addSelectionCard(ctx, payload) {
     const card = {
         id: uid("sel"),
         role: "selection",
+        callId: callId || "",
         prompt: payload.prompt || "Please select an option:",
         options: payload.options || [],
         multiple: !!payload.multiple,
@@ -189,15 +203,17 @@ function addSelectionCard(ctx, payload) {
     return card;
 }
 
-function addIterationCard(ctx, summary) {
+function addIterationCard(ctx, summary, callId) {
     const existing = chatMessages.find(m => m.role === "iteration" && !m.resolved);
     if (existing) {
+        existing.callId = callId || "";
         existing.summary = summary || existing.summary;
         return existing;
     }
     const card = {
         id: uid("iter"),
         role: "iteration",
+        callId: callId || "",
         summary: summary || "",
         resolved: false,
         timestamp: new Date().toISOString()
@@ -382,13 +398,13 @@ function applyAssistantEvent(ctx, ev) {
                 chatMessages = chatMessages.filter(m => m.id !== cardId);
                 ctx.toolCardIds.delete(ev.id);
             }
-            addSelectionCard(ctx, ev);
+            addSelectionCard(ctx, ev, ev.id);
             break;
 
         case "iterations_exceeded":
             ctx.sawIteration = true;
             endThinking(ctx);
-            addIterationCard(ctx, ev.summary || "");
+            addIterationCard(ctx, ev.summary || "", ev.id);
             break;
 
         case "cancelled":
@@ -464,12 +480,12 @@ function applyAssistantState(ctx, state) {
 
     if (state.selection_request && !ctx.sawSelection) {
         ctx.sawSelection = true;
-        addSelectionCard(ctx, state.selection_request);
+        addSelectionCard(ctx, state.selection_request, state.pending_approval?.tool_call_id);
     }
 
     if (state.status === "iterations_exceeded" && !ctx.sawIteration) {
         ctx.sawIteration = true;
-        addIterationCard(ctx, state.extend_summary || "");
+        addIterationCard(ctx, state.extend_summary || "", state.pending_approval?.tool_call_id);
     }
 }
 
@@ -553,8 +569,11 @@ async function runAssistantStream(url, init, ctx) {
                     try { body = JSON.parse(errText) || {}; } catch (e) {}
                     endThinking(ctx);
                     if (res.status === 409 && body.active_run) {
-                        // The session is still busy with an earlier run: follow it.
-                        pushAssistantText("Still working on your previous request — following it…", { isNote: true });
+                        // The session is still busy with another run: follow it. A new message was not accepted:
+                        // ctx.onBusy takes it back and says what to do.
+                        const notSent = ctx.onBusy?.();
+                        pushAssistantText(notSent ? "Not sent: Dana is still working on something else. " + notSent
+                            : "Still working on your previous request — following it…", { isNote: true });
                         scheduleRender();
                         request = { url: attachUrl(sessionAtStart, body.active_run.run_id, 0), init: {} };
                         continue;

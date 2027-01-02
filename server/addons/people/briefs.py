@@ -23,9 +23,8 @@ from core import authorship, budget, clock, llm, user_locale, user_profile, user
 from core.db import connection
 from core.text import untrusted
 from core.users import User
-from core.addons import store as connections
 from addons.people import activity, linking, person_tasks, proposals, store
-from addons.people.values import (ADDON, BRIEF_BATCH, BRIEF_INTERVAL, BRIEF_MESSAGE_BURST, BRIEF_MIN_AGE_HOURS,
+from addons.people.values import (BRIEF_BATCH, BRIEF_INTERVAL, BRIEF_MESSAGE_BURST, BRIEF_MIN_AGE_HOURS,
                                   BRIEF_STYLE, loads, now_iso, parse_time)
 
 logger = logging.getLogger(__name__)
@@ -217,20 +216,3 @@ def after_call(user: User, call_id: str) -> None:
             proposals.refresh(user, [pid])
     except Exception as e:
         logger.warning(f"People after_call {call_id} failed: {e}")
-
-
-async def run_briefs() -> Dict[str, int]:
-    """One pass of the loop: every user with ``people``, each as that user, one
-    after another. Returns user id → briefs written (a user whose pass broke is left out)."""
-    out: Dict[str, int] = {}
-    for uid in connections.users_with(ADDON):
-        user = users.get(uid)
-        if user is None:
-            continue
-        try:
-            out[uid] = await refresh_briefs(user)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception(f"People briefs for user {uid} failed")
-    return out

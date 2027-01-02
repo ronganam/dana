@@ -268,8 +268,6 @@ class ChatController(
 
     private fun assistantLine(text: String) = appendMessage(ChatTranscript.ASSISTANT, text, false)
 
-    fun toggleToolCallCollapse(messageId: String) = transcript.toggleCollapse(messageId)
-
     // --- Sessions ---
 
     fun fetchSessions() {
@@ -637,7 +635,7 @@ class ChatController(
 
     /**
      * The server refused an answer to a connected app's request (`read_first`, `card_only`,
-     * `not_offered`): nothing ran, Dana says the server's sentence, and the session is read again
+     * `not_offered`), or to a prompt that no longer waits (`answered`): nothing ran, Dana says the server's sentence, and the session is read again
      * so what still waits shows again.
      */
     private fun refuseAnswer(e: AnswerRefusedException) {
@@ -923,21 +921,24 @@ class ChatController(
      * Yes on the approval card: [read] is the card's proof it was shown whole (only the card makes
      * one: [ApprovalReading.Read]); it goes with the approve as `"read": true`, which the server
      * needs for a connected app's request (server docs/connector.md, "Approve only on the card").
+     * [callId]: the call the tapped card shows.
      */
-    fun approveAction(read: ApprovalReading.Read) = answerApproval(read)
+    fun approveAction(read: ApprovalReading.Read, callId: String) = answerApproval(read, callId)
 
-    /** No on the approval card (or said aloud): it always works. */
-    fun denyAction() = answerApproval(null)
+    /** No on the approval card of [callId]. */
+    fun denyAction(callId: String) = answerApproval(null, callId)
 
-    private fun answerApproval(read: ApprovalReading.Read?) {
+    private fun answerApproval(read: ApprovalReading.Read?, callId: String) {
         val approved = read != null
         val pending = prompts.currentApproval() ?: return
         if (!ensureCanReachServer(if (approved) R.string.chat_couldnt_approve else R.string.chat_couldnt_deny)) return
+        // The card of a call that no longer waits: nothing is answered, the chat is read again.
+        if (callId.isNotEmpty() && pending.toolCallId.isNotEmpty() && callId != pending.toolCallId) return resyncIfIdle()
         prompts.answerApproval(approved)
         streamAction(
             texts.get(if (approved) R.string.chat_executing else R.string.chat_cancelling),
             if (approved) "approve" else "deny",
-            toolCallId = pending.toolCallId.ifEmpty { null },
+            toolCallId = pending.toolCallId,
             read = read
         )
     }
@@ -965,28 +966,29 @@ class ChatController(
     private fun answerSelection(indices: List<Int>, picked: ApprovalReading.Picked?) {
         if (!prompts.hasSelection()) return
         if (!ensureCanReachServer(R.string.chat_selection_not_sent)) return
-        prompts.takeSelection()
-        streamAction(texts.get(if (indices.isEmpty()) R.string.chat_cancelling else R.string.chat_submitting_selection), "select", selection = indices, read = picked)
+        val open = prompts.takeSelection()
+        val callId = (picked?.request ?: open)?.toolCallId
+        streamAction(texts.get(if (indices.isEmpty()) R.string.chat_cancelling else R.string.chat_submitting_selection), "select", callId, indices, picked)
     }
 
     /** Grant more iterations to a run that hit the step limit. */
     fun extendIterations() {
-        if (!prompts.hasExtension()) return
+        val asked = prompts.extension.value ?: return
         if (!ensureCanReachServer(R.string.chat_couldnt_continue)) return
         prompts.clearExtension()
-        streamAction(texts.get(R.string.chat_continuing), "extend_iterations")
+        streamAction(texts.get(R.string.chat_continuing), "extend_iterations", asked.toolCallId)
     }
 
     /** Stop an over-budget run and settle the session. */
     fun declineIterations() {
-        if (!prompts.hasExtension()) return
+        val asked = prompts.extension.value ?: return
         if (!ensureCanReachServer(R.string.chat_couldnt_stop_run)) return
         prompts.clearExtension()
-        streamAction(texts.get(R.string.chat_wrapping_up), "decline_iterations")
+        streamAction(texts.get(R.string.chat_wrapping_up), "decline_iterations", asked.toolCallId)
     }
 
     private fun streamAction(statusText: String, action: String, toolCallId: String? = null, selection: List<Int>? = null, read: ApprovalReading.Proof? = null) {
-        val payload = RunAction(sessionId, action, deviceParam(), toolCallId, selection)
+        val payload = RunAction(sessionId, action, deviceParam(), toolCallId?.ifEmpty { null }, selection)
         runAssistantStream(statusText) { onEvent -> ctx.api.chat.act(payload, read, onEvent) }
     }
 

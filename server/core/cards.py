@@ -115,7 +115,7 @@ def until_from(args: Dict[str, Any], now: datetime.datetime) -> Optional[datetim
             raise ActError("minutes must be a number")
         if m <= 0:
             raise ActError("minutes must be positive")
-        return now + datetime.timedelta(minutes=m)
+        return (now.astimezone(datetime.timezone.utc) + datetime.timedelta(minutes=m)).astimezone(now.tzinfo)
     if args.get("until"):
         dt = parse_local(args["until"])
         if not dt:

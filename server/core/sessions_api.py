@@ -26,7 +26,7 @@ from core import context_chats, conversations, thread, usage
 from core.agent import AgentOrchestrator
 from core.addons import registry
 from core.addons.addon import get_addon
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.runs import Run, live_undos, runs, sse_frame
 from core.session import (
     create_new_session_db,
@@ -215,13 +215,14 @@ async def relay_run(
         if first is not None:
             await response.write(sse_frame(first))
         with run.attach() if run is not None else contextlib.nullcontext():
-            await _follow(response, session_id, run, after_seq)
+            await _follow(request, response, session_id, run, after_seq)
 
-        # Must happen before write_eof() — the connection closes after it.
-        await response.write(sse_frame({
-            "type": "state",
-            "state": build_state_payload(user, session_id, transcription),
-        }))
+        if still_signed_in(request):
+            # Must happen before write_eof() — the connection closes after it.
+            await response.write(sse_frame({
+                "type": "state",
+                "state": build_state_payload(user, session_id, transcription),
+            }))
     except (ConnectionResetError, asyncio.CancelledError):
         logger.info("SSE client for %s disconnected; the run continues in the background", session_id)
     except Exception as e:
@@ -235,7 +236,8 @@ async def relay_run(
     return response
 
 
-async def _follow(response: web.StreamResponse, session_id: str, run: Optional[Run], after_seq: int) -> None:
+async def _follow(request: web.Request, response: web.StreamResponse, session_id: str, run: Optional[Run],
+                  after_seq: int) -> None:
     """Write ``run``'s events after ``after_seq`` to the SSE ``response`` until its ``run_end``."""
     if run is None:
         return
@@ -247,6 +249,8 @@ async def _follow(response: web.StreamResponse, session_id: str, run: Optional[R
             logger.warning("SSE stream for %s hit the %ss cap", session_id, SSE_MAX_STREAM_SECONDS)
             break
         events = await run.wait_for_events(seq, min(SSE_HEARTBEAT_SECONDS, remaining))
+        if not still_signed_in(request):
+            break
         if not events:
             if run.finished:
                 break

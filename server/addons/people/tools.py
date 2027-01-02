@@ -2,7 +2,8 @@
 ``get_person`` offers the person's facts as a dataset ``show`` can draw (core/answer_ui.py)."""
 import datetime
 import json
-from typing import Any, Dict, Literal, Optional
+import sqlite3
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from core import answer_ui, authorship
 from core.addons import Approval, Connection, Connector
@@ -166,10 +167,32 @@ def _changes_who(user: User, args: Dict[str, Any]) -> bool:
     return any(args.get(k) not in (None, "") for k in ("add_phone", "add_alias", "rename_to"))
 
 
+def _whom(user: User, person: str, new: bool = False) -> Tuple[Optional[str], List[sqlite3.Row]]:
+    """(the one person ``person`` says, []), or (None, who it may mean: several with that name, or names much like it).
+    ``new``: somebody else with that name, so nobody; an id or a number somebody has is still them."""
+    if new:
+        somebody = store.known(user, person)
+        return (somebody["id"] if somebody else None), []
+    found = store.matching(user, person)
+    return (found[0]["id"], []) if len(found) == 1 else (None, found or store.near(user, person))
+
+
+def _which(person: str, found: List[sqlite3.Row]) -> str:
+    names = "; ".join(f"{authorship.for_prompt(r, 'name', 'a person name')} [{r['id']}]" for r in found[:8])
+    return f"Error: nothing was changed: '{person}' may be {names}. Ask the user which one, and call again with the id."
+
+
 def _pin_person(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     """``update_person``'s arguments with the person pinned to their id (``Connector(pin=)``), so the card
-    and the run name the same person; nobody matching stays a name (the person is created)."""
-    pid = store.resolve(user, str(args.get("person") or ""))
+    and the run name the same person; nobody near stays a name (the person is created).
+
+    Raises:
+        ValueError: the name may mean somebody the user has, and not surely one of them.
+    """
+    pid, found = _whom(user, str(args.get("person") or ""), bool(args.get("new")))
+    if found:
+        raise ValueError("That name may mean somebody already in People. Find them with list_people and pass the id, "
+                         "or pass new=true for somebody else.")
     return {**args, "person": pid} if pid else args
 
 
@@ -193,8 +216,8 @@ def _person_card(user: Optional[User], args: Dict[str, Any]) -> Approval:
 async def update_person(conn: Connection, person: str, relation: Optional[str] = None, notes: Optional[str] = None,
                         append_note: Optional[str] = None, birthday: Optional[str] = None,
                         add_alias: Optional[str] = None, add_phone: Optional[str] = None,
-                        pinned: Optional[bool] = None, rename_to: Optional[str] = None) -> str:
-    """Update what Dana knows about a person; only what you pass changes. Creates them when nobody matches (unless rename_to is given).
+                        pinned: Optional[bool] = None, rename_to: Optional[str] = None, new: bool = False) -> str:
+    """Update what Dana knows about a person; only what you pass changes. Creates them when nobody has that name or one like it (unless rename_to is given).
 
     Args:
         person: The person's name, phone number or id.
@@ -206,9 +229,12 @@ async def update_person(conn: Connection, person: str, relation: Optional[str] =
         add_phone: Another phone number for them.
         pinned: Pin (true) or unpin (false) them in the People list and the home-screen widget.
         rename_to: A new display name (the old one stays as an alias).
+        new: True only when they are somebody new although a person with that name or one like it is known; pass their name, not an id.
     """
     user = conn.user
-    pid = store.resolve(user, person)
+    pid, found = _whom(user, person, new)
+    if found:
+        return _which(person, found) + ("" if rename_to else " If it is somebody else, pass new=true.")
     try:
         if not pid:
             if rename_to:
@@ -255,7 +281,9 @@ async def link_task_to_person(conn: Connection, task_id: str, person: str) -> st
         person: The person's name, phone number or id.
     """
     user = conn.user
-    pid = store.resolve(user, person)
+    pid, found = _whom(user, person)
+    if found:
+        return _which(person, found)
     if not pid:
         return f"Error: no person matching '{person}'. Use list_people to search."
     task, candidates = tasks_service.find_task(user, task_id)

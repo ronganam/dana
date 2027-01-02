@@ -12,6 +12,8 @@ import io.github.ronganam.dana.NotificationActionReceiver
 import io.github.ronganam.dana.NotificationAlertReceiver
 import io.github.ronganam.dana.ReminderReceiver
 import io.github.ronganam.dana.SuggestionsReceiver
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import io.github.ronganam.dana.data.network.PeopleApi
@@ -144,6 +146,7 @@ object PhoneEvents {
                 val res = try {
                     api.devices.phoneEvents(after)
                 } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
                     Log.w(TAG, "Couldn't fetch events", e)
                     return
                 }
@@ -170,6 +173,8 @@ object PhoneEvents {
                     try {
                         dispatch(context, ev.type, ev.data, ShadeState.millis(ev.createdAt).takeIf { it > 0 } ?: System.currentTimeMillis())
                     } catch (e: Exception) {
+                        // Out of time (the ping's 9 s, a stopped worker): this event and the rest stay for the next run.
+                        currentCoroutineContext().ensureActive()
                         Log.e(TAG, "Event ${ev.seq} (${ev.type}) failed", e)
                     }
                     prefs.edit { putLong(KEY_SEQ, ev.seq) }

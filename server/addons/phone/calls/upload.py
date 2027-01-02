@@ -28,12 +28,21 @@ def _write_bytes(path: str, data: bytes) -> None:
         f.write(data)
 
 
+def _short_name(name: str) -> str:
+    """``name`` as a file's name on disk, its stem cut to fit (a name may take 255 bytes, the id before it included)."""
+    stem, ext = os.path.splitext(re.sub(r"[\\/\x00]", "_", name))
+    if len(ext) > 10:
+        stem, ext = stem + ext, ""
+    return stem.encode("utf-8", "ignore")[:150].decode("utf-8", "ignore") + ext
+
+
 async def receive(user: User, audio: bytes, filename: str, mime_type: str,
                   fields: Dict[str, str]) -> Tuple[str, bool]:
     """Store ``user``'s recording and queue it for processing. Returns
-    ``(call id, duplicate)``: re-uploading the same recording (same bytes or
-    same original file name, among the user's own calls) returns their existing
-    call, with the call-log details it lacked filled in.
+    ``(call id, duplicate)``: re-uploading the same recording (same bytes, or the
+    same original file name when the upload says when the call was, as the phone's
+    do: their names hold the time; among the user's own calls) returns their
+    existing call, with the call-log details it lacked filled in.
 
     ``fields``: caller, receiver, call_timestamp, duration_seconds, direction
     (incoming|outgoing|missed), phone_number, instructions.
@@ -53,7 +62,16 @@ async def receive(user: User, audio: bytes, filename: str, mime_type: str,
     source_filename = os.path.basename(filename)
 
     sha = sha256_bytes(audio)
-    existing = calls_store.find_duplicate(user, sha, source_filename)
+    name = source_filename if fields.get("call_timestamp") else ""
+    call_id = str(uuid.uuid4())
+    stored_filename = f"{call_id}_{_short_name(source_filename)}"
+    file_path = os.path.join(str(calls_store.RECORDINGS_DIR), stored_filename)
+    existing = calls_store.find_duplicate(user, sha, name)
+    if not existing:
+        await asyncio.to_thread(_write_bytes, file_path, audio)
+        existing = calls_store.find_duplicate(user, sha, name)  # the same one sent twice at once
+        if existing:
+            os.remove(file_path)
     if existing:
         logger.info(f"Call upload '{source_filename}' is a duplicate of {existing['id']}")
         # Fill in call-log details the first upload didn't have.
@@ -63,12 +81,6 @@ async def receive(user: User, audio: bytes, filename: str, mime_type: str,
         if updates:
             calls_store.update_fields(user, existing["id"], updates)
         return existing["id"], True
-
-    call_id = str(uuid.uuid4())
-    safe_name = re.sub(r"[\\/\x00]", "_", source_filename)
-    stored_filename = f"{call_id}_{safe_name}"
-    file_path = os.path.join(str(calls_store.RECORDINGS_DIR), stored_filename)
-    await asyncio.to_thread(_write_bytes, file_path, audio)
 
     contact = receiver if caller == "Me" else caller
     with connection() as conn:

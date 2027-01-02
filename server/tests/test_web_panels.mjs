@@ -250,6 +250,30 @@ const before = appended.length;
 await Dana.load("shopping", "shopping", "/addons/shopping/web/shopping.js?v=7");
 check("a page loads once", appended.length === before);
 
+// ---------- Markdown as safe HTML (Dana.markdown) ----------
+// DOMPurify needs a real document: here a stand-in that asks the hook about each attribute, as it does.
+const purified = { hooks: [], config: null,
+    addHook(_name, f) { this.hooks.push(f); }, removeHook() { this.hooks.pop(); },
+    sanitize(html, config) {
+        this.config = config;
+        return html.replace(/ (src)="([^"]*)"/g, (all, attrName, attrValue) => {
+            const attr = { attrName, attrValue, keepAttr: true };
+            this.hooks.forEach((f) => f(null, attr));
+            return attr.keepAttr ? all : "";
+        });
+    } };
+check("markdown: without its libraries, escaped text", Dana.markdown("<b>a\nb") === "<p>&lt;b&gt;a<br>b</p>");
+Object.assign(sdkSb, { marked: { parse: (s) => s }, DOMPurify: purified, location: { href: "https://dana.example/chat" } });
+const shown = (src) => Dana.markdown(`<img alt="plan" src="${src}">`).includes("src=");
+check("markdown: a picture from another address is not loaded, its alt text stays",
+      !shown("https://elsewhere.example/p.gif?q=482913") && !shown("//elsewhere.example/p.gif") && !shown("\\\\elsewhere.example/p")
+      && !shown("http://dana.example/api/images/a.png") && Dana.markdown('<img alt="plan" src="//x.example/a">') === '<img alt="plan">');
+check("markdown: Dana's own pictures and ones inside the text stay",
+      shown("/api/images/a.png") && shown("https://dana.example/media/a.png") && shown("data:image/png;base64,AA"));
+check("markdown: nothing else that loads an address: styles, srcset, a poster, a background; the hook is not left behind",
+      purified.config.FORBID_TAGS.includes("style") && ["style", "srcset", "poster", "background"].every((a) => purified.config.FORBID_ATTR.includes(a))
+      && purified.config.USE_PROFILES.html === true && purified.hooks.length === 0, purified);
+
 // ---------- dashboard widgets (Dana.widget) ----------
 const WIDGET = "https://dana.example/addons/tasks/web/widget.js?v=7";
 scripts.set(WIDGET, () => { Dana.widget("reminders", { bare: true, mount(el, w) { el.text = w.data.n; } }); });

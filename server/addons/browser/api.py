@@ -13,7 +13,7 @@ import aiohttp
 from aiohttp import web
 
 from core.addons import store as addon_store
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.users import User
 from core.same_origin import json_body
 from addons.browser import agent, sessions, store, worker
@@ -266,6 +266,8 @@ async def view(request: web.Request) -> web.StreamResponse:
     try:
         upstream = await worker.view(s.id)
     except worker.WorkerError as e:
+        if e.code == "not_found":
+            await sessions.close(user, s.id, "The browser stopped", gone=True)
         return _worker_error(e)
     ws = web.WebSocketResponse(heartbeat=30, max_msg_size=MAX_INPUT)
     await ws.prepare(request)
@@ -298,6 +300,8 @@ async def view(request: web.Request) -> web.StreamResponse:
             await frame_ready.wait()
             frame_ready.clear()
             data, frame["data"] = frame["data"], None
+            if not still_signed_in(request):
+                return
             if data is not None:
                 await ws.send_bytes(data)
 
@@ -308,12 +312,16 @@ async def view(request: web.Request) -> web.StreamResponse:
             await ws.send_json({"type": "task", "task": task})
         while True:
             message = await queue.get()
+            if not still_signed_in(request):
+                return
             await ws.send_json(message)
             if message.get("type") == "closed":
                 return
 
     async def from_viewer() -> None:
         async for msg in ws:
+            if not still_signed_in(request):
+                return
             if msg.type != aiohttp.WSMsgType.TEXT:
                 continue
             try:

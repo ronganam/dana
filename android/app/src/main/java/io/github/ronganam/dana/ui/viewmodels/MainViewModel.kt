@@ -25,11 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 /**
  * Composition root for the phone UI.
@@ -74,9 +71,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         remove = { config, id -> pairingClient.remove(config, id) },
         forget = { DevicePairing.unpair(appContext, pairingClient) },
         reload = { useServerConfig(ServerConfig.load(appContext)) },
-        notify = { userMessages.post(it) },
+        notify = {
+            if (viewModelScope.isActive) userMessages.post(it)
+            else android.widget.Toast.makeText(appContext, it, android.widget.Toast.LENGTH_LONG).show()
+        },
         // The widgets drop what they showed for the old pairing and read the new one.
         changed = { io.github.ronganam.dana.DanaWidgets.pairingChanged(appContext) },
+        lasting = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main),
     )
 
     /** One-shot error/info messages for a Snackbar. */
@@ -284,6 +285,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** MainActivity started ([on] true) or stopped. */
     fun setVisible(on: Boolean) {
         visible = on
+        if (!on) tasksController.sendDeletes()
     }
 
     /** The app came back to the foreground. */
@@ -345,7 +347,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _paired.value = config.isConfigured
         apiService = serverConfig.api()
         ServerStatusMonitor.configure(appContext, serverConfig.url)
-        shoppingController.accountChanged()
         moneyController.forget()
         loopsController.forget()
         ideasController.forget()
@@ -353,6 +354,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         nowController.suggested.forget()
         projectsController.forget()
         addonScreensController.forget()
+        if (config.isConfigured) {
+            // What waited for this phone to be paired again.
+            TaskActionQueue.flushAsync(appContext)
+            io.github.ronganam.dana.data.signals.SignalSync.flushAsync(appContext)
+            shoppingController.flush()
+            shoppingController.fetchMe()
+        }
         syncToWear()
     }
 
@@ -410,35 +418,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun syncToWear() {
         val sessionId = chatController.sessionId
         viewModelScope.launch {
-            val eventsJson = ctx.load("WearSync") { io.github.ronganam.dana.data.wear.WatchJson.events(eventsForWatch(apiService.tasks.calendarEvents())) } ?: "[]"
-            val tasksJson = ctx.load("WearSync") { io.github.ronganam.dana.data.wear.WatchJson.tasks(apiService.tasks.tasksDueSoon()) } ?: "[]"
-            WearSyncManager.syncConfigToWear(appContext, serverConfig.url, sessionId, eventsJson, tasksJson)
+            WearSyncManager.syncConfigToWear(appContext, serverConfig.url, sessionId)
         }
-    }
-
-    /** Timed events that haven't ended more than half an hour ago. */
-    private fun eventsForWatch(events: List<io.github.ronganam.dana.data.models.CalendarEvent>): List<io.github.ronganam.dana.data.models.CalendarEvent> {
-        val now = Date()
-        val graceMs = 30 * 60 * 1000L
-        return events.filter { e ->
-            if (e.allDay) return@filter false
-            val endStr = e.end.orEmpty()
-            if (endStr.isEmpty()) return@filter true
-            val endMs = parseIsoTime(endStr)
-            !(endMs != null && now.time > endMs + graceMs)
-        }
-    }
-
-    private fun parseIsoTime(s: String): Long? {
-        for (fmt in ISO_FORMATS) {
-            try {
-                val sdf = SimpleDateFormat(fmt, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-                return sdf.parse(s)?.time ?: continue
-            } catch (_: java.text.ParseException) {
-                // Not this format: try the next one.
-            }
-        }
-        return null
     }
 
     // --- Navigation ---
@@ -547,25 +528,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startRealtimeCall() {
         chatController.stopVoiceRecording()
         callController.startCall()
-    }
-
-    // Tasks
-
-
-    // Memories
-
-
-    // Call recordings
-
-
-    private companion object {
-        val ISO_FORMATS = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ssZ",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"
-        )
     }
 }

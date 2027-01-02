@@ -469,7 +469,8 @@ class NoSearch(RuntimeError):
 
 
 def can_search() -> bool:
-    """Whether the ``search`` job's model has its API key and, per LiteLLM's model map, web search."""
+    """Whether the ``search`` job's model has its API key and, per LiteLLM's model map, web search. For
+    add-ons (an installed one may ask before it offers a check that searches)."""
     name = model("search")
     if _missing_keys(name):
         return False

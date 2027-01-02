@@ -161,15 +161,13 @@ def get_pending(user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
     return pending if isinstance(pending, dict) else None
 
 
-def waiting_for_someone_else(user_id: str, session_id: str) -> bool:
-    """True when ``user_id`` has nothing pending in ``session_id`` but another user
-    does (a shared Telegram group: the buttons belong to whoever triggered them)."""
-    if get_pending(user_id, session_id) is not None:
-        return False
+def waiting_for_others(user_id: str, session_id: str) -> List[str]:
+    """The ids (``tool_call_id``) of what waits in ``session_id`` for users other than ``user_id``
+    (a shared Telegram group: the buttons belong to whoever triggered them)."""
     with connection() as conn:
-        row = conn.execute("SELECT 1 FROM sessions WHERE session_id = ? AND user_id != ? "
-                           "AND pending_approval IS NOT NULL LIMIT 1", (session_id, user_id)).fetchone()
-    return row is not None
+        rows = conn.execute("SELECT pending_approval FROM sessions WHERE session_id = ? AND user_id != ? "
+                            "AND pending_approval IS NOT NULL", (session_id, user_id)).fetchall()
+    return [str((_loads(r["pending_approval"], None) or {}).get("tool_call_id") or "") for r in rows]
 
 
 def set_pending(user_id: str, session_id: str, payload: Dict[str, Any]) -> None:
@@ -433,8 +431,8 @@ def format_session_history(history: List[Dict[str, Any]],
     """Converts LiteLLM history list to custom UI message list expected by Android/Web clients.
 
     ``pending_call_id``: the tool call the session's pending approval waits
-    on; it gets ``requiresApproval`` even when the tool asks only in this
-    turn (an ``acts_outside`` tool in a turn with the shared phone screen)."""
+    on; only that one gets ``requiresApproval`` (a card with buttons): an
+    answer to any other call would do nothing."""
     formatted = []
     
     # Track tool messages by call ID to associate them with the tool calls
@@ -519,10 +517,7 @@ def format_session_history(history: List[Dict[str, Any]],
                             continue
                         requires_approval = False
                     else:
-                        # Waiting for Approve: no response yet and a tool that asks first.
-                        requires_approval = not has_response and (
-                            (pending_call_id is not None and tc_id == pending_call_id)
-                            or registry.needs_confirmation(name, args if isinstance(args, dict) else None))
+                        requires_approval = not has_response and bool(pending_call_id) and tc_id == pending_call_id
                     
                     failed = has_response and tool_failure.looks_failed(response)
                     formatted.append({

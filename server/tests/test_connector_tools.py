@@ -589,6 +589,12 @@ async def _pins() -> None:
     card = approval_text.describe("update_person", pinned, robin)
     check("attack: update_person is pinned to the person the card names (a later rename does not move it)",
           pinned["person"] == gal["id"] and "Gal Levi" in card["title"], {"pinned": pinned, "card": card})
+    people_store.update_person(robin, gal["id"], {"add_phone": "+15550100"})
+    args = {"person": "+1 555-0100", "new": True, "relation": "friend"}
+    pinned = await catalog.pin(find_tool("update_person"), robin, args)
+    card = approval_text.describe("update_person", pinned, robin)
+    check("update_person: new with a number somebody has is pinned to them, as the run does", pinned["person"] == gal["id"]
+          and card["title"].startswith("Update") and "Gal Levi" in card["title"], {"pinned": pinned, "card": card})
     for title in ("Pay Gal", "Pay Gal back"):
         tasks_service.create_task(robin, title=title)
     one = await catalog.pin(find_tool("delete_task"), robin, {"item": "Pay Gal back"})

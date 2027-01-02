@@ -13,6 +13,7 @@ its actions, the briefing's section and the tick.
 from __future__ import annotations
 
 import datetime
+import sqlite3
 from typing import Any, Dict, List, Optional, Set
 
 from core import briefing as briefings, cards, clock, notify, now as now_screen, speak, speak_store, undo, wrist
@@ -320,6 +321,12 @@ def briefing_loops(user: User, ctx: BriefingContext) -> Section:
 # --- The start of a drive (docs/speak.md, "Said aloud") ------------------------------------------------
 
 DRIVE_FRESH = datetime.timedelta(hours=12)
+
+
+@addon.provide("person_moved")
+def person_moved(user: User, conn: sqlite3.Connection, person_id: str, to: str) -> None:
+    """The user's person ``person_id`` is ``to`` now (merged), or gone (''): what waits is of them, in the same transaction."""
+    conn.execute("UPDATE phone_loops SET person_id = ? WHERE user_id = ? AND person_id = ?", (to, user.id, person_id))
 
 
 @addon.provide("drive_facts")

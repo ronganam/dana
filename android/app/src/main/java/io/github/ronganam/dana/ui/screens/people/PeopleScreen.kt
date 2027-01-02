@@ -11,7 +11,6 @@ import io.github.ronganam.dana.ui.theme.hues
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,8 +38,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.Person
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
@@ -220,19 +217,6 @@ private fun SectionHeader(title: String, count: Int, warm: Boolean) {
         titleColor = if (warm) circuitColors.warm else Color.Unspecified,
         metaColor = if (warm) circuitColors.warm else Color.Unspecified
     )
-}
-
-@Composable
-private fun PinnedFace(p: Person, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.width(64.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        PersonAvatar(p, size = 52.dp, ring = selected)
-        Spacer(Modifier.height(6.dp))
-        Text(firstName(p.name), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
-    }
 }
 
 /** One person on their section's tonal group: initials on the name's hue, the name, one supporting line, when you were last in touch. */

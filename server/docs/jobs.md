@@ -60,6 +60,7 @@ Table `jobs` (`addons/jobs/migrations/m0001_jobs.py`; rows are the user's own):
 | `session_id` | `job-<id>` |
 | `wakes_json` | wakes waiting for the job to be free: `[{kind, why, at}]`, deduplicated by kind + why, at most 10 |
 | `runs_day`, `runs_count` | today's background run count |
+| `running_since` | when the run a wake started, still going, began (UTC ISO; empty: none) |
 | `needs_since`, `nudged_at` | when the job started needing the user (for the one nudge) |
 | `created_at`, `updated_at`, `closed_at` | UTC ISO |
 
@@ -171,11 +172,14 @@ check and the start; returns the run started or None; the only way a job runs on
   closed that prompt), always opening the job.
 
 **The tick** (`@addon.job(every=30 s)`, per user; each job read again before it is handled, since an earlier
-job's nudge awaited): runs due `check_at`s and `due` wakes (due − 1 day, once),
+job's nudge awaited): wakes a job whose run the server's stop cut off (`running_since` set by another process: a
+`check` wake, caps and an open prompt as ever, telling it to see what was already done before it repeats anything;
+the news that woke it is in its session), runs due `check_at`s and `due` wakes (due − 1 day, once),
 drains queues of free jobs, and enforces the invariant: an active job with no `check_at`, no open wait, no
 open prompt, no active run and nothing queued gets `check_at` tomorrow 09:00 and a `note` "Dana didn't say
 when to look again". It also reconciles waits (a wait whose watch was deleted, paused in Watching, or closed
-without waking the job becomes `cancelled`, with a note, and the invariant takes over) and sends the **one nudge**: a job that has
+without waking the job becomes `cancelled`, with a note, and the invariant takes over; not while a fire of that
+watch which a restart cut off is still to be finished) and sends the **one nudge**: a job that has
 needed the user for 48 hours gets one push "<title> is waiting for you: <ask or the approval's question>"
 (`nudged_at`; a new need resets it).
 

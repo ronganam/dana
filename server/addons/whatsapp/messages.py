@@ -258,11 +258,13 @@ def _plain_media(conn: Connection, msg: Dict[str, Any], mid: str) -> str:
 
 
 class NotSent(ValueError):
-    """WhatsApp did not take a message: the reason in plain words; ``detail`` names WAHA's own answer."""
+    """WhatsApp did not take a message: the reason in plain words; ``detail`` names WAHA's own answer, ``status`` its
+    HTTP status (None: it was not reached)."""
 
-    def __init__(self, plain: str, detail: str) -> None:
+    def __init__(self, plain: str, detail: str, status: Optional[int] = None) -> None:
         super().__init__(plain)
         self.detail = detail
+        self.status = status
 
 
 class NoAnswer(MaybeSent):
@@ -270,38 +272,49 @@ class NoAnswer(MaybeSent):
 
     def __init__(self, detail: str) -> None:
         super().__init__()
-        self.detail = detail
+        self.detail = f"{detail}. It may have been sent: look in the chat before sending again"
 
 
-async def send_text(conn: Connection, chat_id: str, text: str, reply_to: str = "") -> str:
-    """Send ``text`` to the chat ``chat_id`` (a WhatsApp id) once; the sent message's id ("" when WAHA names none).
+async def post_send(conn: Connection, path: str, payload: Dict[str, Any], *, timeout: float, doing: str) -> str:
+    """Give WAHA something to send (``payload``, to its ``path``) once; the sent message's id ("" when WAHA names
+    none). ``doing`` is what :attr:`NotSent.detail` says failed.
 
     Raises:
         NotSent: WAHA refused it or was not reached.
         NoAnswer: WAHA did not answer in time, or failed on its side: it may have been sent.
     """
     _, headers, session = waha.config(conn)
-    payload = {"session": session, "chatId": chat_id, "text": text, **({"reply_to": reply_to} if reply_to else {})}
-    logger.info(f"Sending WhatsApp message to {chat_id} via WAHA session {session}")
+    try:
+        url = waha.api_url(conn, path)
+    except ValueError as e:
+        raise NotSent("WAHA's address is not valid. Nothing was sent.", f"{doing}: WAHA's address is not valid") from e
+    logger.info(f"WhatsApp: {doing} to {payload.get('chatId')} via WAHA session {session}")
     try:
         async with httpx.AsyncClient() as client:
-            r = await client.post(waha.api_url(conn, "sendText"), headers=headers, json=payload, timeout=20.0)
+            r = await client.post(url, headers=headers, json={"session": session, **payload}, timeout=timeout)
     except Exception as e:
-        logger.error(f"Exception sending WhatsApp message: {e}", exc_info=True)
+        logger.error(f"Exception {doing} via WAHA: {e}", exc_info=True)
         detail = f"connecting to WAHA API: {str(e).strip() or type(e).__name__}"
         if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
             raise NotSent("WhatsApp could not be reached. Nothing was sent.", detail) from e
-        raise NoAnswer(f"{detail}. It may have been sent: look in the chat before sending again") from e
+        raise NoAnswer(detail) from e
     if r.status_code not in (200, 201):
-        logger.error(f"Failed to send WhatsApp message to {chat_id}: {r.status_code} - {r.text}")
+        logger.error(f"Failed {doing} via WAHA to {payload.get('chatId')}: {r.status_code} - {r.text}")
+        detail = f"{doing} via WAHA: {r.text}"
         if r.status_code >= 500 and r.status_code != 503:      # 503: it says itself that it did nothing
-            raise NoAnswer(f"sending message via WAHA: {r.text}. It may have been sent: look in the chat before sending again")
-        raise NotSent("WhatsApp did not take the message. Nothing was sent.", f"sending message via WAHA: {r.text}")
+            raise NoAnswer(detail)
+        raise NotSent("WhatsApp did not take the message. Nothing was sent.", detail, r.status_code)
     try:
         sent = r.json()
         return str((sent.get("key") or {}).get("id") or "") or _id_of(sent)
     except Exception:  # it was sent; only its id is unknown
         return ""
+
+
+async def send_text(conn: Connection, chat_id: str, text: str, reply_to: str = "") -> str:
+    """Send ``text`` to the chat ``chat_id`` (a WhatsApp id) once; returns and raises as :func:`post_send`."""
+    payload = {"chatId": chat_id, "text": text, **({"reply_to": reply_to} if reply_to else {})}
+    return await post_send(conn, "sendText", payload, timeout=20.0, doing="sending message")
 
 
 async def recent(conn: Connection, chat_id: str, limit: int = 12) -> List[Dict[str, Any]]:

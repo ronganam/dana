@@ -39,6 +39,7 @@ class NotificationSyncWorker(appContext: Context, params: WorkerParameters) : Co
             var changed = false
             do {
                 val batch = NotificationOutbox.peek(ctx)
+                // After the batch, not before: a key read first and swiped since would be told as still in the shade.
                 val active = DanaNotificationListener.activeKeys()
                 if (batch.isEmpty && active.isEmpty()) break
                 val res = api.notifications.postBatch(batch.posted, batch.removed, active.toList(),
@@ -47,12 +48,13 @@ class NotificationSyncWorker(appContext: Context, params: WorkerParameters) : Co
                 if (!batch.isEmpty) changed = true
                 Log.i(TAG, "Synced ${batch.posted.size} posted / ${batch.removed.size} removed: " +
                     "${res.accepted} new, ${res.duplicates} duplicates")
-                if (res.cancelKeys.isNotEmpty()) DanaNotificationListener.cancel(res.cancelKeys)
+                // Not one posted again since the batch was read: it goes in the next round.
+                DanaNotificationListener.cancel(NotificationOutbox.withoutWaiting(ctx, res.cancelKeys))
                 // Snoozed in Dana elsewhere (web, agent): snooze them in the shade too.
                 val snooze = res.snoozeKeys
                 if (snooze.isNotEmpty()) DanaNotificationListener.snooze(snooze)
                 rounds++
-            } while (!batch.isEmpty && rounds < 20)
+            } while ((!batch.isEmpty || NotificationOutbox.size(ctx) > 0) && rounds < 20)
             // New or removed notifications change Now and the Notifications screen.
             if (changed) io.github.ronganam.dana.data.sync.LiveRefresh.ping("sync")
             if (moneyDone) Result.success() else Result.retry()

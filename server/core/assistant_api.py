@@ -30,9 +30,9 @@ from typing import Any, Dict, List, Optional, Union
 import aiohttp
 from aiohttp import web
 
-from core import answer_ui, device_screen, followup, live_transcript, llm, spoken_answer
+from core import answer_ui, device_screen, followup, live_transcript, llm, served_files, spoken_answer
 from core.connector import scope as connector_scope
-from core.auth import request_user
+from core.auth import request_user, still_signed_in
 from core.images import get_image_path, save_image
 from core.models import catalog_payload, resolve_profile
 from core.realtime import assistant_realtime_ws_api
@@ -41,7 +41,9 @@ from core.session import find_ui, get_pending, set_session_status
 from core.session_runner import (
     cancel_agent_task,
     normalize_screen,
+    PromptChanged,
     SessionGone,
+    refuse_other,
     start_agent_task,
     start_ignored_message,
     start_resume_selection_task,
@@ -56,7 +58,10 @@ logger = logging.getLogger(__name__)
 
 
 def _gone_response(gone: Exception) -> web.Response:
-    """409 ``session_gone``: the session's item was deleted (an addon's session: a job's)."""
+    """409 ``session_gone``: the session's item was deleted (an addon's session: a job's); ``answered``: the
+    answer is not for what waits now (:class:`core.session_runner.PromptChanged`)."""
+    if isinstance(gone, PromptChanged):
+        return web.json_response({"error": gone.code, "message": str(gone), "detail": str(gone)}, status=409)
     return web.json_response({"error": str(gone), "code": "session_gone"}, status=409)
 
 
@@ -294,7 +299,7 @@ async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
             logger.error(f"Failed to transcribe web audio: {te}", exc_info=True)
             return web.json_response({"error": f"Transcription failed: {str(te)}"}, status=500)
 
-        logger.info(f"Transcribed web audio: '{transcript}'")
+        logger.info(f"Transcribed web audio ({len(transcript)} characters, session {session_id})")
         if not transcript:
             return web.json_response({"error": "No speech detected", "code": "no_speech"}, status=422)
 
@@ -390,6 +395,8 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
 
     try:
         async for msg in ws:
+            if not still_signed_in(request):
+                break
             if msg.type == aiohttp.WSMsgType.BINARY:
                 if partial and not audio_buffer:
                     live = live_transcript.start(user, show_words)
@@ -444,7 +451,7 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
                 await send_state()
                 continue
 
-            logger.info(f"Stream transcribed: '{transcript}'")
+            logger.info(f"Stream transcribed ({len(transcript)} characters, session {session_id})")
             if not transcript:
                 await ws.send_json({"type": "no_speech"})
                 continue
@@ -478,6 +485,9 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
             with run.attach():
                 while not ws.closed:
                     events = await run.wait_for_events(seq, SSE_HEARTBEAT_SECONDS)
+                    if not still_signed_in(request):
+                        await ws.close()
+                        break
                     if not events:
                         if run.finished:
                             break
@@ -498,15 +508,14 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     return ws
 
 
-ALREADY_ANSWERED = "That was already answered. Something else waits for you now."
-
-
 async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
     """POST /api/assistant/approve {session_id, action, selection?, device?, read?, tool_call_id?} → SSE
 
     ``action``: approve | deny | extend_iterations | decline_iterations | select
-    | cancel (aliases: stop, interrupt — returns JSON, not a stream). ``tool_call_id``: the call the user
-    answered; 409 ``answered`` when another one waits by now (the card on the screen was an old one).
+    | cancel (aliases: stop, interrupt — returns JSON, not a stream). ``tool_call_id``: what the user
+    answered (the prompt's own id: a step limit has one too), optional for clients built before. 409 ``answered``
+    when it no longer waits (answered elsewhere, or the card on the screen was an old one), or this action does not
+    answer it.
     """
     request_user(request)
     try:
@@ -526,15 +535,14 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
         if action not in ("approve", "deny", "extend_iterations", "decline_iterations", "select"):
             return web.json_response({"error": "Action must be 'approve', 'deny', 'extend_iterations', 'decline_iterations', 'select', 'cancel', 'stop', or 'interrupt'"}, status=400)
 
+        answered = str(data.get("tool_call_id") or "")
+        try:
+            refuse_other(user, session_id, action, answered)
+        except PromptChanged as changed:
+            return _gone_response(changed)
         pending = get_pending(user.id, session_id)
         if pending is None:
             return web.json_response({"error": "No pending actions found or expired"}, status=400)
-
-        answered = str(data.get("tool_call_id") or "")
-        if action in ("approve", "deny", "select") and answered and answered != str(pending.get("tool_call_id") or ""):
-            logger.warning(f"Refused an answer ({action}) to a call that no longer waits ({session_id})")
-            return web.json_response({"error": "answered", "message": ALREADY_ANSWERED, "detail": ALREADY_ANSWERED},
-                                     status=409)
 
         device = data.get("device") or ""
         by_app = connector_scope.asking_app(session_id, pending) is not None
@@ -560,9 +568,9 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
                 selection = data.get("selection") or []
                 if not isinstance(selection, list):
                     return web.json_response({"error": "Selection must be a list of option indices"}, status=400)
-                run = start_resume_selection_task(user, session_id, selection, device=device)
+                run = start_resume_selection_task(user, session_id, selection, device=device, call_id=answered)
             else:
-                run = start_resume_task(user, session_id, action, device=device)
+                run = start_resume_task(user, session_id, action, device=device, call_id=answered)
         except SessionBusyError as busy:
             return _busy_response(busy)
         except SessionGone as gone:
@@ -614,7 +622,7 @@ async def serve_image_api(request: web.Request) -> web.Response:
     content_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
                     ".webp": "image/webp", ".gif": "image/gif"}.get(ext, "application/octet-stream")
     # NOTE: web.FileResponse takes no content_type kwarg (TypeError on aiohttp 3.13+)
-    return web.FileResponse(path, headers={"Content-Type": content_type})
+    return web.FileResponse(path, headers=served_files.headers(content_type))
 
 
 async def assistant_message_with_image_api(request: web.Request) -> web.StreamResponse:

@@ -83,23 +83,40 @@ def _rel(path: str, cwd: str) -> str:
     return path
 
 
+# Said about a command, never part of what it does.
+_ABOUT_COMMAND = ("description", "timeout", "run_in_background")
+# What a file tool writes or replaces: too long to show, so it makes the request one to allow at the computer.
+_FILE_TEXT = ("content", "new_string", "new_source", "old_string")
+
+
+def _with_rest(text: str, args: Dict[str, Any], *known: str) -> str:
+    """``text`` and, as JSON, every argument it does not say: what is asked is shown whole."""
+    rest = {k: v for k, v in args.items() if k not in known and v is not None}
+    return f"{text} {_json(rest)}" if rest else text
+
+
+def _json(args: Dict[str, Any]) -> str:
+    return json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(", ", ": "))
+
+
 def asked(tool: str, args: Dict[str, Any], cwd: str = "") -> str:
     """Exactly what the agent asks to do, in one string: the tool, then its
-    command, file path or address, else its whole input as JSON."""
+    command, file path or address and any other argument, else its whole input as JSON."""
     tool = tool or "a tool"
     command = args.get("command")
     if isinstance(command, list):
         command = " ".join(str(c) for c in command)
     if isinstance(command, str) and command.strip():
-        return f"{tool}: {command.strip()}"
+        return _with_rest(f"{tool}: {command.strip()}", args, "command", *_ABOUT_COMMAND)
     for key in ("file_path", "notebook_path", "path"):
         if isinstance(args.get(key), str) and args[key].strip():
-            return f"{tool} {_rel(args[key].strip(), cwd)}"
+            return _with_rest(f"{tool} {_rel(args[key].strip(), cwd)}", args, key, *_FILE_TEXT)
     if isinstance(args.get("url"), str) and args["url"].strip():
-        return f"{tool} {args['url'].strip()}"
+        # Claude Code's own WebFetch: the prompt only says what to read from the page.
+        return _with_rest(f"{tool} {args['url'].strip()}", args, "url", *(("prompt",) if tool == "WebFetch" else ()))
     if not args:
         return tool
-    return f"{tool} {json.dumps(args, ensure_ascii=False, sort_keys=True, separators=(', ', ': '))}"
+    return f"{tool} {_json(args)}"
 
 
 def _notify(req: Request) -> None:
@@ -144,7 +161,7 @@ def open_request(user: User, session: str, agent: str, agent_name: str, event: D
     if len(what) > ASKED_MAX:
         what = what[:ASKED_MAX - 1] + "…"
     has_hidden = any(k in args for k in ("file_path", "notebook_path", "path")) and any(
-        isinstance(args.get(k), str) and args[k].strip() for k in ("content", "new_string", "new_source"))
+        args.get(k) is not None for k in _FILE_TEXT)  # "" too: it empties the file
     now = clock.now()
     req = Request(id=secrets.token_hex(12), owner=user, session=session, agent=agent, tool=tool, asked=what,
                   cwd=cwd, remember=bool(remember), created=now, deadline=time.monotonic() + wait,

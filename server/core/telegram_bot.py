@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import io
 import json
@@ -16,8 +17,8 @@ from core import action_log, approval_text, debug_env, events, notify, session_r
 from core.connector import held as held_calls
 from core.text import escape_markdown, untrusted
 from core.session import (build_session_debug_payload, clear_history, get_pending, save_session_debug,
-                          waiting_for_someone_else)
-from core.session_runner import start_agent_task, start_resume_task, start_resume_selection_task
+                          waiting_for_others)
+from core.session_runner import SessionGone, start_agent_task, start_resume_task, start_resume_selection_task
 from core.users import User
 from core.runs import SessionBusyError, live_undos
 from core import undo
@@ -32,9 +33,40 @@ logger = logging.getLogger(__name__)
 UNAUTHORIZED_TEXT = "⛔ You are not authorized to use this bot."
 # A held call's Approve / Deny buttons: "held:<approve|deny>:<held id>" (core/connector/held.py).
 HELD_BUTTON = "held:"
+NO_LONGER_VALID = "This is no longer valid: it was answered, or a newer message took its place. Nothing was done."
+
 # The most one Telegram message holds.
 TELEGRAM_MAX_CHARS = 4096
 HELD_MARKS = {"approved": "✅", "failed": "⚠️", "denied": "❌", "expired": "⌛"}
+
+
+def prompt_tag(call_id: Any) -> str:
+    """What ends the data of every button of a prompt ("approve_action:<tag>", "sel_pick:<option>:<tag>"): which
+    prompt it answers (Telegram allows 64 bytes, a call's id may be longer)."""
+    return hashlib.sha256(str(call_id or "").encode()).hexdigest()[:12]
+
+
+def too_long(text: str) -> bool:
+    """``text`` is more than one Telegram message holds (counted as Telegram does, in UTF-16 units)."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2 > TELEGRAM_MAX_CHARS
+
+
+def parts(text: str) -> List[str]:
+    """``text`` as messages Telegram takes, cut at a line break in the second half of one, else a space there,
+    else where one is full."""
+    out = []
+    while too_long(text):
+        size = end = 0
+        for end, char in enumerate(text):
+            size += 2 if ord(char) > 0xFFFF else 1
+            if size > TELEGRAM_MAX_CHARS:
+                break
+        at = next((i for i in (text.rfind("\n", end // 2, end + 1), text.rfind(" ", end // 2, end + 1)) if i > 0 and text[:i].strip()), 0)
+        out.append(text[:at or end])
+        text = text[at + 1:] if at else text[end:]
+    if text.strip() or not out:
+        out.append(text)
+    return out
 
 
 def unauthorized_text(telegram_user_id: int) -> str:
@@ -271,7 +303,7 @@ class TelegramBot:
             return
         user_id = message.from_user.id
         text = message.text or ""
-        logger.info(f"User {user_id} triggered /memory with text: '{text}'")
+        logger.info(f"User {user_id} triggered /memory ({len(text or '')} characters)")
         
         # Clear any ongoing memory input state
         self.user_memory_states.pop(user_id, None)
@@ -444,7 +476,7 @@ class TelegramBot:
             
             try:
                 user_text = await self._transcribe_voice(message.voice)
-                logger.info(f"Transcribed voice message from user {user_id}: '{user_text}'")
+                logger.info(f"Transcribed voice message from user {user_id} ({len(user_text or '')} characters)")
                 if not user_text:
                     await status_msg.edit_text("⚠️ *No speech detected in the voice note.*", parse_mode="Markdown")
                     return
@@ -462,7 +494,7 @@ class TelegramBot:
             # Skip messages with no text content (images, stickers, etc.)
             return
 
-        logger.info(f"Received message from user {user_id}: '{user_text}'")
+        logger.info(f"Received message from user {user_id} ({len(user_text or '')} characters)")
         
         # Check if the user is in an interactive memory input state
         if user_id in self.user_memory_states:
@@ -607,7 +639,7 @@ class TelegramBot:
         """A held call's message and its Approve / Deny buttons. A card longer than a Telegram message
         holds is never cut: the message says so and sends the user to Dana, with no buttons."""
         text = approval_text.telegram_text(found.card)
-        if len(text) > TELEGRAM_MAX_CHARS:
+        if too_long(text):
             asker = str(found.card.get("asker") or "A connected app")
             return (f"{escape_markdown(one_line(asker))} asks for something too long to show here in full. "
                     "Open Dana to read it all and approve or deny it there."), None
@@ -657,20 +689,27 @@ class TelegramBot:
         """Handle inline button actions for approving/denying non-read-only tool executions.
 
         The buttons belong to the user whose run is waiting: anyone else pressing
-        them (a shared group) gets an alert and the message is left alone."""
+        them (a shared group) gets an alert and the message is left alone. A button answers only
+        the prompt its message showed (:func:`prompt_tag`): an older one's runs nothing and says so."""
         user_id = callback_query.from_user.id
         action = callback_query.data
         message = callback_query.message
 
-        if (action and not action.startswith("mem_") and isinstance(message, types.Message)
-                and (waiting_for_someone_else(user.id, f"tg_{message.chat.id}")
-                     or not self._own_selection_prompt(user, message, action))):
+        if action and not action.startswith("mem_"):
+            action, _, tag = action.rpartition(":")
+            chat = f"tg_{message.chat.id}" if isinstance(message, types.Message) else ""
+            mine = prompt_tag((get_pending(user.id, chat) or {}).get("tool_call_id"))
+            someone_elses = tag != mine and tag in map(prompt_tag, waiting_for_others(user.id, chat))
+        else:
+            tag, someone_elses = "", False
+        if (action and isinstance(message, types.Message)
+                and (someone_elses or not self._own_selection_prompt(user, message, action))):
             await callback_query.answer("⛔ This is waiting for someone else.", show_alert=True)
             return
 
         await callback_query.answer()
         
-        if not action:
+        if not callback_query.data:
             return
             
         if action.startswith("mem_"):
@@ -689,16 +728,13 @@ class TelegramBot:
                 return
             session_id = str(user_id)
 
-        # Stale approval buttons pressed against an iteration-limit suspension
-        if action in ("approve_action", "deny_action") and pending.get("status") == "iterations_exceeded":
-            await message.edit_text(
-                "⚠️ *This approval is no longer valid.* Use the extend/stop buttons on the step-limit message instead.",
-                parse_mode="Markdown"
-            )
+        # A button of an older message: another prompt waits by now
+        if tag != prompt_tag(pending.get("tool_call_id")):
+            await message.edit_text(f"⚠️ {NO_LONGER_VALID}")
             return
 
-        # User-selection prompt buttons (single pick / multi-select toggle+done)
-        if action.startswith("sel_pick:") or action.startswith("sel_toggle:") or action == "sel_done":
+        # User-selection prompt buttons (single pick / multi-select toggle+done / cancel)
+        if action.startswith("sel_"):
             await self.handle_selection_callback(callback_query, user, message, session_id, pending, action)
             return
         
@@ -732,9 +768,13 @@ class TelegramBot:
             
         # Start background resume task
         try:
-            run = start_resume_task(user, session_id, action_val, follow_up=False)
+            run = start_resume_task(user, session_id, action_val, follow_up=False,
+                                    call_id=str(pending.get("tool_call_id") or ""))
             task = run.task
         except SessionBusyError:
+            return
+        except SessionGone as gone:  # answered elsewhere meanwhile, or expired
+            await message.edit_text(f"⚠️ {gone}")
             return
         
         try:
@@ -778,7 +818,7 @@ class TelegramBot:
         """For a selection button: the message is ``user``'s own prompt (not
         another user's in the same group). Unknown (sent before a restart):
         their pending selection decides, as before."""
-        if not (action.startswith("sel_pick:") or action.startswith("sel_toggle:") or action == "sel_done"):
+        if not action.startswith("sel_"):
             return True
         sent = self.selection_messages.get((user.id, f"tg_{message.chat.id}"))
         return sent is None or sent == message.message_id
@@ -788,7 +828,7 @@ class TelegramBot:
         """Handle inline buttons of an interactive user-selection prompt.
 
         Single-select picks resume immediately; multi-select toggles update the
-        keyboard until ``sel_done`` is pressed.
+        keyboard until ``sel_done`` is pressed; ``sel_cancel`` picks nothing.
         """
         user_id = callback_query.from_user.id
         options = pending.get("options") or []
@@ -815,7 +855,7 @@ class TelegramBot:
                 toggled.discard(idx)
             else:
                 toggled.add(idx)
-            keyboard = self._selection_keyboard((user.id, session_id), options, multiple)
+            keyboard = self._selection_keyboard((user.id, session_id), options, multiple, pending.get("tool_call_id"))
             try:
                 await message.edit_reply_markup(reply_markup=keyboard)
             except Exception as e:
@@ -837,6 +877,10 @@ class TelegramBot:
                 await message.edit_text(f"✅ *Selected:* {escape_markdown(str(label))}", parse_mode="Markdown")
             except Exception:
                 await message.edit_text(f"✅ Selected: {label}")
+        elif action == "sel_cancel":
+            resume_selection = []
+            self._forget_selection(user, session_id)
+            await message.edit_text("❌ Cancelled.")
         elif action == "sel_done":
             resume_selection = sorted(self.selection_toggles.get((user.id, session_id), set()))
             self._forget_selection(user, session_id)
@@ -849,8 +893,12 @@ class TelegramBot:
 
         # Start background resume task
         try:
-            task = start_resume_selection_task(user, session_id, resume_selection, follow_up=False).task
+            task = start_resume_selection_task(user, session_id, resume_selection, follow_up=False,
+                                               call_id=str(pending.get("tool_call_id") or "")).task
         except SessionBusyError:
+            return
+        except SessionGone as gone:  # answered elsewhere meanwhile, or expired
+            await message.edit_text(f"⚠️ {gone}")
             return
 
         try:
@@ -905,8 +953,9 @@ class TelegramBot:
         self.selection_messages.pop((user.id, session_id), None)
 
     def _selection_keyboard(self, key: Tuple[str, str], options: List[Dict[str, Any]],
-                            multiple: bool) -> types.InlineKeyboardMarkup:
+                            multiple: bool, call_id: Any) -> types.InlineKeyboardMarkup:
         """Build the inline keyboard for a user-selection prompt (``key``: user id, session id)."""
+        tag = prompt_tag(call_id)
         toggled = self.selection_toggles.get(key, set())
         inline_keyboard = []
         for i, opt in enumerate(options):
@@ -917,15 +966,15 @@ class TelegramBot:
             if multiple:
                 mark = "☑️ " if i in toggled else "⬜️ "
                 inline_keyboard.append(
-                    [types.InlineKeyboardButton(text=f"{mark}{label}", callback_data=f"sel_toggle:{i}")]
+                    [types.InlineKeyboardButton(text=f"{mark}{label}", callback_data=f"sel_toggle:{i}:{tag}")]
                 )
             else:
                 inline_keyboard.append(
-                    [types.InlineKeyboardButton(text=label, callback_data=f"sel_pick:{i}")]
+                    [types.InlineKeyboardButton(text=label, callback_data=f"sel_pick:{i}:{tag}")]
                 )
         if multiple:
-            inline_keyboard.append([types.InlineKeyboardButton(text="✅ Done", callback_data="sel_done")])
-        inline_keyboard.append([types.InlineKeyboardButton(text="❌ Cancel", callback_data="deny_action")])
+            inline_keyboard.append([types.InlineKeyboardButton(text="✅ Done", callback_data=f"sel_done:{tag}")])
+        inline_keyboard.append([types.InlineKeyboardButton(text="❌ Cancel", callback_data=f"sel_cancel:{tag}")])
         return types.InlineKeyboardMarkup(inline_keyboard=inline_keyboard)
 
     async def _send_selection_prompt(self, chat_id: int, pending: Dict[str, Any], user: User):
@@ -936,7 +985,7 @@ class TelegramBot:
         options = pending.get("options") or []
         multiple = pending.get("multiple", False)
         text = self._selection_caption(pending)
-        keyboard = self._selection_keyboard((user.id, session_id), options, multiple)
+        keyboard = self._selection_keyboard((user.id, session_id), options, multiple, pending.get("tool_call_id"))
         try:
             sent = await self.bot.send_message(chat_id=chat_id, text=text, reply_markup=keyboard, parse_mode="Markdown")
         except Exception as e:
@@ -1148,12 +1197,16 @@ class TelegramBot:
             
             # Format confirmation message and keyboard
             confirm_text = self._format_confirmation_msg(result["tool_name"], result["tool_args"], user)
+            tag = prompt_tag(result.get("tool_call_id"))
             keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
                 [
-                    types.InlineKeyboardButton(text="✅ Approve", callback_data="approve_action"),
-                    types.InlineKeyboardButton(text="❌ Deny", callback_data="deny_action")
+                    types.InlineKeyboardButton(text="✅ Approve", callback_data=f"approve_action:{tag}"),
+                    types.InlineKeyboardButton(text="❌ Deny", callback_data=f"deny_action:{tag}")
                 ]
             ])
+            if too_long(confirm_text):  # never cut, as a held call's (held_message)
+                confirm_text, keyboard = ("Dana needs your approval for something too long to show here in full. "
+                                          "Open Dana to read it all and approve or deny it there."), None
             try:
                 await self.bot.send_message(
                     chat_id=chat_id,
@@ -1186,12 +1239,13 @@ class TelegramBot:
                 f"{AgentOrchestrator.summarize_state(result)}\n\n"
                 "*How would you like to proceed?*"
             )
+            tag = prompt_tag(result.get("tool_call_id"))
             keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
                 [
-                    types.InlineKeyboardButton(text="🔁 Extend limit & continue", callback_data="extend_iterations")
+                    types.InlineKeyboardButton(text="🔁 Extend limit & continue", callback_data=f"extend_iterations:{tag}")
                 ],
                 [
-                    types.InlineKeyboardButton(text="✋ Stop & let me refine", callback_data="decline_iterations")
+                    types.InlineKeyboardButton(text="✋ Stop & let me refine", callback_data=f"decline_iterations:{tag}")
                 ]
             ])
             try:
@@ -1234,27 +1288,34 @@ class TelegramBot:
             # Changes made at once get an Undo button under the reply.
             undo_kb = self._undo_keyboard(live_undos(run))
 
-            # Reply to the user
+            # Reply to the user, in as many messages as it takes (the buttons under the last one)
+            heard = f"🎙️ You said: \"{user_text}\"\n\n" if is_voice and status_msg and not edit_message else ""
+            first, *rest = parts(heard + response_text)
+            first_kb = None if rest else undo_kb
             if edit_message:
                 try:
                     # Edit the confirmation/processing message with the final response
-                    await edit_message.edit_text(response_text, reply_markup=undo_kb)
+                    await edit_message.edit_text(first, reply_markup=first_kb)
                 except Exception:
                     # Fallback to sending a new message if edit fails (e.g. invalid markdown tags in LLM output)
-                    await self.bot.send_message(chat_id=chat_id, text=response_text, reply_markup=undo_kb or self.get_keyboard())
+                    await self.bot.send_message(chat_id=chat_id, text=first, reply_markup=first_kb if rest else undo_kb or self.get_keyboard())
+            elif is_voice and status_msg and rest:
+                await status_msg.edit_text(first)
             elif is_voice and status_msg:
-                final_response = f"🎙️ *You said:* \"_{user_text}_\"\n\n{response_text}"
                 try:
-                    await status_msg.edit_text(final_response, parse_mode="Markdown", reply_markup=undo_kb)
+                    await status_msg.edit_text(f"🎙️ *You said:* \"_{user_text}_\"\n\n{response_text}", parse_mode="Markdown", reply_markup=undo_kb)
                 except Exception:
-                    await status_msg.edit_text(f"🎙️ You said: \"{user_text}\"\n\n{response_text}", reply_markup=undo_kb)
+                    await status_msg.edit_text(first, reply_markup=undo_kb)
             else:
                 await self.bot.send_message(
                     chat_id=chat_id,
-                    text=response_text,
+                    text=first,
                     reply_to_message_id=reply_to_message_id,
-                    reply_markup=undo_kb or self.get_keyboard()
+                    reply_markup=first_kb if rest else undo_kb or self.get_keyboard()
                 )
+            for i, part in enumerate(rest, 1):
+                await self.bot.send_message(chat_id=chat_id, text=part,
+                                            reply_markup=(undo_kb or self.get_keyboard()) if i == len(rest) else None)
 
             # If the response indicates an LLM error, trigger the debug attachment
             if response_text.startswith("Sorry, I couldn't get an answer from the AI model"):

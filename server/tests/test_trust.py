@@ -929,10 +929,11 @@ async def test_whose_work() -> None:
 
 # --- A3: realtime voice goes through the same gate ------------------------------------------------------------
 
-async def _voice_call(script: List[Tuple[str, Dict[str, Any]]], say: str = "what's on my list?") -> Dict[str, Any]:
+async def _voice_call(script: List[Tuple[str, Dict[str, Any]]], say: str = "what's on my list?",
+                      events: List[Dict[str, Any]] = []) -> Dict[str, Any]:
     """One realtime voice call through the real relay (core/realtime.py) against a stand-in upstream on
-    127.0.0.1 that asks for each ``(tool, args)`` of ``script`` in turn; returns what each call's output was
-    and what was handed to the chat."""
+    127.0.0.1 that asks for each ``(tool, args)`` of ``script`` in turn (or sends ``events`` as they are, then ends
+    the call); returns what each call's output was and what was handed to the chat."""
     import aiohttp
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
@@ -945,6 +946,19 @@ async def _voice_call(script: List[Tuple[str, Dict[str, Any]]], say: str = "what
         await ws.prepare(request)
         await ws.send_json({"type": "session.created", "session": {"id": "m"}})
         step = 0
+        for ready in events:
+            await ws.send_json(ready)
+        if events:
+            await ws.send_json({"type": "test.end"})
+            async for msg in ws:  # every call's output, then the end
+                item = json.loads(msg.data).get("item") or {}
+                if item.get("type") == "function_call_output":
+                    outputs.append(item["output"])
+                if len(outputs) == sum(e["type"] == "response.function_call_arguments.done" for e in events):
+                    await asyncio.sleep(0.1)  # what was sent after the last call is read too
+                    await ws.close()
+                    break
+            return ws
         async for msg in ws:
             ev = json.loads(msg.data)
             item = ev.get("item") or {}
@@ -977,7 +991,8 @@ async def _voice_call(script: List[Tuple[str, Dict[str, Any]]], say: str = "what
         try:
             async with TestClient(TestServer(relay)) as c:
                 ws = await c.ws_connect("/api/assistant/realtime?session_id=voice-1")
-                await ws.send_json({"type": "text_input", "text": say})
+                if not events:
+                    await ws.send_json({"type": "text_input", "text": say})
                 try:
                     while True:
                         m = await asyncio.wait_for(ws.receive(), timeout=5)
@@ -1001,7 +1016,13 @@ async def test_voice_sends() -> None:
         store.connect(ROBIN, "whatsapp", credentials={"url": "http://waha.invalid", "session": "default"})
     sent: List[Any] = []
     tool = registry.find_tool("send_whatsapp_message")
-    real = tool.func
+    real, real_pin = tool.func, tool.pin
+
+    def pin(user: Any, args: Dict[str, Any]) -> Dict[str, Any]:
+        if args["chat_id"] != "Gal":
+            raise ValueError("No WhatsApp chat is called that.")
+        return {**args, "chat_id": "15550100003@c.us"}
+    tool.pin = pin
 
     async def _fake_send(conn, **kw):
         sent.append(kw)
@@ -1020,8 +1041,15 @@ async def test_voice_sends() -> None:
                                                        {"chat_id": "Gal", "text": "I'm running late"})]))
         check("release review 3: in the chat that request is a pending approval (the card), and nothing was sent",
               asked(result, "send_whatsapp_message") and not sent, result)
+        check("the card is about the one chat the name means, and the approved call runs with it",
+              isinstance(result, dict) and result["tool_args"]["chat_id"] == "15550100003@c.us", result)
+        result = await turn(ask, [], Scripted(calls=[("w1", "send_whatsapp_message", {"chat_id": "Gali", "text": "hi"})]),
+                            Scripted("Who do you mean?"))
+        check("a name that means nobody makes no card: the model reads why and asks",
+              isinstance(result, tuple) and result[0] == "Who do you mean?" and not sent
+              and any(m.get("content") == "Error: No WhatsApp chat is called that." for m in result[1]), result)
     finally:
-        tool.func = real
+        tool.func, tool.pin = real, real_pin
     with users.acting_as(ROBIN):
         call = realtime.Call(ROBIN, "test")
         said = []
@@ -1038,6 +1066,42 @@ async def test_voice_sends() -> None:
           "request, 'ask again in the chat' for one past the bound",
           all(realtime.HANDED in m for m in said[:-1]) and realtime.NOT_HANDED in said[-1]
           and realtime.HANDED not in said[-1], said)
+
+
+async def test_voice_order() -> None:
+    """The voice model hears the audio itself; the text of what was said is made apart and may come after the call it
+    led to. What goes to the chat is the request that was refused, never the one before it."""
+    from core import realtime
+
+    def said(item: str, text: Any) -> Dict[str, Any]:
+        kind = "completed" if text is not None else "failed"
+        return {"type": f"conversation.item.input_audio_transcription.{kind}", "item_id": item, "transcript": text or ""}
+
+    def spoke(item: str) -> Dict[str, Any]:
+        return {"type": "input_audio_buffer.committed", "item_id": item}
+
+    def send(cid: str) -> Dict[str, Any]:
+        return {"type": "response.function_call_arguments.done", "call_id": cid, "name": "send_whatsapp_message",
+                "arguments": json.dumps({"chat_id": "Gal", "text": "I'm late"})}
+
+    light, late, milk = "turn on the light", "send Gal that I'm late", "and ask Gal to buy milk"
+    first = [spoke("i1"), said("i1", light), spoke("i2")]
+    for name, events, handed, told in (
+            ("the text before the call", [*first, said("i2", late), send("c")], [(late, False)], [realtime.HANDED]),
+            ("the text after the call", [*first, send("c"), said("i2", late)], [(late, False)], [realtime.HANDED]),
+            ("one request, two calls around its text", [*first, send("c"), said("i2", late), send("d")],
+             [(late, False)], [realtime.HANDED] * 2),
+            ("two requests, both texts late and out of order",
+             [*first, send("c"), spoke("i3"), send("d"), said("i3", milk), said("i2", late)],
+             [(f"{late}\n{milk}", False)], [realtime.HANDED] * 2),
+            ("the text never comes", [*first, send("c")], [], [realtime.HANDED]),
+            ("it could not be made into text, known before the call", [*first, said("i2", None), send("c")], [],
+             [realtime.NOT_HANDED])):
+        got = await _voice_call([], events=events)
+        check(f"voice, {name}: the chat gets what was asked, and nothing said before it", got["handed"] == handed,
+              got["handed"])
+        check(f"voice, {name}: the voice model is told what happens", len(got["outputs"]) == len(told)
+              and all(t in json.loads(o)["message"] for o, t in zip(got["outputs"], told)), got["outputs"])
 
 
 async def test_realtime() -> None:
@@ -1075,6 +1139,7 @@ async def test_realtime() -> None:
           "each a confirm tool (so the gate hands it to the chat); Gmail's and Telegram's reading stays chat only",
           not missing_sends and not reading, (missing_sends, reading))
     await test_voice_sends()
+    await test_voice_order()
     history = session.get_session_state(ROBIN.id, "voice-1") or {}
     kept = [m.get("content") for m in history.get("history") or [] if m.get("role") == "assistant"]
     check("A3: a voice call that read an app's words keeps Dana's spoken replies framed as that app's",
@@ -1178,6 +1243,8 @@ async def test_wary_list() -> None:
     check("A4: in a clean conversation the undoable ones still run at once", not clean, clean)
     check("A4: a TV volume of 40 is no wary call, 90 is", not registry.wary_call("tv_volume", {"level": 40})
           and registry.wary_call("tv_volume", {"level": 90}) and registry.wary_call("tv_volume", {"level": "loud"}))
+    check("A4: louder by 100 is a wary call; a step up of 10 or down of 50 is not", registry.wary_call("tv_volume", {"change": 100})
+          and not registry.wary_call("tv_volume", {"change": 10}) and not registry.wary_call("tv_volume", {"change": -50}))
     tv = lambda action, **kw: registry.needs_confirmation("control_android_tv", {"action": action, **kw}, wary=True)  # noqa: E731
     check("the TV: a channel or a remote's key runs in a conversation that read others' words; a command, or one "
           "dressed as either, asks", not tv("watch_channel", channel="15") and not tv("watch_channel", channel=15)

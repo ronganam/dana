@@ -159,6 +159,20 @@ class MicCaptureTest {
     }
 
     @Test
+    fun aMicrophoneStillOpeningWhenTheUserStoppedIsFreed() {
+        val calls = mutableListOf<String>()
+        lateinit var mic: MicCapture
+        mic = MicCapture(openMic = {
+            // The second tap comes while the microphone opens: there is nothing to free yet.
+            mic.release()
+            MicCapture.MicStream(read = { 0 }, stop = { calls += "stop"; error("never started") }, free = { calls += "free" })
+        })
+        runBlocking { mic.capture(keepGoing = { false }, onChunk = {}) }
+        mic.release()
+        assertEquals("once, also when it can't be stopped", listOf("stop", "free"), calls)
+    }
+
+    @Test
     fun aHeldButtonOutlastsSilenceAndTheLongestUtterance() {
         // Ten seconds of thinking before the first word and in the middle, over a minute in all.
         val room = Room(chunks(80, 10_000) + chunks(5_000, 2_000) + chunks(80, 10_000) + chunks(5_000, 60_000))

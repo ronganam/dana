@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.kiosk
 
 import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.startOverForAnotherUser
 import io.github.ronganam.dana.data.network.WebSignIn
 import io.github.ronganam.dana.data.pairing.DevicePairing
 import io.github.ronganam.dana.data.pairing.PairingClient
@@ -113,6 +114,7 @@ class KioskActivity : ComponentActivity() {
         hideSystemBars()
         WebView.setWebContentsDebuggingEnabled(true)
 
+        startOverForAnotherUser()
         ThemeSettings.load(this)
         speaker = DanaSpeaker(this)
         vm.initializeChatOnly()

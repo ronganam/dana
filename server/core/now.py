@@ -29,6 +29,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from core import (approval_text, briefing, budget, cards, checks, clock, day, followup, live, now_hidden, shade, undo, users,
                   wake, zones)
 from core.runs import SessionBusyError
+from core.session_runner import SessionGone
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import ago, parse_time, when_phrase
 from core.connector import (apps as connector_apps, asks as connector_asks, held as held_calls,
@@ -798,6 +799,8 @@ async def _act_approval(user, ref, action, args, now):
         raise cards.ActError(str(e))
     except SessionBusyError:
         raise cards.ActError("Dana is still working on the previous request.", 409)
+    except SessionGone as e:
+        raise cards.ActError(str(e), 409)
     return cards.result("Approved · Dana is on it" if action == "approve" else "Denied", run_id=run.run_id)
 
 

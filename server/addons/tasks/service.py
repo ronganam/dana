@@ -483,6 +483,14 @@ def forget_project(owner: User, project_id: str) -> None:
         conn.commit()
 
 
+def unlink_projects_of(owner: User, conn: sqlite3.Connection) -> None:
+    """``owner`` is being removed from Dana, in the transaction of ``conn``: everyone else's tasks on their projects
+    lose the link (theirs go with them)."""
+    # scoped: others' tasks on the owner's projects, only to drop the link to what is going
+    conn.execute("UPDATE tasks SET project_id = NULL WHERE user_id != ? AND project_id IN "
+                 "(SELECT id FROM projects WHERE user_id = ?)", (owner.id, owner.id))
+
+
 def complete_task(user: User, task_id: str, *, done_by: str = "", done_why: str = "") -> Dict[str, Any]:
     """Mark a task done (``done_by`` 'dana' with ``done_why`` when Dana noticed
     it itself: :mod:`.evidence`). Returns the row as it was before.

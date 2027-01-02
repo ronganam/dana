@@ -264,6 +264,7 @@ test('the live view: frames, page messages, and input reaching the page', opts, 
 
   const closed = new Promise((resolve) => view.on('close', resolve));
   assert.deepEqual((await call('DELETE', '/sessions/s1')).body, { ok: true });
+  assert.equal(existsSync(path.join(dataDir, 'downloads', 's1')), false, 'what it downloaded goes with it');
   await closed;
   assert.deepEqual(messages.at(-1), { type: 'closed', reason: 'Closed' });
   assert.equal((await call('GET', '/sessions/s1/snapshot')).status, 404);

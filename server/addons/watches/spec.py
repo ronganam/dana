@@ -98,8 +98,9 @@ def workweek() -> Set[int]:
     return {(first + i) % 7 for i in range(5)}
 
 
-def step(when: dt.datetime, every: str) -> Optional[dt.datetime]:
-    """The occurrence after ``when`` for a repeat rule (None: no repeat)."""
+def step(when: dt.datetime, every: str, day: int = 0) -> Optional[dt.datetime]:
+    """The occurrence after ``when`` for a repeat rule (None: no repeat). ``day``: the day of the month a monthly
+    one comes on (default: ``when``'s), the last day of a month without it."""
     if every == "daily":
         return when + dt.timedelta(days=1)
     if every == "weekdays":
@@ -112,7 +113,7 @@ def step(when: dt.datetime, every: str) -> Optional[dt.datetime]:
         return when + dt.timedelta(days=7)
     if every == "monthly":
         year, month = (when.year + 1, 1) if when.month == 12 else (when.year, when.month + 1)
-        return when.replace(year=year, month=month, day=min(when.day, calendar.monthrange(year, month)[1]))
+        return when.replace(year=year, month=month, day=min(day or when.day, calendar.monthrange(year, month)[1]))
     return None
 
 
@@ -132,12 +133,20 @@ def occurrences(spec: Mapping[str, Any], tid: str, until: dt.datetime, depth: in
             yield base + offset
         return
     at = parse_local(t.get("at"))
-    every = t.get("every") or ""
+    every, day = t.get("every") or "", at.day if at is not None else 0
     count = 0
     while at is not None and at <= until and count < 5000:
         yield at
         count += 1
-        at = step(at, every)
+        at = step(at, every, day)
+
+
+def every_of(spec: Mapping[str, Any], tid: str, depth: int = 0) -> str:
+    """The repeat rule time-trigger ``tid`` follows, its own or that of the one it is relative to ("" : none)."""
+    t = _trigger(spec, tid) or {}
+    if t.get("relative_to") and depth <= 4:
+        return every_of(spec, t["relative_to"], depth + 1)
+    return str(t.get("every") or "")
 
 
 def first_time(spec: Mapping[str, Any], tid: str) -> Optional[dt.datetime]:

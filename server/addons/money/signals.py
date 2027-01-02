@@ -301,7 +301,9 @@ def best_match(conn: sqlite3.Connection, user: User, account_id: str, amount: in
 def _merge(conn: sqlite3.Connection, user: User, provisional: Mapping[str, Any], scraped: Mapping[str, Any]) -> None:
     """Fold a provisional row into its scraped twin: keep the exact time, the
     notification, a category the user gave (or any, when the scraped row has
-    none) and the note; point its signals at the scraped row; learn the alias."""
+    none), what it counts as when the user said so, the note, the one-off / yearly
+    marks and the user's answer about it; point its signals at the scraped row;
+    learn the alias."""
     changes: Dict[str, Any] = {}
     if not scraped.get("occurred_at") and provisional.get("occurred_at"):
         changes["occurred_at"] = provisional["occurred_at"]
@@ -312,13 +314,18 @@ def _merge(conn: sqlite3.Connection, user: User, provisional: Mapping[str, Any],
             changes.update(category=provisional["category"], category_source="user")
         elif not scraped.get("category"):
             changes.update(category=provisional["category"], category_source="memory")
-    if provisional.get("note") and not scraped.get("note"):
-        changes["note"] = provisional["note"]
+    if provisional.get("flow") not in (None, "purchase") and scraped.get("category_source") != "user":
+        # A provisional row is a purchase until the user says what it counts as; the row is then theirs.
+        changes.update(flow=provisional["flow"], category_source=provisional["category_source"] or "user")
+    changes.update({k: provisional[k] for k in ("note", "one_off", "yearly")
+                    if provisional.get(k) not in (None, "") and scraped.get(k) in (None, "")})
     if changes:
         sets = ", ".join(f"{k} = ?" for k in changes)
         conn.execute(f"UPDATE money_transactions SET {sets}, updated_at = ? WHERE id = ? AND user_id = ?",
                      (*changes.values(), store.now_iso(), scraped["id"], user.id))
     conn.execute("UPDATE money_signals SET transaction_id = ? WHERE user_id = ? AND transaction_id = ?",
+                 (scraped["id"], user.id, provisional["id"]))
+    conn.execute("UPDATE OR IGNORE money_marks SET ref = ? WHERE user_id = ? AND scope = 'charge' AND ref = ?",
                  (scraped["id"], user.id, provisional["id"]))
     conn.execute("DELETE FROM money_transactions WHERE id = ? AND user_id = ?", (provisional["id"], user.id))
     _learn(conn, user, provisional.get("merchant_key") or "", {**scraped, **changes})
@@ -360,8 +367,8 @@ def _card_account(conn: sqlite3.Connection, user: User, last4: Optional[str]) ->
 
 
 def _reattach(conn: sqlite3.Connection, user: User) -> int:
-    """Signals whose scraped row a later pull replaced (a pending row that came
-    back completed under another key): match them again to keep the time."""
+    """Signals whose scraped row is gone (a pending row the site dropped): match
+    them again to keep the time."""
     since = store.iso(store.utc_now() - datetime.timedelta(days=MATCH_DAYS + UNMATCHED_DAYS))
     orphans = conn.execute(
         "SELECT s.* FROM money_signals s WHERE s.user_id = ? AND s.transaction_id IS NOT NULL AND s.parsed = 1 "

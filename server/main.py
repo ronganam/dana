@@ -106,6 +106,7 @@ async def main():
         logger.warning(f"Dana is not set up yet. Open {setup_url} to create the first admin.")
     
     runner = connector_runner = None
+    lifecycle.stop_on_sigterm()
     try:
         runner = await start_webhook_listener(port=webhook_port, host=auth.bind_host())
         # The connector listener, Dana's public door for cloud connected apps: only when CONNECTOR_PORT is

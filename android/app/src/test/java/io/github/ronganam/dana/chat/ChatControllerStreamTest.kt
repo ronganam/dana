@@ -10,6 +10,7 @@ import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.ChatApi
 import io.github.ronganam.dana.testing.ResourceTexts
+import io.github.ronganam.dana.testing.freshServerStatus
 import io.github.ronganam.dana.ui.viewmodels.ChatController
 import io.github.ronganam.dana.ui.viewmodels.ControllerContext
 import io.github.ronganam.dana.ui.viewmodels.UserMessages
@@ -19,14 +20,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import io.github.ronganam.dana.data.network.ServerStatus
 import io.github.ronganam.dana.data.network.ServerStatusMonitor
 import io.github.ronganam.dana.data.screen.DeviceScreen
 import io.github.ronganam.dana.data.screen.OutgoingScreen
 import io.github.ronganam.dana.data.screen.ScreenAttachments
 import io.github.ronganam.dana.data.voice.PcmStream
 import io.github.ronganam.dana.data.voice.VoiceInput
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.WebSocket
@@ -73,6 +72,8 @@ class ChatControllerStreamTest {
     @Volatile private var runAnywayResponse: MockResponse = MockResponse()
     /** WebSocket upgrade paths (to inspect query params like `surface`). */
     @Volatile private var voicePaths = mutableListOf<String>()
+    /** The bodies of POST /api/assistant/approve. */
+    @Volatile private var approveBodies = mutableListOf<String>()
     /** What the server sends while the phone talks (one frame per chunk of audio), and after the `stop`. */
     @Volatile private var voiceWords = listOf<String>()
     @Volatile private var voiceAnswer = listOf(
@@ -121,6 +122,10 @@ class ChatControllerStreamTest {
                     path == "/api/assistant/run_anyway" -> {
                         runAnywayBodies.add(request.body.readUtf8())
                         runAnywayResponse
+                    }
+                    path == "/api/assistant/approve" -> {
+                        approveBodies.add(request.body.readUtf8())
+                        MockResponse().setBody(sse(state()))
                     }
                     path.startsWith("/api/assistant/message") -> {
                         messagePaths.add(path)
@@ -292,6 +297,60 @@ class ChatControllerStreamTest {
 
         assertEquals("t9", chat.pendingApproval.value!!.toolCallId)
         assertTrue(chat.chatMessages.value.single { it.toolCall != null }.toolCall!!.requiresApproval)
+    }
+
+    private fun card(callId: String) = JSONObject().put("id", "m_$callId").put("toolCall", JSONObject()
+        .put("toolName", "send_email").put("toolCallId", callId).put("requiresApproval", true))
+
+    @Test
+    fun aCardAnswersOnlyItsOwnCall() {
+        val waits = JSONObject().put("status", "waiting_approval")
+            .put("messages", JSONArray().put(card("c_gal")).put(card("c_maya")))
+            .put("pending_approval", JSONObject().put("tool_name", "send_email").put("tool_args", "{}").put("tool_call_id", "c_gal"))
+        messageResponse = MockResponse().setBody(sse(ev("state").put("state", waits)))
+        sessionDetail = waits
+        chat.sendChatMessage("Write to Gal and Maya")
+        waitUntil(what = "the approval") { !chat.isStreaming.value && chat.pendingApproval.value != null }
+
+        val reads = sessionGets
+        chat.denyAction("c_maya")
+        waitUntil(what = "the chat read again") { sessionGets > reads }
+        assertEquals("the other card answers nothing", emptyList<String>(), approveBodies)
+        assertEquals("c_gal", chat.pendingApproval.value?.toolCallId)
+
+        chat.denyAction("c_gal")
+        waitUntil(what = "the answer") { approveBodies.isNotEmpty() }
+        assertEquals("c_gal", JSONObject(approveBodies.single()).getString("tool_call_id"))
+    }
+
+    @Test
+    fun aPickAndMoreStepsNameWhatTheyAnswer() {
+        val option = JSONArray().put(JSONObject().put("label", "A").put("value", "a"))
+        messageResponse = MockResponse().setBody(sse(
+            ev("selection_required").put("id", "p1").put("prompt", "Which?").put("options", option),
+            ev("state").put("state", JSONObject().put("status", "awaiting_selection")
+                .put("selection_request", JSONObject().put("prompt", "Which?").put("options", option))
+                .put("pending_approval", JSONObject().put("tool_call_id", "p1")))
+        ))
+        chat.sendChatMessage("Pick")
+        waitUntil(what = "the choice") { !chat.isStreaming.value && chat.selectionRequest.value != null }
+        chat.sendOwnSelection(listOf(0))
+        waitUntil(what = "the pick") { approveBodies.size == 1 && !chat.isStreaming.value }
+        assertEquals("p1", JSONObject(approveBodies[0]).getString("tool_call_id"))
+
+        // An older server's step limit has no id: the answer goes without one.
+        for ((i, id) in listOf("steps_1", "").withIndex()) {
+            messageResponse = MockResponse().setBody(sse(
+                ev("iterations_exceeded").put("id", id).put("summary", "Half done"),
+                ev("state").put("state", JSONObject().put("status", "iterations_exceeded").put("extend_summary", "Half done")
+                    .put("pending_approval", JSONObject().put("tool_call_id", id)))
+            ))
+            chat.sendChatMessage("A long one")
+            waitUntil(what = "the step limit") { !chat.isStreaming.value && chat.pendingExtension.value != null }
+            chat.extendIterations()
+            waitUntil(what = "more steps") { approveBodies.size == i + 2 && !chat.isStreaming.value }
+            assertEquals(id, JSONObject(approveBodies[i + 1]).optString("tool_call_id"))
+        }
     }
 
     @Test
@@ -590,7 +649,7 @@ class ChatControllerStreamTest {
     private fun quietAgain() {
         VoiceInput.source = null
         chat.release()
-        resetServerStatus()
+        freshServerStatus()
     }
 
     @Test
@@ -788,14 +847,6 @@ class ChatControllerStreamTest {
         val req = JSONObject(runAnywayBodies.single())
         assertEquals("main", req.getString("session_id"))
         assertEquals(5, req.getInt("seq"))
-    }
-
-    /** Back to the monitor's untouched state (it is one object for the whole JVM). */
-    @Suppress("UNCHECKED_CAST")
-    private fun resetServerStatus() {
-        val cls = ServerStatusMonitor::class.java
-        cls.getDeclaredField("baseUrl").apply { isAccessible = true }.set(null, null)
-        (cls.getDeclaredField("_status").apply { isAccessible = true }.get(null) as MutableStateFlow<ServerStatus>).value = ServerStatus()
     }
 
     @Test

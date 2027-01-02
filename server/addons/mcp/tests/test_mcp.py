@@ -10,9 +10,13 @@ Run: bin/test test_mcp
 
 import asyncio
 import os
+import signal
+import socket
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from unittest.mock import patch
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("mcp_test")
@@ -36,6 +40,7 @@ from addons.mcp import api as mcp_api, client as mcp_client, servers, tools as m
 
 results: List[Tuple[str, bool]] = []
 HERE = Path(__file__).resolve().parent
+NOTES_LOG = Path(testenv.scratch_path("notes.log"))
 
 
 def check(name: str, cond: bool, detail: Any = "") -> None:
@@ -79,6 +84,21 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "ShortIP", "url": "https://127.1/mcp"})
     check("Gal (member) may not bypass IP checks with non-canonical IPv4 (400 url)",
           r.status == 400 and (await r.json())["field"] == "url")
+    # Where a member's host leads is looked up away from the event loop: a slow DNS holds nobody up.
+    real, lookups = socket.getaddrinfo, []
+
+    def lookup(host: Any, *args: Any, **kw: Any) -> Any:
+        if host != "tools.example.com":
+            return real(host, *args, **kw)
+        lookups.append(threading.current_thread() is threading.main_thread())
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 443))]
+
+    with patch.object(socket, "getaddrinfo", new=lookup):
+        r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN),
+                              json={"name": "Inside", "url": "https://tools.example.com/mcp"})
+    check("Gal (member): a public name that leads to the server's own network is refused (400 url)",
+          r.status == 400 and (await r.json())["field"] == "url")
+    check("…and was never looked up on the event loop", lookups and not any(lookups), lookups)
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "X", "command": ["true"]})
     check("Gal (member) may not run a command (400 command)", r.status == 400 and (await r.json())["field"] == "command")
 
@@ -138,10 +158,11 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
 
     # stdio (admins): a command run on the server.
     r = await client.post("/api/mcp/servers", headers=h(ROBIN_TOKEN),
-                          json={"name": "Notes", "command": [sys.executable, str(HERE / "stdio_server.py")]})
+                          json={"name": "Notes", "command": [sys.executable, str(HERE / "stdio_server.py")],
+                                "env": {"NOTES_LOG": str(NOTES_LOG)}})
     body = await r.json()
     check("Robin adds a stdio server: its tools read", r.status == 201 and body["status"] == "ok"
-          and {t["tool"] for t in body["tools"]} == {"find_note", "delete_note"}, body)
+          and {t["tool"] for t in body["tools"]} == {"find_note", "delete_note", "send_note", "count_notes"}, body)
     check("annotations: find_note read-only, delete_note asks",
           not registry.needs_confirmation("mcp_notes_find_note", {})
           and registry.needs_confirmation("mcp_notes_delete_note", {"title": "a"}))
@@ -150,14 +171,99 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     text2 = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "basil"})
     check("the session is reused for a second call", "basil" in text2 and len(mcp_client._links) >= 1)
 
+    # An admin made a member runs no command on the server any more, not even on the session already open.
+    users.update(GAL.id, access_level="admin")
+    users.update(ROBIN.id, access_level="member")
+    try:
+        after = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "ferns"})
+    except Exception as e:
+        after = str(e)
+    check("Robin made a member: his stdio server is not run", "water the ferns" not in after
+          and "Only an admin" in after, after)
+    users.update(ROBIN.id, access_level="admin")
+    users.update(GAL.id, access_level="member")
+    text = await registry.execute(ROBIN, "mcp_notes_find_note", {"query": "ferns"})
+    check("an admin again: it runs again", "water the ferns" in text, text)
+
     r = await client.delete(f"/api/mcp/servers/{server_id}", headers=h(ROBIN_TOKEN))
     check("Robin removes his server: its tools are gone", r.status == 200 and not registry.has_tool(ROBIN, search))
+
+    await test_broken_and_queued(client)
 
     # Turning the addon off removes the user's servers and tools.
     store.disconnect(ROBIN, "mcp")
     check("disconnecting mcp removes Robin's servers and tools",
           servers.list_for(ROBIN) == [] and not any(t.name.startswith("mcp_notes_") for t in registry.tools_for(ROBIN)))
     check("…and leaves Gal's", len(servers.list_for(GAL)) == 1)
+
+
+def sent(title: str) -> int:
+    return NOTES_LOG.read_text().split("\n").count(f"sent {title}")
+
+
+def starts() -> int:
+    return NOTES_LOG.read_text().count("start ")
+
+
+async def until(what: Any) -> None:
+    for _ in range(200):
+        if what():
+            return
+        await asyncio.sleep(0.05)
+
+
+async def test_broken_and_queued(client: TestClient) -> None:
+    """What happens to a call when its session ends, or its caller stops waiting: nothing that changes things runs twice."""
+    r = await client.post("/api/mcp/servers", headers=h(ROBIN_TOKEN),
+                          json={"name": "Letters", "command": [sys.executable, str(HERE / "stdio_server.py")],
+                                "env": {"NOTES_LOG": str(NOTES_LOG)}})
+    server_id = (await r.json())["id"]
+    text = await registry.execute(ROBIN, "mcp_letters_count_notes", {"conn": "the kitchen"})
+    check("a tool with a parameter named conn can be called", "3 notes in the kitchen" in text, text)
+
+    def send(title: str, **arguments: Any) -> "asyncio.Task[str]":
+        return asyncio.create_task(registry.execute(ROBIN, "mcp_letters_send_note", {"title": title, **arguments}))
+
+    before = starts()  # a server's own errors may carry the code the client library uses for a closed connection
+    text = await send("to nobody")
+    check("a write the server refused says the server's reason, not that it may have run",
+          "Recipient unknown" in text and "may have run" not in text, text)
+    text = await registry.execute(ROBIN, "mcp_letters_find_note", {"query": "too much"})
+    check("…and a refused read-only call its own, asked once, on the same session",
+          "Rate limit" in text and NOTES_LOG.read_text().count("refused find") == 1 and starts() == before, text)
+    text = await send("crash", crash=True)
+    check("the server died during a call that changes something: an error, and the call is not made again",
+          "may have run" in text and sent("crash") == 1, f"{text} {sent('crash')}")
+    text = await send("after")
+    check("…and the next call starts the server again", "sent after" in text and starts() == before + 1, text)
+    os.kill(int(NOTES_LOG.read_text().split("start ")[-1].split()[0]), signal.SIGKILL)
+    await asyncio.sleep(0.2)
+    text = await registry.execute(ROBIN, "mcp_letters_find_note", {"query": "ferns"})
+    check("the server died between two calls: a read-only one goes to a new one by itself", "water the ferns" in text, text)
+
+    slow = send("slow", seconds=1)
+    await until(lambda: sent("slow"))
+    stopped = send("stopped")
+    await asyncio.sleep(0.1)
+    stopped.cancel()
+    await asyncio.gather(stopped, return_exceptions=True)
+    check("the slow call answers", "sent slow" in await slow)
+    await send("last")
+    check("a call whose caller stopped waiting before its turn is never made", sent("stopped") == 0 and sent("last") == 1)
+
+    before = starts()
+    running = send("running", seconds=60)
+    await until(lambda: sent("running"))
+    waiting = send("waiting")
+    await asyncio.sleep(0.1)
+    with patch.object(mcp_client, "CLOSE_TIMEOUT_SECONDS", 0.3):
+        r = await client.delete(f"/api/mcp/servers/{server_id}", headers=h(ROBIN_TOKEN))
+    done, _ = await asyncio.wait({running, waiting}, timeout=5)
+    answers = [t.result() if t in done else "still waiting" for t in (running, waiting)]
+    check("removing the server ends the running call at once, saying it may have run",
+          r.status == 200 and "may have run" in answers[0], answers)
+    check("…and the one waiting behind it, which is never made", "removed" in answers[1] and sent("waiting") == 0, answers)
+    check("…and nothing starts the removed server again", starts() == before and sent("running") == 1, starts() - before)
 
 
 async def main() -> None:

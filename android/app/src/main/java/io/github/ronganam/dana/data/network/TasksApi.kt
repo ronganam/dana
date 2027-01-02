@@ -43,9 +43,6 @@ data class TaskSnooze(
 )
 
 @Serializable
-private data class GroupFields(val name: String, val emoji: String, val color: String, val description: String? = null)
-
-@Serializable
 private data class MemoryFields(val key: String, val value: String, val category: String)
 
 @Serializable
@@ -68,9 +65,6 @@ class TasksApi(private val http: ApiClient) {
 
     suspend fun tasks(): List<Task> =
         decodeListLenient(ApiJson.parseToJsonElement(http.text(http.request("/api/tasks"), "Failed to fetch tasks", "[]")), Task.serializer())
-
-    /** The open tasks (`needs_action`). */
-    suspend fun tasksDueSoon(): List<Task> = tasks().filter { it.status == "needs_action" }
 
     suspend fun create(fields: TaskChanges): Boolean =
         http.send(http.request("/api/tasks") { post(jsonBody(TaskChanges.serializer(), fields.withTriggers())) })
@@ -97,20 +91,13 @@ class TasksApi(private val http: ApiClient) {
     suspend fun snoozeCode(taskId: String, snooze: TaskSnooze): Int =
         http.sendForCode(http.request("/api/tasks/${enc(taskId)}/snooze") { post(jsonBody(TaskSnooze.serializer(), snooze)) })
 
-    suspend fun delete(taskId: String): Boolean = http.send(http.request("/api/tasks/${enc(taskId)}") { delete() })
+    /** Delete a task; returns the HTTP status (for the offline queue). */
+    suspend fun deleteCode(taskId: String): Int = http.sendForCode(http.request("/api/tasks/${enc(taskId)}") { delete() })
 
     // --- Groups ---
 
     suspend fun groups(): List<TaskGroup> =
         decodeListLenient(ApiJson.parseToJsonElement(http.text(http.request("/api/task-groups"), "Failed to fetch task groups", "[]")), TaskGroup.serializer())
-
-    suspend fun createGroup(name: String, emoji: String, color: String, description: String?): Boolean =
-        http.send(http.request("/api/task-groups") { post(jsonBody(GroupFields.serializer(), GroupFields(name, emoji, color, description))) })
-
-    suspend fun updateGroup(id: String, name: String, emoji: String, color: String, description: String?): Boolean =
-        http.send(http.request("/api/task-groups/${enc(id)}") { put(jsonBody(GroupFields.serializer(), GroupFields(name, emoji, color, description))) })
-
-    suspend fun deleteGroup(id: String): Boolean = http.send(http.request("/api/task-groups/${enc(id)}") { delete() })
 
     // --- Memories (the old list; About you replaced it) ---
 

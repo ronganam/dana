@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
         if (ungranted.isNotEmpty()) permissionRequest.launch(ungranted.toTypedArray())
         RecordingScans.schedule(this)
 
+        startOverForAnotherUser()
         io.github.ronganam.dana.ui.theme.ThemeSettings.load(applicationContext)
         setContent {
             DanaTheme {

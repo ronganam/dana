@@ -358,7 +358,7 @@ export class Session extends EventEmitter {
   }
 
   /**
-   * Save a download to downloads/<session>/<name> (a free name).
+   * Save a download to downloads/<session>/<name> (a free name); the folder goes with the session.
    * @param {import('patchright-core').Download} download
    * @returns {Promise<{name: string, size: number} | null>}
    */
@@ -380,7 +380,13 @@ export class Session extends EventEmitter {
     } catch (e) {
       log('session download failed', { id: this.id, error: logError(e) });
       return null;
+    } finally {
+      if (this.closing) await this.removeDownloads();     // one that was still being saved
     }
+  }
+
+  async removeDownloads() {
+    await rm(this.downloadsDir, { recursive: true, force: true }).catch(() => {});
   }
 
   /**
@@ -435,7 +441,7 @@ export class Session extends EventEmitter {
   }
 
   /**
-   * Close the browser (a fresh session's folder is removed).
+   * Close the browser (a fresh session's folder is removed, and what any session downloaded).
    * @param {string} reason what viewers are told
    */
   async close(reason) {
@@ -447,6 +453,7 @@ export class Session extends EventEmitter {
     if (this.profileAbs && this.context) await within(saveCookies(this.context, this.profileAbs), 5_000, undefined);
     await within(this.context?.close() ?? Promise.resolve(), 15_000, undefined);
     if (this.tmpDir) await rm(this.tmpDir, { recursive: true, force: true }).catch(() => {});
+    await this.removeDownloads();
     this.emit('closed', reason);
   }
 }

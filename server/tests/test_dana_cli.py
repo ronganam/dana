@@ -245,12 +245,21 @@ def test_sharing_and_remove() -> None:
         carl_group = conn.execute("SELECT id FROM task_groups WHERE user_id = ? LIMIT 1", (carl.id,)).fetchone()[0]
         conn.execute("INSERT INTO tasks (id, title, status, group_id, user_id, created_by, project_id) "
                      "VALUES ('t-carl', 'Carl task', 'needs_action', ?, ?, ?, ?)", (carl_group, carl.id, carl.id, pid))
+        bob_group = conn.execute("SELECT id FROM task_groups WHERE user_id = ? LIMIT 1", (bob.id,)).fetchone()[0]
+        conn.execute("INSERT INTO tasks (id, title, status, group_id, user_id, created_by, project_id) "
+                     "VALUES ('t-bob', 'Bob task', 'needs_action', ?, ?, ?, ?)", (bob_group, bob.id, bob.id, pid))
         conn.commit()
+
+    def on_project() -> set:
+        with get_db_connection() as conn:
+            return {r[0] for r in conn.execute("SELECT id FROM tasks WHERE project_id = ?", (pid,))}
 
     rc, out, err = run("users", "remove", "Bob B")
     check("remove: without --delete-data says what would go and removes nothing",
           rc == 1 and "connections: " in out and "task_groups: " in out and "--delete-data" in err
           and users.get(bob.id) is not None, out + err)
+    check("remove: without --delete-data their project keeps its tasks, theirs and others'",
+          on_project() == {"t-bob", "t-carl"}, on_project())
     rc, out, _ = run("users", "remove", "Bob B", "--delete-data")
     with get_db_connection() as conn:
         left = {t: conn.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = ?", (bob.id,)).fetchone()[0]

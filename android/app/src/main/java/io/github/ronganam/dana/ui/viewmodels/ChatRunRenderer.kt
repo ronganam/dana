@@ -169,7 +169,7 @@ internal class ChatRunRenderer(
             }
 
             "iterations_exceeded" -> {
-                prompts.extensionNeeded(event.summary)
+                prompts.extensionNeeded(event.summary, event.id)
                 transcript.removeThinking()
                 status.value = texts.get(R.string.chat_step_limit)
             }

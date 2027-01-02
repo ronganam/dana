@@ -7,6 +7,7 @@ docs/now.md; the hooks: docs/writing-an-addon.md):
   active source, Dana's phone app: core/signals.py) fire
   location / car triggers (a ``late`` one only records the transition),
   ``core.user.woke`` the wake ones;
+  ``core.zones.changed`` with a ``renamed`` zone renames it in the reminders;
   ``knowledge.project.deleted`` deletes the owner's tasks that carried the
   project and clears it from everyone else's (``tasks.project_id`` has no
   foreign key: the projects table is the knowledge addon's);
@@ -114,6 +115,13 @@ async def on_train(user: User, data: Dict[str, Any]) -> None:
 @addon.on("core.user.woke")
 async def on_wake(user: User, data: Dict[str, Any]) -> None:
     await triggers.fire(user, "wake")
+
+
+@addon.on("core.zones.changed")
+async def on_zone_renamed(user: User, data: Dict[str, Any]) -> None:
+    """A zone renamed keeps its reminders."""
+    if data.get("renamed"):
+        triggers.zone_renamed(user, data["renamed"]["from"], data["renamed"]["to"])
 
 
 @addon.on("knowledge.project.deleted")
@@ -367,7 +375,7 @@ async def act_on_reminder(user: User, task_id: str, action: str, args: Dict[str,
             until = cards.until_from(args, now)
             if not until:
                 raise cards.ActError("snooze needs minutes, until, slot or trigger")
-            trig = {"time": until.strftime("%Y-%m-%d %H:%M")}
+            trig = {"time": until.isoformat(timespec="minutes")}
         service.snooze_task(user, task_id, json.dumps(trig, ensure_ascii=False))
         await clear_on_phone(user, task_id)
         phrase = now_screen.trigger_phrase(trig, now)

@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import io.github.ronganam.dana.startOverForAnotherUser
 import io.github.ronganam.dana.data.network.ServerStatusMonitor
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
@@ -36,6 +37,8 @@ class AssistantActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         OpenTimer.mark("activity create")
         super.onCreate(savedInstanceState)
+        // It waits behind what is on: the next question opens a new one.
+        startOverForAnotherUser { finish() }
         speaker = DanaSpeaker(this)
         vm.initializeChatOnly()
         session = AssistantSession(this, lifecycleScope, vm, speaker, onClosed = { moveTaskToBack(true) })

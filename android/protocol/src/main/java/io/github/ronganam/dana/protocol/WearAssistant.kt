@@ -157,11 +157,17 @@ data class WearSelection(
     val multiple: Boolean = false,
     val options: List<WearOption> = emptyList(),
     val asker: String = "",
+    /** The call that asks, named by its answer ([WearRunAction.toolCallId]; empty from an older phone). */
+    @SerialName("tool_call_id") val toolCallId: String = "",
 )
 
 /** The run reached its step limit; [summary] says what it did so far. */
 @Serializable
-data class WearExtension(val summary: String = "")
+data class WearExtension(
+    val summary: String = "",
+    /** This step limit's id, named by its answer (empty from an older phone). */
+    @SerialName("tool_call_id") val toolCallId: String = "",
+)
 
 /** A thread message as the watch shows it: the text (clamped), who said it, the tool's name. */
 @Serializable

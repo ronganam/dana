@@ -90,6 +90,11 @@ const SHELL = [
   "/manifest.json"
 ];
 
+// A page of the shell ("/", "/shopping"): kept for offline. Not a file opened in a tab (a project's PDF, a downloaded
+// video, a debug export): nobody's data is kept on the device.
+const isPage = (url, response) => !/^\/(api|media)\//.test(url.pathname)
+  && (response.headers.get("Content-Type") || "").startsWith("text/html");
+
 // Only successful, non-redirected answers are kept, so a 401 or a redirect to /login never replaces good content.
 const cacheable = (response) => response && response.ok && !response.redirected && response.type === "basic";
 
@@ -120,7 +125,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (cacheable(response)) {
+          if (cacheable(response) && isPage(url, response)) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
           }

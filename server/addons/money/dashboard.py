@@ -129,25 +129,45 @@ def spend_kinds(rows: Sequence[Dict[str, Any]], fixed: Set[str], yearly_ids: Set
 
 
 def build(rows: Iterable[Dict[str, Any]], today: datetime.date) -> Book:
-    """A :class:`Book` from rows of ``store.TXN_SELECT`` (any order)."""
+    """A :class:`Book` from rows of ``store.TXN_SELECT`` (any order). Recurring and yearly charges come from
+    the last ``insights.HISTORY_DAYS`` only, so older rows do not change what the recent ones are."""
     countable = sorted((r for r in rows if r["status"] != "unmatched" and r["amount"]),
                        key=lambda r: (r["purchase_date"], r.get("occurred_at") or "", r["id"]))
-    found = insights.detect_recurring(countable, today)
+    since = _history_start(today).isoformat()
+    recent = [r for r in countable if r["purchase_date"] >= since]
+    found = insights.detect_recurring(recent, today)
     charges = [i for i in found if i["direction"] == "out"]
     fixed = insights.fixed_keys({"items": charges})
-    yearly = insights.detect_yearly([r for r in countable if r["amount"] < 0], today, fixed)
+    yearly = insights.detect_yearly([r for r in recent if r["amount"] < 0], today, fixed)
     yearly_ids = {i for y in yearly for i in y["row_ids"]}
     first = _date(countable[0]["purchase_date"]) if countable else None
     return Book(today, countable, found, yearly, spend_kinds(countable, fixed, yearly_ids), first)
 
 
-def load(user: User, today: Optional[datetime.date] = None) -> Book:
-    """The user's :class:`Book` (rows of the last ``insights.HISTORY_DAYS``)."""
+def _history_start(today: datetime.date) -> datetime.date:
+    return today - datetime.timedelta(days=insights.HISTORY_DAYS)
+
+
+def load(user: User, today: Optional[datetime.date] = None, since: Optional[datetime.date] = None) -> Book:
+    """The user's :class:`Book` (rows of the last ``insights.HISTORY_DAYS``, and back to ``since`` when older)."""
     today = today or periods.today()
-    since = (today - datetime.timedelta(days=insights.HISTORY_DAYS)).isoformat()
+    start = _history_start(today)
+    since = (min(start, since) if since else start).isoformat()
     rows = store.txn_rows(user, "t.purchase_date >= ? AND t.status != 'unmatched' AND t.amount != 0", (since,),
                           order="t.purchase_date, t.id")
     return build(rows, today)
+
+
+def reaching(user: User, book: Book, start: datetime.date) -> Book:
+    """``book``, loaded again back to ``start`` when that is before the days it holds."""
+    return load(user, book.today, start) if start < _history_start(book.today) else book
+
+
+def load_months(user: User, last: Optional[str], n: int) -> Book:
+    """The user's :class:`Book` holding the ``n`` months up to ``last`` (``YYYY-MM``; None: this month),
+    and the one before them: the first of a book's months counts as whole only with rows before it."""
+    end = _date(last + "-01") if last else periods.month_start(periods.today())
+    return load(user, since=periods.add_months(end, -n))
 
 
 # --- Months ---------------------------------------------------------------------------------
@@ -234,12 +254,16 @@ def _banks(accounts: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def balance_at(book: Book, accounts: Sequence[Dict[str, Any]]) -> Optional[Tuple[int, datetime.date]]:
-    """The banks' balance together and the day it is from (the oldest of theirs), None without one."""
+    """The banks' balance together on the day the newest of theirs was read, None without one. A bank read
+    earlier (a login that fails, a manual account) keeps its balance until then, plus its rows since."""
     banks = _banks(accounts)
     if not banks:
         return None
-    day = min(store.local_date(b.get("balance_at")) or book.today for b in banks)
-    return sum(b["balance"] for b in banks), day
+    read = {b["id"]: store.local_date(b.get("balance_at")) or book.today for b in banks}
+    day = max(read.values())
+    since = sum(r["amount"] for r in book.rows
+                if r.get("account_id") in read and read[r["account_id"]] < _date(r["purchase_date"]) <= day)
+    return sum(b["balance"] for b in banks) + since, day
 
 
 def balance_history(book: Book, accounts: Sequence[Dict[str, Any]], days: int = 365) -> List[Dict[str, Any]]:
@@ -571,6 +595,32 @@ def project(book: Book, accounts: Sequence[Dict[str, Any]], balance: int, as_of:
             "left_out": [{k: t[k] for k in ("id", "purchase_date", "amount", "merchant", "category_label")}
                          for t in left_out[:10]],
             "left_out_total": -sum(r["amount"] for r in one_offs)}
+
+
+def due_today(book: Book, accounts: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """What leaves the bank today and has not yet: ``[{label, kind (fixed | yearly | card_bill), amount
+    (positive), estimated}]``, the largest first. By the charges' own dates, whenever the bank was read (a
+    charge that arrived has moved its next date)."""
+    today = book.today
+    yearly_keys = {y["merchant_key"] for y in book.yearly}
+    out = [{"label": i["merchant"], "kind": "yearly" if i["cadence"] == "yearly" else "fixed", "amount": i["amount"],
+            "estimated": bool(i["variable"]) or i["cadence"] == "yearly"}
+           for i in book.charges if i["account_kind"] == "bank" and i["merchant_key"] not in yearly_keys
+           and bank_day(_date(i["next_date"])) == today]
+    out += [{"label": y["merchant"], "kind": "yearly", "amount": y["amount"] // max(1, y.get("payments") or 1),
+             "estimated": True}
+            for y in book.yearly if y.get("account_kind") == "bank" and bank_day(_date(y["next_date"])) == today]
+    paid = {-r["amount"] for r in book.rows if flow(r) == "card_bill" and r["purchase_date"] == today.isoformat()}
+    for c in accounts:
+        if c["kind"] != "card" or c.get("hidden"):
+            continue
+        amount = -sum(r["amount"] for r in book.rows if r.get("account_id") == c["id"] and r.get("charge_date")
+                      and r["status"] != "pending" and bank_day(_date(r["charge_date"])) == today)
+        if c.get("next_charge") and c.get("next_charge_date") and bank_day(_date(c["next_charge_date"])) == today:
+            amount = max(amount, c["next_charge"])
+        if amount > 0 and amount not in paid:
+            out.append({"label": c["label"], "kind": "card_bill", "amount": amount, "estimated": False})
+    return sorted(out, key=lambda e: -e["amount"])
 
 
 def labelled_accounts(user: User) -> List[Dict[str, Any]]:

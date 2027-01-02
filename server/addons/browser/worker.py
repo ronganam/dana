@@ -117,5 +117,9 @@ async def view(session_id: str) -> aiohttp.ClientWebSocketResponse:
     try:
         return await _client().ws_connect(f"{url}/sessions/{session_id}/view", headers=headers(),
                                           heartbeat=30, max_msg_size=16 * 1024 * 1024)
+    except aiohttp.WSServerHandshakeError as e:
+        if e.status == 404:
+            raise WorkerError("not_found", "That browser is no longer open.", 404) from e
+        raise WorkerError("unreachable", "The browser worker did not answer.") from e
     except (aiohttp.ClientError, TimeoutError, OSError) as e:
         raise WorkerError("unreachable", "The browser worker did not answer.") from e

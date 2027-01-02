@@ -2,7 +2,9 @@
 
 Calls match by number, then by contact name (and the number is added to that
 person); a call from someone new creates a person (``source=auto``;
-number-only callers are created hidden). A caller the call does not name is
+number-only callers are created hidden), one from a name two people have and no
+number stays unmatched. A call already checked makes nobody
+(``store.recheck_unmatched``). A caller the call does not name is
 called what the user's Google contacts call that number, when the user has
 ``contacts`` (``addons.contacts.store.caller_name``). Notifications
 only match existing people: by their chat's number or the user's own name for
@@ -55,9 +57,7 @@ def link_pending(user: User) -> Dict[str, int]:
         chats = {chat: _of_chat(user, *chat) for chat in {_chat(n) for n in notes} if chat}
         phones, names = store.phone_map(conn, user), store.alias_map(conn, user)
         for c in calls:
-            caller = (c["caller"] or "").strip()
-            contact = (c["receiver"] or "").strip() if caller == "Me" else caller
-            num = norm_phone(c["phone_number"]) or (norm_phone(contact) if looks_like_number(contact) else "")
+            num, contact = activity.other_side(c)
             pid = phones.get(num) if num else None
             key = norm_name(contact)
             if not pid and num and (key in UNKNOWN_NAMES or looks_like_number(contact)):
@@ -69,7 +69,9 @@ def link_pending(user: User) -> Dict[str, int]:
                 if pid and num:
                     store.add_phone(conn, user, pid, num)
                     phones[num] = pid
-            if not pid and (num or (key and key not in UNKNOWN_NAMES)):
+            # A name two people have and no number: nobody can say whose call it is.
+            shared = key in names and names[key] is None
+            if not pid and (num or (key and key not in UNKNOWN_NAMES and not shared)):
                 display = contact if key and key not in UNKNOWN_NAMES else (c["phone_number"] or num)
                 p = store.create_person(user, display, phones=[num] if num else [], source="auto",
                                         hidden=looks_like_number(display), conn=conn, recheck=False)
@@ -77,7 +79,7 @@ def link_pending(user: User) -> Dict[str, int]:
                 made += 1
                 if num:
                     phones[num] = pid
-                if key and key not in UNKNOWN_NAMES and not looks_like_number(contact):
+                if key and key not in UNKNOWN_NAMES and not looks_like_number(contact) and not shared:
                     names[key] = pid
             activity.set_call_person(conn, c["id"], pid or "")
             linked += 1 if pid else 0

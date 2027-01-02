@@ -153,7 +153,7 @@ async def _voice_note(conn: Connection, payload: Dict[str, Any], message_id: str
         # The server's "transcription" self-check tells the admin; nothing to send without text.
         logger.warning(f"WhatsApp voice message {message_id} not transcribed: {e}")
         return ""
-    logger.info(f"Transcribed WhatsApp voice message {message_id}: {transcript[:100]!r}")
+    logger.info(f"Transcribed WhatsApp voice message {message_id} ({len(transcript)} characters)")
     messages.remember_transcript(conn, message_id, transcript)
     return transcript
 

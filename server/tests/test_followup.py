@@ -532,6 +532,55 @@ async def test_app_prompt_card_only(c: TestClient) -> None:
         pop_pending(GAL.id, "main")
 
 
+async def test_expired_prompt(c: TestClient) -> None:
+    """An app's prompt nobody answered in time: Deny from its notification or from Now says so, in words."""
+    _, app = connector_apps.create(GAL, "Claude", ["essentials"])
+    sid = f"connector-{app.id}"
+
+    def expired() -> None:
+        create_new_session_db(GAL.id, sid)
+        set_pending(GAL.id, sid, {"status": "pending_approval", "tool_name": "zz_fu_send", "tool_args": {"text": "hi"},
+                                  "tool_call_id": "call_late", "asked_at": time.time() - 7 * 24 * 3600, "messages": [],
+                                  "pending_tool_calls": []})
+    expired()
+    token, _ = followup.issue_token(GAL, sid, "r_late", "approval", "call_late")
+    r = await c.post("/api/followup/answer", json={"token": token, "action": "deny"})
+    body = await r.json() if r.content_type == "application/json" else {}
+    check("expired prompt: Deny on its notification → 409 session_gone with the sentence",
+          r.status == 409 and body.get("error") == "session_gone" and "expired" in json.dumps(body), (r.status, body))
+    expired()
+    try:
+        await now.act(GAL, f"approval:{sid}", "deny", {"call_id": "call_late"})
+        got: Tuple[int, str] = (200, "")
+    except Exception as e:
+        got = (getattr(e, "status", 0), str(e))
+    check("expired prompt: Deny on Now's card → 409 with the sentence", got[0] == 409 and "expired" in got[1], got)
+
+
+async def test_granted_steps() -> None:
+    """The steps the user granted with Continue hold after an approval and a pick in between."""
+    def step(i: int) -> List[Any]:
+        return [tool_chunk(f"s{i}", "get_current_time", {})]
+
+    async def done(run: Any) -> Any:
+        return await run.task
+
+    sid = "granted"
+    fake.load(*[step(i) for i in range(10)])
+    got = [await done(session_runner.start_agent_task(ROBIN, sid, "a long job", follow_up=False))]
+    fake.load(step(10), [tool_chunk("a1", "zz_fu_send", {"text": "on my way"})])
+    got.append(await done(session_runner.start_resume_task(ROBIN, sid, "extend_iterations", follow_up=False)))
+    fake.load([tool_chunk("p1", "request_user_selection", {"prompt": "Which?", "options": [
+        {"label": "One", "value": "1"}, {"label": "Two", "value": "2"}]})])
+    got.append(await done(session_runner.start_resume_task(ROBIN, sid, "approve", follow_up=False)))
+    fake.load([text_chunk("All done.")])
+    got.append(await done(session_runner.start_resume_selection_task(ROBIN, sid, [0], follow_up=False)))
+    check("steps granted with Continue: still there after an approval and a pick",
+          [g["status"] if isinstance(g, dict) else g[0] for g in got]
+          == ["iterations_exceeded", "pending_approval", "awaiting_selection", "All done."],
+          [(g["status"], g.get("iteration"), g.get("max_iterations")) if isinstance(g, dict) else g[0] for g in got])
+
+
 async def test_app_run_approval_event() -> None:
     """A run done for a connected app that stops for an approval says which app asks in its ``approval_required``
     event's card (``asker``), as the session's pending approval does: a client offers its yes only on the card."""
@@ -669,6 +718,8 @@ async def main() -> None:
         held = await test_held_push(c)
         await test_app_prompt_card_only(c)
         await test_app_prompt_pick_and_steps(c)
+        await test_expired_prompt(c)
+        await test_granted_steps()
         await test_app_run_approval_event()
         test_fixture(answer, approval, held)
 

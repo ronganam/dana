@@ -4,7 +4,7 @@
 
 A pushed tag `v<version>` runs `.github/workflows/release.yml` (or run it by hand with an existing tag). It fails unless the tag equals `server/VERSION` and the `versionName` of `:app` and `:wear` (bump them together; `:watchface` keeps its own version). Then:
 
-- the server image `ghcr.io/ronganam/dana:<version>` and `:latest` (linux/amd64 + linux/arm64);
+- the server image `ghcr.io/ronganam/dana:<version>`, also `:latest` when it is the highest version (linux/amd64 + linux/arm64);
 - the release APKs, built with **no site** (`DANA_SITE` is an empty folder, and no `google-services.json`): no server address, LAN DNS, cleartext permission, TV defaults or Firebase config are built in; each app starts with no server and is paired later, and the phone pushes through UnifiedPush (the ntfy app; `docs/notifications.md`);
 - signed with the project's release key from the repository secrets `ANDROID_KEYSTORE_BASE64` (the keystore file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (written into a `keystore.properties` in the runner and removed after the build; a missing secret fails the build rather than signing with a debug key). Every APK must carry the same certificate (the watch app must match the phone's, below);
 - the GitHub Release with these assets and the commits since the previous tag as its notes:

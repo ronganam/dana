@@ -234,6 +234,21 @@ def test_briefing() -> None:
           got == ["09:00 Workshop", "Call Gal at 09:30 overlaps Workshop, which ends at 12:00",
                   "Dentist at 11:30 overlaps Workshop, which ends at 12:00"], got)
 
+    # Two calendars with zones of their own: 07:00Z is after 08:00+02:00.
+    def of(title: str, start: str, end: str) -> Dict[str, Any]:
+        return {"id": title, "summary": title, "start": {"dateTime": start}, "end": {"dateTime": end}}
+    items = {"own": [of("Standup", "2027-01-04T08:00:00+02:00", "2027-01-04T08:30:00+02:00")],
+             "team": [of("Imported call", "2027-01-04T07:00:00Z", "2027-01-04T08:00:00Z")]}
+    service = SimpleNamespace(events=lambda: SimpleNamespace(
+        list=lambda calendarId, **kw: _Call(lambda: {"items": items[calendarId]})))
+    with patch.object(hooks.store, "get", lambda *a: SimpleNamespace(user=ANN)), \
+            patch.object(cal_client, "service", lambda conn: service), \
+            patch.object(cal_client, "selected_calendar_ids", lambda conn: list(items)):
+        section = hooks.briefing_events(ANN, BriefingContext(now=day))
+    zone = datetime.datetime.fromisoformat("2027-01-04T08:00:00+02:00").astimezone(clock.get_timezone())
+    check("briefing: events of calendars in two zones go by when they are, and do not overlap",
+          section.points == [f"{zone:%H:%M} Standup"] and [e["title"] for e in section.data] == ["Standup", "Imported call"], section)
+
 
 async def main() -> None:
     events.tap(collect)

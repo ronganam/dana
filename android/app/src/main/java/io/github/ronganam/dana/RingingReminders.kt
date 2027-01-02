@@ -93,6 +93,14 @@ class RingingSet {
         }
     }
 
+    /**
+     * The screen opens with [arrivals]; [again]: Android made it anew with the intent it was first opened with. What
+     * was handled since stays handled then, unless the process died too and the intent is all there is.
+     */
+    @Synchronized
+    fun open(arrivals: List<RingingReminder>, again: Boolean): Ring =
+        if (again && state.value.isNotEmpty()) Ring.NONE else join(arrivals)
+
     /** Take one reminder off (done, snoozed, cleared by the server or the watch); true when none is left. */
     @Synchronized
     fun remove(taskId: String): Boolean {

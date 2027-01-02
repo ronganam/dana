@@ -71,7 +71,8 @@ from core.addons import sharing
 from addons.phone.calls import context as call_context
 from core.auth import setup_auth
 from core.db import get_db_connection
-from core.addons import registry, store
+from core.addons import registry, scheduler, store
+from core.addons.addon import get_addon
 from core.addons.store import NotConnected
 from addons.people import api as people_api, briefs, cadence, detail, linking, merge
 from addons.people import store as people_store
@@ -91,6 +92,9 @@ assert ADMIN is not None
 LOOP = asyncio.new_event_loop()
 NOW = clock.now()
 PEOPLE_TOOLS = {"list_people", "get_person", "update_person", "link_task_to_person"}
+
+
+BRIEFS_JOB = next(j for j in get_addon("people").jobs if j.name == "refresh_briefs")
 
 
 def run(coro):
@@ -541,7 +545,7 @@ def test_briefs() -> None:
         conn.execute("DELETE FROM usage_events")
         conn.commit()
     MODEL_USERS.clear()
-    written = run(briefs.run_briefs())
+    written = run(scheduler.run_once(BRIEFS_JOB))
     rows = brief_usage()
     check("briefs: the loop wrote briefs for both users with people, Carl skipped",
           written.get(ADMIN.id, 0) >= 1 and written.get(BOB.id) == 1 and CARL.id not in written
@@ -564,7 +568,7 @@ def test_briefs() -> None:
     check("briefs: each person carries their owner's brief",
           bp["brief"]["points"] == ["Brief for Bob"] and rp["brief"]["points"] == ["Brief for Robin"])
     check("briefs: cached by signature per user (nothing rewritten on the next pass)",
-          run(briefs.run_briefs()) == {ADMIN.id: 0, BOB.id: 0, EVE.id: 0})
+          run(scheduler.run_once(BRIEFS_JOB)) == {ADMIN.id: 0, BOB.id: 0, EVE.id: 0})
     check("briefs: Bob's card shows his own brief and call",
           detail.card(BOB, P["bob_gal"])["points"] == ["Brief for Bob"]
           and detail.card(BOB, P["bob_gal"])["last_call"]["id"] == "bob-2")
@@ -573,7 +577,7 @@ def test_briefs() -> None:
     add_call("u-9", "Gal Robin", "0501112222", 0, summary="New call")
     add_call("bob-3", "Galit Bob", "0501112222", 0, summary="Another call", owner=BOB)
     BRIEF["fail_for"] = ADMIN.id
-    written = run(briefs.run_briefs())
+    written = run(scheduler.run_once(BRIEFS_JOB))
     check("briefs: the model failing for the first admin keeps their old brief, Bob's still rewritten",
           written.get(ADMIN.id) == 0 and written.get(BOB.id) == 1
           and detail.get_person(ADMIN, P["robin_gal"], schedule_brief=False)["brief"]["points"] == ["Brief for Robin"],
@@ -589,7 +593,7 @@ def test_briefs() -> None:
 
     briefs.linking.link_pending = broken_for_admin
     try:
-        written = run(briefs.run_briefs())
+        written = run(scheduler.run_once(BRIEFS_JOB))
     finally:
         briefs.linking.link_pending = real_link
     check("briefs: a user whose pass breaks is left out, the next still runs",

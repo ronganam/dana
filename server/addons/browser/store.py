@@ -43,6 +43,11 @@ def new_id(prefix: str, nbytes: int = 6) -> str:
 
 # --- Profiles ---------------------------------------------------------------------------------
 
+def user_dir(user: User) -> Path:
+    """The folder of all the user's profiles."""
+    return paths.BROWSER_DIR / "profiles" / user.id
+
+
 def profile_rel(user: User, profile_id: str) -> str:
     """The profile's folder relative to the browser folder (what the worker is given)."""
     return f"profiles/{user.id}/{profile_id}"
@@ -145,7 +150,7 @@ def forget_user(user: User) -> None:
     accounts.delete_where(user)
     profiles.delete_where(user)
     tasks.delete_where(user)
-    shutil.rmtree(paths.BROWSER_DIR / "profiles" / user.id, ignore_errors=True)
+    shutil.rmtree(user_dir(user), ignore_errors=True)
 
 
 # --- Tasks ------------------------------------------------------------------------------------

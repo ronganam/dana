@@ -1,8 +1,9 @@
 /** The worker's pure parts: the key, paths, key mapping, message checks, the proxy's parsing and host
  * check, and the proxy refusing without a browser. Run: npm test */
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -206,6 +207,30 @@ test("the proxy: each session's own port; the base port refuses; 403 (counted) f
   await assert.rejects(get('http://example.test/'), /ECONNREFUSED/, 'a closed session has no port');
 });
 
+test('the proxy: an answer Node cannot pass on is a 502, and the worker goes on', async () => {
+  const address = Object.values(os.networkInterfaces()).flat().find((i) => i.family === 'IPv4' && !i.internal)?.address;
+  if (!address) return;                              // loopback is refused: nowhere to serve the site
+  let status = '099 Odd';
+  const site = net.createServer((s) => {
+    s.on('error', () => {});
+    s.once('data', () => s.write(`HTTP/1.1 ${status}\r\nConnection: upgrade\r\nUpgrade: x\r\nContent-Length: 0\r\n\r\n`));
+  });
+  await new Promise((r) => { site.listen(0, '0.0.0.0', r); });
+  const proxy = new EgressProxy({ resolve: async () => [{ address, family: 4 }] });
+  const port = await proxy.open({ id: 's2', lan: true, blocked: 0 });
+  after(() => { proxy.close(); site.close(); });
+  const get = () => new Promise((resolve, reject) => {
+    const path_ = `http://odd.test:${/** @type {any} */ (site.address()).port}/`;
+    http.get({ host: '127.0.0.1', port, path: path_, headers: { host: 'odd.test' }, agent: false, timeout: 3000 },
+      (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject)
+      .on('timeout', () => reject(new Error(`no answer to ${status}`)));
+  });
+  for (const [answer, expected] of [['099 Odd', 502], ['000 Odd', 502], ['101 Switching', 502], ['200 OK', 200]]) {
+    status = /** @type {string} */ (answer);
+    assert.equal(await get(), expected, status);
+  }
+});
+
 // actions.js loads patchright-core (through sessions.js): skipped where it is not installed.
 const hasPlaywright = await import('patchright-core').then(() => true, () => false);
 
@@ -220,6 +245,39 @@ test("a context's proxy carries no credentials (with them Playwright intercepts 
   { skip: !hasPlaywright && 'no patchright-core' }, async () => {
     const { SessionManager } = await import('../src/sessions.js');
     assert.deepEqual(SessionManager.proxyAt(4321), { server: 'http://127.0.0.1:4321', bypass: '<-loopback>' });
+  });
+
+test('downloads go with their session, and at the start those of a worker that stopped; other files stay',
+  { skip: !hasPlaywright && 'no patchright-core' }, async () => {
+    const { Session } = await import('../src/sessions.js');
+    const { startWorker } = await import('../src/worker.js');
+    const data = await mkdtemp(path.join(tmp, 'downloads-'));
+    const open = (id) => new Session({ id, owner: {}, profile_dir: 'profiles/u/p', viewport: { width: 1, height: 1 },
+      lan: false, locale: 'en', timezone: 'UTC' }, { profileAbs: null, tmpDir: null, downloadsDir: path.join(data, 'downloads', id) });
+    const left = () => readdir(path.join(data, 'downloads'));
+    const file = (saveAs) => /** @type {any} */ ({ suggestedFilename: () => 'statement.pdf', saveAs });
+    const [one, two] = [open('s-one'), open('s-two')];
+    for (const s of [one, two]) await s.saveDownload(file((to) => writeFile(to, 'private')));
+    assert.deepEqual(await left(), ['s-one', 's-two']);
+    await one.close('done');
+    assert.deepEqual(await left(), ['s-two'], "another open session's stay");
+    let finish;
+    const late = two.saveDownload(file(async (to) => {
+      await new Promise((r) => { finish = r; });
+      await mkdir(path.dirname(to), { recursive: true });
+      await writeFile(to, 'private');
+    }));
+    while (!finish) await new Promise((r) => { setTimeout(r, 5); });
+    await two.close('done');
+    finish();
+    await late;
+    assert.deepEqual(await left(), [], 'also one that was still being saved');
+    await mkdir(path.join(data, 'downloads', 's0123456789abcdef'));
+    await writeFile(path.join(data, 'downloads', 's0123456789abcdef', 'statement.pdf'), 'private');
+    await writeFile(path.join(data, 'downloads', 'put here by hand.txt'), 'x');
+    await mkdir(path.join(data, 'downloads', 'folder'));
+    await (await startWorker({ dataDir: data, headless: true })).close();
+    assert.deepEqual((await left()).sort(), ['folder', 'put here by hand.txt']);
   });
 
 test("a browser's languages, as a real one sends them", { skip: !hasPlaywright && 'no patchright-core' }, async () => {

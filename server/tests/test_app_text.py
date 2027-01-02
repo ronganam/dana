@@ -239,6 +239,7 @@ REVIEWED = {
     "addons/knowledge/hooks.py",  # money_evidence names the app
     "addons/knowledge/media.py",  # the media model's prompt frames the title and transcript
     "addons/knowledge/links.py", "addons/knowledge/projects.py", "addons/knowledge/sections.py",  # ids, counts
+    "addons/knowledge/files.py",  # stored names of files only
     "addons/people/store.py",  # writes: each text column marked (a renamed app's name carried into the aliases)
     "addons/people/merge.py",  # merging: the merged texts keep their marks
     "addons/people/person_tasks.py",  # the person's tasks with their marks (item_of)

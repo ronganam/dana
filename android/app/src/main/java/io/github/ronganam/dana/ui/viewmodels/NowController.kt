@@ -104,6 +104,8 @@ class NowController(
     /** Loaded with every refresh after the queue (the jobs list for "Dana is on it"); its failures stay its own. */
     var alsoLoad: (suspend () -> Unit)? = null
 
+    /** Whose day this is: another user's pairing deletes the copy ([AccountData]). */
+    private val account = io.github.ronganam.dana.data.pairing.AccountData.generation
     private val cacheFile = File(appContext.filesDir, "now_cache.json")
     private var refreshJob: Job? = null
     private var pollJob: Job? = null
@@ -157,7 +159,7 @@ class NowController(
                     _updatedAt.value = System.currentTimeMillis()
                     pending.refreshed(token)
                     publishHidden()
-                    withContext(Dispatchers.IO) { runCatching { cacheFile.writeText(raw) } }
+                    withContext(Dispatchers.IO) { runCatching { io.github.ronganam.dana.data.pairing.AccountData.keep(account) { cacheFile.writeText(raw) } } }
                     // What is going on: its own call, so a failure leaves the last list (the queue already loaded).
                     try {
                         _live.value = ctx.api.live.list()

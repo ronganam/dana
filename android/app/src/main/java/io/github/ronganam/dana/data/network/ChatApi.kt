@@ -213,7 +213,8 @@ private data class SelectionWire(
     /** The connected app it was asked for (`selection_request` and `selection_required`); absent for Dana's own. */
     val asker: OptString = null,
 ) {
-    fun toModel() = SelectionRequest(prompt, options.map { SelectionOption(it.label, it.value) }, multiple, asker?.trim().orEmpty())
+    fun toModel(callId: String) =
+        SelectionRequest(prompt, options.map { SelectionOption(it.label, it.value) }, multiple, asker?.trim().orEmpty(), callId)
 }
 
 @Serializable
@@ -418,8 +419,6 @@ class ChatApi(private val http: ApiClient) {
     suspend fun createSession(sessionId: String, title: String): Boolean =
         http.send(http.request("/api/sessions") { post(jsonBody(NewSession.serializer(), NewSession(sessionId, title))) })
 
-    suspend fun deleteSession(sessionId: String): Boolean = http.send(http.request("/api/sessions/${enc(sessionId)}") { delete() })
-
     /**
      * The voice socket's request: PCM goes up it, the run's events come down
      * (`/api/assistant/voice_stream`, always `input: spoken`); [surface] says where it was said.
@@ -504,7 +503,7 @@ class ChatApi(private val http: ApiClient) {
                 val event = ApiJson.decodeFromJsonElement(RunEvent.serializer(), obj)
                 event.copy(
                     undos = ThreadModel.parseUndos(obj["undos"] as? JsonArray),
-                    selection = if (event.type == "selection_required") ApiJson.decodeFromJsonElement(SelectionWire.serializer(), obj).toModel() else null,
+                    selection = if (event.type == "selection_required") ApiJson.decodeFromJsonElement(SelectionWire.serializer(), obj).toModel(event.id) else null,
                     ui = AnswerSurface.from(obj["ui"]),
                     state = (obj["state"] as? JsonObject)?.let(::parseState)
                 )
@@ -531,7 +530,7 @@ class ChatApi(private val http: ApiClient) {
                         it.card
                     )
                 },
-                selection = w.selectionRequest?.toModel(),
+                selection = w.selectionRequest?.toModel(w.pendingApproval?.toolCallId.orEmpty()),
                 activeRunId = w.activeRun?.runId,
                 memory = ThreadModel.parseMemory(obj),
                 gapMinutes = w.gapMinutes?.takeIf { it > 0 },

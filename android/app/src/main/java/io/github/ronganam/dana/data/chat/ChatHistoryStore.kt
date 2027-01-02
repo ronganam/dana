@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import io.github.ronganam.dana.data.models.ChatMessage
+import io.github.ronganam.dana.data.pairing.AccountData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,6 +35,8 @@ class ChatHistoryStore(
     private val scope: CoroutineScope,
     private val maxSessions: Int = 40
 ) {
+    /** Whose conversation this is: another user's pairing deletes it ([AccountData]). */
+    private val account = AccountData.generation
     private val dir = File(context.applicationContext.filesDir, "chat_history")
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -57,14 +60,16 @@ class ChatHistoryStore(
         val json = ChatHistoryCodec.encode(messages.filter { !it.isThinking })
         scope.launch(writer) {
             try {
-                dir.mkdirs()
-                val tmp = File(dir, "${file.name}.tmp")
-                tmp.writeText(json)
-                if (!tmp.renameTo(file)) {
-                    file.writeText(json)
-                    tmp.delete()
+                AccountData.keep(account) {
+                    dir.mkdirs()
+                    val tmp = File(dir, "${file.name}.tmp")
+                    tmp.writeText(json)
+                    if (!tmp.renameTo(file)) {
+                        file.writeText(json)
+                        tmp.delete()
+                    }
+                    prune()
                 }
-                prune()
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to write chat cache for $sessionId", e)
             }
