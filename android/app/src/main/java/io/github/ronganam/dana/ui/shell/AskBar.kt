@@ -1,5 +1,16 @@
 package io.github.ronganam.dana.ui.shell
 
+import io.github.ronganam.dana.ui.screens.chat.talkPress
+import io.github.ronganam.dana.ui.screens.chat.rememberTalkPress
+import io.github.ronganam.dana.ui.screens.chat.listeningWords
+import io.github.ronganam.dana.ui.screens.chat.heldScale
+import io.github.ronganam.dana.ui.screens.chat.TalkPress
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.ronganam.dana.ui.screens.chat.AskField
 import io.github.ronganam.dana.ui.screens.chat.ContextPill
-import io.github.ronganam.dana.ui.screens.chat.HOLD_TO_TALK_MS
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.ScreenContext
@@ -134,6 +144,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
             offline = serverStatus.isOffline,
             onSend = { send() },
             onMic = mic,
+            onHold = viewModel.chatController::holdVoice,
             onStop = { viewModel.chatController.stopAssistant() },
             focusRequester = focus,
             attach = {
@@ -147,16 +158,14 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** How long a press must last to count as a hold (let go = stop listening). */
-internal const val HOLD_MS = HOLD_TO_TALK_MS
-
 /**
  * Push-to-talk, the ask bar's and the docked field's: ends a call or a recording
  * that is on, else asks for the microphone if needed and starts listening,
- * opening the thread sheet where the thread is a sheet.
+ * opening the thread sheet where the thread is a sheet ([opens] false: the caller does, once the
+ * finger is lifted, as the button it holds goes with the place it is in).
  */
 @Composable
-internal fun rememberVoiceToggle(viewModel: MainViewModel, opensThread: Boolean = false): () -> Unit {
+internal fun rememberVoiceToggle(viewModel: MainViewModel, opensThread: Boolean = false, opens: Boolean = true): () -> Unit {
     val shell = viewModel.shellController
     val sheet = opensThread || LocalShellLayout.current != ShellLayout.FULL
     val context = LocalContext.current
@@ -176,7 +185,7 @@ internal fun rememberVoiceToggle(viewModel: MainViewModel, opensThread: Boolean 
                 micPermission.launch(Manifest.permission.RECORD_AUDIO)
             else -> {
                 viewModel.chatController.startVoiceRecording()
-                if (sheet) shell.openThread()
+                if (sheet && opens) shell.openThread()
             }
         }
     }
@@ -185,7 +194,8 @@ internal fun rememberVoiceToggle(viewModel: MainViewModel, opensThread: Boolean 
 /**
  * The docked field (docs/design.md, "Docked field"): "Ask Dana" and a
  * microphone at the foot of every place, the way in to the conversation. A
- * tap opens it with the keyboard, the microphone opens it listening. It has
+ * tap opens it with the keyboard, the microphone opens it listening (held,
+ * once it is let go: until then the words show here). It has
  * the ask bar's shape and spot, so the bar that takes its place doesn't move.
  * Words left unsent in the ask bar show here. It steps aside for a keyboard
  * (the place's own field is being typed in) and for a page with its own
@@ -199,12 +209,25 @@ fun AskDock(viewModel: MainViewModel, modifier: Modifier = Modifier) {
         val isRecording by viewModel.chatController.isRecording.collectAsState()
         val heard by viewModel.chatController.heard.collectAsState()
         val isCallActive by viewModel.callController.isCallActive.collectAsState()
+        val level by viewModel.chatController.voiceLevel.collectAsState()
+        val isStreaming by viewModel.chatController.isStreaming.collectAsState()
+        val press = rememberTalkPress(
+            TalkPress.Now(
+                isRecording || isCallActive, resting = isStreaming, toggle = rememberVoiceToggle(viewModel, opensThread = true, opens = false),
+                hold = viewModel.chatController::holdVoice,
+                lifted = { if (viewModel.chatController.isRecording.value) shell.openThread() }
+            ),
+            hearing = level != null
+        )
         AskDockField(
             draft = shell.askDraft.text,
             listening = isRecording || isCallActive,
             heard = heard,
             onType = { shell.openThread(); shell.askFocus++ },
-            onMic = rememberVoiceToggle(viewModel, opensThread = true),
+            press = press,
+            level = level,
+            warming = isRecording && level == null,
+            resting = isStreaming,
             modifier = modifier
         )
     }
@@ -212,7 +235,7 @@ fun AskDock(viewModel: MainViewModel, modifier: Modifier = Modifier) {
 
 /** What [AskDock] draws. */
 @Composable
-internal fun AskDockField(draft: String, listening: Boolean, heard: String, onType: () -> Unit, onMic: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AskDockField(draft: String, listening: Boolean, heard: String, onType: () -> Unit, press: TalkPress, level: Float?, warming: Boolean, resting: Boolean, modifier: Modifier = Modifier) {
     val c = circuitColors
     val shape = RoundedCornerShape(28.dp)
     Row(
@@ -226,18 +249,26 @@ internal fun AskDockField(draft: String, listening: Boolean, heard: String, onTy
             io.github.ronganam.dana.ui.components.DanaFigure(c.onAccentFilled, c.accentFilled, size = 22.dp)
         }
         Spacer(Modifier.width(12.dp))
-        val text = if (listening) heard.ifBlank { "Listening…" } else draft.trim().ifEmpty { "Ask Dana" }
+        val text = if (listening) heard.ifBlank { listeningWords(warming, press.holding) } else draft.trim().ifEmpty { "Ask Dana" }
         Text(
             text,
             style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
             color = when { listening && heard.isBlank() -> c.accent; listening || draft.isNotBlank() -> c.ink; else -> c.inkSoft },
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
-            Icon(
-                if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
-                contentDescription = if (listening) "Stop listening" else "Talk to Dana", tint = c.accent
-            )
+        val label = if (listening && press.pressed) "Release to send" else if (listening) "Stop listening" else "Talk to Dana (hold to talk)"
+        val grown by heldScale(press, level.takeIf { listening })
+        Box(
+            Modifier.size(48.dp).semantics { role = Role.Button; contentDescription = label; if (resting && !listening) disabled() }.talkPress(press),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier.size(40.dp).graphicsLayer { scaleX = grown; scaleY = grown }.clip(androidx.compose.foundation.shape.CircleShape)
+                    .then(if (listening) Modifier.background(c.accentFilled) else Modifier).alpha(if (resting && !listening) 0.38f else 1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(if (listening && !press.pressed) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = null, tint = if (listening) c.onAccentFilled else c.accent)
+            }
         }
     }
 }

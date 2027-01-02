@@ -998,6 +998,9 @@ class ChatController(
 
     fun stopVoiceRecording() = voice.stop()
 
+    /** The talk button is held, or no longer ([ChatVoice.hold]). */
+    fun holdVoice(on: Boolean) = voice.hold(on)
+
     /** Closed in the middle of a sentence: nothing is sent ([ChatVoice.cancel]). */
     fun cancelVoiceRecording() = voice.cancel()
 

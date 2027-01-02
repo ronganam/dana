@@ -11,7 +11,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +52,6 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -509,9 +506,6 @@ fun ContextPill(
     }
 }
 
-/** How long a press on the mic must last to count as a hold (let go = stop listening). */
-const val HOLD_TO_TALK_MS = 500L
-
 /**
  * The ask field, one 56dp rounded field (surface high): [attach] (the +)
  * inside at the start, the text, and at the end the mic, which turns into a
@@ -520,7 +514,7 @@ const val HOLD_TO_TALK_MS = 500L
  * is a button of its own before the end one, and the mic rests: the end
  * button never stops her, so a tap that came just after she heard the end
  * ([LateTap]) costs nothing. The mic: a tap listens until tapped again (or
- * Dana hears the end), a hold listens until let go.
+ * Dana hears the end), a hold listens until let go ([TalkPress]).
  */
 @Composable
 fun AskField(
@@ -541,9 +535,12 @@ fun AskField(
     /** The mic's loudness while listening (0..1); null when unknown. */
     level: Float? = null,
     /** Listening was asked for but the mic isn't hearing yet (the recognizer is starting). */
-    warming: Boolean = false
+    warming: Boolean = false,
+    /** The mic is held, or no longer. */
+    onHold: (Boolean) -> Unit = {}
 ) {
     val c = circuitColors
+    val press = rememberTalkPress(TalkPress.Now(listening, resting = streaming, toggle = onMic, hold = onHold), hearing = listening && !warming)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -578,7 +575,7 @@ fun AskField(
                             ListeningLevel(level = level, dim = warming)
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                heard.ifBlank { if (warming) "One moment…" else "Listening…" },
+                                heard.ifBlank { listeningWords(warming, press.holding) },
                                 color = if (heard.isBlank()) c.accent else c.ink,
                                 style = MaterialTheme.typography.bodyLarge.content(),
                                 maxLines = 1,
@@ -591,11 +588,22 @@ fun AskField(
                     Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                 }
                 if (streaming && !listening) StopDanaButton(onStop)
-                AskEndButton(listening, canSend, streaming, offline, onMic, onSend)
+                AskEndButton(listening, canSend, streaming, offline, press, level, onSend)
             }
         }
     )
 }
+
+/** What the field says until the first words come: talk only once it says Dana listens. */
+internal fun listeningWords(warming: Boolean, holding: Boolean): String =
+    if (warming) "One moment…" else if (holding) "Listening · release to send" else "Listening…"
+
+/** A held talk button stands out and moves with the voice. */
+@Composable
+internal fun heldScale(press: TalkPress, level: Float?): androidx.compose.runtime.State<Float> =
+    androidx.compose.animation.core.animateFloatAsState(
+        if (!press.pressed) 1f else 1.15f + if (motionOff()) 0f else 0.2f * (level ?: 0f), if (motionOff()) snap() else tween(90), label = "talk_held"
+    )
 
 /** Stops Dana's answer: beside the end button, never in its place. */
 @Composable
@@ -621,51 +629,34 @@ private fun AskEndButton(
     canSend: Boolean,
     streaming: Boolean,
     offline: Boolean,
-    onMic: () -> Unit,
+    press: TalkPress,
+    level: Float?,
     onSend: () -> Unit
 ) {
     val c = circuitColors
-    val toggle by rememberUpdatedState(onMic)
     val send by rememberUpdatedState(onSend)
-    val isListening by rememberUpdatedState(listening)
-    val withText by rememberUpdatedState(canSend)
-    val answering by rememberUpdatedState(streaming)
-    val late = remember { LateTap() }
-    SideEffect { late.listening(listening) }
+    val withText by rememberUpdatedState(canSend && !listening)
     val resting = streaming && !listening && !canSend
     val (icon: ImageVector, label: String) = when {
+        // Held: letting go ends it, there is nothing to press.
+        listening && press.pressed -> Icons.Filled.Mic to "Release to send"
         listening -> Icons.Filled.Stop to "Stop listening"
         canSend -> Icons.Filled.ArrowUpward to "Send"
         else -> Icons.Filled.Mic to "Talk to Dana (hold to talk)"
     }
     val filled = listening || canSend
+    val grown by heldScale(press, level.takeIf { listening })
     Box(
         Modifier
             .size(48.dp)
             .semantics { role = Role.Button; contentDescription = label; if (resting) disabled() }
-            // Keyed on nothing: listening starts mid-press, and the hold must survive it.
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    when {
-                        // Dana may hear the end during the press itself: then there is nothing left to stop.
-                        isListening -> if (tryAwaitRelease() && isListening) { late.ended(); toggle() }
-                        late.isLate() -> Unit
-                        withText -> if (tryAwaitRelease()) send()
-                        answering -> Unit
-                        else -> {
-                            val down = System.currentTimeMillis()
-                            toggle()
-                            tryAwaitRelease()
-                            if (System.currentTimeMillis() - down > HOLD_TO_TALK_MS && isListening) { late.ended(); toggle() }
-                        }
-                    }
-                })
-            },
+            .talkPress(press) { if (!withText) null else if (press.isLate()) ({}) else send },
         contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier
                 .size(40.dp)
+                .graphicsLayer { scaleX = grown; scaleY = grown }
                 .clip(CircleShape)
                 .then(if (filled) Modifier.background(accentFill()) else Modifier)
                 .alpha(if (resting) 0.38f else if (offline && !listening) 0.5f else 1f),

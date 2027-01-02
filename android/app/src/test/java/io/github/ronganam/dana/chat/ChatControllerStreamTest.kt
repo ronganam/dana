@@ -82,6 +82,9 @@ class ChatControllerStreamTest {
     )
     /** Text frames the phone sent on the voice socket (the `stop` frame). */
     @Volatile private var voiceFrames = mutableListOf<String>()
+    /** The audio that had arrived when the `stop` did, in milliseconds. */
+    @Volatile private var voiceMs = 0L
+    @Volatile private var audioAtStop = 0L
     /** What GET /api/sessions/{id} answers. */
     @Volatile private var sessionDetail: JSONObject = JSONObject().put("status", "idle")
     @Volatile private var sessionGets = 0
@@ -101,10 +104,12 @@ class ChatControllerStreamTest {
                         val words = voiceWords.iterator()
                         MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                                voiceMs += bytes.size / 32
                                 if (words.hasNext()) webSocket.send(JSONObject().put("type", "transcription_partial").put("text", words.next()).toString())
                             }
 
                             override fun onMessage(webSocket: WebSocket, text: String) {
+                                audioAtStop = voiceMs
                                 voiceFrames.add(text)
                                 voiceAnswer.forEach { webSocket.send(it.toString()) }
                             }
@@ -659,7 +664,7 @@ class ChatControllerStreamTest {
             assertEquals("remind me about these", live.message)
             assertTrue(live.isStreaming)
             chat.stopVoiceRecording()
-            assertEquals("", chat.heard.value)
+            waitUntil(what = "listening over") { chat.heard.value.isEmpty() }
             waitUntil(what = "the final text") { chat.chatMessages.value.any { it.isUser && it.message == "remind me about this tomorrow" } }
             val said = chat.chatMessages.value.single { it.isUser }
             assertEquals("one bubble, corrected in place", live.id, said.id)
@@ -692,6 +697,61 @@ class ChatControllerStreamTest {
             chat.startVoiceRecording()
             waitUntil(timeoutMs = 8_000, what = "ended by itself") { voiceFrames.isNotEmpty() }
             assertFalse(chat.isRecording.value)
+        } finally {
+            quietAgain()
+        }
+    }
+
+    @Test
+    fun aHeldButtonIsEndedOnlyByLettingGoAndKeepsTheLastWord() {
+        someoneTalks()
+        voiceWords = listOf("open the gate")
+        try {
+            chat.holdVoice(true)
+            chat.startVoiceRecording()
+            waitUntil(what = "the words") { chat.heard.value == "open the gate" }
+            // Longer than the pause that ends a tapped one.
+            Thread.sleep(3_800)
+            assertTrue(chat.isRecording.value)
+            assertTrue(voiceFrames.isEmpty())
+            val sent = voiceMs
+            chat.stopVoiceRecording()
+            chat.holdVoice(false)
+            waitUntil(what = "stop frame") { voiceFrames.isNotEmpty() }
+            // This microphone gives 80 ms of sound every 40 ms.
+            assertTrue("${audioAtStop - sent} ms more", audioAtStop - sent >= 400)
+            Thread.sleep(200)
+            assertEquals("no sound after the stop", audioAtStop, voiceMs)
+        } finally {
+            quietAgain()
+        }
+    }
+
+    @Test
+    fun theLevelShowsOnlyOnceTheMicrophoneHears() {
+        someoneTalks()
+        val mic = VoiceInput.source!!
+        VoiceInput.source = { Thread.sleep(600); mic() }
+        try {
+            chat.startVoiceRecording()
+            assertTrue(chat.isRecording.value)
+            Thread.sleep(200)
+            assertEquals(null, chat.voiceLevel.value)
+            waitUntil(what = "it hears") { chat.voiceLevel.value != null }
+        } finally {
+            quietAgain()
+        }
+    }
+
+    @Test
+    fun closingAsTheSentenceEndsStillSendsIt() {
+        someoneTalks()
+        try {
+            chat.startVoiceRecording()
+            waitUntil(what = "sound") { voiceMs > 400 }
+            chat.stopVoiceRecording()
+            chat.cancelVoiceRecording()
+            waitUntil(what = "stop frame") { voiceFrames.isNotEmpty() }
         } finally {
             quietAgain()
         }
