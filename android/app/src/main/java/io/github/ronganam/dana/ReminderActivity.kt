@@ -1,6 +1,5 @@
 package io.github.ronganam.dana
 
-import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -40,11 +39,13 @@ class ReminderActivity : ComponentActivity() {
     private var vibrator: Vibrator? = null
     private var ringing = false
     private val set = RingingReminders
+    private val lit = StayLit(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Bypassing Lock Screen
+        // Over the lock screen, and it stays locked: asking to unlock here
+        // (requestDismissKeyguard) puts the password on top of the reminder.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -56,8 +57,7 @@ class ReminderActivity : ComponentActivity() {
             )
         }
 
-        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        keyguardManager.requestDismissKeyguard(this, null)
+        lit.start()
 
         // A set that is not silenced rings (also after the activity was recreated).
         val ring = set.open(ReminderReceiver.reminders(intent), again = savedInstanceState != null)
@@ -89,6 +89,7 @@ class ReminderActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        lit.start()
         when (set.join(ReminderReceiver.reminders(intent))) {
             Ring.START -> startAlerts()
             Ring.BUZZ -> buzz()
