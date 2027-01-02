@@ -1,10 +1,6 @@
 package io.github.ronganam.dana.ui.screens.chat
 
 import android.widget.Toast
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -32,11 +28,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -672,46 +669,45 @@ private fun AskEndButton(
     }
 }
 
+/** How many of the last moments [ListeningLevel] shows, and how long each is. */
+private const val LEVEL_BARS = 9
+private const val LEVEL_BAR_MS = 80L
+
 /**
- * A calm level while listening: three accent bars rising and settling
- * slowly (only while listening; still under reduced motion).
+ * How loud the user is, as they talk: the last moments of the voice as a small
+ * waveform, the newest at the end. Flat in silence, and flat and pale until
+ * the mic hears ([level] null or [dim]). Under reduced motion the bars stay
+ * in place and only their height follows the voice.
  */
 @Composable
 fun ListeningLevel(modifier: Modifier = Modifier, level: Float? = null, dim: Boolean = false) {
     val accent = circuitColors.accent
     val still = motionOff()
-    val bases = listOf(0.55f, 1f, 0.7f)
-    if (level != null) {
-        // The real loudness: the bars move when the mic hears the user.
-        val shown by androidx.compose.animation.core.animateFloatAsState(
-            level, if (still) snap() else tween(90), label = "mic_level"
-        )
-        Row(modifier.height(20.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            bases.forEach { base ->
-                Box(
-                    Modifier
-                        .size(width = 3.dp, height = 18.dp)
-                        .graphicsLayer { scaleY = base * (0.25f + 0.75f * shown) }
-                        .background(accent, RoundedCornerShape(2.dp))
-                )
-            }
+    val hearing = level != null && !dim
+    val now by rememberUpdatedState(level ?: 0f)
+    var recent by remember { mutableStateOf(List(LEVEL_BARS) { 0f }) }
+    LaunchedEffect(hearing, still) {
+        recent = List(LEVEL_BARS) { 0f }
+        while (hearing && !still) {
+            recent = recent.drop(1) + now
+            kotlinx.coroutines.delay(LEVEL_BAR_MS)
         }
-        return
     }
-    val t = if (still) null else rememberInfiniteTransition(label = "level").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "level_t"
-    )
-    Row(modifier.height(20.dp).graphicsLayer { alpha = if (dim) 0.35f else 1f }, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        bases.forEachIndexed { i, base ->
-            Box(
-                Modifier
-                    .size(width = 3.dp, height = 18.dp)
-                    .graphicsLayer {
-                        val v = t?.value ?: 0.5f
-                        val phase = if (i == 1) v else 1f - v
-                        scaleY = base * (0.45f + 0.55f * phase)
-                    }
-                    .background(accent, RoundedCornerShape(2.dp))
+    androidx.compose.foundation.Canvas(modifier.size(width = (LEVEL_BARS * 6 - 3).dp, height = 28.dp)) {
+        val wide = 3.dp.toPx()
+        for (i in 0 until LEVEL_BARS) {
+            val loud = when {
+                !hearing -> 0f
+                // Highest in the middle.
+                still -> now * (1f - kotlin.math.abs(i - LEVEL_BARS / 2) * 0.18f)
+                else -> recent[i]
+            }
+            val tall = wide + (size.height - wide) * loud
+            drawRoundRect(
+                accent, alpha = if (hearing) 1f else 0.35f,
+                topLeft = androidx.compose.ui.geometry.Offset(i * 2 * wide, (size.height - tall) / 2),
+                size = androidx.compose.ui.geometry.Size(wide, tall),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(wide / 2)
             )
         }
     }

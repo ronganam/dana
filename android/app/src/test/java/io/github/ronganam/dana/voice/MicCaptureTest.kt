@@ -186,4 +186,12 @@ class MicCaptureTest {
         val quiet = Room(chunks(80, 560))
         assertFalse(capture(quiet, keepGoing = { quiet.now < 560 }, held = { true }).first.heardSound)
     }
+
+    @Test
+    fun theLevelShownFollowsTheVoiceAndNotTheRoom() {
+        val (room, quiet, normal, loud) = listOf(80.0, 600.0, 1_500.0, 3_000.0).map { MicCapture.shownLevel(it, 250.0) }
+        assertEquals(0f, room)
+        assertTrue("$quiet $normal $loud", quiet > 0.3f && normal > quiet + 0.2f && loud > normal + 0.1f)
+        assertEquals(1f, MicCapture.shownLevel(20_000.0, 250.0))
+    }
 }
