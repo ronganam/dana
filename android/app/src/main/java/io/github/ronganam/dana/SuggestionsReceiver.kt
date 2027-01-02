@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
+import io.github.ronganam.dana.data.wear.WearMoments
 import io.github.ronganam.dana.push.NeedRef
 import io.github.ronganam.dana.push.Shade
 
@@ -26,8 +27,8 @@ import io.github.ronganam.dana.push.Shade
 object SuggestionsReceiver {
     private const val TAG = "SuggestionsPopup"
 
-    /** Notification (kept until handled) + the pop-up when the phone is free. */
-    fun show(context: Context, ids: List<String>, heading: String?, sourceKey: String, callId: String? = null, need: NeedRef? = null) {
+    /** Notification (kept until handled) + the pop-up when the phone is free. [onWatch]: the watch has a card for each, so nothing opens here. */
+    fun show(context: Context, ids: List<String>, heading: String?, sourceKey: String, callId: String? = null, need: NeedRef? = null, onWatch: Boolean = false) {
         val nm = Shade.channels(context)
         val screen = SuggestionsPopupActivity.intent(context, ids, heading, callId, notificationKey = sourceKey)
         val pending = PendingIntent.getActivity(
@@ -38,17 +39,18 @@ object SuggestionsReceiver {
         val busy = busy(context)
         // The screen opens by itself: the notification only keeps them from
         // being forgotten, so it arrives quietly (no heads-up over the screen).
-        val popping = !busy && canPopUp(context)
+        val popping = !busy && !onWatch && canPopUp(context)
         val what = context.resources.getQuantityString(R.plurals.suggestions_to_look_at, n, n)
-        val builder = Shade.mark(Shade.builder(context), need, alert = !popping)
+        val builder = Shade.mark(Shade.builder(context), need, alert = !popping && !onWatch)
+            .setLocalOnly(onWatch)
             .setContentTitle(heading?.takeIf { it.isNotBlank() } ?: what)
             .setContentText(what)
-            .setPriority(if (popping) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (popping || onWatch) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(pending)
             .addAction(0, context.getString(R.string.suggestions_look), pending)
             .setAutoCancel(false)
-        if (!busy && !popping) builder.setFullScreenIntent(pending, true)
+        if (!busy && !popping && !onWatch) builder.setFullScreenIntent(pending, true)
         remember(context, sourceKey.hashCode(), ids)
         Shade.post(context, null, sourceKey.hashCode(), builder.build(), need)
         if (popping) {
@@ -71,6 +73,7 @@ object SuggestionsReceiver {
      * dismissed in the Inbox, the pop-up, the web...). [pendingIds] = still pending.
      */
     fun reconcile(context: Context, pendingIds: Set<String>) {
+        WearMoments.suggestions(context, pendingIds)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         prefs.edit {

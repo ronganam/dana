@@ -85,14 +85,22 @@ def on_the_wrist(user: User, i: Mapping[str, Any], kicker: str) -> Dict[str, Any
         said = _words(steps.to_wire(steps.fresh(user, step)))
         if steps.small(step) and wrist.fits(said) and len(options) < 2:
             options.append(wrist.act(cards.clip(step["button"], wrist.LABEL_MAX), item, "do", {"step": n, "surface": "watch"}, words=said))
-    return wrist.card("ideas", i["title"], i["why"], kicker=kicker, options=options or [wrist.show("Open on phone", f"/ideas/{i['id']}")],
-                      no=wrist.act("No", item, "no"), talk=("idea", i["id"]), full=i["show"] == store.FULL)
+    return wrist.card(f"idea:{i['id']}", i["title"], i["why"], kicker=kicker, options=options or [wrist.show("Open on phone", f"/ideas/{i['id']}")],
+                      no=wrist.act("No", item, "no"), talk=("idea", i["id"]), until=store.when(i["until_at"]) or clock.now() + store.SHOWN_FOR, full=i["show"] == store.FULL)
 
 
 def _words(step: Mapping[str, Any]) -> str:
     """Everything a step of one call does, in lines."""
     call = step["calls"][0]
     return "\n".join([call["title"], *([call["body"]] if call["body"] else []), *(f"{k}: {v}" for k, v in call["facts"])])
+
+
+async def off_the_wrist(user: User, which: Iterable[Mapping[str, Any]]) -> None:
+    """Each of these ideas was answered or is over: its card goes, whatever else its look told."""
+    for i in which:
+        if i["show"] != store.QUIET and speak.told(user, "looks.ideas", i["look_id"]):
+            for hook in registry.providers("clear_notification", user):
+                await hook.func(user, f"idea:{i['id']}")
 
 
 async def gone(user: User, look_ids: Iterable[str]) -> None:
@@ -120,9 +128,10 @@ async def settled(user: User, ref: str, why: str, *, sends: bool = False) -> Non
             store.set_steps(user, i["id"], left)
         elif touched or (not sends and store.names(i["key"], ref)):
             if store.move(user, i["id"], store.OVER, reason=why):
-                closed.append(i["look_id"])
+                closed.append(i)
     if closed:
-        await gone(user, closed)
+        await off_the_wrist(user, closed)
+        await gone(user, [i["look_id"] for i in closed])
         shade.touch(user)
 
 
@@ -168,6 +177,8 @@ async def act(user: User, idea_id: str, action: str, args: Mapping[str, Any], no
     if i is None:
         raise cards.ActError("This idea is gone.", 404)
     out = await _act(user, i, action, args, now)
+    if action != "open":
+        await off_the_wrist(user, [i])
     await gone(user, [i["look_id"]])
     return out
 

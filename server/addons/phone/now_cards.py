@@ -10,7 +10,7 @@ import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from core import cards, clock, now as now_screen, now_hidden, undo
+from core import cards, clock, now as now_screen, now_hidden, undo, wrist
 from core.addons import Card, DayItem, NowContext, helpers, store
 from core.db import connection
 from core.users import User
@@ -270,6 +270,21 @@ def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, tran
         asks=[{"key": f"call:{s['source_id']}", "title": f"Look at what came up with {c.get('contact') or 'your call'}",
                "text": cards.clip(p.get("title") or "", 160), "open": f"/calls?call={s['source_id']}"}],
     )
+
+
+def on_the_wrist(user: User, s: Dict[str, Any], until: datetime.datetime) -> Dict[str, Any]:
+    """The suggestion on the user's watch (core/wrist.py): what it adds, no, and a chat to have it otherwise."""
+    card = _suggestion_card(user, s, clock.now(), None)
+    yes, p, item = card.primary, s["payload"] or {}, f"sug:{s['id']}"
+    if s["kind"] in ("task", "event"):
+        # The button is "Add"; where and when it goes stand under it, unless that is all there is to say.
+        words = "\n".join(x for x in (yes["label"], cards.clip(p.get("location") or "", 120)) if x)
+        add = wrist.act("Add", item, yes["action"], yes.get("args"), words="" if words in ("Add to reminders", "Add to calendar") else words)
+    else:
+        label = yes["label"] if len(yes["label"]) <= wrist.LABEL_MAX else "Apply"
+        add = wrist.act(label, item, yes["action"], yes.get("args"), words="" if label == yes["label"] else yes["label"])
+    return wrist.card(item, card.title, card.why, kicker=f"Call with {(s.get('call') or {}).get('contact') or 'someone'}", options=[add],
+                      no=wrist.act("No", item, "dismiss") if card.secondary else None, talk=("suggestion", s["id"]), until=until)
 
 
 def _quiet_entry(s: Dict[str, Any], now: datetime.datetime) -> Dict[str, Any]:

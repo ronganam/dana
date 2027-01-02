@@ -81,7 +81,7 @@ The day line's `ideas` (`GET /api/now`, `line.ideas`; absent when there is none)
 - `POST /api/chat/context {kind: "idea", id}` opens a chat about it, which can change what was prepared and do it.
 - It goes by itself at its `until`, or after three days.
 
-A push (`notify`, `channel: "ideas"`, `tag: "ideas"`, `open: "/ideas/<id>"` or `"/ideas"`) carries `ideas: [{id, title, why, step?: {n, button, title, body, sends}}]`; `step` only when all of it fits the notification, so that its button may be there. A single idea, or the one that is full screen (`full`), also has a card for the watch (`wrist`, `docs/wrist.md`; fixture `idea_full_push_web.json`): its small steps as buttons, no, and a chat about it by voice.
+A push (`notify`, `channel: "ideas"`, `tag: "ideas"`, `open: "/ideas/<id>"` or `"/ideas"`) carries `ideas: [{id, title, why, step?: {n, button, title, body, sends}}]`; `step` only when all of it fits the notification, so that its button may be there. Each also has a card for the watch (`wrist`, a list when there are several, the full screen one (`full`) first; `docs/wrist.md`; fixture `idea_full_push_web.json`): its small steps as buttons, no, and a chat about it by voice.
 
 ## The API
 

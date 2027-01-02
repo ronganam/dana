@@ -9,6 +9,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List
 from unittest.mock import patch
 
@@ -296,7 +297,17 @@ async def how_loud(noon: datetime.datetime) -> None:
             made = await look.look(ROBIN, kind)
         return [i["show"] for i in store.ideas(ROBIN, look_id=made)[::-1]]
     check("full screen when both say so: the push and the watch's card light the screen", await told(store.MIDDAY, "normal", "full") == ["normal", "full"]
-          and PUSHED[0].data["wrist"]["full"] and PUSHED[0].data["wrist"]["talk"]["id"] == PUSHED[0].data["full"] == PUSHED[0].data["ideas"][1]["id"], PUSHED)
+          and PUSHED[0].data["wrist"][0]["full"] and PUSHED[0].data["wrist"][0]["talk"]["id"] == PUSHED[0].data["full"] == PUSHED[0].data["ideas"][1]["id"], PUSHED)
+    check("… the other one waits behind it, with its own buttons", [(c["id"], "full" in c) for c in PUSHED[0].data["wrist"]]
+          == [(f"idea:{PUSHED[0].data['ideas'][n]['id']}", n == 1) for n in (1, 0)], PUSHED[0].data["wrist"])
+    both, cleared = [i["id"] for i in PUSHED[0].data["ideas"]], []
+
+    async def clear(user: Any, tag: str) -> None:
+        cleared.append(tag)
+    with patch.object(look.registry, "providers", lambda name, user=None: [SimpleNamespace(func=clear)] if name == "clear_notification" else []):
+        for i in both:
+            await ideas.act(ROBIN, i, "no", {}, noon)
+    check("answered anywhere, its card goes at once, and the notification with the last of them", cleared == [f"idea:{both[0]}", f"idea:{both[1]}", "ideas"], cleared)
     check("the quieter of the two words counts", await told(store.MIDDAY, "full", judge="normal") == ["normal"] and "full" not in PUSHED[0].data
           and "full" not in PUSHED[0].data["wrist"], PUSHED)
     check("a quiet one is only in the list", await told(store.MIDDAY, "quiet") == ["quiet"] and not PUSHED and store.ideas(ROBIN, (store.OPEN,)), PUSHED)
@@ -312,6 +323,8 @@ async def how_loud(noon: datetime.datetime) -> None:
     check("driving it waits, and lights no screen when it comes later", not PUSHED and "full" not in kept and "full" not in kept["wrist"], kept)
     await told(store.MIDDAY, "normal", "full")
     push = json.loads(json.dumps(PUSHED[0].data).replace(PUSHED[0].data["ideas"][0]["id"], "idea1").replace(PUSHED[0].data["full"], "idea2"))
+    for c in push["wrist"]:
+        c["until"] = "2026-12-31T10:00:00+02:00"
     if os.getenv("DANA_WRITE_FIXTURES"):
         PUSH_FIXTURE.write_text(json.dumps(push, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     check("the phone's fixture is this push (DANA_WRITE_FIXTURES=1 writes it)", PUSH_FIXTURE.exists() and shape(json.loads(PUSH_FIXTURE.read_text(encoding="utf-8"))) == shape(push))

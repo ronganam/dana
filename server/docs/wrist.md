@@ -20,12 +20,15 @@ data={..., "wrist": wrist.card("left_on-12", "The bedroom AC is still on", kicke
 
 The phone passes the card to a watch in reach whose app knows cards (`android/docs/wear.md`, "Cards"), does what its buttons say, and keeps its own notification to itself then, so one thing buzzes once; the phone's has the same one-press buttons. With no watch, or one that did not answer in two seconds, the phone tells it as before. When one is answered on the watch, the next that waits takes its place at once. The watch never talks to the server and knows nothing of what a card is about, so any add-on can send one.
 
+A message that tells several such things has a list of cards as `wrist`, the one that matters most first: the watch buzzes once, for that one, and the others wait behind it. Each has an `id` of its own (`idea:<id>`, `sug:<id>`), so each goes as it is answered, wherever that was.
+
 ## Who sends one
 
 | Card | When | Buttons | Full |
 |---|---|---|---|
 | Somebody waits for an answer (`addons/phone/drafts.py`) | with the notification `phone.answer_ready` | the two prepared answers, whole | no |
-| An idea out of a chat, or a single one (`addons/looks/ideas.py`) | with the notification `looks.ideas` | its steps ("Add"), No | when both models say it can't wait (`looks.md`, "How loud") |
+| What Dana suggests, out of a chat or a look: a card for each idea that is not quiet (`addons/looks/ideas.py`) | with the notification `looks.ideas` | its steps ("Add"), No | when both models say it can't wait (`looks.md`, "How loud") |
+| What came up in a call that ended: a card for each suggestion (`addons/phone/now_cards.py`, `on_the_wrist`) | `phone.call_suggestions`; worth nothing 6 hours after the call | Add (or what it changes), No; the one "Got it" for a warning | no |
 | A reminder looks done (`addons/tasks/evidence.py`) | `tasks.done_question`, as it is noticed | Done, Not yet | no |
 | A promise from a call, or what somebody owes the user, looks done (`addons/phone/loops_hooks.py`, `ask_done`) | `phone.loop_done`, within a minute, once it shows | Done, Not yet | no |
 | Something was left on at home (`addons/homeassistant/left_on.py`) | `homeassistant.left_on` | Turn off, Leave on | no |

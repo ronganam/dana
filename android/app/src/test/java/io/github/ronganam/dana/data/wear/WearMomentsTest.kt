@@ -43,6 +43,20 @@ class WearMomentsTest {
         assertTrue("words to send need the whole button", WearMoments.acts(event("answer_push_web.json")).isEmpty())
     }
 
+    @Test fun aCallsSuggestionsAreACardEach() {
+        val event = event("suggestions_push_web.json")
+        val cards = WearMoments.cardsOf(event)
+        val m = cards.map { WearMoments.toWatch(it, 1, buzz = true) }
+        assertEquals(setOf("sug:s1", "sug:s2"), m.map { it.id }.toSet())
+        assertTrue(m.all { it.options.single().label == "Add" && it.options.single().text.isNotBlank() && it.no == "No" && it.talk?.kind == "suggestion" })
+        assertEquals("accept", WearMoments.actOf(cards[0], WatchAnswer(WatchAnswer.MOMENT, m[0].id, WatchAnswer.OPTION, "1"))!!.text("action"))
+        assertNull("several: the phone's one notification has no button of one of them", WearMoments.cardOf(event))
+        val kept = cards.associate { it.text("id")!! to WearMoments.Kept(it, 1, "call:call1") } + ("idea:i1" to WearMoments.Kept(cards[0], 1))
+        assertEquals(listOf("sug:s2"), WearMoments.answered(kept, setOf("s1")))
+        assertTrue("the call stays on the list while the other one waits", !WearMoments.last(kept, "sug:s1") && WearMoments.last(kept - "sug:s2", "sug:s1"))
+        assertTrue("about nothing on the list", !WearMoments.last(kept, "idea:i1"))
+    }
+
     @Test fun whatWasLeftOn() {
         val card = WearMoments.cardOf(event("left_on_push_web.json"))!!
         val m = WearMoments.toWatch(card, 1, buzz = false)

@@ -1,5 +1,5 @@
-"""The phone's full-screen suggestion review: popped when a call that just happened produced suggestions (the
-``suggestions`` push event). Dana says it unasked (kind ``phone.call_suggestions``, docs/speak.md), so it waits
+"""What came up in a call that just happened (the ``suggestions`` push event): a card for each suggestion on the watch
+(docs/wrist.md), or the phone's full-screen review. Dana says it unasked (kind ``phone.call_suggestions``, docs/speak.md), so it waits
 for the end of a drive, stays quiet at night and is worth nothing :data:`SUGGESTION_POPUP_MAX_AGE_HOURS` after the
 call. Suggestions from notifications never pop up: they wait quietly in Now.
 """
@@ -10,9 +10,10 @@ import logging
 import os
 from typing import Any, Dict, List
 
-from core import notify, speak
+from core import notify, speak, wrist
 from core.db import connection
 from core.users import User
+from addons.phone import now_cards, suggestions as phone_suggestions
 from addons.phone.addon import addon
 from addons.phone.suggestions import visible_sql
 
@@ -33,20 +34,23 @@ def _pending(user: User, call_id: str) -> List[str]:
 
 
 async def announce_suggestions(user: User, call_id: str, contact: str, when: datetime.datetime) -> bool:
-    """Tell ``user`` about the pending suggestions of their call with ``contact`` at ``when`` (once per call): on
-    the phone the review screen opens. True when it was said now."""
+    """Tell ``user`` about the pending suggestions of their call with ``contact`` at ``when`` (once per call): a card for
+    each on the watch, or, with none in reach, the review screen on the phone. True when it was said now."""
     if not SUGGESTION_POPUP or not call_id:
         return False
     ids = _pending(user, call_id)
     if not ids:
         return False
+    until = when + datetime.timedelta(hours=SUGGESTION_POPUP_MAX_AGE_HOURS)
+    waiting = phone_suggestions.list_suggestions(user, "pending", call_id=call_id)
     heading = f"From the call with {contact}"[:120]
     decision = await speak.say(user, speak.Say(
         "phone.call_suggestions", key=call_id, title=heading,
         text=f"{len(ids)} suggestion{'s' if len(ids) != 1 else ''} to look at", why="Dana read the call's recording",
-        until=when + datetime.timedelta(hours=SUGGESTION_POPUP_MAX_AGE_HOURS), link="/calls", data={"call_id": call_id},
+        until=until, link="/calls", data={"call_id": call_id},
         message=notify.Message(kind="suggestions", data={"ids": ids, "source_type": "call", "source_id": call_id,
-                                                         "heading": heading}, card=f"call:{call_id}")))
+                                                         "heading": heading,
+                                                         wrist.KEY: [now_cards.on_the_wrist(user, s, until) for s in waiting]}, card=f"call:{call_id}")))
     logger.info(f"Suggestion pop-up for call {call_id}: {len(ids)} suggestion(s), {decision.state}")
     return decision.state == speak.SAID
 

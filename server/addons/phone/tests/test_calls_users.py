@@ -79,7 +79,7 @@ from core.addons import registry, scheduler, store
 from core.addons.registry import ToolNotAvailable
 from addons.knowledge import projects as knowledge_projects
 from addons.people import briefs as people_briefs, store as people_store
-from addons.phone import popups, push, suggestions as phone_suggestions
+from addons.phone import now_cards, popups, push, suggestions as phone_suggestions
 from addons.phone.calls import analysis, context as call_context, processing, retention, tools as calls_tools
 from addons.phone.calls.store import RECORDINGS_DIR
 from addons.tasks import groups as task_groups, links as task_links, service as tasks_service
@@ -408,6 +408,27 @@ async def test_upload_and_processing(client: TestClient) -> None:
     check("pop-up: each owner's phone gets only their own call's suggestions",
           sorted((p["user"], p["data"]["source_id"]) for p in pops) == sorted([(ADMIN.id, a["id"]), (BOB.id, b["id"])])
           and all(set(p["data"]["ids"]) <= {s["id"] for s in (sa if p["user"] == ADMIN.id else sb)} for p in pops), pops)
+    mine = next(p["data"] for p in pops if p["user"] == BOB.id)
+    on_watch = {c["id"]: c for c in mine["wrist"]}
+    task, event = on_watch.get(f"sug:{IDS['bob_task_sug']}", {}), on_watch.get(f"sug:{IDS['bob_event_sug']}", {})
+    check("the watch: a card for each, with Add, No and a chat about it", set(on_watch) == {f"sug:{i}" for i in mine["ids"]}
+          and [(c["options"][0]["label"], c["options"][0]["act"]["action"], c["no"]["act"]["action"], c["talk"]["kind"]) for c in (task, event)]
+          == [("Add", "accept", "dismiss", "suggestion")] * 2 and event["options"][0]["text"].startswith("Add to calendar · ") and task["kicker"].startswith("Call with "), on_watch)
+    done = await now_cards.act_suggestion(BOB, IDS["bob_task_sug"], **{k: task["options"][0]["act"].get(k) or {} for k in ("action", "args")}, now=clock.now())
+    await undo.run(done["undo_id"])
+    check("… and its button does it, with an Undo", next(s for s in suggestions_of(b["id"]) if s["id"] == IDS["bob_task_sug"])["status"] == "pending", done)
+    shown = json.loads(json.dumps(mine).replace(b["id"], "call1").replace(IDS["bob_task_sug"], "s1").replace(IDS["bob_event_sug"], "s2"))
+    for c in shown["wrist"]:  # what changes with the day the test runs
+        c.update(until="2026-12-31T10:00:00+02:00", text="Call about the offsite")
+        c["options"][0]["text"] = "Remind me tomorrow 09:00" if c["id"] == "sug:s1" else "Add to calendar · Thu 10:00"
+        c["options"][0]["act"].pop("args", None)
+    shown["say"]["id"] = "say1"
+    fixture = os.path.join(testenv.FIXTURES, "suggestions_push_web.json")
+    if os.getenv("DANA_WRITE_FIXTURES"):
+        with open(fixture, "w", encoding="utf-8") as f:
+            f.write(json.dumps(shown, ensure_ascii=False, indent=1) + "\n")
+    with open(fixture, encoding="utf-8") as f:
+        check("the phone's fixture is this push (DANA_WRITE_FIXTURES=1 writes it)", json.load(f) == shown, shown)
     n = len(pops)
     check("pop-up: announcing another user's call for Bob sends nothing",
           not await popups.announce_suggestions(BOB, a["id"], "x", clock.now())

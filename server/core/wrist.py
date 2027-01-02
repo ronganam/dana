@@ -9,17 +9,28 @@ phone, so the watch knows nothing of what a card is about, and any add-on can se
     data={..., "wrist": wrist.card("left:12", "The bedroom AC is still on", kicker="Nobody is home",
                                    options=[wrist.act("Turn off", "left_on:12", "off")],
                                    no=wrist.act("Leave it on", "left_on:12", "keep"), talk=("left_on", "12"))}
+
+A message that tells several such things has a list of cards there, the one that matters most first: that one buzzes, and
+the others wait behind it (:func:`each` changes them all alike).
 """
 from __future__ import annotations
 
 import datetime
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
 
 KEY = "wrist"
 OPTIONS_MAX = 3
 LABEL_MAX, TITLE_MAX, TEXT_MAX = 26, 160, 240
 # The words a button sends or does stand whole under its label; longer ones are read and answered on the phone.
 WORDS_MAX = 400
+
+
+def each(data: Mapping[str, Any], how: Callable[[Dict[str, Any]], Dict[str, Any]]) -> Dict[str, Any]:
+    """A message's ``data`` with ``how`` done to its card, or to each of its cards."""
+    got = data.get(KEY)
+    if isinstance(got, list):
+        return {**data, KEY: [how(c) for c in got]}
+    return {**data, KEY: how(got)} if isinstance(got, dict) else dict(data)
 
 
 def fits(words: str) -> bool:

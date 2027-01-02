@@ -193,7 +193,8 @@ object PhoneEvents {
             "suggestions" -> {
                 val ids = (d["ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 if (ids.isNotEmpty() && shown) {
-                    SuggestionsReceiver.show(context, ids, s("heading"), "${s("source_type")}:${s("source_id") ?: ids.first()}", need = need)
+                    val onWatch = WearMoments.offer(context, d, need?.key, buzz = true)
+                    SuggestionsReceiver.show(context, ids, s("heading"), "${s("source_type")}:${s("source_id") ?: ids.first()}", need = need, onWatch = onWatch)
                 }
             }
             // Every reminder that rang at that moment: on the car's screen while driving, else on the one reminder screen.

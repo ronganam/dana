@@ -190,7 +190,9 @@ async def main() -> None:
     found = await said(sam, real - datetime.timedelta(hours=5), real)
     check("the demo household: reminders, phone, matters and shopping have something open",
           all(found[a].open for a in ("tasks", "phone", "matters", "shopping")), {k: len(v.open) for k, v in found.items()})
-    check("a bill ten times the usual is new, and no other purchase is", len(found["money"].new) == 1 and "$984.00" in found["money"].new[0], found["money"].new)
+    # The demo's rent is paid on the 2nd: on that day it is a new regular charge.
+    fresh = [n for n in found["money"].new if not n.startswith("New regular charge: Rent")]
+    check("a bill ten times the usual is new, and no other purchase is", len(fresh) == 1 and "$984.00" in fresh[0], found["money"].new)
     check("a chat with a prepared answer says so", any("AN ANSWER IS READY" in x and "[chat_id " in x for x in found["phone"].open), found["phone"].open)
     check("a refund that is late does not add up", any("DOES NOT ADD UP" in x and "PASSED" in x for x in found["matters"].open), found["matters"].open)
     check("the weekly bakery is no expected bill", "Bakery" not in str(found["money"].open), found["money"].open)

@@ -1,0 +1,86 @@
+{
+ "ids": [
+  "s1",
+  "s2"
+ ],
+ "source_type": "call",
+ "source_id": "call1",
+ "heading": "From the call with Gilad Bob",
+ "wrist": [
+  {
+   "id": "sug:s1",
+   "title": "Bob follow-up",
+   "options": [
+    {
+     "label": "Add",
+     "text": "Remind me tomorrow 09:00",
+     "act": {
+      "id": "sug:s1",
+      "action": "accept"
+     }
+    }
+   ],
+   "text": "Call about the offsite",
+   "kicker": "Call with Gilad Bob",
+   "no": {
+    "label": "No",
+    "act": {
+     "id": "sug:s1",
+     "action": "dismiss"
+    }
+   },
+   "talk": {
+    "kind": "suggestion",
+    "id": "s1"
+   },
+   "until": "2026-12-31T10:00:00+02:00"
+  },
+  {
+   "id": "sug:s2",
+   "title": "Bob meeting",
+   "options": [
+    {
+     "label": "Add",
+     "text": "Add to calendar · Thu 10:00",
+     "act": {
+      "id": "sug:s2",
+      "action": "accept"
+     }
+    }
+   ],
+   "text": "Call about the offsite",
+   "kicker": "Call with Gilad Bob",
+   "no": {
+    "label": "No",
+    "act": {
+     "id": "sug:s2",
+     "action": "dismiss"
+    }
+   },
+   "talk": {
+    "kind": "suggestion",
+    "id": "s2"
+   },
+   "until": "2026-12-31T10:00:00+02:00"
+  }
+ ],
+ "say": {
+  "id": "say1",
+  "answers": [
+   {
+    "answer": "useful",
+    "label": "Useful"
+   },
+   {
+    "answer": "knew",
+    "label": "I knew"
+   },
+   {
+    "answer": "less",
+    "label": "Less like this"
+   }
+  ]
+ },
+ "lane": "need",
+ "need": "call:call1"
+}

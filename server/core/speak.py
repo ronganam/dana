@@ -259,9 +259,9 @@ async def say(user: User, s: Say) -> Decision:
 
 def _calm(m: notify.Message) -> notify.Message:
     """``m`` without what lights a screen (``full``): it was for the minute it was made, and nothing opens in front of who drives."""
-    card = m.data.get(wrist.KEY)
-    data = {k: v for k, v in m.data.items() if k != "full"}
-    return replace(m, data={**data, **({wrist.KEY: {k: v for k, v in card.items() if k != "full"}} if isinstance(card, dict) else {})})
+    def dim(d: Mapping[str, Any]) -> Dict[str, Any]:
+        return {k: v for k, v in d.items() if k != "full"}
+    return replace(m, data=wrist.each(dim(m.data), dim))
 
 
 def told(user: User, kind: str, about: str) -> bool:

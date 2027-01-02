@@ -127,9 +127,10 @@ class IdeasTest {
         val push = push(raw)!!
         assertEquals("the second of two", push.ideas[1], push.loud)
         assertTrue("every word of its step is there", push.loud!!.step!!.body.isNotBlank())
-        val card = WearMoments.cardOf(event)!!
-        assertTrue(WearMoments.toWatch(card, 1, true).full)
-        val calm = WearMoments.toWatch(WearMoments.cardOf(WearMoments.calm(event))!!, 1, true)
+        val (card, other) = WearMoments.cardsOf(event)
+        assertEquals("the one that can't wait comes first", WearMoments.IDEA + push.full, WearMoments.toWatch(card, 1, true).id)
+        assertTrue(WearMoments.toWatch(card, 1, true).full && !WearMoments.toWatch(other, 1, true).full)
+        val calm = WearMoments.toWatch(WearMoments.cardsOf(WearMoments.calm(event)).first(), 1, true)
         assertEquals(WearMoments.toWatch(card, 1, true).copy(full = false), calm)
         assertNull("most light nothing", IdeasPush("t", "", "", push.ideas).loud)
     }

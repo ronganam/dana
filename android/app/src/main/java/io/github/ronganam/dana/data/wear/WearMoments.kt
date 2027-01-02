@@ -34,7 +34,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 /**
- * The cards of the server for the watch (`data.wrist` of a `notify` event; server docs/wrist.md): sent to a watch in
+ * The cards of the server for the watch (`wrist` in a push event's data, one or several; server docs/wrist.md): sent to a watch in
  * reach, which then buzzes and shows it instead of a copy of the phone's notification; taken away when it was answered or
  * is over; and its buttons done, with the phone's credentials ([act]).
  */
@@ -47,6 +47,9 @@ object WearMoments {
     /** One nobody took away is forgotten after this. */
     private const val KEEP_MS = 3L * 24 * 3600 * 1000
     private const val SEND_DRAFT = "send_draft"
+    /** What the card of a suggestion from a call, and of one of Dana's ideas, is called: this and its id. */
+    private const val SUGGESTION = "sug:"
+    const val IDEA = "idea:"
     private val lock = Any()
 
     /** A card on the watch: as the server sent it, when, and the thing on the user's list it is about ("" for none). */
@@ -57,8 +60,12 @@ object WearMoments {
 
     // ---------- the pure part (unit-tested) ----------
 
-    /** The card in a `notify` event; null without one. */
-    fun cardOf(event: JsonObject): JsonObject? = (event["wrist"] as? JsonObject)?.takeIf { !it.text("id").isNullOrBlank() && !it.text("title").isNullOrBlank() }
+    /** The cards in an event, the one that matters most first. */
+    fun cardsOf(event: JsonObject): List<JsonObject> = (event["wrist"] as? JsonArray ?: listOfNotNull(event["wrist"])).filterIsInstance<JsonObject>()
+        .filter { !it.text("id").isNullOrBlank() && !it.text("title").isNullOrBlank() }
+
+    /** The card of an event about one thing; null without one, or with several. */
+    fun cardOf(event: JsonObject): JsonObject? = cardsOf(event).singleOrNull()
 
     /** What the watch gets of [card]. */
     fun toWatch(card: JsonObject, at: Long, buzz: Boolean): WatchMoment {
@@ -72,8 +79,9 @@ object WearMoments {
         )
     }
 
-    /** [event] with a card that waits for the raised wrist. */
-    fun calm(event: JsonObject): JsonObject = cardOf(event)?.let { JsonObject(event + ("wrist" to JsonObject(it - "full"))) } ?: event
+    /** [event] with cards that wait for the raised wrist. */
+    fun calm(event: JsonObject): JsonObject =
+        if (event["wrist"] == null) event else JsonObject(event + ("wrist" to JsonArray(cardsOf(event).map { JsonObject(it - "full") })))
 
     private fun options(card: JsonObject): List<JsonObject> = (card["options"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
@@ -107,6 +115,12 @@ object WearMoments {
         return kept.filterValues { it.need.isNotBlank() && it.need !in listed && it.at < state.atMs }.keys.toList()
     }
 
+    /** The suggestions' cards of [kept] whose suggestion no longer waits ([pending]: the ids of those that do). */
+    fun answered(kept: Map<String, Kept>, pending: Set<String>): List<String> = kept.keys.filter { it.startsWith(SUGGESTION) && it.removePrefix(SUGGESTION) !in pending }
+
+    /** Whether the card [id] was the last one about the thing on the user's list that it is about. */
+    fun last(kept: Map<String, Kept>, id: String): Boolean = kept[id]?.need.orEmpty().let { need -> need.isNotBlank() && kept.none { it.key != id && it.value.need == need } }
+
     // ---------- the phone ----------
 
     private fun load(context: Context): Map<String, Kept> = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
@@ -117,18 +131,20 @@ object WearMoments {
     }
 
     /**
-     * Show the card of [event] on the watch; [need]: the thing on the user's list it is about; [buzz] false when another one
-     * of the same moment buzzes. True when a watch took it whose app shows them: the phone's notification then stays here.
+     * Show the cards of [event] on the watch; [need]: the thing on the user's list they are about; [buzz] false when another
+     * one of the same moment buzzes. Of several only the first is felt, and it comes last, so it is the one on top. True when
+     * a watch took them whose app shows them: the phone's notification then stays here.
      */
     suspend fun offer(context: Context, event: JsonObject, need: String?, buzz: Boolean): Boolean {
         if (BuildConfig.KIOSK || BuildConfig.TV) return false
-        val card = cardOf(event) ?: return false
+        val cards = cardsOf(event).ifEmpty { return false }
         val app = context.applicationContext
         val now = System.currentTimeMillis()
-        val id = card.text("id").orEmpty()
         // Kept first: a press can be as quick as the answer that the watch has it.
-        change(app) { all -> all.filterValues { now - it.at in 0 until KEEP_MS } + (id to Kept(card, now, need.orEmpty())) }
-        val took = withTimeoutOrNull(TOLD_MS) { send(app, WearPaths.MOMENT, toWatch(card, now, buzz).encode()) } ?: false
+        change(app) { all -> all.filterValues { now - it.at in 0 until KEEP_MS } + cards.associate { it.text("id").orEmpty() to Kept(it, now, need.orEmpty()) } }
+        val took = withTimeoutOrNull(TOLD_MS) {
+            cards.asReversed().all { send(app, WearPaths.MOMENT, toWatch(it, now, buzz && it === cards.first()).encode()) }
+        } ?: false
         if (!need.isNullOrBlank()) WatchLiveBridge.told(need, took)
         return took
     }
@@ -165,6 +181,9 @@ object WearMoments {
     /** The need [key] was handled here. */
     fun handled(context: Context, key: String) = load(context).filterValues { it.need == key }.keys.forEach { over(context, it) }
 
+    /** The suggestions that still wait are [pending]: the cards of the others go. */
+    fun suggestions(context: Context, pending: Set<String>) = answered(load(context), pending).forEach { over(context, it) }
+
     /** The user's list as the server has it now. */
     fun inStep(context: Context, state: ShadeState) = settled(load(context), state).forEach { over(context, it) }
 
@@ -195,7 +214,8 @@ object WearMoments {
         LiveRefresh.ping("shade")
         if (refused != null) return refused
         Shade.manager(context).cancel(request.id, 1)
-        if (kept.need.isNotBlank()) Shade.drop(context, kept.need)
+        // Of several about one thing (a call's suggestions), the others still wait.
+        if (last(load(context), request.id)) Shade.drop(context, kept.need)
         over(context, request.id)
         return null
     }

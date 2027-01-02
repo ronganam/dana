@@ -230,7 +230,7 @@ class _Run:
         self.short: List[str] = []
         self.held: List[Dict[str, str]] = []
         self.note = ""
-        self.over: List[str] = []  # the looks of earlier ideas it took away
+        self.over: List[Dict[str, Any]] = []  # the earlier ideas it took away
         self.replaced: set = set()  # the ideas it says are no longer so: a plan that moved is suggested again
 
     async def _prepare(self, args: Dict[str, Any]) -> str:
@@ -354,7 +354,7 @@ class _Run:
                      for h in (held if isinstance(held, list) else [])[:LIST_MOST] if isinstance(h, dict) and h.get("title")]
         self.held += [{"title": "An idea that did not hold", "why": cards.clip(w, 160)} for w in wrong]
         self.note = " ".join(str(args.get("note") or "").split())
-        shown = {i["id"]: i["look_id"] for i in self.recent if i["state"] in (store.OPEN, store.LATER)}
+        shown = {i["id"]: i for i in self.recent if i["state"] in (store.OPEN, store.LATER)}
         for o in args.get("over") if isinstance(args.get("over"), list) else []:
             if isinstance(o, dict) and o.get("id") in shown \
                     and store.move(self.user, o["id"], store.OVER, reason=cards.clip(str(o.get("why") or ""), 160)):
@@ -500,10 +500,11 @@ async def look(user: User, kind: str, about: str = "", *, tell: bool = True) -> 
         await asyncio.to_thread(store.end, user, look_id, "done", reads=reads, held=run.held, note=run.note)
         logger.debug("On the list: %s\nOpened: %s", run.short, run.reader.tried)
         logger.info(f"Look {look_id} ({kind}) of user {user.id}: {len(made)} idea(s), {len(run.held)} left out, {len(run.reader.read)} result(s) read")
+        await ideas.off_the_wrist(user, run.over)
         if made and tell and kind != MORNING:
             await _tell(user, look_id, now, kind)
         elif run.over:
-            await ideas.gone(user, run.over)
+            await ideas.gone(user, [i["look_id"] for i in run.over])
         return look_id
     except asyncio.CancelledError:
         store.end(user, look_id, "failed", reads=reads, note="It was cut off.")
@@ -529,7 +530,7 @@ def running(user: User) -> bool:
 
 
 async def _tell(user: User, look_id: str, now: datetime.datetime, kind: str = "") -> None:
-    """One message for the look's ideas, but for the quiet ones. The one that is full screen has the watch's card."""
+    """One message for the look's ideas, but for the quiet ones. Each has its card on the watch, the full screen one first."""
     mine = [i for i in store.ideas(user, (store.OPEN,), look_id=look_id)[::-1] if i["show"] != store.QUIET]
     if not mine:
         return
@@ -543,8 +544,9 @@ async def _tell(user: User, look_id: str, now: datetime.datetime, kind: str = ""
     full = next((i for i in mine if i["show"] == store.FULL), None)
     if full:
         data["full"] = full["id"]
-    if full or len(mine) == 1:
-        data[wrist.KEY] = ideas.on_the_wrist(user, full or first, "From a chat" if kind == CHAT else "Dana suggests")
+    on_watch = [ideas.on_the_wrist(user, i, "From a chat" if kind == CHAT else "Dana suggests")
+                for i in sorted(mine, key=lambda i: i["show"] != store.FULL)]
+    data[wrist.KEY] = on_watch if len(on_watch) > 1 else on_watch[0]
     soon = min((x for x in (store.when(i["by_at"]) for i in mine) if x), default=None)
     await speak.say(user, speak.Say("looks.ideas", key=f"{look_id}:told", title=title, text=text, why="From a chat, a moment ago" if kind == CHAT else "From going over what is new", by=soon,
                                     until=now + store.SHOWN_FOR, link=data["open"], data={"look": look_id},

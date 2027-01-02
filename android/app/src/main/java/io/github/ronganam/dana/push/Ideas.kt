@@ -166,9 +166,9 @@ object IdeasShade {
         Log.w(LOG, "No notification permission", e)
     }
 
-    fun cancel(context: Context) {
+    fun cancel(context: Context, ids: Collection<String>) {
         Shade.manager(context).cancel(TAG, 1)
-        WearMoments.over(context, TAG)
+        ids.forEach { WearMoments.over(context, WearMoments.IDEA + it) }
         IdeaAlert.over()
     }
 
@@ -189,7 +189,8 @@ object IdeasShade {
         try {
             val shown = Shade.manager(context).activeNotifications.firstOrNull { it.tag == TAG } ?: return
             val e = shown.notification.extras
-            if (gone(e.getStringArray(EXTRA_IDS)?.toList().orEmpty(), e.getLong(EXTRA_AT))) cancel(context)
+            val ids = e.getStringArray(EXTRA_IDS)?.toList().orEmpty()
+            if (gone(ids, e.getLong(EXTRA_AT))) cancel(context, ids)
         } catch (e: RuntimeException) {
             Log.w(LOG, "Couldn't read the shade", e)
         }
@@ -205,7 +206,7 @@ class IdeaReceiver : BroadcastReceiver() {
         // Before Android 12 a button cannot ask for the unlock itself.
         if (uri.authority == IdeaWorker.DO && Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
             app.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true) return
-        IdeasShade.cancel(app)
+        IdeasShade.cancel(app, listOf(id))
         intent.getStringExtra(EXTRA_SAY)?.let { SayAnswers.opened(app, it) }
         IdeaWorker.start(app, id, uri.authority.orEmpty(), uri.getQueryParameter("step")?.toIntOrNull() ?: 0, intent.getStringExtra(EXTRA_TITLE).orEmpty())
     }
