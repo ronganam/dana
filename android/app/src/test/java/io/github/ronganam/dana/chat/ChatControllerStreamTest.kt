@@ -10,6 +10,7 @@ import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.ChatApi
 import io.github.ronganam.dana.testing.ResourceTexts
+import io.github.ronganam.dana.testing.freshServerStatus
 import io.github.ronganam.dana.ui.viewmodels.ChatController
 import io.github.ronganam.dana.ui.viewmodels.ControllerContext
 import io.github.ronganam.dana.ui.viewmodels.UserMessages
@@ -19,14 +20,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import io.github.ronganam.dana.data.network.ServerStatus
 import io.github.ronganam.dana.data.network.ServerStatusMonitor
 import io.github.ronganam.dana.data.screen.DeviceScreen
 import io.github.ronganam.dana.data.screen.OutgoingScreen
 import io.github.ronganam.dana.data.screen.ScreenAttachments
 import io.github.ronganam.dana.data.voice.PcmStream
 import io.github.ronganam.dana.data.voice.VoiceInput
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.WebSocket
@@ -645,7 +644,7 @@ class ChatControllerStreamTest {
     private fun quietAgain() {
         VoiceInput.source = null
         chat.release()
-        resetServerStatus()
+        freshServerStatus()
     }
 
     @Test
@@ -788,14 +787,6 @@ class ChatControllerStreamTest {
         val req = JSONObject(runAnywayBodies.single())
         assertEquals("main", req.getString("session_id"))
         assertEquals(5, req.getInt("seq"))
-    }
-
-    /** Back to the monitor's untouched state (it is one object for the whole JVM). */
-    @Suppress("UNCHECKED_CAST")
-    private fun resetServerStatus() {
-        val cls = ServerStatusMonitor::class.java
-        cls.getDeclaredField("baseUrl").apply { isAccessible = true }.set(null, null)
-        (cls.getDeclaredField("_status").apply { isAccessible = true }.get(null) as MutableStateFlow<ServerStatus>).value = ServerStatus()
     }
 
     @Test

@@ -8,6 +8,7 @@ import io.github.ronganam.dana.data.voice.VoiceInput
 import io.github.ronganam.dana.testing.FakeContext
 import io.github.ronganam.dana.testing.LocalServer
 import io.github.ronganam.dana.testing.ResourceTexts
+import io.github.ronganam.dana.testing.freshServerStatus
 import io.github.ronganam.dana.ui.viewmodels.ChatController
 import io.github.ronganam.dana.ui.viewmodels.ControllerContext
 import io.github.ronganam.dana.ui.viewmodels.UserMessages
@@ -80,6 +81,7 @@ class VoiceSocketEndsTest {
         VoiceInput.source = null
         chat.release()
         scope.cancel()
+        freshServerStatus()
     }
 
     private fun talk() {
