@@ -261,7 +261,7 @@ A held call reaches the user as every other approval in Dana does, with the same
 - **Follow-up push**: a `dana_reply` approval in the session `held-<id>` with `actions` `["deny"]`, its token denying it through `POST /api/followup/answer` (never approving: below); when the call ends anywhere (or expires), its outcome replaces it (docs/live.md, "Follow-up push").
 - **Telegram**: a card that does not fit in one message (4,096 characters) is not cut: the message says it is too long to show and to open Dana, with no buttons. Otherwise the card with ✅ Approve / ❌ Deny (`held:approve:<id>`, `held:deny:<id>`) in the user's chat; only the user whose call it is can press them (anyone else: an alert, nothing changes); the message is edited to the outcome, wherever it was answered.
 
-The web card (`DanaCards.approvalHtml`, the same on Now, in the chat and on the Connected apps page) shows a long text (over 700 characters or 12 lines with its facts) collapsed, with "Read all before answering"; its yes button stays disabled until the text is open (the card's id is remembered, so a redraw keeps it open).
+The web card (`DanaCards.approvalHtml`, the same on Now, in the chat and on the Connected apps page) shows a long text (over 700 characters or 12 lines with its facts) collapsed, with "Read it all" in the place of its yes button until the text is open (the card's id is remembered, so a redraw keeps it open).
 
 ### Approve only on the card
 
@@ -269,7 +269,7 @@ A connected app's request is approved only on its card, read whole: a held call,
 
 | Surface | Shows | Answers a connected app's request with |
 |---|---|---|
-| Phone: Now, the chat, the assistant overlay, the incoming-call card; the TV's card; the web: Now, the chat, the Connected apps page | the card, "Read all before answering" while long | Approve (once read), Deny |
+| Phone: Now, the chat, the assistant overlay, the incoming-call card; the TV's card; the web: Now, the chat, the Connected apps page | the card, "Read it all" in the yes's place while long | Approve (once read), Deny |
 | Telegram (held calls) | the whole card in one message, or "too long to show here" with no buttons | Approve, Deny (whole card only) |
 | Phone notification and its heads-up form (`dana_reply`, `actions` `["deny"]`) | who asks and what (the question and the start of the words) | Deny, Open (Now for a held call, the chat for a prompt) |
 | Live activity of an app-made watch's run (phone, watch, web strip, Omarchy) | "‹title› · open it to read all and answer" | Deny; a tap opens the run's chat |

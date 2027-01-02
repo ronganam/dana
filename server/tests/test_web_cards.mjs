@@ -58,9 +58,9 @@ const longView = C.approvalView({ card: { title: "Send a WhatsApp message to Gal
 check("a card that cannot be approved now (noYes) has no yes button at all, never a dead one; its no stays",
       !C.approvalHtml(v, { noYes: true }).includes('data-approve="yes"') && C.approvalHtml(v, { noYes: true }).includes('data-approve="no"'));
 const longHtml = C.approvalHtml(longView, { id: "ap2" });
-check("a long card: its words collapsed behind \"Read all\", the yes button disabled until they are open",
+check("a long card: its words collapsed, \"Read it all\" in the place of the yes until they are open",
       C.approvalLong(longView) && !C.approvalLong(v) && longHtml.includes("data-collapsed") && longHtml.includes("data-approval-more")
-      && longHtml.includes('data-approve="yes" disabled data-unread') && !html.includes("data-approval-more"));
+      && longHtml.includes('data-approve="yes" disabled data-unread hidden') && longHtml.includes('class="btn-primary" data-approval-more') && !html.includes("data-approval-more"));
 
 // --- The step line -------------------------------------------------------------------------------------
 const run = (toolName, extra) => C.stepLine({ toolName, ...extra });

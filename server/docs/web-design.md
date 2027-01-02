@@ -168,8 +168,8 @@ What the Day and Chat draw the same way:
   part isolated in a `<bdi>`, so a phone number keeps its order beside Hebrew), then a filled `yes` and a text `no`.
   The request it answers is one muted line ("You asked: …"). Nothing about it hides behind ⋯ or a Review button.
   A long card (`approvalLong`: words and facts over 700 characters or 12 lines) shows them collapsed
-  (`.dn-approval-long[data-collapsed]`, faded at the bottom) with the text button "Read all before answering";
-  the yes button stays disabled until it is pressed (one document click handler opens it and remembers the card's
+  (`.dn-approval-long[data-collapsed]`, faded at the bottom) with "Read it all" as the filled button;
+  the yes takes its place once it is pressed (one document click handler opens it and remembers the card's
   id, so a redraw keeps it open). Only the yes, so read, approves; its request says so (`read: true`: Now, the chat, the Connected
   apps page; server/docs/connector.md, "Approve only on the card"). A card that cannot be approved now (`noYes`: every
   connected app paused) draws no yes at all, never a dead one.

@@ -98,8 +98,25 @@ async def list_watches(conn: Connection, include_closed: bool = False) -> str:
     return "\n".join(service.describe(r) for r in rows[:30])
 
 
+def _named(user: Optional[User], args: Dict[str, Any], verb: str) -> tuple[str, Dict[str, Any]]:
+    """("Delete the watch “Mom's call”", the watch's row): a card names the watch, never its id."""
+    row = (store.get(user, str(args.get("watch_id") or "")) if user is not None else None) or {}
+    return f"{verb} the watch {quoted(row.get('title') or 'this')}" if row else f"{verb} a watch that is not there", row
+
+
+def _describe_update(user: Optional[User], args: Dict[str, Any]) -> Approval:
+    title, row = _named(user, args, "Change")
+    return Approval(title, "Watch", "👀", title + "?", yes="Change", no="Don't", body=str(args.get("change") or ""),
+                    body_label="Change", facts=[("Now", row.get("request"))])
+
+
+def _describe_delete(user: Optional[User], args: Dict[str, Any]) -> Approval:
+    title, row = _named(user, args, "Delete")
+    return Approval(title, "Watch", "👀", title + "?", yes="Delete", no="Keep it", facts=[("Asked", row.get("request"))])
+
+
 @addon.tool(stores={"change": "watches.request"}, is_write=True, acts_outside=True, wary=True,
-            confirm=_address_not_typed("change"))
+            confirm=_address_not_typed("change"), describe=_describe_update)
 async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
     """Change a watch in plain words ('until Friday instead', 'also when I leave work', 'send it to Gal too').
 
@@ -186,7 +203,7 @@ async def resume_watch(conn: Connection, watch_id: str) -> str:
     return await _status(conn, watch_id, store.ACTIVE, "Resumed")
 
 
-@addon.tool(wary=True, stores={}, is_write=True)
+@addon.tool(wary=True, stores={}, is_write=True, describe=_describe_delete)
 async def delete_watch(conn: Connection, watch_id: str) -> str:
     """Delete a watch (with Undo).
 

@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.screens.chat
 
+import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +50,9 @@ val CARD_MAX = 560.dp
  * its route (`ShellController.openRoute`). The step shows "Watch" while it runs.
  */
 val WATCH_ROUTES: Map<String, String> = mapOf("browse" to "browser", "browser_continue" to "browser")
+
+/** A tap this soon after "Read it all" is the same gesture, not an answer. */
+private const val DOUBLE_TAP_MS = 500L
 
 /** More steps than this fold under "N steps" (the running or failed one stays out). */
 private const val OPEN_STEPS = 2
@@ -162,9 +166,9 @@ fun ApprovalCard(entry: ToolCallEntry, onApprove: (ApprovalReading.Read) -> Unit
  * held call ([io.github.ronganam.dana.ui.components.HeldCallCard]) and a job's open approval on
  * its page ([open] there: the whole message from the start; [enabled] false while the answer is
  * on its way). Closed, it draws the body in [ApprovalReading.BODY_LINES] lines and the first
- * [ApprovalReading.FACTS] facts; when that leaves any text out, "Read all before answering"
- * opens the whole card in place and the yes waits until then ([ApprovalReading]). The no always
- * works. The yes hands [onApprove] the proof the card was read ([ApprovalReading.Read]), which
+ * [ApprovalReading.FACTS] facts; when that leaves any text out, the filled button says "Read it
+ * all" and opens the whole card in place, and only then is it the yes ([ApprovalReading]): never
+ * a yes that does nothing. The no always works. The yes hands [onApprove] the proof the card was read ([ApprovalReading.Read]), which
  * every route that approves takes; this card is the one place on the phone that makes it.
  */
 @Composable
@@ -188,7 +192,11 @@ fun ApprovalCardView(
     val hides = ApprovalReading.hidesText(view, drawn)
     // The proof the card was read, while the rule lets yes be pressed (null otherwise: the yes is off).
     val read = ApprovalReading.Read.of(view, drawn, measured, opened)?.takeIf { enabled }
-    val yesEnabled = read != null
+    // Some of it is left out: the filled button opens the whole card first, in the yes's place.
+    val readFirst = !opened && hides
+    val yesEnabled = if (readFirst) enabled else read != null
+    // When the card was opened here: the second tap of a double tap is not a yes.
+    var openedAt by remember(view) { mutableStateOf(0L) }
     Column(
         modifier
             .widthIn(max = maxWidth)
@@ -259,24 +267,6 @@ fun ApprovalCardView(
                 }
             }
         }
-        // Some of it is left out: the whole card opens in place (the list around it scrolls), and only then the yes.
-        if (!opened && hides) Row(
-            Modifier
-                .padding(top = 8.dp)
-                .heightIn(min = 36.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(role = Role.Button) { opened = true }
-                .padding(end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = c.mute, modifier = Modifier.size(16.dp))
-            Text(
-                "Read all before answering",
-                style = MaterialTheme.typography.bodyMedium,
-                color = c.inkSoft,
-                modifier = Modifier.padding(start = 10.dp)
-            )
-        }
         if (blocked != null) Text(
             blocked,
             style = MaterialTheme.typography.bodyMedium,
@@ -290,10 +280,16 @@ fun ApprovalCardView(
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(io.github.ronganam.dana.ui.components.accentFill(yesEnabled))
-                    .clickable(enabled = yesEnabled, role = Role.Button) { read?.let(onApprove) }
+                    .clickable(enabled = yesEnabled, role = Role.Button) {
+                        val now = SystemClock.uptimeMillis()
+                        if (readFirst) {
+                            openedAt = now
+                            opened = true
+                        } else if (now - openedAt > DOUBLE_TAP_MS) read?.let(onApprove)
+                    }
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
-            ) { Text(view.yes, style = MaterialTheme.typography.labelLarge, color = c.onAccentFilled, maxLines = 1) }
+            ) { Text(if (readFirst) "Read it all" else view.yes, style = MaterialTheme.typography.labelLarge, color = c.onAccentFilled, maxLines = 1) }
             if (blocked == null) Spacer(Modifier.width(8.dp))
             Box(
                 Modifier

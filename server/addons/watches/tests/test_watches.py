@@ -1334,8 +1334,28 @@ async def test_tools() -> None:
     with users.acting_as(BOB):
         await registry.execute(BOB, "pause_watch", {"watch_id": wid})
         listed = str(await registry.execute(BOB, "list_watches", {}))
-        out = str(await registry.execute(BOB, "delete_watch", {"watch_id": wid}))
-    check("pause, list and delete", "paused" in listed and out.startswith("Deleted") and store.get(BOB, wid) is None)
+        title = store.get(BOB, wid)["title"]
+        for tool, args, yes in (("delete_watch", {}, "Delete"), ("update_watch", {"change": "until Friday"}, "Change")):
+            card = approval_text.describe(tool, {"watch_id": wid, **args}, BOB)
+            check(f"{tool}'s card names the watch, never its id", title in card["title"] and card["yes"] == yes
+                  and wid not in json.dumps(card), card)
+        # Deleted from the watch's own conversation, after the card's yes: the run goes on there.
+        from core.session import get_pending, set_pending
+        sid = f"watch-{wid}"
+        set_pending(BOB.id, sid, {"status": "pending_approval", "tool_name": "delete_watch", "tool_call_id": "call_del",
+                                  "tool_args": {"watch_id": wid}, "messages": [{"role": "user", "content": "cancel it"}],
+                                  "pending_tool_calls": [{"id": "call_del", "type": "function", "function": {
+                                      "name": "delete_watch", "arguments": json.dumps({"watch_id": wid})}}],
+                                  "iteration": 1, "user_text": "cancel it"})
+        told: List[str] = []
+
+        async def resumed(**kw: Any) -> Tuple[str, List[Any]]:
+            told.append(kw["tool_result_str"])
+            return "Cancelled.", []
+        with patch.object(session_runner, "agent", lambda: SimpleNamespace(resume_run=resumed, last_error=None)):
+            await session_runner.resume_agent_background(BOB, sid, "approve", device="phone")
+    check("pause, list and delete", "paused" in listed and told and told[0].startswith("Deleted")
+          and store.get(BOB, wid) is None and get_pending(BOB.id, sid) is None, told)
     with users.acting_as(CARL):
         try:
             await registry.execute(CARL, "list_watches", {})

@@ -11,7 +11,7 @@ import kotlinx.serialization.json.put
  * it draws the body in at most [BODY_LINES] lines, the first [FACTS] facts, each label in one
  * line and each value in at most [FACT_LINES]; when that drawing leaves any of its text out (the
  * layout says a line was cut, or there are more facts than it draws), yes waits until the user
- * opened the whole card ("Read all before answering"). Deny always works. The same rule for
+ * opened the whole card (the button says "Read it all" until then). Deny always works. The same rule for
  * Dana's own approvals and a connected app's held calls, on every surface that draws the card.
  * A surface that draws fewer facts closed (the TV: `TvApprovalReading`) passes its own [facts].
  *
@@ -25,7 +25,8 @@ import kotlinx.serialization.json.put
 object ApprovalReading {
     const val BODY_LINES = 8
     const val FACTS = 5
-    const val FACT_LINES = 2
+    /** Enough for a sentence of Dana's own (the card's "Why") at a phone's width: only long values need opening. */
+    const val FACT_LINES = 6
 
     /** What the closed card's layout reported: the body cut, a fact's label or value cut. */
     data class Drawn(val bodyCut: Boolean = false, val factCut: Boolean = false)

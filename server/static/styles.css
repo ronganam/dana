@@ -846,7 +846,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
    (beats the shared [tabindex] ring in section 14). */
 .dn-approval .dn-approval-long:focus, .dn-approval .dn-approval-long:focus-visible { outline: none; box-shadow: none; }
 .dn-approval-long[data-collapsed] { max-height: 220px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
-.dn-approval-more { grid-column: 1 / -1; justify-self: start; color: var(--warm); }
 .dn-approval-asked { grid-column: 1 / -1; font-size: var(--fs-support); color: var(--ink-soft); padding-inline: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dn-approval-err { grid-column: 1 / -1; padding-inline: 4px; }
 .dn-approval-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

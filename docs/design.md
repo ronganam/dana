@@ -146,8 +146,9 @@ Each surface has these, with these names, and screens use them instead of their 
 - **Approval card** — warm surface; an icon square; the question naming the target ("Send a WhatsApp to Gal?",
   "Delete the reminder ‘Pay arnona’?"); one line why it asks; the exact words it would send on a raised warm
   surface; label · value facts; then the filled outcome verb ("Send", "Delete") and the text no ("Don't send",
-  "Keep it"). Identical on every surface. When the card does not show all of its text, the yes waits behind "Read
-  all before answering" (on the phone, the web and the TV; the watch and the car, which cannot open it, offer only
+  "Keep it"). Identical on every surface. When the card does not show all of its text, the filled button says
+  "Read it all" and opens it, and only then is the yes (never a yes that does nothing; the phone and the web; the TV
+  has its own row, "Read all before answering"; the watch and the car, which cannot open it, offer only
   the no); the no always works. A connected app's request (the card says "Claude asks to …") is approved only on
   the card: a notification, a live activity, a browser push, the watch and the car say who asks and what, and
   offer only the no and Open, however short it is.

@@ -30,8 +30,8 @@ import io.github.ronganam.dana.ui.theme.DanaTheme
 
 /**
  * Debug builds only: a connected app's held calls as Now draws them (`HeldCallCard`), to see the
- * approval card's "Read all before answering" without a server: a short card (yes at once), one
- * whose sixth fact the closed card leaves out, one whose body runs past its lines. The last
+ * approval card's "Read it all" without a server: a short card (yes at once), one
+ * whose sixth fact the closed card leaves out, one whose body runs past its lines, Dana's own ask with a long "Why" (yes at once). The last
  * answer shows on top. Extras: `theme` `light`; `--ez paused true` draws them as while every
  * connected app is paused (the sentence, no yes); `--es screen connected` shows Settings → Connected
  * apps instead, as an admin sees it (with `paused`, the switch on).
@@ -44,6 +44,12 @@ class ApprovalPreviewActivity : ComponentActivity() {
         val light = intent.getStringExtra("theme") == "light"
         val paused = intent.getBooleanExtra("paused", false)
         val calls = listOf(
+            held("4", ApprovalWords(
+                title = "Delete the watch “Mom\'s call”", question = "Delete the watch “Mom\'s call”?",
+                facts = listOf(listOf("Asked", "Tell me when Mom calls back"),
+                    listOf("Why", "Dana keeps words from others' messages with her notes, so she asks first while they are there.")),
+                yes = "Delete", no = "Keep it", action = "Delete the watch",
+            )),
             held("1", ApprovalWords(
                 title = "Claude asks to send a WhatsApp to Gal", question = "Let Claude send a WhatsApp to Gal?",
                 body = "On my way, ten minutes", facts = listOf(listOf("To", "Gal")), yes = "Send", no = "Don't send",

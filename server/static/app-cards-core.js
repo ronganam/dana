@@ -7,8 +7,8 @@
  * and the text no); a step reads in the present while it runs ("Checking the calendar…"), in the past when done
  * ("Checked the calendar"), and "Couldn't …: <the server's sentence>" when it failed — never a success verb on a
  * failure.
- * A long card (approvalLong) shows its words collapsed under "Read all", and its yes button acts only once they
- * were opened: the one document click handler at the end opens it, and remembers the card's id so a redraw keeps
+ * A long card (approvalLong) shows its words collapsed, with "Read it all" in the place of its yes button until they
+ * were opened (never a yes that does nothing): the one document click handler at the end opens it, and remembers the card's id so a redraw keeps
  * it open.
  */
 (() => {
@@ -109,7 +109,7 @@
    *  buttons wait), error (a failed answer, shown in the error colour), extra (HTML after the buttons: a quiet
    *  link), noYes (it cannot be approved now: no yes button at all, never a dead one)}. The yes button carries
    *  data-approve="yes", the no data-approve="no". A long card (approvalLong)
-   *  shows its words collapsed with a "Read all" button, and its yes button stays disabled until they are open. */
+   *  shows its words collapsed with "Read it all" as its filled button; the yes takes its place once they are open. */
   function approvalHtml(view, opts) {
     const v = view || approvalView({});
     const o = opts || {};
@@ -121,8 +121,9 @@
       + facts;
     const unread = approvalLong(v) && !(o.id && readCards.has(String(o.id)));
     const shown = !approvalLong(v) ? words
-      : `<div class="dn-approval-long" tabindex="-1"${unread ? " data-collapsed" : ""}${id ? ` id="${id}-words"` : ""}>${words}</div>`
-        + (unread ? `<button type="button" class="btn-text dn-approval-more" data-approval-more${id ? ` aria-controls="${id}-words"` : ""} aria-expanded="false">Read all before answering</button>` : "");
+      : `<div class="dn-approval-long" tabindex="-1"${unread ? " data-collapsed" : ""}${id ? ` id="${id}-words"` : ""}>${words}</div>`;
+    // A card that cannot be approved now can still be read whole.
+    const more = unread ? `<button type="button" class="${o.noYes ? "btn-text" : "btn-primary"}" data-approval-more${id ? ` aria-controls="${id}-words"` : ""} aria-expanded="false">Read it all</button>` : "";
     return `<article class="dn-approval" role="group"${id ? ` id="${id}" aria-labelledby="${id}-q"` : ""}>`
       + `<span class="dn-approval-icon" aria-hidden="true"><i data-lucide="${KIND_ICONS[v.kind] || "shield-check"}"></i></span>`
       + `<div class="dn-approval-body"><h3 class="dn-approval-q"${id ? ` id="${id}-q"` : ""} dir="auto">${esc(v.question)}</h3>`
@@ -131,20 +132,25 @@
       + (v.asked ? `<p class="dn-approval-asked">You asked: <bdi>${esc(v.asked)}</bdi></p>` : "")
       + (o.error ? `<p class="dn-approval-err" role="alert">${esc(o.error)}</p>` : "")
       + `<div class="dn-approval-acts">`
-      + (o.noYes ? "" : `<button type="button" class="btn-primary" data-approve="yes"${o.busy || unread ? " disabled" : ""}${unread ? " data-unread" : ""}>${esc(v.yes)}</button>`)
+      + more
+      + (o.noYes ? "" : `<button type="button" class="btn-primary" data-approve="yes"${o.busy || unread ? " disabled" : ""}${unread ? " data-unread hidden" : ""}>${esc(v.yes)}</button>`)
       + `<button type="button" class="btn-text" data-approve="no"${o.busy ? " disabled" : ""}>${esc(v.no)}</button>`
       + (o.extra || "")
       + `</div></article>`;
   }
 
-  /** "Read all" on a long card: opens its words, enables its yes button and remembers the card. */
+  /** "Read it all" on a long card: opens its words, puts the yes in its place and remembers the card. */
   function openLongCard(button) {
     const card = button.closest(".dn-approval");
     if (!card) return;
     if (card.id) readCards.add(card.id);
     card.querySelector(".dn-approval-long")?.removeAttribute("data-collapsed");
     const yes = card.querySelector("[data-approve=\"yes\"][data-unread]");
-    if (yes) { yes.removeAttribute("data-unread"); yes.disabled = false; }
+    if (yes) {
+      yes.removeAttribute("data-unread");
+      yes.hidden = false;
+      setTimeout(() => { yes.disabled = false; }, 500);  // the second click of a double click is not a yes
+    }
     button.remove();
     card.querySelector(".dn-approval-long")?.focus?.();
   }
