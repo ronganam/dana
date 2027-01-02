@@ -258,37 +258,33 @@ internal fun AppRulePage(viewModel: MainViewModel, packageName: String, onBack: 
 }
 
 /**
- * The two system switches the pop-up screens need: "Display over other apps"
- * (open a screen, also over the lock screen) and, without it on Android 14+,
- * "Full screen notifications" (only over the lock screen).
+ * Whether reminders, urgent messages and suggestions open a screen by themselves. One switch does it, locked
+ * phone included: "Display over other apps". Without it "Full screen notifications" may still open them on a
+ * locked phone; that one is never asked for ([io.github.ronganam.dana.SuggestionsReceiver.canUseFullScreen]).
  */
 @Composable
 private fun PopUpGroup() {
     val context = LocalContext.current
-    var overlay by remember { mutableStateOf(io.github.ronganam.dana.SuggestionsReceiver.canPopUp(context)) }
-    var overLock by remember { mutableStateOf(io.github.ronganam.dana.SuggestionsReceiver.opensOverLockScreen(context)) }
+    var opens by remember { mutableStateOf(io.github.ronganam.dana.SuggestionsReceiver.canPopUp(context)) }
+    var lockedOnly by remember { mutableStateOf(io.github.ronganam.dana.SuggestionsReceiver.canUseFullScreen(context)) }
     OnResume {
-        overlay = io.github.ronganam.dana.SuggestionsReceiver.canPopUp(context)
-        overLock = io.github.ronganam.dana.SuggestionsReceiver.opensOverLockScreen(context)
-    }
-    fun open(action: String) = runCatching {
-        context.startActivity(Intent(action, "package:${context.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        opens = io.github.ronganam.dana.SuggestionsReceiver.canPopUp(context)
+        lockedOnly = io.github.ronganam.dana.SuggestionsReceiver.canUseFullScreen(context)
     }
     SettingsGroup("Pop-ups") {
         item {
             ValueRow(
-                "While you use the phone",
-                if (overlay) "New suggestions and urgent messages open a screen" else "Off: only a notification",
-                action = if (overlay) null else ({ TonalAction("Allow", onClick = { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) }) })
-            )
-        }
-        item {
-            ValueRow(
-                "Over the lock screen",
-                if (overLock) "Allowed" else "Off",
-                action = if (!overLock && android.os.Build.VERSION.SDK_INT >= 34) ({
-                    TonalAction("Allow", onClick = { open(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT) })
-                }) else null
+                "Open alerts on the screen",
+                if (opens) "Also when the phone is locked" else if (lockedOnly) "Only when the phone is locked" else "Off: only a notification",
+                action = if (opens) null else ({
+                    TonalAction("Allow", onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    })
+                })
             )
         }
     }
