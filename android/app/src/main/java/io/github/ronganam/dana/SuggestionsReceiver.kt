@@ -93,6 +93,13 @@ object SuggestionsReceiver {
         if (Build.VERSION.SDK_INT >= 34) (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).canUseFullScreenIntent()
         else true
 
+    /**
+     * Whether Dana's screens come up on a locked phone. "Display over other apps" is enough: they open by
+     * themselves then, locked or not. "Full screen notifications" stands in where it is missing. The system's
+     * installer turns that one off with every update of an app that is not from a store (docs/permissions.md).
+     */
+    fun opensOverLockScreen(context: Context): Boolean = canPopUp(context) || canUseFullScreen(context)
+
     /** On a call, or not to be disturbed: no screen opens by itself. */
     internal fun busy(context: Context): Boolean = inCall(context) || dnd(Shade.manager(context))
 
