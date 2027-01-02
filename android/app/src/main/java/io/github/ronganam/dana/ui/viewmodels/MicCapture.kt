@@ -27,8 +27,13 @@ internal class MicCapture(
     @Volatile var heardSpeech = false
         private set
 
+    /** Chunks loud enough to be a voice, whatever the room: a word said at once leaves no quiet to measure it against. */
+    @Volatile private var loudChunks = 0
+    val heardSound: Boolean get() = loudChunks >= 2
+
     fun reset() {
         heardSpeech = false
+        loudChunks = 0
     }
 
     /**
@@ -48,10 +53,13 @@ internal class MicCapture(
      * [talking]: words are being understood right now. It keeps the turn open for a voice too quiet
      * for the phone's own microphone to count as speech; once the voice was loud enough its loudness
      * decides, so a TV or people talking behind the user don't hold the turn open.
+     *
+     * [held]: the user holds the button. Only letting go ends it: no pause does, nor [VoiceInput.maxUtteranceMs]
+     * ([HELD_MAX_MS] stands for it).
      */
     @SuppressLint("MissingPermission")
     suspend fun capture(keepGoing: () -> Boolean, onChunk: (ByteArray) -> Unit, onLevel: (Float) -> Unit = {},
-                        talking: () -> Boolean = { false }): Boolean {
+                        talking: () -> Boolean = { false }, held: () -> Boolean = { false }): Boolean {
         val custom = VoiceInput.source
         val stream = custom?.invoke() ?: openMic?.invoke() ?: openAudioRecordStream()
         val adaptive = custom == null
@@ -85,7 +93,9 @@ internal class MicCapture(
                 floor.observe(rms, rms <= silenceThreshold)
                 onLevel((rms / (silenceThreshold * 2.5)).toFloat().coerceIn(0f, 1f))
                 val now = clock()
-                if (now - startedAt > VoiceInput.maxUtteranceMs) {
+                if (rms > MIN_THRESHOLD) loudChunks++
+                val holding = held()
+                if (now - startedAt > if (holding) HELD_MAX_MS else VoiceInput.maxUtteranceMs) {
                     Log.d(TAG, "Longest utterance reached, auto-stopping voice recording.")
                     return true
                 }
@@ -107,6 +117,7 @@ internal class MicCapture(
                     heardSpeech = true
                 } else {
                     loudRun = 0
+                    if (holding) lastSpokenTime = now
                     val limit = if (heardSpeech) maxSilenceDuration else VoiceInput.noSpeechTimeoutMs
                     if (now - lastSpokenTime > limit) {
                         Log.d(TAG, "Silence detected, auto-stopping voice recording (threshold ${silenceThreshold.toInt()}, end ${endThreshold.toInt()}).")
@@ -175,7 +186,7 @@ internal class MicCapture(
         val channelConfig = AudioFormat.CHANNEL_IN_MONO
         val audioFormat = AudioFormat.ENCODING_PCM_16BIT
         val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, channelConfig, audioFormat)
-        val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, channelConfig, audioFormat, maxOf(minBufferSize, CHUNK_BYTES))
+        val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, channelConfig, audioFormat, maxOf(minBufferSize, MIC_BUFFER_BYTES))
         audioRecord = recorder
         recorder.startRecording()
         return object : PcmStream {
@@ -205,6 +216,10 @@ internal class MicCapture(
         const val SAMPLE_RATE = 16000
         /** 80 ms at 16 kHz PCM16. */
         private const val CHUNK_BYTES = 2560
+        /** One second: a busy moment of the phone loses no words. */
+        private const val MIC_BUFFER_BYTES = SAMPLE_RATE * 2
+        /** The longest a held button records. */
+        internal const val HELD_MAX_MS = 5 * 60_000L
         internal const val FLOOR_FACTOR = 3.0
         internal const val MIN_THRESHOLD = 250.0
         internal const val MAX_THRESHOLD = 3000.0

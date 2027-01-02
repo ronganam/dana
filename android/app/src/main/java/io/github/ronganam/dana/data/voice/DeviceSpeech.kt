@@ -53,6 +53,8 @@ class DeviceSpeech(
     private var lastPartial = ""
     private var heardSpeech = false
     private var done = false
+    /** The user holds the button: none of Dana's own ends apply (the recognizer may still end it itself). */
+    var held = false
 
     /**
      * Dana's own end of the utterance, on top of the recognizer's: Google's
@@ -74,7 +76,7 @@ class DeviceSpeech(
                     finish { listener.onFinal(lastPartial) }
                     return
                 }
-                stopAskedAt > 0 -> Unit
+                stopAskedAt > 0 || held -> Unit
                 // Words came, then nothing new for a while: the sentence is over.
                 lastPartial.isNotBlank() && now - lastWordsAt > WORDS_SILENCE_MS -> requestStop()
                 // Nothing said at all.

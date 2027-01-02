@@ -9,6 +9,7 @@ import io.github.ronganam.dana.data.network.ServerStatusMonitor
 import io.github.ronganam.dana.data.screen.OutgoingScreen
 import io.github.ronganam.dana.data.screen.ScreenAttachments
 import io.github.ronganam.dana.data.voice.DeviceSpeech
+import io.github.ronganam.dana.ui.screens.chat.HOLD_TO_TALK_MS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +108,24 @@ internal class ChatVoice(
 
     /** The screen taken for the utterance on the voice socket, until its transcription arrives. */
     private var sentScreen: OutgoingScreen? = null
+
+    /** The button is held: only letting go ends the utterance. */
+    @Volatile private var held = false
+    private var heldAt = 0L
+    /** The user ended it; the mic stays open until [endAt], for the word still being said as they let go. */
+    @Volatile private var ending = false
+    @Volatile private var endAt = 0L
+    private var endedHeld = false
+    private var tailJob: Job? = null
+
+    /** The talk button went down (before [start], or while listening) or up again (after [stop], when that ends it). */
+    fun hold(on: Boolean) {
+        if (on) heldAt = now()
+        // Let go while the server was still being looked for: listening must not start after that.
+        else if (held && gateJob?.isActive == true && now() - heldAt >= HOLD_TO_TALK_MS) stop()
+        held = on
+        deviceSpeech?.held = on
+    }
 
     /** Listening, waiting to learn whether the server is back, or recognising on the phone. */
     val busy: Boolean get() = _isRecording.value || gateJob?.isActive == true || deviceSpeech != null
@@ -244,6 +263,7 @@ internal class ChatVoice(
             }
         })
         deviceSpeech = speech
+        speech.held = held
         try {
             speech.start()
         } catch (e: Exception) {
@@ -260,9 +280,10 @@ internal class ChatVoice(
         _level.value = null
         stoppedByUser = true
         if (!hasSpoken) status.value = texts.get(R.string.voice_transcribing)
-        speech.stop()
         deviceStopJob?.cancel()
         deviceStopJob = scope.launch {
+            delay(TAIL_MS)
+            if (deviceSpeech === speech) speech.stop()
             delay(DEVICE_FINAL_TIMEOUT_MS)
             // The final result never came; go with what was already on screen.
             if (deviceSpeech === speech) {
@@ -317,20 +338,20 @@ internal class ChatVoice(
         _isRecording.value = true
         status.value = texts.get(R.string.voice_listening)
         mic.reset()
-        _level.value = 0f
+        _level.value = null // until the mic really hears: the cue to talk
+        ending = false
         _heard.value = ""
         liveBubbleId = null
         wordsAt = 0L
-        quiet.begin()
-
+        // It keeps what is sent before it is connected: nothing waits for it.
         socket.open(host.voiceRequest())
-        endWhenWordsStop()
 
         recordingJob = scope.launch(Dispatchers.IO) {
             try {
-                val ended = mic.capture(keepGoing = { _isRecording.value }, onChunk = socket::send,
+                val ended = mic.capture(keepGoing = { _isRecording.value && !(ending && now() >= endAt) }, held = { held || ending }, onChunk = socket::send,
                     onLevel = { if (_isRecording.value) _level.value = it }, talking = { wordsAt > 0 && now() - wordsAt < WORDS_FRESH_MS })
-                if (ended) withContext(Dispatchers.Main) { stop(byUser = false) }
+                // Every chunk is on its way by now: the stop comes after the last one.
+                if (ended || ending) scope.launch { finishRecording() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -338,6 +359,9 @@ internal class ChatVoice(
                 withContext(Dispatchers.Main) { abort(texts.get(R.string.voice_mic_error)) }
             }
         }
+        // The mic opens meanwhile, on its own thread.
+        quiet.begin()
+        endWhenWordsStop()
     }
 
     /**
@@ -357,7 +381,7 @@ internal class ChatVoice(
         wordsJob = scope.launch {
             while (_isRecording.value) {
                 delay(WORDS_TICK_MS)
-                if (wordsAt > 0 && _isRecording.value && now() - wordsAt > WORDS_SILENCE_MS) {
+                if (wordsAt > 0 && _isRecording.value && !held && !ending && now() - wordsAt > WORDS_SILENCE_MS) {
                     stop(byUser = false)
                 }
             }
@@ -373,7 +397,10 @@ internal class ChatVoice(
         abort(texts.get(R.string.voice_failed, reason))
     }
 
-    /** The user let go or tapped Stop ([byUser]), or the mic heard the end of speech: send what was said. */
+    /**
+     * The user let go or tapped Stop ([byUser]), or the words stopped: send what was said. The user's own end
+     * takes [TAIL_MS] more of the mic first: people let go on the last word.
+     */
     fun stop(byUser: Boolean = true) {
         if (gateJob?.isActive == true) {
             // Still waiting to learn whether the server is back; give up.
@@ -388,7 +415,23 @@ internal class ChatVoice(
             return
         }
         if (!_isRecording.value) return
-        _isRecording.value = false
+        if (!byUser) return finishRecording()
+        if (ending) return
+        endedHeld = held
+        endAt = now() + TAIL_MS
+        ending = true
+        tailJob = scope.launch {
+            // The capture ends it; this is for a microphone that hangs.
+            delay(TAIL_MS + TAIL_GRACE_MS)
+            finishRecording()
+        }
+    }
+
+    private fun finishRecording() {
+        if (!_isRecording.compareAndSet(expect = true, update = false)) return
+        val byUser = ending
+        ending = false
+        tailJob?.cancel()
         _level.value = null
         recordingJob?.cancel()
         verifyJob?.cancel()
@@ -397,7 +440,9 @@ internal class ChatVoice(
         val words = _heard.value
         _heard.value = ""
 
-        if (!mic.heardSpeech && words.isBlank()) {
+        // Held on purpose: any voice counts, also one short word said at once.
+        val said = mic.heardSpeech || words.isNotBlank() || (byUser && endedHeld && mic.heardSound)
+        if (!said) {
             Log.d(TAG, "No speech detected; cancelling voice stream.")
             status.value = if (byUser) "" else texts.get(R.string.voice_heard_nothing)
             transcript.removeThinking()
@@ -419,7 +464,8 @@ internal class ChatVoice(
      * An utterance that already ended (its last words still being recognised) goes on.
      */
     fun cancel() {
-        if (_isRecording.value || gateJob?.isActive == true) abort("", idle = false)
+        if (ending) finishRecording()
+        else if (_isRecording.value || gateJob?.isActive == true) abort("", idle = false)
     }
 
     /** The utterance never became a message: its screen stays included. */
@@ -436,6 +482,8 @@ internal class ChatVoice(
      */
     fun abort(statusText: String, idle: Boolean = true) {
         putBackScreen()
+        ending = false
+        tailJob?.cancel()
         gateJob?.cancel()
         gateJob = null
         verifyJob?.cancel()
@@ -504,6 +552,9 @@ internal class ChatVoice(
         private const val TAG = "ChatVoice"
         /** After the user taps stop, how long to wait for the recognizer's final words. */
         private const val DEVICE_FINAL_TIMEOUT_MS = 2_500L
+        /** The mic stays open this long after the user ends the utterance. */
+        private const val TAIL_MS = 400L
+        private const val TAIL_GRACE_MS = 600L
         /** Before a second recognizer when the first was busy. */
         private const val RETRY_DELAY_MS = 150L
         /** A successful check this recent is trusted without re-probing. */

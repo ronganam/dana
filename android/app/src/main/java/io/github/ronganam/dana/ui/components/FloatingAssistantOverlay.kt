@@ -620,6 +620,7 @@ fun FloatingAssistantOverlay(
                                             }
                                         },
                                         onMic = toggleVoice,
+                                        onHold = chat::holdVoice,
                                         onStop = { chat.stopAssistant() },
                                         attach = {
                                             PhotoButton(

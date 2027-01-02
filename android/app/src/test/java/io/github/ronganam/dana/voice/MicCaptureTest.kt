@@ -48,9 +48,9 @@ class MicCaptureTest {
 
     private fun chunks(level: Int, ms: Long) = List((ms / 80).toInt()) { level }
 
-    private fun capture(room: Room, keepGoing: () -> Boolean = { room.read < 2_000 }, talking: () -> Boolean = { false }): Pair<MicCapture, Boolean> {
+    private fun capture(room: Room, keepGoing: () -> Boolean = { room.read < 2_000 }, talking: () -> Boolean = { false }, held: () -> Boolean = { false }): Pair<MicCapture, Boolean> {
         val mic = MicCapture(openMic = { room }, clock = { room.now })
-        val ended = runBlocking { mic.capture(keepGoing = keepGoing, onChunk = {}, talking = talking) }
+        val ended = runBlocking { mic.capture(keepGoing = keepGoing, onChunk = {}, talking = talking, held = held) }
         return mic to ended
     }
 
@@ -156,5 +156,34 @@ class MicCaptureTest {
         VoiceInput.source = { room }
         val (mic, _) = capture(room)
         assertFalse(mic.heardSpeech)
+    }
+
+    @Test
+    fun aHeldButtonOutlastsSilenceAndTheLongestUtterance() {
+        // Ten seconds of thinking before the first word and in the middle, over a minute in all.
+        val room = Room(chunks(80, 10_000) + chunks(5_000, 2_000) + chunks(80, 10_000) + chunks(5_000, 60_000))
+        val (mic, ended) = capture(room, keepGoing = { room.now < 82_000 }, held = { true })
+        assertFalse(ended)
+        assertEquals(82_000L, room.now)
+        assertTrue(mic.heardSpeech)
+    }
+
+    @Test
+    fun afterATapThePauseIsCountedFromWhenTheFingerWasLifted() {
+        val room = Room(chunks(5_000, 400) + chunks(80, 20_000))
+        val (_, ended) = capture(room, held = { room.now < 5_000 })
+        assertTrue(ended)
+        assertTrue("ended at ${room.now} ms", room.now in 5_000L + VoiceInput.endOfSpeechMs - 80..5_000L + VoiceInput.endOfSpeechMs + 400)
+    }
+
+    @Test
+    fun aWordSaidAtOnceIsSoundEvenWithNoQuietBeforeIt() {
+        // Nothing to measure the voice against: it is not "speech" by the room's floor.
+        val word = Room(chunks(2_000, 560))
+        val (mic, _) = capture(word, keepGoing = { word.now < 560 }, held = { true })
+        assertFalse(mic.heardSpeech)
+        assertTrue(mic.heardSound)
+        val quiet = Room(chunks(80, 560))
+        assertFalse(capture(quiet, keepGoing = { quiet.now < 560 }, held = { true }).first.heardSound)
     }
 }

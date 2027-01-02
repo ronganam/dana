@@ -1,7 +1,6 @@
 package io.github.ronganam.dana.ui.shell
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,21 +15,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import io.github.ronganam.dana.ui.screens.chat.LateTap
+import io.github.ronganam.dana.ui.screens.chat.TalkPress
+import io.github.ronganam.dana.ui.screens.chat.listeningWords
+import io.github.ronganam.dana.ui.screens.chat.rememberTalkPress
+import io.github.ronganam.dana.ui.screens.chat.talkPress
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -173,9 +172,9 @@ private fun TabletopGoingOn(
 }
 
 /**
- * Large tabletop talk control: hold > 500 ms to speak until release, or tap to
+ * Large tabletop talk control: hold to speak until release, or tap to
  * listen until silence / tap again. It rests while Dana answers: her Stop is
- * in the ask bar below, so a late tap here never stops her ([LateTap]).
+ * in the ask bar below, so a late tap here never stops her ([TalkPress]).
  */
 @Composable
 private fun TabletopTalkButton(viewModel: MainViewModel) {
@@ -188,15 +187,15 @@ private fun TabletopTalkButton(viewModel: MainViewModel) {
     val offline = serverStatus.isOffline
     val mic = rememberVoiceToggle(viewModel)
 
-    val toggle by rememberUpdatedState(mic)
-    val isListening by rememberUpdatedState(listening)
-    val answering by rememberUpdatedState(isStreaming)
-    val late = remember { LateTap() }
-    SideEffect { late.listening(listening) }
+    val level by viewModel.chatController.voiceLevel.collectAsState()
+    val warming = isRecording && level == null
+    val press = rememberTalkPress(
+        TalkPress.Now(listening, resting = isStreaming, toggle = mic, hold = viewModel.chatController::holdVoice), hearing = listening && !warming
+    )
     val resting = isStreaming && !listening
 
     val (icon, label) = when {
-        listening -> Icons.Filled.Stop to "Listening…"
+        listening -> (if (press.pressed) Icons.Filled.Mic else Icons.Filled.Stop) to listeningWords(warming, press.holding)
         isStreaming -> Icons.Filled.Mic to "Dana is answering"
         else -> Icons.Filled.Mic to "Hold to talk"
     }
@@ -211,20 +210,7 @@ private fun TabletopTalkButton(viewModel: MainViewModel) {
                 .background(accentFill())
                 .alpha(if (resting || offline && !listening) 0.5f else 1f)
                 .semantics { role = Role.Button; contentDescription = label; if (resting) disabled() }
-                .pointerInput(Unit) {
-                    detectTapGestures(onPress = {
-                        when {
-                            isListening -> if (tryAwaitRelease() && isListening) { late.ended(); toggle() }
-                            late.isLate() || answering -> Unit
-                            else -> {
-                                val down = System.currentTimeMillis()
-                                toggle()
-                                tryAwaitRelease()
-                                if (System.currentTimeMillis() - down > HOLD_MS && isListening) { late.ended(); toggle() }
-                            }
-                        }
-                    })
-                }
+                .talkPress(press)
                 .padding(horizontal = 32.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -234,7 +220,7 @@ private fun TabletopTalkButton(viewModel: MainViewModel) {
             Text(label, style = MaterialTheme.typography.titleLarge, color = c.onAccentFilled, maxLines = 1)
         }
         if (listening) {
-            ListeningLevel()
+            ListeningLevel(level = level, dim = warming)
         }
     }
 }
