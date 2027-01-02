@@ -205,7 +205,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        ViewModelProvider(this)[MainViewModel::class.java].setVisible(false)
+        val viewModel = ViewModelProvider(this)[MainViewModel::class.java]
+        viewModel.setVisible(false)
+        // Left in the middle of a sentence: nothing is sent (folding the phone is not leaving).
+        if (!isChangingConfigurations) viewModel.chatController.cancelVoiceRecording()
         io.github.ronganam.dana.push.Shade.appVisible(this, false)
         io.github.ronganam.dana.data.network.ServerStatusMonitor.stop()
     }

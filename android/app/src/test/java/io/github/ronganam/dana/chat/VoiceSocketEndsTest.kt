@@ -125,4 +125,36 @@ class VoiceSocketEndsTest {
         assertEquals(emptyList<String>(), server.asked.filter { it.contains("/stream?") })
         assertFalse(chat.isStreaming.value)
     }
+
+    @Test
+    fun `closing in the middle of a sentence sends nothing`() {
+        onAudio = { it.send(JSONObject().put("type", "transcription_partial").put("text", "Remind me to").toString()) }
+        talk()
+        LocalServer.until("the words") { chat.chatMessages.value.any { it.message == "Remind me to" } }
+        chat.cancelVoiceRecording()
+        Thread.sleep(300)
+        assertFalse(stopped)
+        assertFalse(chat.isRecording.value)
+        assertFalse(chat.isStreaming.value)
+        assertTrue(chat.chatMessages.value.none { it.message == "Remind me to" })
+    }
+
+    @Test
+    fun `closing after the sentence lets its turn go on`() {
+        talk()
+        chat.stopVoiceRecording()
+        LocalServer.until("the stop") { stopped }
+        chat.cancelVoiceRecording()
+        assertTrue(chat.isStreaming.value)
+    }
+
+    @Test
+    fun `closing while listening leaves the answer that is still coming`() {
+        chat.sendChatMessage("an old question")
+        LocalServer.until("the old run") { chat.isStreaming.value && chat.chatMessages.value.any { it.message.contains("old") && !it.isUser } }
+        talk()
+        chat.cancelVoiceRecording()
+        assertFalse(stopped)
+        assertTrue(chat.isStreaming.value)
+    }
 }

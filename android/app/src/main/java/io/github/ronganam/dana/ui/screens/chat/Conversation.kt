@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -514,9 +516,11 @@ const val HOLD_TO_TALK_MS = 500L
  * The ask field, one 56dp rounded field (surface high): [attach] (the +)
  * inside at the start, the text, and at the end the mic, which turns into a
  * filled Send arrow when there is something to send. Listening: the field
- * says so with a calm level and a filled Stop. While Dana answers (and
- * nothing is typed) the end button stops her. The mic: a tap listens until
- * tapped again (or Dana hears the end), a hold listens until let go.
+ * says so with a calm level and a filled Stop. While Dana answers, her Stop
+ * is a button of its own before the end one, and the mic rests: the end
+ * button never stops her, so a tap that came just after she heard the end
+ * ([LateTap]) costs nothing. The mic: a tap listens until tapped again (or
+ * Dana hears the end), a hold listens until let go.
  */
 @Composable
 fun AskField(
@@ -586,13 +590,31 @@ fun AskField(
                     // Full width, so a Hebrew line starts at the right.
                     Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                 }
-                AskEndButton(listening, canSend, streaming, offline, onMic, onSend, onStop)
+                if (streaming && !listening) StopDanaButton(onStop)
+                AskEndButton(listening, canSend, streaming, offline, onMic, onSend)
             }
         }
     )
 }
 
-/** The field's end: mic (tap or hold), filled Send with something to send, filled Stop while listening, Stop while Dana answers. */
+/** Stops Dana's answer: beside the end button, never in its place. */
+@Composable
+private fun StopDanaButton(onStop: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onStop)
+            .semantics { contentDescription = "Stop Dana" },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Stop, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** The field's end: mic (tap or hold; resting while Dana answers), filled Send with something to send, filled Stop while listening. */
 @Composable
 private fun AskEndButton(
     listening: Boolean,
@@ -600,39 +622,41 @@ private fun AskEndButton(
     streaming: Boolean,
     offline: Boolean,
     onMic: () -> Unit,
-    onSend: () -> Unit,
-    onStop: () -> Unit
+    onSend: () -> Unit
 ) {
     val c = circuitColors
     val toggle by rememberUpdatedState(onMic)
     val send by rememberUpdatedState(onSend)
-    val stop by rememberUpdatedState(onStop)
     val isListening by rememberUpdatedState(listening)
     val withText by rememberUpdatedState(canSend)
     val answering by rememberUpdatedState(streaming)
+    val late = remember { LateTap() }
+    SideEffect { late.listening(listening) }
+    val resting = streaming && !listening && !canSend
     val (icon: ImageVector, label: String) = when {
         listening -> Icons.Filled.Stop to "Stop listening"
         canSend -> Icons.Filled.ArrowUpward to "Send"
-        streaming -> Icons.Filled.Stop to "Stop Dana"
         else -> Icons.Filled.Mic to "Talk to Dana (hold to talk)"
     }
     val filled = listening || canSend
     Box(
         Modifier
             .size(48.dp)
-            .semantics { role = Role.Button; contentDescription = label }
+            .semantics { role = Role.Button; contentDescription = label; if (resting) disabled() }
             // Keyed on nothing: listening starts mid-press, and the hold must survive it.
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     when {
-                        isListening -> if (tryAwaitRelease()) toggle()
+                        // Dana may hear the end during the press itself: then there is nothing left to stop.
+                        isListening -> if (tryAwaitRelease() && isListening) { late.ended(); toggle() }
+                        late.isLate() -> Unit
                         withText -> if (tryAwaitRelease()) send()
-                        answering -> if (tryAwaitRelease()) stop()
+                        answering -> Unit
                         else -> {
                             val down = System.currentTimeMillis()
                             toggle()
                             tryAwaitRelease()
-                            if (System.currentTimeMillis() - down > HOLD_TO_TALK_MS && isListening) toggle()
+                            if (System.currentTimeMillis() - down > HOLD_TO_TALK_MS && isListening) { late.ended(); toggle() }
                         }
                     }
                 })
@@ -643,24 +667,14 @@ private fun AskEndButton(
             Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .then(
-                    when {
-                        filled -> Modifier.background(accentFill())
-                        streaming -> Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                        else -> Modifier
-                    }
-                )
-                .alpha(if (offline && !listening) 0.5f else 1f),
+                .then(if (filled) Modifier.background(accentFill()) else Modifier)
+                .alpha(if (resting) 0.38f else if (offline && !listening) 0.5f else 1f),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = when {
-                    filled -> c.onAccentFilled
-                    streaming -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> c.inkSoft
-                },
+                tint = if (filled) c.onAccentFilled else c.inkSoft,
                 modifier = Modifier.size(if (filled) 20.dp else 24.dp)
             )
         }

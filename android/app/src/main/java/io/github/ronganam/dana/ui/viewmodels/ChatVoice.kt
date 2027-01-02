@@ -425,6 +425,14 @@ internal class ChatVoice(
         socket.send(frame)
     }
 
+    /**
+     * The place the user was talking in was closed: what was said so far is dropped, never sent.
+     * An utterance that already ended (its last words still being recognised) goes on.
+     */
+    fun cancel() {
+        if (_isRecording.value || gateJob?.isActive == true) abort("", idle = false)
+    }
+
     /** The utterance never became a message: its screen stays included. */
     private fun putBackScreen() {
         sentScreen?.let { host.screens()?.putBack(it) }
@@ -435,8 +443,9 @@ internal class ChatVoice(
      * Tear down a voice turn that can't complete (server unreachable, socket
      * failure, mic error, switching sessions), whether still recording or
      * waiting for the reply. Unlike [stop] it never sends "stop".
+     * [idle] false: an earlier run that still answers goes on.
      */
-    fun abort(statusText: String) {
+    fun abort(statusText: String, idle: Boolean = true) {
         putBackScreen()
         turnSent = false
         gateJob?.cancel()
@@ -450,7 +459,7 @@ internal class ChatVoice(
         mic.release()
         quiet.end()
         socket.cancel()
-        host.voiceIdle()
+        if (idle) host.voiceIdle()
         status.value = statusText
     }
 
