@@ -1,26 +1,26 @@
 # Direct dependencies (what the code imports). The image installs the pinned set in
 # requirements.lock: after changing this file, regenerate it (docs/operations.md →
 # Dependencies).
-aiohttp>=3.9
-yarl>=1.9
-aiogram>=3.0.0
-litellm>=1.108.3
+aiohttp>=3.14.5
+yarl>=1.25.1
+aiogram>=3.34.0
+litellm>=1.116.0
 # litellm>=1.105 eagerly imports its MCP gateway on every tools= call and that
 # import chain needs the `mcp` package (upstream bug BerriAI/litellm#46045).
 # Remove once the upstream fix (BerriAI/litellm#46269) ships.
-mcp>=2.2.0,<3
-pydantic>=2.0.0
-cryptography>=42.0.0
-python-dotenv>=1.0.0
-ddgs>=9.0.0
-google-api-python-client>=2.0.0
-google-auth>=2.0.0
-httpx>=0.25.0
-websockets>=12.0
-yt-dlp>=2024.0.0
-curl_cffi==0.15.0
-mutagen>=1.47
+mcp>=2.4.1,<3
+pydantic>=2.14.4
+cryptography>=51.0.1
+python-dotenv>=1.2.5
+ddgs>=9.16.3
+google-api-python-client>=2.204.1
+google-auth>=2.63.7
+httpx>=0.29.0
+websockets>=17.4
+yt-dlp>=2026.12.12
+curl_cffi==0.18.0
+mutagen>=1.48.1
 # The user's own Telegram account (MTProto) and its QR sign-in (addons/telegram_account).
 telethon>=1.46,<2
-qrcode>=8.0
+qrcode>=8.3.1
 wasmtime>=51.0.0  # run_code's Python sandbox (core/sandbox.py)
