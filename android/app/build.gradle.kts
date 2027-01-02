@@ -223,7 +223,7 @@ androidComponents {
 
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.activity:activity-ktx:1.13.0")
     // Foldable posture (half-open tabletop mode on inner screen: ui/adaptive/Tabletop.kt).
@@ -235,7 +235,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -253,8 +253,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Phone only: direct push from the server. FCM wake-up pings for a build with your own
     // Firebase project (google-services.json); UnifiedPush through a distributor app (ntfy) otherwise.
-    "phoneImplementation"("com.google.firebase:firebase-messaging:26.0.2")
-    "phoneImplementation"("org.unifiedpush.android:connector:3.3.5")
+    "phoneImplementation"("com.google.firebase:firebase-messaging:26.0.3")
+    "phoneImplementation"("org.unifiedpush.android:connector:3.3.6")
     // Phone only: geofences for the user's zones (data/signals/Places.kt), activity transitions (Driving.kt).
     "phoneImplementation"("com.google.android.gms:play-services-location:21.4.0")
     // Signals → sleep: Health Connect's sleep sessions (data/signals/HealthSleep.kt).
@@ -275,6 +275,6 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
 }
