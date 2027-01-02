@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import io.github.ronganam.dana.CallDebriefActivity
 import io.github.ronganam.dana.MainActivity
+import io.github.ronganam.dana.StayLit
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.SuggestionsReceiver
 import io.github.ronganam.dana.ui.theme.DanaTheme
@@ -95,6 +96,7 @@ object IdeaAlert {
 
 /** The screen of an [IdeaAlert]: what and why, every word its button does, later, no, and a chat about it. */
 class IdeaAlertActivity : ComponentActivity() {
+    private val lit = StayLit(this)
     private var over: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,6 +118,7 @@ class IdeaAlertActivity : ComponentActivity() {
     private fun show(intent: Intent) {
         val idea = IdeaAlert.ideaOf(intent) ?: run { finish(); return }
         val say = IdeaAlert.sayOf(intent)
+        lit.start()
         over?.cancel()
         over = lifecycleScope.launch {
             launch { IdeaAlert.gone.collect { finish() } }

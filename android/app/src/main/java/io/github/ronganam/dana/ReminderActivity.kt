@@ -39,6 +39,7 @@ class ReminderActivity : ComponentActivity() {
     private var vibrator: Vibrator? = null
     private var ringing = false
     private val set = RingingReminders
+    private val lit = StayLit(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +56,8 @@ class ReminderActivity : ComponentActivity() {
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
+
+        lit.start()
 
         // A set that is not silenced rings (also after the activity was recreated).
         val ring = set.join(ReminderReceiver.reminders(intent))
@@ -86,6 +89,7 @@ class ReminderActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        lit.start()
         when (set.join(ReminderReceiver.reminders(intent))) {
             Ring.START -> startAlerts()
             Ring.BUZZ -> buzz()

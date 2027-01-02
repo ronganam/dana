@@ -64,6 +64,7 @@ import io.github.ronganam.dana.R
  * server it was seen (snooze and dismiss already do), which stops re-nudges.
  */
 class NotificationAlertActivity : ComponentActivity() {
+    private val lit = StayLit(this)
 
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
@@ -92,6 +93,7 @@ class NotificationAlertActivity : ComponentActivity() {
     private fun show(intent: Intent) {
         val a = NotificationAlertReceiver.Alert.from(intent) ?: run { finish(); return }
         alert = a
+        lit.start()
         startAlerts()
         ThemeSettings.load(applicationContext)
         setContent {
