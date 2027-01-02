@@ -259,17 +259,17 @@ internal fun AppRulePage(viewModel: MainViewModel, packageName: String, onBack: 
 
 /**
  * The two system switches the pop-up screens need: "Display over other apps"
- * (open a screen while you're using the phone) and, on Android 14+, "Full
- * screen notifications" (turn the screen on over the lock screen).
+ * (open a screen, also over the lock screen) and, without it on Android 14+,
+ * "Full screen notifications" (only over the lock screen).
  */
 @Composable
 private fun PopUpGroup() {
     val context = LocalContext.current
     var overlay by remember { mutableStateOf(io.github.ronganam.dana.SuggestionsReceiver.canPopUp(context)) }
-    var fullScreen by remember { mutableStateOf(io.github.ronganam.dana.SuggestionsReceiver.canUseFullScreen(context)) }
+    var overLock by remember { mutableStateOf(io.github.ronganam.dana.SuggestionsReceiver.opensOverLockScreen(context)) }
     OnResume {
         overlay = io.github.ronganam.dana.SuggestionsReceiver.canPopUp(context)
-        fullScreen = io.github.ronganam.dana.SuggestionsReceiver.canUseFullScreen(context)
+        overLock = io.github.ronganam.dana.SuggestionsReceiver.opensOverLockScreen(context)
     }
     fun open(action: String) = runCatching {
         context.startActivity(Intent(action, "package:${context.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -285,8 +285,8 @@ private fun PopUpGroup() {
         item {
             ValueRow(
                 "Over the lock screen",
-                if (fullScreen) "Allowed" else "Off",
-                action = if (!fullScreen && android.os.Build.VERSION.SDK_INT >= 34) ({
+                if (overLock) "Allowed" else "Off",
+                action = if (!overLock && android.os.Build.VERSION.SDK_INT >= 34) ({
                     TonalAction("Allow", onClick = { open(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT) })
                 }) else null
             )
