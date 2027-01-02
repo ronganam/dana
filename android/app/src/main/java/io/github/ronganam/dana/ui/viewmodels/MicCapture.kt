@@ -40,8 +40,7 @@ internal class MicCapture(
      * Read chunks into [onChunk] while [keepGoing]; returns true when the
      * utterance ended by itself (silence after speech, nothing said, or
      * [VoiceInput.maxUtteranceMs]) and the caller stops it, false when stopped
-     * otherwise. [onLevel] gets the loudness (0..1 against the speech
-     * threshold) of each chunk.
+     * otherwise. [onLevel] gets the loudness of each chunk as shown ([shownLevel]).
      *
      * With the phone's own microphone (no [VoiceInput.source]) the speech
      * threshold follows the room: a few times its noise floor, so a quiet
@@ -91,7 +90,7 @@ internal class MicCapture(
                 val rms = rms(buffer, read)
                 val silenceThreshold = if (adaptive) floor.threshold() else VoiceInput.silenceRms
                 floor.observe(rms, rms <= silenceThreshold)
-                onLevel((rms / (silenceThreshold * 2.5)).toFloat().coerceIn(0f, 1f))
+                onLevel(shownLevel(rms, silenceThreshold))
                 val now = clock()
                 if (rms > MIN_THRESHOLD) loudChunks++
                 val holding = held()
@@ -225,6 +224,13 @@ internal class MicCapture(
         private const val MIC_BUFFER_BYTES = SAMPLE_RATE * 2
         /** The longest a held button records. */
         internal const val HELD_MAX_MS = 5 * 60_000L
+        /**
+         * Loudness to show, 0..1, by ear (decibels): 0 at half the speech threshold, so the room alone
+         * stays flat, 1 at twelve times it, so a loud voice still looks louder than a normal one.
+         */
+        internal fun shownLevel(rms: Double, threshold: Double): Float =
+            if (rms <= 0 || threshold <= 0) 0f
+            else (Math.log(rms / (threshold * 0.5)) / Math.log(24.0)).toFloat().coerceIn(0f, 1f)
         internal const val FLOOR_FACTOR = 3.0
         internal const val MIN_THRESHOLD = 250.0
         internal const val MAX_THRESHOLD = 3000.0

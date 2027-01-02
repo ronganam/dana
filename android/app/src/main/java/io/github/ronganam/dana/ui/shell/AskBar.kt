@@ -4,6 +4,7 @@ import io.github.ronganam.dana.ui.screens.chat.talkPress
 import io.github.ronganam.dana.ui.screens.chat.rememberTalkPress
 import io.github.ronganam.dana.ui.screens.chat.listeningWords
 import io.github.ronganam.dana.ui.screens.chat.heldScale
+import io.github.ronganam.dana.ui.screens.chat.ListeningLevel
 import io.github.ronganam.dana.ui.screens.chat.TalkPress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
@@ -249,12 +250,17 @@ internal fun AskDockField(draft: String, listening: Boolean, heard: String, onTy
             io.github.ronganam.dana.ui.components.DanaFigure(c.onAccentFilled, c.accentFilled, size = 22.dp)
         }
         Spacer(Modifier.width(12.dp))
+        if (listening) {
+            ListeningLevel(level = level, dim = warming)
+            Spacer(Modifier.width(10.dp))
+        }
         val text = if (listening) heard.ifBlank { listeningWords(warming, press.holding) } else draft.trim().ifEmpty { "Ask Dana" }
         Text(
             text,
             style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
             color = when { listening && heard.isBlank() -> c.accent; listening || draft.isNotBlank() -> c.ink; else -> c.inkSoft },
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            // The newest words stay in view as the sentence grows.
+            maxLines = 1, overflow = if (listening && heard.isNotBlank()) TextOverflow.StartEllipsis else TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
         )
         val label = if (listening && press.pressed) "Release to send" else if (listening) "Stop listening" else "Talk to Dana (hold to talk)"
         val grown by heldScale(press, level.takeIf { listening })
