@@ -6,11 +6,16 @@
 #   bin/dev-install.sh watch                # :wear debug      → emulator-5556 (AVD $WATCH_AVD, default "dana_watch")
 #   bin/dev-install.sh kiosk|tv -s emulator-5554
 #   bin/dev-install.sh phone --boot         # boot the AVD first if it isn't running
+#   bin/dev-install.sh phone --read-only -s emulator-5558   # boot one of several copies of the same AVD
 #   bin/dev-install.sh phone --no-open      # install only
 #
 # Only `emulator-*` serials are accepted: real phones, watches, tablets and the
 # TV get release builds through bin/deploy-*.sh. Builds one variant only, so
 # Gradle never touches the other module or flavors.
+#
+# Several at once (parallel agents): --read-only boots a copy of the AVD on the port
+# in -s (even: 5554, 5558, 5560…; 5556 is the watch). EVERY running copy of that AVD
+# must be read-only, and what a copy changes is gone when it closes.
 set -euo pipefail
 # PHONE_AVD / WATCH_AVD may come from your site's android.env (docs/release.md, "Your site").
 SITE="${DANA_SITE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/site}"
@@ -19,14 +24,15 @@ PHONE_AVD="${PHONE_AVD:-dana_phone}"
 WATCH_AVD="${WATCH_AVD:-dana_watch}"
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 TARGET="${1:-}"; [[ -n "$TARGET" ]] || usage 1; shift
-SERIAL=""; BOOT=0; OPEN=1
+SERIAL=""; BOOT=0; OPEN=1; EMU_FLAGS=(); EMU_PID=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -s) SERIAL="$2"; shift 2 ;;
     --boot) BOOT=1; shift ;;
+    --read-only) BOOT=1; EMU_FLAGS=(-read-only); shift ;;
     --no-open) OPEN=0; shift ;;
     -h|--help) usage 0 ;;
     *) echo "Unknown option: $1" >&2; usage 1 ;;
@@ -60,17 +66,26 @@ if ! attached; then
     exit 1
   fi
   EMU="${ANDROID_HOME:-$HOME/Android/Sdk}/emulator/emulator"
-  echo "==> Booting AVD $AVD as $SERIAL"
+  echo "==> Booting AVD $AVD as $SERIAL ${EMU_FLAGS[*]}"
+  EMU_LOG="$(mktemp -t dev-install-emulator.XXXXXX)"
   # The host GPU (the workstation's NVIDIA card) renders far faster than SwiftShader; no boot animation, no audio.
-  nohup "$EMU" -avd "$AVD" -port "${SERIAL#emulator-}" -gpu host -no-boot-anim -no-audio -no-snapshot-save >/dev/null 2>&1 &
+  nohup "$EMU" -avd "$AVD" -port "${SERIAL#emulator-}" -gpu host -no-boot-anim -no-audio -no-snapshot-save "${EMU_FLAGS[@]}" >"$EMU_LOG" 2>&1 &
+  EMU_PID=$!
 fi
 
 # Build while the emulator boots.
 echo "==> ./gradlew $TASK"
 ./gradlew -q "$TASK"
 
-"${ADB[@]}" wait-for-device
-until [[ "$("${ADB[@]}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do sleep 1; done
+until [[ "$("${ADB[@]}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+  if [[ -n "$EMU_PID" ]] && ! kill -0 "$EMU_PID" 2>/dev/null; then
+    echo "The emulator did not start ($EMU_LOG):" >&2
+    grep -E 'ERROR|FATAL|PANIC' "$EMU_LOG" >&2 || tail -5 "$EMU_LOG" >&2
+    echo "If $AVD is already running, every copy has to be booted with --read-only." >&2
+    exit 1
+  fi
+  sleep 1
+done
 echo "==> Installing on $SERIAL"
 "${ADB[@]}" install -r -t "$APK" >/dev/null
 if [[ $OPEN -eq 1 ]]; then

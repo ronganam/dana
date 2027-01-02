@@ -28,6 +28,7 @@ Android clients of **Dana** (the assistant). The server is `../server` (its `AGE
 
 ```bash
 bin/dev-install.sh phone --boot    # :app phone debug → emulator-5554 (AVD $PHONE_AVD, default "dana_phone"; set it in ../site/android.env); --boot starts the AVD if needed
+bin/dev-install.sh phone --read-only -s emulator-5558    # several at once: boots a copy of the AVD on that port (even: 5554, 5558, 5560…). All running copies must be --read-only (one plain --boot blocks the rest); a copy's changes are gone when it closes
 bin/dev-install.sh watch --boot    # :wear debug → emulator-5556 (AVD "dana_watch"; booted alone by other means it is emulator-5554: pass -s)
 bin/dev-install.sh kiosk|tv        # the other flavors, same emulator-5554
 # by hand: ./gradlew :app:assemblePhoneDebug && adb -s emulator-5554 install -r -t app/build/outputs/apk/phone/debug/app-phone-debug.apk \
