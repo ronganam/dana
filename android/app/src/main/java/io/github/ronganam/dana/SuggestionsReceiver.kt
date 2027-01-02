@@ -85,20 +85,16 @@ object SuggestionsReceiver {
         }
     }
 
-    /** "Display over other apps": lets Dana open a screen from the background. */
+    /** "Display over other apps": lets Dana open a screen from the background, also on a locked phone. */
     fun canPopUp(context: Context): Boolean = Settings.canDrawOverlays(context)
 
-    /** Android 14+: "Full screen notifications" (screen on over the lock screen). */
+    /**
+     * Android 14+: "Full screen notifications", which opens the screen on a locked phone where [canPopUp] is off.
+     * The system's installer turns it off with every update of an app that is not from a store (docs/permissions.md).
+     */
     fun canUseFullScreen(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= 34) (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).canUseFullScreenIntent()
         else true
-
-    /**
-     * Whether Dana's screens come up on a locked phone. "Display over other apps" is enough: they open by
-     * themselves then, locked or not. "Full screen notifications" stands in where it is missing. The system's
-     * installer turns that one off with every update of an app that is not from a store (docs/permissions.md).
-     */
-    fun opensOverLockScreen(context: Context): Boolean = canPopUp(context) || canUseFullScreen(context)
 
     /** On a call, or not to be disturbed: no screen opens by itself. */
     internal fun busy(context: Context): Boolean = inCall(context) || dnd(Shade.manager(context))
