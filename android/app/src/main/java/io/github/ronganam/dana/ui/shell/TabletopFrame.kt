@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +29,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import io.github.ronganam.dana.ui.screens.chat.LateTap
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -171,7 +174,8 @@ private fun TabletopGoingOn(
 
 /**
  * Large tabletop talk control: hold > 500 ms to speak until release, or tap to
- * listen until silence / tap again; stops a running response while streaming.
+ * listen until silence / tap again. It rests while Dana answers: her Stop is
+ * in the ask bar below, so a late tap here never stops her ([LateTap]).
  */
 @Composable
 private fun TabletopTalkButton(viewModel: MainViewModel) {
@@ -185,13 +189,15 @@ private fun TabletopTalkButton(viewModel: MainViewModel) {
     val mic = rememberVoiceToggle(viewModel)
 
     val toggle by rememberUpdatedState(mic)
-    val stop by rememberUpdatedState { viewModel.chatController.stopAssistant() }
     val isListening by rememberUpdatedState(listening)
     val answering by rememberUpdatedState(isStreaming)
+    val late = remember { LateTap() }
+    SideEffect { late.listening(listening) }
+    val resting = isStreaming && !listening
 
     val (icon, label) = when {
         listening -> Icons.Filled.Stop to "Listening…"
-        isStreaming -> Icons.Filled.Stop to "Stop"
+        isStreaming -> Icons.Filled.Mic to "Dana is answering"
         else -> Icons.Filled.Mic to "Hold to talk"
     }
 
@@ -203,18 +209,18 @@ private fun TabletopTalkButton(viewModel: MainViewModel) {
                 .pulseRing(listening, c.accent)
                 .clip(RoundedCornerShape(42.dp))
                 .background(accentFill())
-                .alpha(if (offline && !listening) 0.5f else 1f)
-                .semantics { role = Role.Button; contentDescription = label }
+                .alpha(if (resting || offline && !listening) 0.5f else 1f)
+                .semantics { role = Role.Button; contentDescription = label; if (resting) disabled() }
                 .pointerInput(Unit) {
                     detectTapGestures(onPress = {
                         when {
-                            isListening -> if (tryAwaitRelease()) toggle()
-                            answering -> if (tryAwaitRelease()) stop()
+                            isListening -> if (tryAwaitRelease() && isListening) { late.ended(); toggle() }
+                            late.isLate() || answering -> Unit
                             else -> {
                                 val down = System.currentTimeMillis()
                                 toggle()
                                 tryAwaitRelease()
-                                if (System.currentTimeMillis() - down > HOLD_MS && isListening) toggle()
+                                if (System.currentTimeMillis() - down > HOLD_MS && isListening) { late.ended(); toggle() }
                             }
                         }
                     })

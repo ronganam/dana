@@ -397,7 +397,8 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
 
         delayedVoiceRecordingJob?.cancel()
         delayedVoiceRecordingJob = null
-        mainViewModel.chatController.stopVoiceRecording()
+        // Closed in the middle of a sentence: nothing is sent.
+        mainViewModel.chatController.cancelVoiceRecording()
         prefs.edit { putLong("last_active_timestamp", System.currentTimeMillis()) }
         voiceCollectionJob?.cancel()
         voiceCollectionJob = null

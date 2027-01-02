@@ -112,7 +112,7 @@ class AssistantSession(
     fun close() {
         if (!visible) return
         driverJob?.cancel()
-        vm.chatController.stopVoiceRecording()
+        vm.chatController.cancelVoiceRecording() // half a sentence is not a request
         speaker.stop()
         visible = false
         WakeBus.lastClosedAt = System.currentTimeMillis()

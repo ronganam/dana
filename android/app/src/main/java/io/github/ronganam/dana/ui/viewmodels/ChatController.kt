@@ -996,6 +996,9 @@ class ChatController(
 
     fun stopVoiceRecording() = voice.stop()
 
+    /** Closed in the middle of a sentence: nothing is sent ([ChatVoice.cancel]). */
+    fun cancelVoiceRecording() = voice.cancel()
+
     private inner class VoiceHost : ChatVoice.Host {
         override fun endRealtimeCall() = this@ChatController.endRealtimeCall()
         override fun screens(): ScreenAttachments? = screenAttachments

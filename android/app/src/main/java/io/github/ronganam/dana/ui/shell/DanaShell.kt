@@ -162,10 +162,10 @@ fun DanaShell(viewModel: MainViewModel) {
                     TabletopFrame(viewModel, tabletop, slots, Modifier.weight(1f).fillMaxWidth().statusBarsPadding())
                 } else if (layout == ShellLayout.STACKED) {
                     Box(Modifier.weight(1f).fillMaxWidth().enterOnChange(here, travel)) {
-                        StackedFrame(dest, slots, threadOpen, { shell.closeThread() }, showNav = !imeVisible)
+                        StackedFrame(dest, slots, threadOpen, { viewModel.chatController.cancelVoiceRecording(); shell.closeThread() }, showNav = !imeVisible)
                     }
                 } else Box(Modifier.weight(1f).fillMaxWidth().enterOnChange(here, travel)) {
-                    PaneFrame(if (besideDay) day!! else dest, over = other?.takeIf { besideDay }, slots, threadOpen, { shell.closeThread() }, showNav = !imeVisible)
+                    PaneFrame(if (besideDay) day!! else dest, over = other?.takeIf { besideDay }, slots, threadOpen, { viewModel.chatController.cancelVoiceRecording(); shell.closeThread() }, showNav = !imeVisible)
                 }
             }
             DayDragGhost(dropState)
